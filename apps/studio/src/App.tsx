@@ -2093,6 +2093,9 @@ export function App() {
           <ProjectMedia
             content={spec.content}
             narrow={narrow}
+            revision={project.revision}
+            project={project.lookProject}
+            refresh={refreshLook}
             onClose={() => setProjectMediaOpen(false)}
           />
         )}
