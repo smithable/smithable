@@ -52,6 +52,7 @@ import { Making } from "./Making";
 import { ApplyVersionDialog, OldVersion, type OpenOld, openOldTab } from "./OldVersion";
 import { OutboxDialog } from "./Outbox";
 import { PeoplePanel } from "./People";
+import { ProjectMedia } from "./ProjectMedia";
 import { usePan } from "./pan";
 import {
   clearPreviewSelection,
@@ -264,6 +265,7 @@ export function App() {
   const [troubleshooting, setTroubleshooting] = useState(false);
   const wakingNow = useSyncExternalStore(waking.subscribe, waking.get);
   const [outbox, setOutbox] = useState(false);
+  const [projectMediaOpen, setProjectMediaOpen] = useState(false);
   const [help, setHelp] = useState(false);
   const [changesView, setChangesView] = useState<"history" | "details">();
   const [addressHost, setAddressHost] = useState<HTMLDivElement | null>(null);
@@ -1764,6 +1766,14 @@ export function App() {
                 <ToolbarMore
                   hint={narrow ? hintAt(["selection", "change-applied", "look-kept"]) : undefined}
                 >
+                  <Button
+                    variant="ghost"
+                    className="justify-start"
+                    disabled={!spec.ir}
+                    onClick={() => setProjectMediaOpen(true)}
+                  >
+                    Photos &amp; videos
+                  </Button>
                   {narrow && (
                     <>
                       {undoHistory}
@@ -2077,6 +2087,13 @@ export function App() {
               )
             }
             onClose={() => setOutbox(false)}
+          />
+        )}
+        {projectMediaOpen && (
+          <ProjectMedia
+            content={spec.content}
+            narrow={narrow}
+            onClose={() => setProjectMediaOpen(false)}
           />
         )}
         {peopleOpen && (
