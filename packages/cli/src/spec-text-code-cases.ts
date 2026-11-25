@@ -26,7 +26,6 @@ const EXAMPLES = join(import.meta.dirname, "../../../examples");
 // those options to generateApp, so the values validation lets through are checked as well.
 const FILES = ["smithable.yml", "smithable.auth.yml", "smithable.content.yml", "smithable.ux.yml"];
 const MARK = "zq9x";
-// One text that may stand on one line, one with line breaks (for the texts that allow them).
 // Three: one that may stand on one line, one with line breaks (for the texts that allow them),
 // and a short one for the texts with a length limit, which the long ones would not reach.
 const PAYLOADS = [
@@ -311,10 +310,12 @@ function markerOutOfPlace(path: string, source: string): string[] {
     .map((line) => `a line of its own: ${line.slice(0, 120)}`);
 }
 
-const examples = readdirSync(EXAMPLES, { withFileTypes: true })
-  .filter((d) => d.isDirectory())
-  .map((d) => d.name)
-  .filter((name) => FILES.slice(0, 2).every((f) => exists(join(EXAMPLES, name, f))));
+export function specTextExamples(): string[] {
+  return readdirSync(EXAMPLES, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .filter((name) => FILES.slice(0, 2).every((f) => exists(join(EXAMPLES, name, f))));
+}
 
 function exists(path: string): boolean {
   try {
@@ -325,34 +326,36 @@ function exists(path: string): boolean {
   }
 }
 
-describe.each(examples)("%s", (example) => {
-  const docs: Docs = Object.fromEntries(
-    FILES.filter((f) => exists(join(EXAMPLES, example, f))).map((f) => [
-      f,
-      new YamlEditor(readFileSync(join(EXAMPLES, example, f), "utf8")).get([]) as Doc,
-    ]),
-  );
-  const all = Object.keys(docs).flatMap((file) => leaves(file, docs));
+export function checkSpecText(example: string) {
+  describe(example, () => {
+    const docs: Docs = Object.fromEntries(
+      FILES.filter((f) => exists(join(EXAMPLES, example, f))).map((f) => [
+        f,
+        new YamlEditor(readFileSync(join(EXAMPLES, example, f), "utf8")).get([]) as Doc,
+      ]),
+    );
+    const all = Object.keys(docs).flatMap((file) => leaves(file, docs));
 
-  test.each(PAYLOADS.map((p, i) => [["on one line", "with line breaks", "short"][i], p]))(
-    "a text %s stays text in the generated code",
-    (_, payload) => {
-      const set = accepted(docs, all, payload);
-      const spec = read(withPayload(docs, set, payload));
-      expect(spec.errors).toEqual([]);
-      const files = generateApp(spec.ir, {
-        smithableVersion: "0.0.0",
-        auth: spec.auth,
-        content: spec.content,
-        ux: spec.ux,
-      });
-      const problems = files.flatMap((f) =>
-        markerOutOfPlace(f.path, f.content).map((p) => `${f.path} ${p}`),
-      );
-      expect(problems).toEqual([]);
-      // The payload reached the app at all: else the test proves nothing.
-      expect(set.length).toBeGreaterThan(0);
-    },
-    300_000,
-  );
-});
+    test.each(PAYLOADS.map((p, i) => [["on one line", "with line breaks", "short"][i], p]))(
+      "a text %s stays text in the generated code",
+      (_, payload) => {
+        const set = accepted(docs, all, payload);
+        const spec = read(withPayload(docs, set, payload));
+        expect(spec.errors).toEqual([]);
+        const files = generateApp(spec.ir, {
+          smithableVersion: "0.0.0",
+          auth: spec.auth,
+          content: spec.content,
+          ux: spec.ux,
+        });
+        const problems = files.flatMap((f) =>
+          markerOutOfPlace(f.path, f.content).map((p) => `${f.path} ${p}`),
+        );
+        expect(problems).toEqual([]);
+        // The payload reached the app at all: else the test proves nothing.
+        expect(set.length).toBeGreaterThan(0);
+      },
+      300_000,
+    );
+  });
+}
