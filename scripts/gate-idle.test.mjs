@@ -107,7 +107,12 @@ test("while a step runs, a file beside the lock names it, and it goes with the s
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-step-"));
   try {
     const r = spawnSync("bash", [gate], {
-      env: { ...process.env, GATE_HOME: home, SESSION: "t", GATE_RUN: 'cat "$GATE_HOME/.gate-lock.step"' },
+      env: {
+        ...process.env,
+        GATE_HOME: home,
+        SESSION: "t",
+        GATE_RUN: 'cat "$GATE_HOME/.gate-lock.step"',
+      },
       encoding: "utf8",
       timeout: 30000,
     });
