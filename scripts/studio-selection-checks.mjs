@@ -55,8 +55,9 @@ export async function checkStudioSelection(browser, base) {
       const fresh = frame.locator("html[data-sm-selecting]:not([data-sm-clicked])");
       // Whichever comes first: the form, late, or a new page to click again on.
       const next = await Promise.any([
-        opened.waitFor({ timeout: wait }).then(() => "opened"),
-        fresh.waitFor({ timeout: wait }).then(() => "reloaded"),
+        // The preview has opened before, so a reload takes the shorter wait.
+        opened.waitFor({ timeout: 60000 }).then(() => "opened"),
+        fresh.waitFor({ timeout: 60000 }).then(() => "reloaded"),
       ]).catch(() => "nothing");
       assert.notEqual(
         next,
@@ -65,7 +66,7 @@ export async function checkStudioSelection(browser, base) {
       );
       if (next === "opened" || (await opened.isVisible())) return;
       await target.click(options);
-      await opened.waitFor({ timeout: wait }).catch(() => {
+      await opened.waitFor({ timeout: 60000 }).catch(() => {
         throw new Error(`A click on the reloaded preview opened nothing either: ${opened}`);
       });
     };
