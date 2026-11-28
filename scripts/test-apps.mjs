@@ -2286,7 +2286,9 @@ async function barbersFlow(dir, base) {
   const shop = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   try {
     await open(page, base);
-    const contact = page.getByRole("link", { name: "hello@harbourcuts.example", exact: true });
+    const contact = page
+      .getByRole("region", { name: "Contact the shop", exact: true })
+      .getByRole("link", { name: "hello@harbourcuts.example", exact: true });
     await contact.waitFor();
     if ((await contact.getAttribute("href")) !== "mailto:hello@harbourcuts.example")
       throw new Error("the public contact link does not open the shop's email");
