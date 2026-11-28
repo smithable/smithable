@@ -105,8 +105,8 @@ waiting() {
 # Whether a gate holds the lock now. The note of who runs is not proof: a gate that was stopped
 # from outside leaves it behind, and it then counted as one ahead for everyone.
 running() {
-  if (exec 8>>"$lock"; flock -n 8); then
-    rm -f "$lock.who" "$lock.step"
+  # The notes go while the probe still holds the lock: a gate that starts now keeps its own.
+  if (exec 8>>"$lock"; flock -n 8 && rm -f "$lock.who" "$lock.step"); then
     return 1
   fi
 }
@@ -275,7 +275,7 @@ umask "$umask_was"
 # using (T1812): a gate whose turn has come waits it out, half an hour at most (GATE_SWEEP_MAX).
 boot_wait=$SECONDS
 swept=
-while [ "$(systemctl is-active systemd-tmpfiles-setup.service 2>/dev/null)" = activating ] && [ $((SECONDS - boot_wait)) -lt "${GATE_SWEEP_MAX:-1800}" ]; do
+while [ "$(timeout 10 systemctl is-active systemd-tmpfiles-setup.service 2>/dev/null)" = activating ] && [ $((SECONDS - boot_wait)) -lt "${GATE_SWEEP_MAX:-1800}" ]; do
   [ -n "$swept" ] || echo "gate.sh: waiting for the boot's clean-up of /tmp (systemd-tmpfiles-setup) to end."
   swept=1
   sleep "${GATE_SWEEP_EVERY:-10}"
@@ -333,7 +333,7 @@ timed() {
   # The step that runs now, beside the lock, for who may not start work beside some of them (T1817).
   # Removed first: another user's file is not writable, the folder is.
   rm -f "$lock.step"
-  echo "$name" > "$lock.step"
+  (umask 002; echo "$name" > "$lock.step")
   "$@"
   status=$?
   rm -f "$lock.step"
