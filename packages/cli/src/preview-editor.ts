@@ -5,8 +5,8 @@
 // selected as its field, never changed in place as text. The app's own builds never include it.
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fontImportRuntime } from "@smithable/adapter-tanstack";
 import { lookCommandRuntime } from "@smithable/core";
 import { LOOK_FRAME_BODY } from "./look-frame-runtime.js";
@@ -820,7 +820,7 @@ const ID = "virtual:smithable-editor";
 /** The Vite plugin: serves the runtime and imports it from the app's router module. */
 /** The parts of Vite's dev server the plugin uses. */
 interface DevServer {
-  watcher: { on(event: string, listener: () => void): void };
+  watcher: { on(event: string, listener: (file: string) => void): void };
   /** Node's HTTP server under the dev server; none in middleware mode. */
   httpServer?: UpgradeServer | null;
   /** Vite's environments (client, ssr), each with the channel to its hot-reload clients. */
@@ -828,9 +828,14 @@ interface DevServer {
     string,
     {
       hot: { send: (...args: unknown[]) => void };
+      /** Whom the environment serves: the browser ("client") or the server. */
+      config?: { consumer?: "client" | "server" };
+      /** The module runner in this process (a runnable environment, as TanStack Start's ssr). */
+      runner?: { evaluatedModules: { clear(): void } };
       moduleGraph?: {
         getModulesByFile(file: string): Set<unknown> | undefined;
         invalidateModule(module: unknown): void;
+        invalidateAll(): void;
       };
     }
   >;
@@ -1018,8 +1023,10 @@ export function smithableEditor(
     hotUpdate(this: unknown, update: { file: string }) {
       // Only the browser's updates are held: the server's module runner takes every change, or
       // the page Studio reloads is rendered from the module before it (an old logo, an old menu).
-      const environment = (this as { environment?: { name: string } } | undefined)?.environment;
-      if (environment && environment.name !== "client") return undefined;
+      const environment = (
+        this as { environment?: Parameters<typeof browser>[1] & { name: string } } | undefined
+      )?.environment;
+      if (environment && !browser(environment.name, environment)) return undefined;
       return options.holdUpdates &&
         !/\/src\/custom\//.test(update.file) &&
         !WORDS_MODULE.test(update.file)
@@ -1030,7 +1037,14 @@ export function smithableEditor(
      * /__smithable/settled answers once the dev server has taken in the latest file changes:
      * its watcher saw them and has been quiet for 300 ms (at most 3 s). Studio waits for it
      * before reloading the preview; reloading while changed files are still being picked up
-     * can leave the request hanging.
+     * can leave the request hanging. In Studio, when the route tree is not the file it was at
+     * the last settled, the server then starts again from the files (`reloadServer`), so what
+     * it renders never rests on the watcher having seen each write of it (T1792). The file's
+     * own stat decides, not the watcher (a missed or late event is the fault) and not its
+     * content (after A, B, A the content is A again while the server may have compiled B);
+     * a change that leaves the tree alone (a label) pays nothing. A write of the tree that
+     * lands after settled answered (the two route generators racing, past the 3 s cap) is
+     * caught by the watcher: outside a settled, a changed stamp starts the server again too.
      */
     configureServer(server: DevServer) {
       // First, before Vite's own middlewares: nothing is served without the token.
@@ -1055,9 +1069,26 @@ export function smithableEditor(
       }
       if (options.holdUpdates) holdFullReloads(server);
       let changed = 0;
+      let tree: string | undefined;
+      let settling = 0;
+      const routes = join(dir, "src/routeTree.gen.ts");
+      const fresh = () => {
+        const now = fileStamp(routes);
+        if (now !== tree) {
+          reloadServer(server);
+          tree = now;
+        }
+      };
       for (const event of ["add", "change", "unlink"])
-        server.watcher.on(event, () => {
+        server.watcher.on(event, (file) => {
           changed = Date.now();
+          if (
+            options.holdUpdates &&
+            settling === 0 &&
+            tree !== undefined &&
+            resolve(dir, file) === routes
+          )
+            fresh();
           // A content/auth/source change may regenerate identical CSS bytes. Invalidate the
           // compiled generation marker anyway, so a new document cannot inherit an old label.
           if (look)
@@ -1070,9 +1101,15 @@ export function smithableEditor(
       server.middlewares.use("/__smithable/settled", async (_req, res) => {
         const start = Date.now();
         const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-        // The change may still be on its way to the watcher.
-        while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
-        while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
+        settling++;
+        try {
+          // The change may still be on its way to the watcher.
+          while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
+          while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
+          if (options.holdUpdates) fresh();
+        } finally {
+          settling--;
+        }
         res.end("settled");
       });
     },
@@ -1122,10 +1159,12 @@ if (typeof window !== "undefined") {
  * Full reloads the dev server's plugins send on their own (TanStack Start reloads every client
  * when it has generated the route tree again, on any change under src/routes) are dropped, as
  * the hot updates are (`hotUpdate` above): Studio makes the one reload. A reload for the app's
- * maker's own code (`triggeredBy` under src/custom) passes.
+ * maker's own code (`triggeredBy` under src/custom) passes. Held in the browser only: on the
+ * server, a full reload is how Vite's module runner drops the modules it has run.
  */
 export function holdFullReloads(server: Pick<DevServer, "environments">) {
-  for (const environment of Object.values(server.environments ?? {})) {
+  for (const [name, environment] of Object.entries(server.environments ?? {})) {
+    if (!browser(name, environment)) continue;
     const send = environment.hot.send.bind(environment.hot);
     environment.hot.send = (...args: unknown[]) => {
       const payload = args[0] as { type?: string; triggeredBy?: string } | undefined;
@@ -1137,6 +1176,44 @@ export function holdFullReloads(server: Pick<DevServer, "environments">) {
       send(...args);
     };
   }
+}
+
+/**
+ * Once a change has settled, the server side (every environment but the browser's) forgets
+ * every module it has compiled and run, and loads them again from the files, as Vite does
+ * itself when tsconfig.json changes. Without it, a burst of changes (undos one after another,
+ * under load) could leave a module compiled from a file the moment before its last write: the
+ * route tree without a page that is there, and that page answered 404 until the next change
+ * (T1792). A runner in this process forgets its modules here and now, before settled answers;
+ * a full reload through the hot channel waits in the runner's queue behind updates, with no
+ * word back when it is done, so it is only for a runner outside the process. The browser's
+ * reload stays Studio's, after this.
+ */
+export function reloadServer(server: Pick<DevServer, "environments">) {
+  for (const [name, environment] of Object.entries(server.environments ?? {})) {
+    if (browser(name, environment)) continue;
+    environment.moduleGraph?.invalidateAll();
+    if (environment.runner) environment.runner.evaluatedModules.clear();
+    else environment.hot.send({ type: "full-reload", path: "*" });
+  }
+}
+
+/** A file's identity and last write (inode, size, modified time), or "none". */
+function fileStamp(path: string): string {
+  try {
+    const { ino, size, mtimeMs } = statSync(path);
+    return `${ino}:${size}:${mtimeMs}`;
+  } catch {
+    return "none";
+  }
+}
+
+/** Whether an environment serves the browser: Vite's own `consumer`, else the name "client". */
+function browser(
+  name: string,
+  environment: { config?: { consumer?: "client" | "server" } },
+): boolean {
+  return (environment.config?.consumer ?? (name === "client" ? "client" : "server")) === "client";
 }
 
 /**
