@@ -2314,6 +2314,10 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
             "name": "faq",
           },
           {
+            "kind": "contact",
+            "name": "contact",
+          },
+          {
             "kind": "footer",
             "name": "footer",
           },
@@ -2344,6 +2348,10 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
         {
           "kind": "faq",
           "name": "faq",
+        },
+        {
+          "kind": "contact",
+          "name": "contact",
         },
         {
           "kind": "footer",
@@ -5681,6 +5689,10 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
             "name": "faq",
           },
           {
+            "kind": "contact",
+            "name": "contact",
+          },
+          {
             "kind": "footer",
             "name": "footer",
           },
@@ -5719,6 +5731,10 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
         {
           "kind": "faq",
           "name": "faq",
+        },
+        {
+          "kind": "contact",
+          "name": "contact",
         },
         {
           "kind": "footer",

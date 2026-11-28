@@ -2286,13 +2286,12 @@ async function barbersFlow(dir, base) {
   const shop = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   try {
     await open(page, base);
-    const contact = page
-      .getByRole("region", { name: "Contact the shop", exact: true })
-      .getByRole("link", { name: "hello@harbourcuts.example", exact: true });
-    await contact.waitFor();
-    if ((await contact.getAttribute("href")) !== "mailto:hello@harbourcuts.example")
+    const contact = page.getByRole("region", { name: "Contact the shop", exact: true });
+    const email = contact.getByRole("link", { name: "hello@harbourcuts.example", exact: true });
+    await email.waitFor();
+    if ((await email.getAttribute("href")) !== "mailto:hello@harbourcuts.example")
       throw new Error("the public contact link does not open the shop's email");
-    const map = page.getByRole("link", { name: "Map of Mariehamn", exact: true });
+    const map = contact.getByRole("link", { name: "Show on map", exact: true });
     await map.waitFor();
     const mapUrl = new URL(await map.getAttribute("href"));
     if (

@@ -69,6 +69,7 @@ pages:
       latest: { records: Project, limit: 6 }
       features:                         # qualifications and how the work is done, as text
       faq:
+      contact:
       footer:
   projects:                             # public: each project with "Ask for an estimate"
     crud: Project

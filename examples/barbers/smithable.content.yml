@@ -24,9 +24,7 @@ pages:
     contact:
       title: Contact the shop
       email: hello@harbourcuts.example
-    footer:
-      items:
-        - { label: Map of Mariehamn, link: https://www.openstreetmap.org/search?query=Mariehamn%2C%20%C3%85land }
+      address: Mariehamn, Åland
   appointments:
     title: Appointments
   day:
