@@ -279,16 +279,22 @@ const titles = () => {
     ]),
   );
 };
-const unescaped = (html) =>
-  html
-    .replace(/<!--.*?-->/gs, "")
-    .replace(/<[^>]+>/g, "")
+const unescaped = (html) => {
+  // Until nothing changes, so taking one tag out cannot leave another behind.
+  let text = html;
+  let before;
+  do {
+    before = text;
+    text = text.replace(/<!--[\s\S]*?-->|<[^>]+>/g, "");
+  } while (text !== before);
+  return text
     .replace(/&#x27;/g, "'")
     .replace(/&quot;/g, '"')
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&")
     .trim();
+};
 
 /** What each route should answer, from the files as they now are. */
 const expected = (seen) => {
