@@ -32,6 +32,11 @@ export function mimeCharset(contentType: string): string | undefined {
   while (at !== -1 && at < contentType.length) {
     const eq = contentType.indexOf("=", at + 1);
     if (eq === -1) return undefined;
+    const next = contentType.indexOf(";", at + 1);
+    if (next !== -1 && next < eq) {
+      at = next;
+      continue;
+    }
     const name = contentType
       .slice(at + 1, eq)
       .trim()

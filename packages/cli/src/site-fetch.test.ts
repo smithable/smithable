@@ -208,5 +208,7 @@ test("robots.txt is read as UTF-8 whatever charset its header names, and the cha
     decodeSiteText(Buffer.from("é"), 'text/plain; note="a; charset=windows-1252"; charset=utf-8'),
   ).toBe("é");
   expect(decodeSiteText(Buffer.from([0xe9]), 'text/plain; charset="windows-1252"')).toBe("é");
+  expect(decodeSiteText(Buffer.from([0xe9]), "text/plain;; charset=windows-1252")).toBe("é");
+  expect(decodeSiteText(Buffer.from([0xe9]), "text/plain; flag; charset=windows-1252")).toBe("é");
   await expect(session.page(`${base}/secret`)).rejects.toMatchObject({ code: "robots-denied" });
 });
