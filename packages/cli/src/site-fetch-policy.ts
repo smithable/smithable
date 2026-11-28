@@ -26,6 +26,15 @@ export class SiteFetchError extends Error {
     this.code = code;
   }
 }
+/** robots.txt as UTF-8 (a BOM allowed); undefined when it is not UTF-8 text (bad bytes, NUL). */
+export function robotsUtf8(bytes: Uint8Array): string | undefined {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return text.includes("\u0000") ? undefined : text;
+  } catch {
+    return undefined;
+  }
+}
 /** The charset parameter of a Content-Type, reading quoted values as values. */
 export function mimeCharset(contentType: string): string | undefined {
   let at = contentType.indexOf(";");
@@ -622,9 +631,15 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
               `${at.host}'s robots.txt is unavailable; the site is not read.`,
               result.status >= 500 || result.status === 0,
             );
+          // RFC 9309: robots.txt is UTF-8, whatever its header says.
+          const text = robotsUtf8(result.bytes);
+          if (text === undefined)
+            failure(
+              "robots-unavailable",
+              `${at.host}'s robots.txt is not UTF-8 text; the site is not read.`,
+            );
           const policy = {
-            // RFC 9309: robots.txt is UTF-8, whatever its header says.
-            text: result.bytes.toString("utf8"),
+            text: text as string,
             url: at.href,
             status: result.status,
           };
