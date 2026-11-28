@@ -20630,7 +20630,7 @@ import { pageAccess, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
 import { authClient } from "#/lib/auth-client";
 import { rememberPerson } from "#/kit/time-text";
-import { LandingLayout, Hero, RecordCards } from "#/kit/Landing";
+import { LandingLayout, Hero, RecordCards, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
 import { listServices, serviceUi } from "#/generated/service";
@@ -20690,6 +20690,9 @@ function HomePage() {
             picture: row.portrait ? { src: \`/files/barber/\${row.id}/portrait?v=\${row.portrait.file.slice(-29, -5)}\`, alt: row.portrait.alt, width: row.portrait.width, height: row.portrait.height, generated: row.portrait.generated, kind: row.portrait.kind } : undefined,
             text: row.bio ?? undefined,
           }))}
+        />
+      <Contact
+          texts="pages.home.contact"
         />
     </LandingLayout>
   );
@@ -22055,7 +22058,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "0a5077c9 generated",
+  "src/routes/index.tsx": "6d5bab36 generated",
   "src/routes/privacy/index.tsx": "9fcb262e generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
   "src/routes/services/$id.tsx": "bddd0cd6 generated",
