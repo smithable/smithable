@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -96,7 +96,24 @@ test("the gate's own status comes back, and the sampler ends with it at once", (
       timeout: 30000,
     });
     assert.equal(r.status, 37, r.stderr);
+    assert.match(r.stdout, /^gate\.sh: times: queued \d+s, job \d+s; \d+s run, exit 37\.$/m);
     assert.ok(Date.now() - started < 20000, "no sampler kept the output open");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("while a step runs, a file beside the lock names it, and it goes with the step", () => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-step-"));
+  try {
+    const r = spawnSync("bash", [gate], {
+      env: { ...process.env, GATE_HOME: home, SESSION: "t", GATE_RUN: 'cat "$GATE_HOME/.gate-lock.step"' },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^job$/m);
+    assert.ok(!existsSync(join(home, ".gate-lock.step")));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
