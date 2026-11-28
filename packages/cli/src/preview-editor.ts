@@ -6,7 +6,7 @@
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fontImportRuntime } from "@smithable/adapter-tanstack";
 import { lookCommandRuntime } from "@smithable/core";
 import { LOOK_FRAME_BODY } from "./look-frame-runtime.js";
@@ -1082,7 +1082,12 @@ export function smithableEditor(
       for (const event of ["add", "change", "unlink"])
         server.watcher.on(event, (file) => {
           changed = Date.now();
-          if (options.holdUpdates && settling === 0 && tree !== undefined && file === routes)
+          if (
+            options.holdUpdates &&
+            settling === 0 &&
+            tree !== undefined &&
+            resolve(dir, file) === routes
+          )
             fresh();
           // A content/auth/source change may regenerate identical CSS bytes. Invalidate the
           // compiled generation marker anyway, so a new document cannot inherit an old label.

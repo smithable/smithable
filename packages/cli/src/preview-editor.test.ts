@@ -557,6 +557,15 @@ test("a settled change to the route tree starts the server side again from the f
     studio.write(tree);
     expect(studio.cleared).toHaveLength(4);
     expect(await studio.settled()).toEqual(["settled after 4 cleared"]);
+    // The watcher's path as given relative to the app; and an event for a write settled saw.
+    writeFileSync(tree, "export const routeTree = 'C';\n");
+    studio.write("src/routeTree.gen.ts");
+    expect(studio.cleared).toHaveLength(5);
+    writeFileSync(tree, "export const routeTree = 'D';\n");
+    utimesSync(tree, new Date(), new Date(Date.now() + 10000));
+    expect(await studio.settled()).toEqual(["settled after 6 cleared"]);
+    studio.write(tree);
+    expect(studio.cleared).toHaveLength(6);
     // A runner outside the process (no runner here) is told by a full reload.
     const outside = dev();
     delete (outside.server.environments.ssr as { runner?: unknown }).runner;
