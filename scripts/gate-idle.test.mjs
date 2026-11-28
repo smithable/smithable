@@ -102,6 +102,49 @@ test("the gate's own status comes back, and the sampler ends with it at once", (
   }
 });
 
+test("a gate waits while the boot's clean-up of /tmp runs, and no longer than its limit", () => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-sweep-"));
+  try {
+    // A systemctl that says "activating" until it has been asked as often as there are lines in left.
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "systemctl"),
+      '#!/bin/sh\necho x >> "$ASKED"\n[ "$(wc -l < "$ASKED")" -le "$SWEEPING" ] && echo activating || echo active\n',
+      { mode: 0o755 },
+    );
+    const run = (sweeping, env = {}) => {
+      rmSync(join(home, "asked"), { force: true });
+      return spawnSync("bash", [gate], {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          ASKED: join(home, "asked"),
+          SWEEPING: String(sweeping),
+          GATE_SWEEP_EVERY: "1",
+          GATE_HOME: home,
+          SESSION: "t",
+          GATE_RUN: 'echo "ran after $(wc -l < "$ASKED")"',
+          ...env,
+        },
+        encoding: "utf8",
+        timeout: 30000,
+      });
+    };
+    const waited = run(2);
+    assert.equal(waited.status, 0, waited.stderr);
+    assert.match(waited.stdout, /waiting for the boot's clean-up[\s\S]*ran after 3\n/);
+    const none = run(0);
+    assert.doesNotMatch(none.stdout, /clean-up/);
+    assert.match(none.stdout, /ran after 1\n/);
+    const limited = run(1000, { GATE_SWEEP_MAX: "2" });
+    assert.equal(limited.status, 0, limited.stderr);
+    assert.match(limited.stdout, /ran after [2-4]\n/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // The change is GATE_CHANGED alone: HEAD against HEAD, so no output differs and nothing is stale.
 const plan = (changed, env = {}) =>
   spawnSync("bash", [gate, "--plan"], {
