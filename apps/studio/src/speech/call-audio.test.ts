@@ -8,14 +8,22 @@ const microphone = vi.mocked(openEar);
 const download = vi.mocked(loadDetector);
 const detector: Detector = { kind: "silero", detect: () => 0 };
 
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => vi.resetAllMocks());
 
 test.each(["microphone", "detector"])(
   "starts both tasks and waits after %s is ready",
   async (first) => {
     const ear = { settings: {}, stop: vi.fn() };
-    const capture = Promise.withResolvers<Ear>();
-    const model = Promise.withResolvers<Detector>();
+    const capture = deferred<Ear>();
+    const model = deferred<Detector>();
     microphone.mockReturnValue(capture.promise);
     download.mockReturnValue(model.promise);
     const controller = new AbortController();
@@ -53,7 +61,7 @@ test("a denied microphone cancels the download and explains the permission", asy
 });
 
 test("a failed download ends the start and releases a microphone that arrives late", async () => {
-  const capture = Promise.withResolvers<Ear>();
+  const capture = deferred<Ear>();
   const ear = { settings: {}, stop: vi.fn() };
   microphone.mockReturnValue(capture.promise);
   download.mockRejectedValue(new Error("offline"));
