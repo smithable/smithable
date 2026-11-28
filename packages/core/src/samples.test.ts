@@ -340,3 +340,86 @@ pages:
     "Record 1 of Booking: how many bookings session 1 takes is not in the samples",
   );
 });
+
+test("a starter's sample owners are fitted: kept where the draft has the person, else dropped (T1704)", () => {
+  const draft = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session:
+    fields: { title: string! }
+  Seat:
+    fields: { session: Session!, note: text }
+    capacity: { per: session, max: 3 }
+  Note:
+    fields: { title: string! }
+pages:
+  seats: { crud: Seat }
+`,
+  }).ir as SpecIR;
+  const files = [
+    { path: "samples/Session.yml", text: "- title: Yoga\n" },
+    {
+      path: "samples/Seat.yml",
+      text: "- { session: Yoga, owner: Maja }\n- { session: Yoga, owner: Ola }\n- { session: Yoga, note: Free }\n",
+    },
+    {
+      path: "samples/Note.yml",
+      text: "- { title: Mine, owner: Maja }\n- { title: Ours, owner: Ola }\n",
+    },
+  ];
+  const text = (fitted: { path: string; text: string }[], path: string) =>
+    fitted.find((f) => f.path === path)?.text;
+  // No sample users in the draft: an owned place would be nobody's, so it goes; elsewhere only
+  // the key goes.
+  const alone = fitSamples(files, draft);
+  expect(text(alone, "samples/Seat.yml")).toBe("- session: Yoga\n  note: Free\n");
+  expect(text(alone, "samples/Note.yml")).toBe("- title: Mine\n- title: Ours\n");
+  // With the sample users and sign-in: Maja's records stay hers; Ola, a visitor, owns nothing.
+  const owners = {
+    people: [
+      { name: "Maja", role: "member", persona: "Books a class.", pace: 1 },
+      { name: "Ola", role: "visitor", persona: "Looks.", pace: 1 },
+    ],
+    auth: { signIn: { providers: ["email"] } } as unknown as { signIn: "none" },
+  };
+  const kept = fitSamples(files, draft, owners);
+  expect(text(kept, "samples/Seat.yml")).toBe(
+    "- session: Yoga\n  owner: Maja\n- session: Yoga\n  note: Free\n",
+  );
+  expect(text(kept, "samples/Note.yml")).toBe("- title: Mine\n  owner: Maja\n- title: Ours\n");
+  expect(validateSamples(kept, draft, undefined, owners).diagnostics).toEqual([]);
+});
+
+test("records of a model that requires a person who signs in are said to be left out (T1704)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Visit:
+    fields: { title: string!, guest: User! }
+    ownedBy: guest
+pages:
+  visits: { crud: Visit }
+`,
+  }).ir as SpecIR;
+  const { diagnostics } = validateSamples(
+    [{ path: "samples/Visit.yml", text: "- { title: Tea, owner: Maja }\n" }],
+    spec,
+    undefined,
+    {
+      people: [{ name: "Maja", role: "member", persona: "Visits.", pace: 1 }],
+      auth: { signIn: { providers: ["email"] } } as unknown as { signIn: "none" },
+    },
+  );
+  // The owner fills "guest" for validate, yet the seed cannot: said once, as a warning.
+  expect(diagnostics.map((d) => [d.severity, d.code, d.message])).toEqual([
+    [
+      "warning",
+      "samples-left-out",
+      'The records of samples/Visit.yml are left out of the sample data: "guest" of Visit is a required person who signs in, whom a sample record cannot name.',
+    ],
+  ]);
+});

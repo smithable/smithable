@@ -16,7 +16,7 @@ import type { AuthIR } from "./auth.js";
 import { type ContentIR, PICTURE_KINDS, type PictureKind } from "./content.js";
 import { ParseContext } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { type FieldIR, type ModelIR, PICTURES_MAX, type SpecIR } from "./ir.js";
+import { type FieldIR, type ModelIR, PICTURES_MAX, type SpecIR, USER_MODEL } from "./ir.js";
 import { humanize } from "./naming.js";
 import type { PersonIR } from "./people.js";
 import { didYouMean } from "./suggest.js";
@@ -108,8 +108,21 @@ export function validateSamples(
       );
     else if (!doc.errors.length && !isSeq(doc.contents))
       ctx.error(doc.contents, "expected-list", `samples/${name}.yml must be a list of records.`);
-    else if (model && isSeq(doc.contents))
+    else if (model && isSeq(doc.contents)) {
+      // The seed leaves out a model that must refer to a person who signs in (a sample record
+      // cannot name one, owner: or not), so its records are said to be left out, not seeded.
+      const person = model.fields.find(
+        (f) => f.required && f.type.kind === "relation" && f.type.model === USER_MODEL,
+      );
+      if (person && doc.contents.items.length)
+        ctx.warning(
+          doc.contents,
+          "samples-left-out",
+          `The records of samples/${name}.yml are left out of the sample data: "${person.name}" of ${model.name} is a required person who signs in, whom a sample record cannot name.`,
+          `Make "${person.name}" optional to seed them.`,
+        );
       parsed.push({ model, ctx, items: doc.contents.items as ParsedNode[] });
+    }
     diagnostics.push(...ctx.diagnostics);
   }
   // Titles first, so a record may name one in a file read later.
@@ -411,12 +424,19 @@ function samplePicture(
  * kept, each record with only the fields the draft's model has, and without the records that
  * no longer fit (a choice value that went, a required field the starter never had, a reference
  * to a record that is gone). What is left passes validateSamples with nothing to say, so the
- * first preview shows real records wherever the draft kept the starter's shape.
+ * first preview shows real records wherever the draft kept the starter's shape. A record's
+ * owner (`owner: Maja`) stays where the draft signs people in and has that sample user; else
+ * the key goes, and with it the whole record of a model with a capacity or that occupies time
+ * (a place or a time that is nobody's would be taken in every build).
  */
 export function fitSamples(
   files: readonly { path: string; text: string }[],
   ir: SpecIR,
+  owners?: { people: readonly PersonIR[]; auth?: Pick<AuthIR, "signIn"> },
 ): { path: string; text: string }[] {
+  const signsIn = Boolean(owners?.auth && owners.auth.signIn !== "none");
+  const vouched = (name: unknown) =>
+    signsIn && Boolean(owners?.people.some((p) => p.name === name && p.role !== "visitor"));
   let kept = files.flatMap((file) => {
     const name = file.path.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "");
     if (name === PEOPLE_FILE || name === ASK_FILE) return [];
@@ -428,11 +448,18 @@ export function fitSamples(
         .filter((f) => !f.formula && !(f.type.kind === "relation" && f.type.many))
         .map((f) => f.name),
     );
-    const records = (doc.toJS() as unknown[]).flatMap((record) =>
-      record && typeof record === "object" && !Array.isArray(record)
-        ? [Object.fromEntries(Object.entries(record).filter(([key]) => settable.has(key)))]
-        : [],
-    );
+    // `owner` is the record's sample user unless the model has a field of that name that is not
+    // its owner (as validateSamples reads it).
+    const ownerKey = model.fields.every((f) => f.name !== "owner" || f.name === model.ownedBy);
+    const records = (doc.toJS() as unknown[]).flatMap((record) => {
+      if (!record || typeof record !== "object" || Array.isArray(record)) return [];
+      const entries = Object.entries(record);
+      const owner = ownerKey ? entries.find(([key]) => key === "owner") : undefined;
+      if (owner && !vouched(owner[1]) && (model.capacity || model.occupies)) return [];
+      const keep = (key: string) =>
+        key === "owner" && ownerKey ? owner !== undefined && vouched(owner[1]) : settable.has(key);
+      return [Object.fromEntries(entries.filter(([key]) => keep(key)))];
+    });
     return [{ path: file.path, records }];
   });
   const render = (set: typeof kept) =>
@@ -445,7 +472,7 @@ export function fitSamples(
       records: file.records.filter((record) => {
         const others = render(kept.filter((f) => f.path !== file.path));
         const alone = { path: file.path, text: stringify([record], { lineWidth: 0 }) };
-        return validateSamples([...others, alone], ir).diagnostics.every(
+        return validateSamples([...others, alone], ir, undefined, owners).diagnostics.every(
           (d) => d.file !== file.path,
         );
       }),
