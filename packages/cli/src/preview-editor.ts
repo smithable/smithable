@@ -5,7 +5,7 @@
 // selected as its field, never changed in place as text. The app's own builds never include it.
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fontImportRuntime } from "@smithable/adapter-tanstack";
 import { lookCommandRuntime } from "@smithable/core";
@@ -1037,8 +1037,12 @@ export function smithableEditor(
      * /__smithable/settled answers once the dev server has taken in the latest file changes:
      * its watcher saw them and has been quiet for 300 ms (at most 3 s). Studio waits for it
      * before reloading the preview; reloading while changed files are still being picked up
-     * can leave the request hanging. In Studio the server then starts again from the files
-     * (`reloadServer`), so what it renders never rests on the watcher having seen each write.
+     * can leave the request hanging. In Studio, when the route tree is not the file it was at
+     * the last settled, the server then starts again from the files (`reloadServer`), so what
+     * it renders never rests on the watcher having seen each write of it (T1792). The file's
+     * own stat decides, not the watcher (a missed or late event is the fault) and not its
+     * content (after A, B, A the content is A again while the server may have compiled B);
+     * a change that leaves the tree alone (a label) pays nothing.
      */
     configureServer(server: DevServer) {
       // First, before Vite's own middlewares: nothing is served without the token.
@@ -1063,6 +1067,7 @@ export function smithableEditor(
       }
       if (options.holdUpdates) holdFullReloads(server);
       let changed = 0;
+      let tree: string | undefined;
       for (const event of ["add", "change", "unlink"])
         server.watcher.on(event, () => {
           changed = Date.now();
@@ -1081,7 +1086,11 @@ export function smithableEditor(
         // The change may still be on its way to the watcher.
         while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
         while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
-        if (options.holdUpdates) reloadServer(server);
+        const now = options.holdUpdates ? fileStamp(join(dir, "src/routeTree.gen.ts")) : tree;
+        if (now !== tree) {
+          reloadServer(server);
+          tree = now;
+        }
         res.end("settled");
       });
     },
@@ -1167,6 +1176,16 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
     environment.moduleGraph?.invalidateAll();
     if (environment.runner) environment.runner.evaluatedModules.clear();
     else environment.hot.send({ type: "full-reload", path: "*" });
+  }
+}
+
+/** A file's identity and last write (inode, size, modified time), or "none". */
+function fileStamp(path: string): string {
+  try {
+    const { ino, size, mtimeMs } = statSync(path);
+    return `${ino}:${size}:${mtimeMs}`;
+  } catch {
+    return "none";
   }
 }
 

@@ -1,6 +1,9 @@
 // T1792 reproduction: access changes made one by one, then undone back to back through /api/undo
 // (as test-studio's Who-can step does), then /customers/new opened in the preview. Each round's
-// result is appended to OUT, so a cut-off run keeps what it did.
+// result is appended to OUT, so a cut-off run keeps what it did. LABELS=n then times n label
+// edits (a change that leaves the route tree alone): until the server's page shows the label,
+// and the server's next render of that page once Studio is done. CLI names another build's
+// packages/cli/dist/bin.js, to time the same on main.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +18,7 @@ const port = Number(process.env.PORT ?? 9150);
 const base = `http://localhost:${port}`;
 const root = mkdtempSync(join(tmpdir(), "smithable-undo-burst-"));
 const dir = join(root, "crm");
-const cli = join(repo, "packages/cli/dist/bin.js");
+const cli = process.env.CLI ?? join(repo, "packages/cli/dist/bin.js");
 const say = (line) => {
   console.log(line);
   appendFileSync(out, `${new Date().toISOString()} ${line}\n`);
@@ -194,6 +197,40 @@ try {
       say(
         `round ${round}: ok in ${Math.round((Date.now() - started) / 1000)} s (made ${made}, undos refused ${bad.length}, file back ${fileBack})`,
       );
+  }
+  const served = `http://localhost:${port + 1}/customers/new`;
+  const cookie = async () =>
+    (await page.context().cookies(`http://localhost:${port + 1}`))
+      .map((c) => `${c.name}=${c.value}`)
+      .join("; ");
+  for (let i = 1; i <= Number(process.env.LABELS ?? 0); i++) {
+    const label = `Mail ${i} ${Date.now() % 1000}`;
+    const started = Date.now();
+    const r = await post("/api/op", {
+      name: "setText",
+      args: { path: ["models", "Customer", "fields", "email", "label"], text: label },
+      confirm: true,
+    });
+    if (!r.ok) {
+      say(`label ${i}: refused: ${String(r.output).slice(0, 200)}`);
+      continue;
+    }
+    let shown = -1;
+    for (let tries = 0; tries < 300 && shown < 0; tries++) {
+      const html = await fetch(served, { headers: { cookie: await cookie() } })
+        .then((x) => x.text())
+        .catch(() => "");
+      if (html.includes(label)) shown = Date.now() - started;
+      else await pause(100);
+    }
+    await pause(4000);
+    const before = Date.now();
+    const status = await fetch(served, { headers: { cookie: await cookie() } })
+      .then((x) => x.status)
+      .catch(() => 0);
+    say(
+      `label ${i}: shown by the server after ${shown} ms; next render ${Date.now() - before} ms (${status})`,
+    );
   }
 } finally {
   say(`done: ${failures} of ${rounds} rounds failed`);

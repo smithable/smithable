@@ -454,7 +454,16 @@ test("in Studio the dev server's hot updates for generated files are held back; 
   );
 });
 
-test("a settled change starts the server side again from the files; full reloads are held in the browser only (T1792)", async () => {
+test("a settled change to the route tree starts the server side again from the files; full reloads are held in the browser only (T1792)", async () => {
+  const { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  // The app's folder, as the preview's dev server runs in it, with its route tree.
+  const app = mkdtempSync(join(tmpdir(), "smithable-settled-"));
+  const tree = join(app, "src/routeTree.gen.ts");
+  mkdirSync(join(app, "src"));
+  writeFileSync(tree, "export const routeTree = 'A';\n");
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(app);
   const dev = () => {
     const sent = { client: [] as unknown[], ssr: [] as unknown[], worker: [] as unknown[] };
     const invalidated: string[] = [];
@@ -519,6 +528,17 @@ test("a settled change starts the server side again from the files; full reloads
   expect(studio.cleared).toEqual(["ssr"]);
   expect(studio.sent.ssr).toEqual([reload, custom]);
   expect(studio.sent.client).toEqual([custom]);
+  // A change that leaves the route tree alone (a label) pays nothing; the tree written again,
+  // even with the content it had (A, B, A), and the tree gone, each start the server again.
+  expect(await studio.settled()).toEqual(["settled after 1 cleared"]);
+  writeFileSync(tree, "export const routeTree = 'A';\n");
+  utimesSync(tree, new Date(), new Date(Date.now() + 5000));
+  expect(await studio.settled()).toEqual(["settled after 2 cleared"]);
+  expect(await studio.settled()).toEqual(["settled after 2 cleared"]);
+  rmSync(tree);
+  expect(await studio.settled()).toEqual(["settled after 3 cleared"]);
+  expect(studio.invalidated).toEqual(["ssr", "ssr", "ssr"]);
+  expect(studio.sent.ssr).toEqual([reload, custom]);
   // A runner outside the process (no runner here) is told by a full reload.
   const outside = dev();
   delete (outside.server.environments.ssr as { runner?: unknown }).runner;
@@ -531,7 +551,9 @@ test("a settled change starts the server side again from the files; full reloads
   expect(await plain.settled()).toEqual(["settled after 0 cleared"]);
   expect(plain.invalidated).toEqual([]);
   expect(plain.sent).toEqual({ client: [], ssr: [], worker: [] });
-});
+  cwd.mockRestore();
+  rmSync(app, { recursive: true, force: true });
+}, 30000);
 
 test("on a host the preview takes Studio's token on every request, requests and upgrades alike; without a digest nothing is served", () => {
   const call = (guard: Middleware, token?: string) => {
