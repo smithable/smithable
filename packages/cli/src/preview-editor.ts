@@ -828,6 +828,10 @@ interface DevServer {
     string,
     {
       hot: { send: (...args: unknown[]) => void };
+      /** Whom the environment serves: the browser ("client") or the server. */
+      config?: { consumer?: "client" | "server" };
+      /** The module runner in this process (a runnable environment, as TanStack Start's ssr). */
+      runner?: { evaluatedModules: { clear(): void } };
       moduleGraph?: {
         getModulesByFile(file: string): Set<unknown> | undefined;
         invalidateModule(module: unknown): void;
@@ -1019,8 +1023,10 @@ export function smithableEditor(
     hotUpdate(this: unknown, update: { file: string }) {
       // Only the browser's updates are held: the server's module runner takes every change, or
       // the page Studio reloads is rendered from the module before it (an old logo, an old menu).
-      const environment = (this as { environment?: { name: string } } | undefined)?.environment;
-      if (environment && environment.name !== "client") return undefined;
+      const environment = (
+        this as { environment?: Parameters<typeof browser>[1] & { name: string } } | undefined
+      )?.environment;
+      if (environment && !browser(environment.name, environment)) return undefined;
       return options.holdUpdates &&
         !/\/src\/custom\//.test(update.file) &&
         !WORDS_MODULE.test(update.file)
@@ -1130,7 +1136,7 @@ if (typeof window !== "undefined") {
  */
 export function holdFullReloads(server: Pick<DevServer, "environments">) {
   for (const [name, environment] of Object.entries(server.environments ?? {})) {
-    if (name !== "client") continue;
+    if (!browser(name, environment)) continue;
     const send = environment.hot.send.bind(environment.hot);
     environment.hot.send = (...args: unknown[]) => {
       const payload = args[0] as { type?: string; triggeredBy?: string } | undefined;
@@ -1150,14 +1156,26 @@ export function holdFullReloads(server: Pick<DevServer, "environments">) {
  * itself when tsconfig.json changes. Without it, a burst of changes (undos one after another,
  * under load) could leave a module compiled from a file the moment before its last write: the
  * route tree without a page that is there, and that page answered 404 until the next change
- * (T1792). The browser's reload stays Studio's, after this.
+ * (T1792). A runner in this process forgets its modules here and now, before settled answers;
+ * a full reload through the hot channel waits in the runner's queue behind updates, with no
+ * word back when it is done, so it is only for a runner outside the process. The browser's
+ * reload stays Studio's, after this.
  */
 export function reloadServer(server: Pick<DevServer, "environments">) {
   for (const [name, environment] of Object.entries(server.environments ?? {})) {
-    if (name === "client") continue;
+    if (browser(name, environment)) continue;
     environment.moduleGraph?.invalidateAll();
-    environment.hot.send({ type: "full-reload", path: "*" });
+    if (environment.runner) environment.runner.evaluatedModules.clear();
+    else environment.hot.send({ type: "full-reload", path: "*" });
   }
+}
+
+/** Whether an environment serves the browser: Vite's own `consumer`, else the name "client". */
+function browser(
+  name: string,
+  environment: { config?: { consumer?: "client" | "server" } },
+): boolean {
+  return (environment.config?.consumer ?? (name === "client" ? "client" : "server")) === "client";
 }
 
 /**

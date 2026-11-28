@@ -456,8 +456,9 @@ test("in Studio the dev server's hot updates for generated files are held back; 
 
 test("a settled change starts the server side again from the files; full reloads are held in the browser only (T1792)", async () => {
   const dev = () => {
-    const sent = { client: [] as unknown[], ssr: [] as unknown[] };
+    const sent = { client: [] as unknown[], ssr: [] as unknown[], worker: [] as unknown[] };
     const invalidated: string[] = [];
+    const cleared: string[] = [];
     const routes = new Map<string, (req: unknown, res: { end(body: string): void }) => unknown>();
     const server = {
       watcher: { on: () => undefined },
@@ -467,9 +468,14 @@ test("a settled change starts the server side again from the files; full reloads
         },
       },
       environments: Object.fromEntries(
-        (["client", "ssr"] as const).map((name) => [
+        (["client", "ssr", "worker"] as const).map((name) => [
           name,
           {
+            // A second browser environment, named otherwise; ssr runs in this process.
+            config: { consumer: name === "ssr" ? "server" : "client" },
+            ...(name === "ssr"
+              ? { runner: { evaluatedModules: { clear: () => void cleared.push(name) } } }
+              : {}),
             hot: {
               send: (payload: unknown) => {
                 sent[name].push(payload);
@@ -488,10 +494,13 @@ test("a settled change starts the server side again from the files; full reloads
     };
     const settled = async () => {
       const answered: string[] = [];
-      await routes.get("/__smithable/settled")?.({}, { end: (body) => answered.push(body) });
+      await routes.get("/__smithable/settled")?.(
+        {},
+        { end: (body) => answered.push(`${body} after ${cleared.length} cleared`) },
+      );
       return answered;
     };
-    return { server, sent, invalidated, settled };
+    return { server, sent, invalidated, cleared, settled };
   };
   const studio = dev();
   smithableEditor({ holdUpdates: true }).configureServer(studio.server as never);
@@ -501,18 +510,27 @@ test("a settled change starts the server side again from the files; full reloads
   for (const environment of Object.values(studio.server.environments))
     for (const payload of [reload, custom]) environment.hot.send(payload);
   expect(studio.sent.client).toEqual([custom]);
+  expect(studio.sent.worker).toEqual([custom]);
   expect(studio.sent.ssr).toEqual([reload, custom]);
-  // Settled: the server side forgets what it compiled and loads again; the browser is untouched.
-  expect(await studio.settled()).toEqual(["settled"]);
+  // Settled: the server side forgets what it compiled and ran, before the answer; the browser
+  // environments are untouched, and the runner in this process gets no queued message.
+  expect(await studio.settled()).toEqual(["settled after 1 cleared"]);
   expect(studio.invalidated).toEqual(["ssr"]);
-  expect(studio.sent.ssr.at(-1)).toEqual({ type: "full-reload", path: "*" });
+  expect(studio.cleared).toEqual(["ssr"]);
+  expect(studio.sent.ssr).toEqual([reload, custom]);
   expect(studio.sent.client).toEqual([custom]);
+  // A runner outside the process (no runner here) is told by a full reload.
+  const outside = dev();
+  delete (outside.server.environments.ssr as { runner?: unknown }).runner;
+  smithableEditor({ holdUpdates: true }).configureServer(outside.server as never);
+  expect(await outside.settled()).toEqual(["settled after 0 cleared"]);
+  expect(outside.sent.ssr).toEqual([{ type: "full-reload", path: "*" }]);
   // Outside Studio (the theme lab, a plain dev server) the dev server is left to itself.
   const plain = dev();
   smithableEditor().configureServer(plain.server as never);
-  expect(await plain.settled()).toEqual(["settled"]);
+  expect(await plain.settled()).toEqual(["settled after 0 cleared"]);
   expect(plain.invalidated).toEqual([]);
-  expect(plain.sent).toEqual({ client: [], ssr: [] });
+  expect(plain.sent).toEqual({ client: [], ssr: [], worker: [] });
 });
 
 test("on a host the preview takes Studio's token on every request, requests and upgrades alike; without a digest nothing is served", () => {
