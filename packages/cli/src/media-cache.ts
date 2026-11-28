@@ -380,30 +380,32 @@ export async function syncMedia(
  * A failure is said and the preview goes on; the files are asked for again at the next change.
  */
 export function mediaSyncer(dir: string, source: MediaSource, say: (line: string) => void) {
-  let tail: Promise<void> = Promise.resolve();
-  let queued: { recheck: boolean; done: Promise<void> } | undefined;
+  let tail: Promise<unknown> = Promise.resolve();
+  let queued: { recheck: boolean; done: Promise<number> } | undefined;
   // A recheck that failed is owed: the next sync is one, whatever it was asked as.
   let owed = false;
-  const run = async (asked: boolean): Promise<void> => {
+  const run = async (asked: boolean): Promise<number> => {
     const recheck = asked || owed;
     try {
-      const { missing, faults } = await syncMedia(dir, source, { recheck });
+      const { written, missing, faults } = await syncMedia(dir, source, { recheck });
       for (const fault of faults) say(`A stored picture was not placed: ${fault}.\n`);
       owed = false;
       if (missing.length) say(`Stored pictures not available: ${missing.join(", ")}.\n`);
+      return written.length;
     } catch (error) {
       owed = recheck;
       say(`Stored pictures could not be fetched: ${(error as Error).message}\n`);
+      return 0;
     }
   };
   // A change asked for while one is waiting joins it, so each caller's promise ends after a sync
-  // that started after its change.
-  const sync = (recheck = false): Promise<void> => {
+  // that started after its change. It answers how many files that sync fetched.
+  const sync = (recheck = false): Promise<number> => {
     if (queued) {
       queued.recheck ||= recheck;
       return queued.done;
     }
-    const next: { recheck: boolean; done: Promise<void> } = { recheck, done: tail };
+    const next = { recheck, done: Promise.resolve(0) };
     next.done = tail.then(() => {
       queued = undefined;
       return run(next.recheck);
