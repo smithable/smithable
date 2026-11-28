@@ -33,7 +33,7 @@ Every command for working on Smithable itself, from a checkout of this repositor
 
 ## Timings
 
-With `SMITHABLE_TIMINGS=1` (the hosted workspaces set it), the commands write each step's time to standard error as `[time] step: N ms`, and Studio writes one line per change once its preview answers again: `[time] change {…}`, marked `[warn]` in front when it took over five seconds. It holds the revision, the operation's name, milliseconds per stage (`apply`, `snapshot`, `generate`, `install`, `tools`, `check`, `commit`, `devServer`, `previewReady`, `mediaSync`, `other`, `total`; an undo's own work counts as `generate`), `mediaFiles` where a media source is set (what the sync it waited for fetched; changes that waited for the same one each say it), why packages were installed, and `rolledBack`, `previewTimedOut` or `previewRestarted` when so. After a restart `devServer` is absent. Never an argument or a file's content.
+With `SMITHABLE_TIMINGS=1` (the hosted workspaces set it), the commands write each step's time to standard error as `[time] step: N ms`, and Studio writes one line per change once its preview answers again: `[time] change {…}`, marked `[warn]` in front when it took over five seconds. It holds the revision, the operation's name, milliseconds per stage (`apply`, `snapshot`, `generate`, `install`, `tools`, `check`, `commit`, `devServer`, `previewReady`, `mediaSync`, `other`, `total`; an undo's own work counts as `apply`), `mediaFiles` where a media source is set (what the sync it waited for fetched; changes that waited for the same one each say it), why packages were installed, and `rolledBack`, `previewTimedOut` or `previewRestarted` when so. After a restart `devServer` is absent. Never an argument or a file's content.
 
 ## Benchmarks
 

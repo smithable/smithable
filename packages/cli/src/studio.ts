@@ -47,6 +47,7 @@ import {
   changeTiming,
   during,
   type Followed,
+  lapped,
 } from "./change-timing.js";
 import { logTokens } from "./context.js";
 import { customize } from "./customize.js";
@@ -772,11 +773,18 @@ export async function studio(
   void media?.sync(true);
   // One line per change with SMITHABLE_TIMINGS (change-timing.ts), once the preview answers again.
   const head = () => git(dir, ["rev-parse", "--short", "HEAD"]).out.trim() || undefined;
-  // An undo has no start of its own among its laps: the plain clock starts here too.
+  // The plain clock of the step lines starts here too: an undo has no start among its laps.
   const timeChange = (operation: string) => {
     lapFrom();
     return changeTiming(operation);
   };
+  // An undo has no laps of its own: what its run leaves over is its lap.
+  const undoing = <T>(timing: ChangeTiming, run: () => Promise<T>) =>
+    during(timing, async () => {
+      const result = await run();
+      lapped("undo");
+      return result;
+    });
   const report = (timing: ChangeTiming, after: Followed) => {
     if (process.env.SMITHABLE_TIMINGS) process.stderr.write(`${changeLine(timing, after)}\n`);
   };
@@ -2307,7 +2315,7 @@ export async function studio(
           const packages = installed();
           let revision: string | undefined;
           const timing = timeChange("undo");
-          const result = await during(timing, () =>
+          const result = await undoing(timing, () =>
             capture((io) =>
               undo(dir, io, {
                 change: expectedChange,
@@ -2329,7 +2337,7 @@ export async function studio(
         // as a new change, or refused; `check` only asks.
         if (typeof change === "string") {
           const timing = timeChange("undo");
-          const result = await during(timing, () =>
+          const result = await undoing(timing, () =>
             capture((io) =>
               undoChange(dir, io, change, { check: check === true, yes: confirm === true }),
             ),
@@ -2342,7 +2350,7 @@ export async function studio(
           return json({ ...result, needsConfirm });
         }
         const timing = timeChange("undo");
-        const result = await during(timing, () => capture((io) => undoLatest(dir, io)));
+        const result = await undoing(timing, () => capture((io) => undoLatest(dir, io)));
         // The database went back to its snapshot: the preview reopens it, then the result is kept.
         if (result.ok) restored(packages, timing);
         if (result.ok) undoResult();

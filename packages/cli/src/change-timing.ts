@@ -63,9 +63,9 @@ export function installing(why: string): void {
   if (timing) timing.installBecause = why;
 }
 
-/** The line's stages, each made of the operation's laps. An undo's own work is in "generate". */
+/** The line's stages, each made of the operation's laps. An undo's own work is in "apply". */
 const STAGES = {
-  apply: ["start", "repository", "uncommitted", "apply and validate", "required but empty"],
+  apply: ["start", "repository", "uncommitted", "apply and validate", "required but empty", "undo"],
   snapshot: ["database snapshot"],
   generate: ["generate"],
   install: ["install"],
