@@ -30,6 +30,16 @@
   },
   "overrides": [
     {
+      "includes": ["scripts/**/*.mjs"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUndeclaredVariables": "error"
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "packages/core/**",
         "packages/adapter-tanstack/src/**",
