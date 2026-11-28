@@ -256,7 +256,11 @@ export async function checkStudioSelection(browser, base) {
     await chooseMedia.click();
     const library = page.getByRole("dialog", { name: /^Choose a picture for / });
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
-    // The arrow keys move between the tiles.
+    // The arrow keys move between the tiles, once the form is no longer busy (tiles are disabled then).
+    await library
+      .getByRole("button", { name: "Use picture: logo.webp", exact: true })
+      .and(page.locator(":enabled"))
+      .waitFor();
     await library
       .getByRole("button", { name: /^Use picture: / })
       .first()
