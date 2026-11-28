@@ -831,6 +831,7 @@ interface DevServer {
       moduleGraph?: {
         getModulesByFile(file: string): Set<unknown> | undefined;
         invalidateModule(module: unknown): void;
+        invalidateAll(): void;
       };
     }
   >;
@@ -1030,7 +1031,8 @@ export function smithableEditor(
      * /__smithable/settled answers once the dev server has taken in the latest file changes:
      * its watcher saw them and has been quiet for 300 ms (at most 3 s). Studio waits for it
      * before reloading the preview; reloading while changed files are still being picked up
-     * can leave the request hanging.
+     * can leave the request hanging. In Studio the server then starts again from the files
+     * (`reloadServer`), so what it renders never rests on the watcher having seen each write.
      */
     configureServer(server: DevServer) {
       // First, before Vite's own middlewares: nothing is served without the token.
@@ -1073,6 +1075,7 @@ export function smithableEditor(
         // The change may still be on its way to the watcher.
         while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
         while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
+        if (options.holdUpdates) reloadServer(server);
         res.end("settled");
       });
     },
@@ -1122,10 +1125,12 @@ if (typeof window !== "undefined") {
  * Full reloads the dev server's plugins send on their own (TanStack Start reloads every client
  * when it has generated the route tree again, on any change under src/routes) are dropped, as
  * the hot updates are (`hotUpdate` above): Studio makes the one reload. A reload for the app's
- * maker's own code (`triggeredBy` under src/custom) passes.
+ * maker's own code (`triggeredBy` under src/custom) passes. Held in the browser only: on the
+ * server, a full reload is how Vite's module runner drops the modules it has run.
  */
 export function holdFullReloads(server: Pick<DevServer, "environments">) {
-  for (const environment of Object.values(server.environments ?? {})) {
+  for (const [name, environment] of Object.entries(server.environments ?? {})) {
+    if (name !== "client") continue;
     const send = environment.hot.send.bind(environment.hot);
     environment.hot.send = (...args: unknown[]) => {
       const payload = args[0] as { type?: string; triggeredBy?: string } | undefined;
@@ -1136,6 +1141,22 @@ export function holdFullReloads(server: Pick<DevServer, "environments">) {
         return;
       send(...args);
     };
+  }
+}
+
+/**
+ * Once a change has settled, the server side (every environment but the browser's) forgets
+ * every module it has compiled and run, and loads them again from the files, as Vite does
+ * itself when tsconfig.json changes. Without it, a burst of changes (undos one after another,
+ * under load) could leave a module compiled from a file the moment before its last write: the
+ * route tree without a page that is there, and that page answered 404 until the next change
+ * (T1792). The browser's reload stays Studio's, after this.
+ */
+export function reloadServer(server: Pick<DevServer, "environments">) {
+  for (const [name, environment] of Object.entries(server.environments ?? {})) {
+    if (name === "client") continue;
+    environment.moduleGraph?.invalidateAll();
+    environment.hot.send({ type: "full-reload", path: "*" });
   }
 }
 

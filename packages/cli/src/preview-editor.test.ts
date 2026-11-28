@@ -454,6 +454,67 @@ test("in Studio the dev server's hot updates for generated files are held back; 
   );
 });
 
+test("a settled change starts the server side again from the files; full reloads are held in the browser only (T1792)", async () => {
+  const dev = () => {
+    const sent = { client: [] as unknown[], ssr: [] as unknown[] };
+    const invalidated: string[] = [];
+    const routes = new Map<string, (req: unknown, res: { end(body: string): void }) => unknown>();
+    const server = {
+      watcher: { on: () => undefined },
+      middlewares: {
+        use: (path: unknown, handler: unknown) => {
+          if (typeof path === "string") routes.set(path, handler as never);
+        },
+      },
+      environments: Object.fromEntries(
+        (["client", "ssr"] as const).map((name) => [
+          name,
+          {
+            hot: {
+              send: (payload: unknown) => {
+                sent[name].push(payload);
+              },
+            },
+            moduleGraph: {
+              getModulesByFile: () => undefined,
+              invalidateModule: () => undefined,
+              invalidateAll: () => {
+                invalidated.push(name);
+              },
+            },
+          },
+        ]),
+      ),
+    };
+    const settled = async () => {
+      const answered: string[] = [];
+      await routes.get("/__smithable/settled")?.({}, { end: (body) => answered.push(body) });
+      return answered;
+    };
+    return { server, sent, invalidated, settled };
+  };
+  const studio = dev();
+  smithableEditor({ holdUpdates: true }).configureServer(studio.server as never);
+  // The dev server's own full reloads: held for the browser, passed to the server's runner.
+  const reload = { type: "full-reload" };
+  const custom = { type: "full-reload", triggeredBy: "/app/src/custom/pages/Hello.tsx" };
+  for (const environment of Object.values(studio.server.environments))
+    for (const payload of [reload, custom]) environment.hot.send(payload);
+  expect(studio.sent.client).toEqual([custom]);
+  expect(studio.sent.ssr).toEqual([reload, custom]);
+  // Settled: the server side forgets what it compiled and loads again; the browser is untouched.
+  expect(await studio.settled()).toEqual(["settled"]);
+  expect(studio.invalidated).toEqual(["ssr"]);
+  expect(studio.sent.ssr.at(-1)).toEqual({ type: "full-reload", path: "*" });
+  expect(studio.sent.client).toEqual([custom]);
+  // Outside Studio (the theme lab, a plain dev server) the dev server is left to itself.
+  const plain = dev();
+  smithableEditor().configureServer(plain.server as never);
+  expect(await plain.settled()).toEqual(["settled"]);
+  expect(plain.invalidated).toEqual([]);
+  expect(plain.sent).toEqual({ client: [], ssr: [] });
+});
+
 test("on a host the preview takes Studio's token on every request, requests and upgrades alike; without a digest nothing is served", () => {
   const call = (guard: Middleware, token?: string) => {
     const res = { statusCode: 200, headers: {} as Record<string, string>, body: "" };
