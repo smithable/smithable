@@ -179,6 +179,10 @@ const change = () => {
     return op("addPage", { page: `extra${added}`, model: pick(models), route: `/extra-${added}` });
   };
   const remove = () => extra.length > 0 && op("removePage", { page: pick(extra).id });
+  // The roles as the auth file has them now; the administrators' stays whatever is asked.
+  const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+  const roles = [...auth.matchAll(/^ {2}(\w+):[^\n]*\n {4}description:/gm)].map((m) => m[1]);
+  const role = roles.find((name) => name !== "admin" && name !== "teacher");
   const kinds = [
     // Twice each: pages that come and go are what changes the routes.
     add,
@@ -201,14 +205,26 @@ const change = () => {
         src: `images/${pick(PICTURES)}`,
         alt: "A picture",
       }),
+    // Access and the assistant, as in the first fault this found its use for.
+    () => op("grant", { role, what: pick(["read", "create"]), names: [pick(models)] }),
+    // A role more or less, which is sometimes what a new person gets.
+    () => {
+      const kept = Object.fromEntries(roles.filter((n) => n !== "teacher").map((n) => [n, ""]));
+      const more = random() < 0.7;
+      return op("setRoles", {
+        roles: more ? { ...kept, teacher: "Teaches the classes." } : kept,
+        defaultRole: more && random() < 0.5 ? "teacher" : role,
+      });
+    },
+    () => op("setPublic", { read: random() < 0.5 ? [pick(models)] : [] }),
+    () => op("setAssistant", { for: random() < 0.5 ? ["signed-in"] : [] }),
     () => undo,
     () => redo,
   ];
   return pick(kinds)();
 };
 /** A burst: changes one after another, or a few and then as many undos at once. */
-const burst = async () => {
-  const done = [];
+const burst = async (done) => {
   const make = async (step) => {
     if (!step) return;
     const { ok, status, result } = await step.send();
@@ -218,13 +234,17 @@ const burst = async () => {
     done.push(step.label + why);
   };
   const count = 3 + Math.floor(random() * 6);
-  for (let i = 0; i < count; i++) await make(change());
+  // Half the rounds leave the preview time to take each change, so the undos meet it settled.
+  const pace = random() < 0.5 ? 1500 : 0;
+  for (let i = 0; i < count; i++) {
+    await make(change());
+    await delay(pace);
+  }
   if (random() < 0.6) {
     const back = 2 + Math.floor(random() * 6);
     for (let i = 0; i < back; i++) await make(undo);
     if (random() < 0.3) await make(redo);
   }
-  return done;
 };
 
 // --- The checks.
@@ -336,11 +356,15 @@ try {
         await delay(100);
       }
     })();
-    let changes = [];
+    const changes = [];
     let found = { still: [], late: [] };
+    let broke;
     try {
-      changes = await burst();
-      await get(`${preview}/__smithable/settled`);
+      await burst(changes);
+      await get(`${preview}/__smithable/settled`, { signal: AbortSignal.timeout(600_000) });
+    } catch (error) {
+      // A change or the preview that never answers fails the round; the next one goes on.
+      broke = `the burst did not finish: ${error.message}`;
     } finally {
       looking = false;
       await looked;
@@ -352,6 +376,7 @@ try {
     } catch (error) {
       found.still.push(error.message);
     }
+    if (broke) found.still.push(broke);
     if (dirty) found.still.push(`files not clean:\n${dirty}`);
     for (const route of expected(seen).keys()) seen.add(route);
     const result = {
