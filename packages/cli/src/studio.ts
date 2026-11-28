@@ -41,6 +41,14 @@ import {
 } from "./ask.js";
 import { BETA, readBeta } from "./beta.js";
 import { cardTexts } from "./card.js";
+import {
+  type ChangeTiming,
+  changeLine,
+  changeTiming,
+  during,
+  type Followed,
+  lapped,
+} from "./change-timing.js";
 import { logTokens } from "./context.js";
 import { customize } from "./customize.js";
 import { devServerEnv } from "./dev.js";
@@ -55,7 +63,7 @@ import {
 } from "./generation-job.js";
 import { asMade, git, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
-import { type Io, tool } from "./io.js";
+import { type Io, lapFrom, tool } from "./io.js";
 import { lookContext } from "./look-context.js";
 import { mintLookTicket } from "./look-ticket.js";
 import { mcpServer } from "./mcp.js";
@@ -134,6 +142,8 @@ import { warmPreview } from "./warm.js";
 /** The built Studio app (apps/studio), next to the CLI in the repository. */
 /** A message shown once when Studio next opens, e.g. why a description could not be used. */
 export const NOTICE = "data/.smithable/notice.txt";
+/** Why this app is the starter and not the one described, kept while the app is (T1577). */
+export const FALLBACK = "data/.smithable/fallback.txt";
 // Installed from npm, the Studio app travels in the package (studio/, scripts/prepack.mjs); in the
 // repository it is apps/studio's own build.
 const PACKAGED = new URL("../studio/", import.meta.url).pathname;
@@ -410,7 +420,8 @@ function readTrace(dir: string, named: Map<string, string>): TraceEntry[] {
         description: isUndo
           ? `Undid: ${edited ?? subject.slice(19, -1)}`
           : (edited ?? subject.slice(11)),
-        at,
+        // In UTC like every other time Studio keeps: the thread orders its lines by this text.
+        at: new Date(at).toISOString(),
         // A change a wording rule read, or none a model made: the generator's (tier 0).
         engine: model?.tier ? ENGINES[model.tier] : ("generator" as const),
         tokens: model?.tokens ?? 0,
@@ -727,8 +738,8 @@ export async function studio(
           signal: AbortSignal.timeout(5000),
         }),
       )
-      .catch(() => undefined)
-      .then(renders);
+      .catch(() => undefined);
+  const settledAndRenders = () => settled().then(renders);
   /**
    * The watcher being quiet is not the server being whole: under load, TanStack Start writes
    * the route tree and rebuilds its modules for seconds after, and a page loaded then met a
@@ -749,9 +760,10 @@ export async function studio(
           answer.status < 500 && !(await answer.text()).includes('data-kit="error"'),
         () => false,
       );
-      if (clean) return;
+      if (clean) return true;
       await new Promise((r) => setTimeout(r, 300));
     }
+    return false;
   };
   // The project's stored pictures, fetched in a hosted workspace (media-storage.md §4): each one
   // cached is asked for again at start, and what a change puts in use is in place before the
@@ -759,10 +771,46 @@ export async function studio(
   const mediaSource = hostedMediaSource();
   const media = mediaSource ? mediaSyncer(dir, mediaSource, (line) => io.err(line)) : undefined;
   void media?.sync(true);
-  const changed = (data: unknown) =>
+  // One line per change with SMITHABLE_TIMINGS (change-timing.ts), once the preview answers again.
+  const head = () => git(dir, ["rev-parse", "--short", "HEAD"]).out.trim() || undefined;
+  // The plain clock of the step lines starts here too: an undo has no start among its laps.
+  const timeChange = (operation: string) => {
+    lapFrom();
+    return changeTiming(operation);
+  };
+  // An undo has no laps of its own: what its run leaves over is its lap.
+  const undoing = <T>(timing: ChangeTiming, run: () => Promise<T>) =>
+    during(timing, async () => {
+      const result = await run();
+      lapped("undo");
+      return result;
+    });
+  const report = (timing: ChangeTiming, after: Followed) => {
+    if (process.env.SMITHABLE_TIMINGS) process.stderr.write(`${changeLine(timing, after)}\n`);
+  };
+  const changed = (data: unknown, timing = changeTiming("other")) => {
+    // Read now: a later change may have moved on by the time the preview answers.
+    const after: Followed = { change: head() };
+    let step = Date.now();
+    const lap = () => {
+      const ms = Date.now() - step;
+      step = Date.now();
+      return ms;
+    };
     void settled()
-      .then(() => media?.sync())
-      .then(() => send("changed", data));
+      .then(() => {
+        after.devServer = lap();
+        return renders();
+      })
+      .then(async (clean) => {
+        after.previewReady = lap();
+        if (!clean) after.previewTimedOut = true;
+        const files = await media?.sync();
+        if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
+        send("changed", data);
+        report(timing, after);
+      });
+  };
   // The sample users (sample-users.md §4–§6), acting in the preview through its door.
   const people = sampleRunner({
     door: doorAt(localPreview, doorSecret, previewHeaders),
@@ -854,15 +902,26 @@ export async function studio(
    * when the packages changed with it (an owner's own package came or went) is it started
    * again, since what it had loaded may be gone.
    */
-  const restored = (packagesBefore: string) => {
+  const restored = (packagesBefore: string, timing?: ChangeTiming) => {
     if (installed() !== packagesBefore) {
       stopApp();
       startApp();
-      void Promise.resolve(media?.sync()).then(() => send("changed", {}));
+      const after: Followed = { change: head(), previewRestarted: true };
+      const since = Date.now();
+      void Promise.resolve(media?.sync()).then(async (files) => {
+        const synced = Date.now();
+        if (files !== undefined)
+          Object.assign(after, { mediaSync: synced - since, mediaFiles: files });
+        send("changed", {});
+        if (!timing || !process.env.SMITHABLE_TIMINGS) return;
+        if (!(await renders())) after.previewTimedOut = true;
+        after.previewReady = Date.now() - synced;
+        report(timing, after);
+      });
       return;
     }
     reopenDatabase(dir);
-    changed({});
+    changed({}, timing);
   };
   const stopApp = () => {
     const child = app;
@@ -991,15 +1050,48 @@ export async function studio(
   let notice = readTreeOrNone(noticeFile, 64 * 1024)
     ?.toString("utf8")
     .trim();
+  // Each notice has an id of its own, so a late acknowledgement of one never takes another in the
+  // same words (T1602); and whether it is the maker's file, which goes once it is seen. The id is
+  // this run's and a number that only grows ("<run>.<n>"), so the page can tell a late read's older
+  // notice from a newer one and leave the newer on the page (T1604).
+  const noticeRun = randomUUID();
+  let noticeCount = 0;
+  const nextNoticeId = () => `${noticeRun}.${++noticeCount}`;
+  let noticeId = nextNoticeId();
+  let noticeInFile = Boolean(notice);
+  /** An app is coming in: the notice file may be the old app's or the new one's. */
+  let replacing = false;
+  const tell = (text: string) => {
+    notice = text;
+    noticeId = nextNoticeId();
+    noticeInFile = false;
+  };
+  // The maker's message is also why this app is not the one described (a description that fell
+  // back to the starter, T1577), and that holds for as long as the app does: kept for every read of
+  // /api/project, not only the first, so whoever looks after the page's first read still sees it.
+  // In a file of its own, so a Studio started again on the same app (a workspace woken) has it too.
+  const fallbackFile = join(dir, FALLBACK);
+  const keepFallback = (reason: string | undefined) =>
+    changeTree([{ path: fallbackFile, data: reason ? `${reason}\n` : null }]);
+  let fallback = notice;
+  if (fallback) keepFallback(fallback);
+  else
+    fallback =
+      readTreeOrNone(fallbackFile, 64 * 1024)
+        ?.toString("utf8")
+        .trim() || undefined;
   // A leftover server Studio could not stop: if its port still answers, the person is told.
   if (leftover)
     void fetch(`http://${OLD_HOST}:${leftover.port}/`, { signal: AbortSignal.timeout(3000) }).then(
       () => {
-        notice = `An old version's server from before may still be running (process ${leftover.pid}, port ${leftover.port}). Studio cannot tell it is its own on this system, so it left it; stop it if it is.`;
+        tell(
+          `An old version's server from before may still be running (process ${leftover.pid}, port ${leftover.port}). Studio cannot tell it is its own on this system, so it left it; stop it if it is.`,
+        );
       },
       () => {},
     );
-  changeTree([{ path: noticeFile, data: null }]);
+  // The maker's file stays until Builder says it showed the notice (/api/notice/seen), so a Studio
+  // started again before that still has it (T1599).
 
   const state = () => {
     const quiet = { out: () => {}, err: () => {} };
@@ -1064,7 +1156,8 @@ export async function studio(
       ...(hostedLevel() ? { servicePays: true as const } : {}),
       // Where Smith may hear and speak, from the same policy (smith-speech.md §3).
       speech: speechProviders(),
-      ...(notice ? { notice } : {}),
+      ...(notice ? { notice, noticeId } : {}),
+      ...(fallback ? { fallback } : {}),
       ...(making ? { making } : {}),
       ...(waiting.length ? { waiting } : {}),
     };
@@ -1083,6 +1176,12 @@ export async function studio(
   let waiting: string[] = [];
   let asked: Asked | undefined;
   const replaceWith = async (to: Asked) => {
+    // The notice file comes and goes with the app's other files (replace.ts writes the new app's
+    // tree whole): an app that came in brings its own or none, and a replace refused or failed
+    // before it leaves the old app's notice and its reason as they were, for a Studio started again
+    // too (T1602). Meanwhile an acknowledgement is answered "say it again" and touches nothing: by
+    // then the file may be the new app's.
+    replacing = true;
     const result = await capture((io) =>
       replaceProject(dir, io, to, (stage, draft, assumptions) => {
         if (!making) return;
@@ -1104,20 +1203,28 @@ export async function studio(
         };
         send("making", making);
       }),
-    );
+    ).finally(() => {
+      replacing = false;
+    });
     if (result.ok) lookProject = randomUUID();
     // Refused (nothing was touched) or failed: it can be asked again.
     if (!result.ok) replaceable = true;
     writePreviewConfig();
     delete pending.standard;
     delete pending.referenceHelp;
-    try {
-      notice = readOwn(noticeFile)?.trim();
-    } catch {
-      notice = undefined;
+    if (result.ok) {
+      try {
+        notice = readOwn(noticeFile)?.trim();
+      } catch {
+        notice = undefined;
+      }
+      noticeId = nextNoticeId();
+      noticeInFile = Boolean(notice);
+      // The app that came in replaces the old one's reason with its own, or with none.
+      fallback = notice;
+      keepFallback(fallback);
     }
-    changeTree([{ path: noticeFile, data: null }]);
-    await settled();
+    await settledAndRenders();
     // The log starts with the person's app: nothing of the app that was here, and nothing
     // of what the dev server said while the files under it were being exchanged.
     logs.length = 0;
@@ -1270,12 +1377,13 @@ export async function studio(
         // Back from a held fix's branch: the dev data as it was before it (fix-open.ts), said.
         if (backFromFix(dir)) {
           reopenDatabase(dir);
-          notice =
-            "The dev data is back as it was before the fix was opened: what changed in it while the fix was open is gone.";
+          tell(
+            "The dev data is back as it was before the fix was opened: what changed in it while the fix was open is gone.",
+          );
         }
-        const answer = state();
-        notice = undefined;
-        return json(answer);
+        // The one-time notice stays until Builder says it showed it (/api/notice/seen), so a read
+        // that is not the page's (the release smoke's probe) does not take it (T1599).
+        return json(state());
       }
       // The app card, written from the spec files as `smithable card` writes it (A 233).
       if (url.pathname === "/api/card" && req.method === "GET") return json(cardTexts(dir));
@@ -1545,6 +1653,7 @@ export async function studio(
           pictureOffer,
           inkWashOffer,
         } = await body();
+        const timing = timeChange(String(name));
         if (expectedLookProject !== undefined && expectedLookProject !== lookProject)
           return json(
             {
@@ -1667,57 +1776,59 @@ export async function studio(
         const packages = installed();
         let diagnostics: Diagnostic[] | undefined;
         let themeChange: { change: string; revision: string } | undefined;
-        const result = await capture((io) =>
-          runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
-            yes: confirm === true,
-            ...(filled ? { from: "host" as const } : {}),
-            onResult: (result) => {
-              if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
-              if (
-                // Look's and a section form's try-on (T1196): the change, so Cancel can undo it.
-                [
-                  "setTheme",
-                  "resetThemeOverride",
-                  "setPictureStyle",
-                  "setAiBadge",
-                  "setSectionLook",
-                  "setSectionPicture",
-                  "setSectionFilm",
-                ].includes(String(name)) &&
-                result.ok &&
-                result.verification?.revision
-              )
-                themeChange = {
-                  change: result.verification.revision,
-                  revision: projectRevision(dir),
-                };
-            },
-            ...(expectedLookProject !== undefined
-              ? {
-                  projectCheck: () =>
-                    expectedLookProject === lookProject &&
-                    (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
-                }
-              : {}),
-            ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
-            ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
-            ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
-            ...(typeof requestId === "string" ? { requestId } : {}),
-            reportLater: true,
-            where: "studio",
-            trace: traceIdOf(req.headers.traceparent),
-            ...(given && bytes
-              ? {
-                  files: [
-                    {
-                      path: given.path as string,
-                      bytes,
-                      fresh: ["setSectionPicture", "setSectionFilm"].includes(String(name)),
-                    },
-                  ],
-                }
-              : {}),
-          }),
+        const result = await during(timing, () =>
+          capture((io) =>
+            runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
+              yes: confirm === true,
+              ...(filled ? { from: "host" as const } : {}),
+              onResult: (result) => {
+                if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
+                if (
+                  // Look's and a section form's try-on (T1196): the change, so Cancel can undo it.
+                  [
+                    "setTheme",
+                    "resetThemeOverride",
+                    "setPictureStyle",
+                    "setAiBadge",
+                    "setSectionLook",
+                    "setSectionPicture",
+                    "setSectionFilm",
+                  ].includes(String(name)) &&
+                  result.ok &&
+                  result.verification?.revision
+                )
+                  themeChange = {
+                    change: result.verification.revision,
+                    revision: projectRevision(dir),
+                  };
+              },
+              ...(expectedLookProject !== undefined
+                ? {
+                    projectCheck: () =>
+                      expectedLookProject === lookProject &&
+                      (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
+                  }
+                : {}),
+              ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
+              ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
+              ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
+              ...(typeof requestId === "string" ? { requestId } : {}),
+              reportLater: true,
+              where: "studio",
+              trace: traceIdOf(req.headers.traceparent),
+              ...(given && bytes
+                ? {
+                    files: [
+                      {
+                        path: given.path as string,
+                        bytes,
+                        fresh: ["setSectionPicture", "setSectionFilm"].includes(String(name)),
+                      },
+                    ],
+                  }
+                : {}),
+            }),
+          ),
         );
         // A destructive operation stops to ask; the Studio shows the impact and a confirm button.
         const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
@@ -1726,11 +1837,12 @@ export async function studio(
           result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
         if (result.ok) {
           inkWash.clear();
-          changed({ description: result.output });
+          changed({ description: result.output }, timing);
         }
         // A change that failed halfway was rolled back, its database included: the preview
         // reopens it, as after an undo.
-        else if (result.output.includes("Nothing was changed.")) restored(packages);
+        else if (result.output.includes("Nothing was changed."))
+          restored(packages, { ...timing, rolledBack: true });
         // A failure of this change (not a refusal, and not an earlier failure).
         const report = result.ok ? undefined : offerReport(asked);
         return json({
@@ -1741,6 +1853,35 @@ export async function studio(
           ...themeChange,
           ...(diagnostics ? { diagnostics } : {}),
         });
+      }
+      // Builder showed the one-time notice: it is not given again. Only that one, by its id, so a
+      // newer notice that came meanwhile stays to be shown, even in the same words (T1599, T1602).
+      if (req.method === "POST" && url.pathname === "/api/notice/seen") {
+        const { id } = await body();
+        if (notice && typeof id === "string" && id === noticeId) {
+          // Builder says it again (the next read still has this notice): while an app comes in,
+          // or when the file cannot be read.
+          const again = { message: "Not yet: say it again once the app is in." };
+          if (replacing) return json(again, 409);
+          let file: string | undefined;
+          try {
+            file = readOwn(noticeFile)?.trim() || undefined;
+          } catch {
+            return json(again, 503);
+          }
+          // The maker's file goes with its notice, only while it still says it, and first, so a
+          // failure leaves the notice to be said seen again.
+          if (noticeInFile && file === notice) {
+            changeTree([{ path: noticeFile, data: null }]);
+            file = undefined;
+          }
+          // What the file still says is shown next: the maker's unseen notice that one told over
+          // it (an old server, the dev data back) hid, or a newer one the maker wrote.
+          notice = file;
+          noticeId = nextNoticeId();
+          noticeInFile = Boolean(file);
+        }
+        return json({ ok: true });
       }
       // The preview has not answered within Studio's wait: its last log lines, and the failure
       // kept for a report (seen on the hosted beta: a preview that never started).
@@ -1974,8 +2115,9 @@ export async function studio(
       if (req.method === "POST" && url.pathname === "/api/redo") {
         // As an operation: the app regenerates and the preview follows.
         const packages = installed();
-        const result = await capture((io) => redo(dir, io));
-        if (result.ok) restored(packages);
+        const timing = timeChange("redo");
+        const result = await during(timing, () => capture((io) => redo(dir, io)));
+        if (result.ok) restored(packages, timing);
         return json(result);
       }
       // A workspace that waited for whoever claims it gets their app: once, and only when
@@ -2172,17 +2314,20 @@ export async function studio(
             );
           const packages = installed();
           let revision: string | undefined;
-          const result = await capture((io) =>
-            undo(dir, io, {
-              change: expectedChange,
-              revision: expectedRevision,
-              onResult: (value) => {
-                revision = value;
-              },
-            }),
+          const timing = timeChange("undo");
+          const result = await undoing(timing, () =>
+            capture((io) =>
+              undo(dir, io, {
+                change: expectedChange,
+                revision: expectedRevision,
+                onResult: (value) => {
+                  revision = value;
+                },
+              }),
+            ),
           );
           if (result.ok) {
-            restored(packages);
+            restored(packages, timing);
             undoResult();
           }
           return json({ ...result, revision });
@@ -2191,19 +2336,23 @@ export async function studio(
         // One change by its id (studio-v3.md §3): the newest as before, an earlier one reversed
         // as a new change, or refused; `check` only asks.
         if (typeof change === "string") {
-          const result = await capture((io) =>
-            undoChange(dir, io, change, { check: check === true, yes: confirm === true }),
+          const timing = timeChange("undo");
+          const result = await undoing(timing, () =>
+            capture((io) =>
+              undoChange(dir, io, change, { check: check === true, yes: confirm === true }),
+            ),
           );
           const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
           if (result.ok && !check) {
             undoResult();
-            changed({ description: result.output });
+            changed({ description: result.output }, timing);
           }
           return json({ ...result, needsConfirm });
         }
-        const result = await capture((io) => undoLatest(dir, io));
+        const timing = timeChange("undo");
+        const result = await undoing(timing, () => capture((io) => undoLatest(dir, io)));
         // The database went back to its snapshot: the preview reopens it, then the result is kept.
-        if (result.ok) restored(packages);
+        if (result.ok) restored(packages, timing);
         if (result.ok) undoResult();
         return json(result);
       }

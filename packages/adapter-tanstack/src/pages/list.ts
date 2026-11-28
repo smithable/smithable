@@ -2,9 +2,11 @@
 import {
   type AuthIR,
   type CustomActionIR,
+  cardCover,
   type FieldIR,
   filterThrough,
   humanize,
+  importOffer,
   kebab,
   type ModelIR,
   type PageIR,
@@ -616,6 +618,10 @@ export function listParts(
     // One on the rows picked is in the selection bar, not a button of its own (A 171).
     ir.actions.filter((a) => a.name === name && a.custom && !a.rows),
   );
+  // Import from a file (A 238, T1688): on a list of its own, for whom importOffer says.
+  const offer = within ? undefined : importOffer(page, model, auth);
+  const importing = offer && ("all" in offer || offer.roles.length > 0);
+  const importRoles = importing && "roles" in offer ? offer.roles : undefined;
   // Only the viewer's own records (mine: true), for apps with sign-in.
   const ownOnly = Boolean(!within && auth && hasSignIn(auth) && page.mine);
   // A conversation on each record: its count column and the Unread toggle (conversation.md §1).
@@ -669,6 +675,10 @@ export function listParts(
       }
     : undefined;
   const cards = presentation?.view === "cards";
+  // The cards' cover, named or by rule (cardCover, as validate --explain says), and whether a
+  // card's picture opens whole.
+  const cover = cards ? cardCover(model, presentation) : undefined;
+  const opens = cards && presentation?.open === "picture";
   // A mark before each title, and every row action in a menu (the ux file's table, look-gap §4).
   const mark = presentation?.mark;
   const menu = presentation?.rowActions === "menu";
@@ -768,8 +778,7 @@ export function listParts(
     !within &&
     (many.length > 0 || onRows.length > 0 || merges.length > 0 || Boolean(auth && hasSignIn(auth)));
   if (selecting && page.export !== false) view.add("#/kit/csv", "csvName", "csvOf", "download");
-  // Import from a file (A 238), on a list of its own.
-  if (!within)
+  if (importing)
     view
       .add("#/kit/ImportDialog", "ImportDialog")
       .add(importNames(model).module, importNames(model).run, importNames(model).undo);
@@ -854,7 +863,7 @@ export function listParts(
     const totalled = own.length > 0;
     return `function ${component}() {
   const { ${scrolling ? "rows: first" : "rows"}, canCreate${within ? ", more" : scrolling ? ", total, size" : ", total, page: at, size"}${totalled ? ", totals" : ""}${filtering?.options.length ? ", options" : ""}${favorites ? ", saved" : ""}${threadField ? ", threads" : ""} } = ${api}.useLoaderData();${filtering ? `\n  const { q, sort, ${favorites === "all" ? "view, " : ""}page: _page, ...values } = ${api}.useSearch();` : searchable ? `\n  const { q } = ${api}.useSearch();` : ""}
-${actions.length || offered.length || selecting || filtering?.mine || filtering?.unread || favorites || trash ? `  const { viewer } = ${api}.useRouteContext();\n` : ""}  const navigate = useNavigate(${within ? "" : `{ from: ${JSON.stringify(path)} }`});${favorites || selecting || trash ? "\n  const router = useRouter();" : ""}${
+${actions.length || offered.length || importRoles || selecting || filtering?.mine || filtering?.unread || favorites || trash ? `  const { viewer } = ${api}.useRouteContext();\n` : ""}  const navigate = useNavigate(${within ? "" : `{ from: ${JSON.stringify(path)} }`});${favorites || selecting || trash ? "\n  const router = useRouter();" : ""}${
       scrolling
         ? `
   // The cards loaded after the first page, as the reader scrolls; a new search starts again.
@@ -894,10 +903,11 @@ ${actions.length || offered.length || selecting || filtering?.mine || filtering?
       {w.newOne(${JSON.stringify(n.label.toLowerCase())})}
     </Link>
   );${
-    within
+    !importing
       ? ""
       : `
-  const importButton = canCreate && (
+  // Import is for ${importRoles ? importRoles.join(", ") : "everyone who may add one"} (${offer?.byRule ? "by rule; say it with import" : "import"}).
+  const importButton = canCreate${importRoles ? ` && viewer != null && ${JSON.stringify(importRoles)}.includes(viewer.role)` : ""} && (
     <ImportDialog ui={${n.ui}} run={(data) => ${importNames(model).run}({ data })} undo={(id) => ${importNames(model).undo}({ data: id })} />
   );`
   }${actions
@@ -914,7 +924,7 @@ ${actions.length || offered.length || selecting || filtering?.mine || filtering?
     <>
       <PageHeader${within ? "" : `\n        page=${attr(page.id)}`}
         ${within ? `title={${n.ui}.pluralLabel}` : t.pageHeader(page.id)}
-        actions={${actions.length || !within ? `<>${actions.map((a) => `{${a.name}Button}`).join("")}${within ? "" : "{importButton}"}{newButton}</>` : "newButton"}}
+        actions={${actions.length || !within ? `<>${actions.map((a) => `{${a.name}Button}`).join("")}${importing ? "{importButton}" : ""}{newButton}</>` : "newButton"}}
       />
 ${
   searchable && search
@@ -940,7 +950,7 @@ ${
     ? `      <Filters
         filters={${literal(filtering.controls)}}
         values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}` : ""}
-        onChange={(next) => navigate({ to: ${JSON.stringify(page.route)}, search: { q, ${favorites === "all" ? "view, " : ""}...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
 `
     : ""
@@ -1062,7 +1072,7 @@ ${
           filtering && Object.keys(filtering.headers).length
             ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: sort, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}`
             : ""
-        }${cards ? '\n        view="cards"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
+        }${cards ? '\n        view="cards"' : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
           offered.length
             ? `
         rowActions={(row) => (

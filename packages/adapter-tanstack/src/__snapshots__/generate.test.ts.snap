@@ -129,7 +129,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > pa
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -151,7 +151,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > pa
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -14083,7 +14083,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "66c58e90 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "af427030 generated",
+  "package.json": "e47dffdc generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "ebbd34a1 generated",
@@ -14153,10 +14153,10 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
@@ -14398,7 +14398,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -14420,7 +14420,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -20081,7 +20081,8 @@ function AppointmentsPage() {
       {w.newOne("appointment")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={appointmentUi} run={(data) => importAppointments({ data })} undo={(id) => undoImportAppointments({ data: id })} />
   );
   return (
@@ -20101,7 +20102,7 @@ function AppointmentsPage() {
   },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/appointments", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/appointments", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -20404,7 +20405,8 @@ function BarbersPage() {
       {w.newOne("barber")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={barberUi} run={(data) => importBarbers({ data })} undo={(id) => undoImportBarbers({ data: id })} />
   );
   return (
@@ -20563,7 +20565,8 @@ export const Route = createFileRoute("/day/")({
 function DayPage() {
   const { items, canCreate, canOpen, lanes } = Route.useLoaderData();
   const search = Route.useSearch();
-  const navigate = useNavigate();
+  // From this page: a next address built from the one in force is typed by this page's search.
+  const navigate = useNavigate({ from: "/day/" });
   return (
     <>
       <PageHeader page="day" title={pageUi["day"].title} />
@@ -20899,7 +20902,8 @@ function ServicesPage() {
       {w.newOne("service")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={serviceUi} run={(data) => importServices({ data })} undo={(id) => undoImportServices({ data: id })} />
   );
   return (
@@ -21293,7 +21297,8 @@ function TimeOffPage() {
       {w.newOne("time off")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={timeOffUi} run={(data) => importTimeOffs({ data })} undo={(id) => undoImportTimeOffs({ data: id })} />
   );
   return (
@@ -21898,7 +21903,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "656dcf28 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "64efcf6f generated",
+  "package.json": "2a4acbcb generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "3806c8e2 generated",
@@ -21957,22 +21962,22 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "6dca6653 kit",
   "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
-  "src/kit/Calendar.tsx": "5f787e2e kit",
+  "src/kit/Calendar.tsx": "0b0139ae kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "35ef7a8a kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
@@ -22039,12 +22044,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/appointments/$id.tsx": "05b6e945 generated",
-  "src/routes/appointments/index.tsx": "a983a43c generated",
+  "src/routes/appointments/index.tsx": "b27e4cd4 generated",
   "src/routes/appointments/new.tsx": "cf4771c5 generated",
   "src/routes/barbers/$id.tsx": "10ac13c7 generated",
-  "src/routes/barbers/index.tsx": "45283bb1 generated",
+  "src/routes/barbers/index.tsx": "a318eada generated",
   "src/routes/barbers/new.tsx": "49d2cb83 generated",
-  "src/routes/day/index.tsx": "84bc75d1 generated",
+  "src/routes/day/index.tsx": "d7a12fe7 generated",
   "src/routes/events.ts": "cdf9dd08 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
@@ -22054,12 +22059,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/privacy/index.tsx": "9fcb262e generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
   "src/routes/services/$id.tsx": "bddd0cd6 generated",
-  "src/routes/services/index.tsx": "d980917e generated",
+  "src/routes/services/index.tsx": "88c4917f generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/time-off/$id.tsx": "e91b5ca4 generated",
-  "src/routes/time-off/index.tsx": "0126663b generated",
+  "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
@@ -22195,7 +22200,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -22217,7 +22222,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -34341,7 +34346,8 @@ function BookingsPage() {
       {w.newOne("booking")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={bookingUi} run={(data) => importBookings({ data })} undo={(id) => undoImportBookings({ data: id })} />
   );
   return (
@@ -34368,7 +34374,7 @@ function BookingsPage() {
 ]}
         values={values}
         defaults={{ "session.startsAt": "today" }}
-        onChange={(next) => navigate({ to: "/bookings", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/bookings", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -34648,7 +34654,8 @@ function ClassTypesPage() {
       {w.newOne("class type")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={classTypeUi} run={(data) => importClassTypes({ data })} undo={(id) => undoImportClassTypes({ data: id })} />
   );
   return (
@@ -34668,7 +34675,7 @@ function ClassTypesPage() {
   },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/class-types", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/class-types", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -35068,7 +35075,8 @@ function InstructorsPage() {
       {w.newOne("instructor")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={instructorUi} run={(data) => importInstructors({ data })} undo={(id) => undoImportInstructors({ data: id })} />
   );
   return (
@@ -35306,7 +35314,8 @@ function MessagesPage() {
       {w.newOne("message")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={messageUi} run={(data) => importMessages({ data })} undo={(id) => undoImportMessages({ data: id })} />
   );
   return (
@@ -35569,7 +35578,8 @@ function MyBookingsPage() {
       {w.newOne("booking")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={bookingUi} run={(data) => importBookings({ data })} undo={(id) => undoImportBookings({ data: id })} />
   );
   return (
@@ -35832,7 +35842,8 @@ function PostsPage() {
       {w.newOne("post")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={postUi} run={(data) => importPosts({ data })} undo={(id) => undoImportPosts({ data: id })} />
   );
   return (
@@ -35852,7 +35863,7 @@ function PostsPage() {
   },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/posts", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/posts", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -36096,7 +36107,8 @@ export const Route = createFileRoute("/schedule/")({
 function SchedulePage() {
   const { items, canCreate, canOpen, options } = Route.useLoaderData();
   const search = Route.useSearch();
-  const navigate = useNavigate();
+  // From this page: a next address built from the one in force is typed by this page's search.
+  const navigate = useNavigate({ from: "/schedule/" });
   return (
     <>
       <PageHeader page="schedule" title={pageUi["schedule"].title} />
@@ -36118,7 +36130,7 @@ function SchedulePage() {
   },
 ]}
         values={{ classType: search.classType, instructor: search.instructor }}
-        onChange={(next) => navigate({ to: "/schedule", search: { ...search, ...next, open: undefined }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/schedule", search: (now) => ({ ...now, ...change(now), open: undefined }), replace: true, resetScroll: false })}
       />
       <Calendar
         search={search}
@@ -36367,7 +36379,8 @@ function SessionsPage() {
       {w.newOne("session")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={sessionUi} run={(data) => importSessions({ data })} undo={(id) => undoImportSessions({ data: id })} />
   );
   return (
@@ -36404,7 +36417,7 @@ function SessionsPage() {
   { value: "-capacity", label: "Capacity, high to low" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/sessions", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/sessions", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -37258,7 +37271,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "3bafa6fc generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "e27b0ce8 generated",
+  "package.json": "83c03e44 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "d6f525dd generated",
@@ -37338,12 +37351,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Articles.tsx": "b321bc42 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
-  "src/kit/Calendar.tsx": "5f787e2e kit",
+  "src/kit/Calendar.tsx": "0b0139ae kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
@@ -37353,10 +37366,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/Reserve.tsx": "0fdf155f kit",
@@ -37456,10 +37469,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
   "src/routes/blog/index.tsx": "9ff11305 generated",
   "src/routes/bookings/$id.tsx": "28c46fa8 generated",
-  "src/routes/bookings/index.tsx": "5ab565dd generated",
+  "src/routes/bookings/index.tsx": "64cdab3f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
   "src/routes/class-types/$id.tsx": "7774de5a generated",
-  "src/routes/class-types/index.tsx": "4d83873e generated",
+  "src/routes/class-types/index.tsx": "6d9262c6 generated",
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -37468,23 +37481,23 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8141551e generated",
   "src/routes/instructors/$id.tsx": "edc5cce4 generated",
-  "src/routes/instructors/index.tsx": "856face6 generated",
+  "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
   "src/routes/messages/$id.tsx": "c0a4d7de generated",
-  "src/routes/messages/index.tsx": "0fd9f042 generated",
+  "src/routes/messages/index.tsx": "ba6a9a3f generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/my-bookings/$id.tsx": "79f453fa generated",
   "src/routes/my-bookings/-my-bookings-parts.tsx": "c178be52 generated",
-  "src/routes/my-bookings/index.tsx": "d4bcea1a generated",
+  "src/routes/my-bookings/index.tsx": "126a117f generated",
   "src/routes/my-bookings/new.tsx": "574871aa generated",
   "src/routes/posts/$id.tsx": "f83087d3 generated",
-  "src/routes/posts/index.tsx": "ce0f7be9 generated",
+  "src/routes/posts/index.tsx": "2a76bccf generated",
   "src/routes/posts/new.tsx": "7be9f470 generated",
   "src/routes/privacy/index.tsx": "6236ed29 generated",
   "src/routes/robots[.]txt.ts": "2d5317f1 generated",
-  "src/routes/schedule/index.tsx": "79cdbac7 generated",
+  "src/routes/schedule/index.tsx": "13c4f62f generated",
   "src/routes/sessions/$id.tsx": "10f389eb generated",
-  "src/routes/sessions/index.tsx": "becb08cf generated",
+  "src/routes/sessions/index.tsx": "8a8de37b generated",
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
@@ -37628,7 +37641,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -37650,7 +37663,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -43318,7 +43331,8 @@ function EnquiriesPage() {
       {w.newOne("enquiry")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, crew (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","crew"].includes(viewer.role) && (
     <ImportDialog ui={enquiryUi} run={(data) => importEnquiries({ data })} undo={(id) => undoImportEnquiries({ data: id })} />
   );
   return (
@@ -43351,7 +43365,7 @@ function EnquiriesPage() {
   { value: "-followUpOn", label: "Follow up on, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/enquiries", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/enquiries", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -43864,7 +43878,8 @@ function ProjectsPage() {
       {w.newOne("project")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, crew (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","crew"].includes(viewer.role) && (
     <ImportDialog ui={projectUi} run={(data) => importProjects({ data })} undo={(id) => undoImportProjects({ data: id })} />
   );
   return (
@@ -43890,7 +43905,7 @@ function ProjectsPage() {
   { value: "-year", label: "Year, Z to A" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/projects", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/projects", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -44174,7 +44189,8 @@ function ServicesPage() {
       {w.newOne("service")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, crew (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","crew"].includes(viewer.role) && (
     <ImportDialog ui={serviceUi} run={(data) => importServices({ data })} undo={(id) => undoImportServices({ data: id })} />
   );
   return (
@@ -45232,7 +45248,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "f66017d9 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "3f03ce93 generated",
+  "package.json": "b3de10b7 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "8a054009 generated",
@@ -45300,16 +45316,16 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Dashboard.tsx": "98bcd927 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "35ef7a8a kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
@@ -45371,7 +45387,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "9f8f421d generated",
-  "src/routes/enquiries/index.tsx": "6b75b28a generated",
+  "src/routes/enquiries/index.tsx": "7b3042e4 generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
@@ -45380,11 +45396,11 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "14cf364f generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "b413344a generated",
-  "src/routes/projects/index.tsx": "07e25658 generated",
+  "src/routes/projects/index.tsx": "8e19c5ac generated",
   "src/routes/projects/new.tsx": "747fcb9b generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
   "src/routes/services/$id.tsx": "a5473589 generated",
-  "src/routes/services/index.tsx": "d980917e generated",
+  "src/routes/services/index.tsx": "9ae0d207 generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
   "src/routes/sitemap[.]xml.ts": "1fbdc78e generated",
@@ -45531,7 +45547,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > pa
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -45553,7 +45569,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > pa
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -53220,7 +53236,8 @@ function CustomersPage() {
       {w.newOne("customer")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, sales (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","sales"].includes(viewer.role) && (
     <ImportDialog ui={customerUi} run={(data) => importCustomers({ data })} undo={(id) => undoImportCustomers({ data: id })} />
   );
   const scheduleFollowUpsButton = allows(scheduleFollowUpsAccess, viewer) && (
@@ -53250,7 +53267,7 @@ function CustomersPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/customers", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/customers", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -53603,7 +53620,8 @@ function FollowUpsPage() {
       {w.newOne("follow up")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, sales (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","sales"].includes(viewer.role) && (
     <ImportDialog ui={followUpUi} run={(data) => importFollowUps({ data })} undo={(id) => undoImportFollowUps({ data: id })} />
   );
   return (
@@ -53626,7 +53644,7 @@ function FollowUpsPage() {
   { value: "-dueOn", label: "Due on, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/follow-ups", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/follow-ups", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -54032,7 +54050,8 @@ function OrdersPage() {
       {w.newOne("order")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, sales (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","sales"].includes(viewer.role) && (
     <ImportDialog ui={orderUi} run={(data) => importOrders({ data })} undo={(id) => undoImportOrders({ data: id })} />
   );
   return (
@@ -54066,7 +54085,7 @@ function OrdersPage() {
   { value: "-number", label: "Number, Z to A" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/orders", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/orders", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -55194,7 +55213,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "8c6db726 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "4555df1f generated",
+  "package.json": "fa4dd8bb generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "a04fad4d generated",
@@ -55261,17 +55280,17 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "98bcd927 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "35ef7a8a kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
@@ -55343,17 +55362,17 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/customers/$id.tsx": "6a23d1ec generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
-  "src/routes/customers/index.tsx": "99249990 generated",
+  "src/routes/customers/index.tsx": "f46cfa7c generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
   "src/routes/follow-ups/$id.tsx": "180573bb generated",
-  "src/routes/follow-ups/index.tsx": "a154cae8 generated",
+  "src/routes/follow-ups/index.tsx": "b0441804 generated",
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "7f70752a generated",
   "src/routes/orders/$id.tsx": "d906427c generated",
-  "src/routes/orders/index.tsx": "b9697369 generated",
+  "src/routes/orders/index.tsx": "95697ee1 generated",
   "src/routes/orders/new.tsx": "c9d034f0 generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
@@ -55495,7 +55514,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -55517,7 +55536,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -63787,7 +63806,8 @@ function ClientsPage() {
       {w.newOne("client")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={clientUi} run={(data) => importClients({ data })} undo={(id) => undoImportClients({ data: id })} />
   );
   return (
@@ -63812,7 +63832,7 @@ function ClientsPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/clients", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/clients", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -64283,7 +64303,8 @@ function InvoicesPage() {
       {w.newOne("invoice")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={invoiceUi} run={(data) => importInvoices({ data })} undo={(id) => undoImportInvoices({ data: id })} />
   );
   return (
@@ -64324,7 +64345,7 @@ function InvoicesPage() {
   { value: "-number", label: "Number, Z to A" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/invoices", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/invoices", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -65448,7 +65469,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "9393846d generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "296747cc generated",
+  "package.json": "977886b0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "07f97e21 generated",
@@ -65520,7 +65541,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
@@ -65528,11 +65549,11 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
@@ -65609,7 +65630,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/clients/$id.tsx": "e36f8b7f generated",
-  "src/routes/clients/index.tsx": "12269975 generated",
+  "src/routes/clients/index.tsx": "ded99c8b generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -65619,7 +65640,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/index.tsx": "c2dc8302 generated",
   "src/routes/invoices/$id.tsx": "8eb4e8fc generated",
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
-  "src/routes/invoices/index.tsx": "0e4af827 generated",
+  "src/routes/invoices/index.tsx": "df643e55 generated",
   "src/routes/invoices/new.tsx": "8fcd2b9f generated",
   "src/routes/overview/index.tsx": "254c2c93 generated",
   "src/routes/privacy/index.tsx": "6ef06b81 generated",
@@ -65770,7 +65791,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -65792,7 +65813,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -74543,7 +74564,8 @@ function DishesPage() {
       {w.newOne("dish")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={dishUi} run={(data) => importDishes({ data })} undo={(id) => undoImportDishes({ data: id })} />
   );
   return (
@@ -74564,7 +74586,7 @@ function DishesPage() {
   { name: "available", label: "Available", kind: "toggle" },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/dishes", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/dishes", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -74900,7 +74922,8 @@ function EnquiriesPage() {
       {w.newOne("catering enquiry")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={cateringEnquiryUi} run={(data) => importCateringEnquiries({ data })} undo={(id) => undoImportCateringEnquiries({ data: id })} />
   );
   return (
@@ -74926,7 +74949,7 @@ function EnquiriesPage() {
   { value: "-followUpOn", label: "Follow up on, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/enquiries", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/enquiries", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -75435,7 +75458,8 @@ function OrdersPage() {
       {w.newOne("order")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={orderUi} run={(data) => importOrders({ data })} undo={(id) => undoImportOrders({ data: id })} />
   );
   return (
@@ -75462,7 +75486,7 @@ function OrdersPage() {
   { value: "-wanted", label: "Wanted, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/orders", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/orders", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -75979,7 +76003,8 @@ function StopsPage() {
       {w.newOne("stop")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={stopUi} run={(data) => importStops({ data })} undo={(id) => undoImportStops({ data: id })} />
   );
   return (
@@ -76005,7 +76030,7 @@ function StopsPage() {
   { value: "-startsAt", label: "Starts at, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/stops", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/stops", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -76931,7 +76956,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "278592c6 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "457fbbd4 generated",
+  "package.json": "05efa588 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "70fe2e53 generated",
@@ -77020,17 +77045,17 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "35ef7a8a kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "247ffe56 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/PushChoices.tsx": "ec2ec02f kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
@@ -77102,10 +77127,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/catering/index.tsx": "4f16deb9 generated",
   "src/routes/dishes/$id.tsx": "ae74c5c1 generated",
-  "src/routes/dishes/index.tsx": "bbffbf09 generated",
+  "src/routes/dishes/index.tsx": "cb010edb generated",
   "src/routes/dishes/new.tsx": "7aa588df generated",
   "src/routes/enquiries/$id.tsx": "aa658206 generated",
-  "src/routes/enquiries/index.tsx": "3b73d9ea generated",
+  "src/routes/enquiries/index.tsx": "be34e2d8 generated",
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/events.ts": "e5bcb4f0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -77114,13 +77139,13 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "f89691ae generated",
   "src/routes/orders/$id.tsx": "eb8a58da generated",
-  "src/routes/orders/index.tsx": "4fb12d6e generated",
+  "src/routes/orders/index.tsx": "41b3d008 generated",
   "src/routes/orders/new.tsx": "1739d5ad generated",
   "src/routes/robots[.]txt.ts": "63cfc100 generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
   "src/routes/stops/$id.tsx": "7d3c395b generated",
-  "src/routes/stops/index.tsx": "5641736c generated",
+  "src/routes/stops/index.tsx": "4a06cd3e generated",
   "src/routes/stops/new.tsx": "0033752d generated",
   "src/routes/team/activity.tsx": "8822160b generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
@@ -77259,7 +77284,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -77281,7 +77306,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -80970,7 +80995,8 @@ function CatalogPage() {
       {w.newOne("item")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, member (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","member"].includes(viewer.role) && (
     <ImportDialog ui={itemUi} run={(data) => importItems({ data })} undo={(id) => undoImportItems({ data: id })} />
   );
   return (
@@ -81016,7 +81042,7 @@ function CatalogPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/", search: { q, view, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -81171,8 +81197,6 @@ import { currentViewer } from "#/lib/viewer.server";
 import { type Search, count, listQuery, optional, text } from "#/kit/params";
 import { buttonVariants } from "#/components/ui/button";
 import { csvName, csvOf, download } from "#/kit/csv";
-import { ImportDialog } from "#/kit/ImportDialog";
-import { importItems, undoImportItems } from "#/generated/item.import";
 import { useState } from "react";
 import { SelectionBar } from "#/kit/SelectionBar";
 import { deleteItems, itemDeleteRule, itemUi } from "#/generated/item";
@@ -81225,15 +81249,12 @@ function MyItemsPage() {
       {w.newOne("item")}
     </Link>
   );
-  const importButton = canCreate && (
-    <ImportDialog ui={itemUi} run={(data) => importItems({ data })} undo={(id) => undoImportItems({ data: id })} />
-  );
   return (
     <>
       <PageHeader
         page="myItems"
         title={pageUi["myItems"].title}
-        actions={<>{importButton}{newButton}</>}
+        actions={<>{newButton}</>}
       />
       {selectable && (
         <SelectionBar
@@ -81633,7 +81654,8 @@ function SavedPage() {
       {w.newOne("item")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, member (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","member"].includes(viewer.role) && (
     <ImportDialog ui={itemUi} run={(data) => importItems({ data })} undo={(id) => undoImportItems({ data: id })} />
   );
   return (
@@ -82429,7 +82451,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "308c834a generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "9c0c8307 generated",
+  "package.json": "e1d89d93 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "1c3b511c generated",
@@ -82477,16 +82499,16 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ContactOwner.tsx": "77a395cc kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "35ef7a8a kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
@@ -82562,16 +82584,16 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "0775d6da generated",
+  "src/routes/index.tsx": "fce6c009 generated",
   "src/routes/my-items/$id.tsx": "5e517763 generated",
-  "src/routes/my-items/index.tsx": "4bf87539 generated",
+  "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
   "src/routes/new.tsx": "f7a5182d generated",
   "src/routes/review/file.$id.ts": "e0b138f6 generated",
   "src/routes/review/index.tsx": "3fc62105 generated",
   "src/routes/robots[.]txt.ts": "cbf1bff5 generated",
   "src/routes/saved/$id.tsx": "603d45a0 generated",
-  "src/routes/saved/index.tsx": "095fc40b generated",
+  "src/routes/saved/index.tsx": "463cd68a generated",
   "src/routes/saved/new.tsx": "6599de80 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
@@ -82716,7 +82738,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -82738,7 +82760,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -87638,7 +87660,8 @@ function EnquiriesPage() {
       {w.newOne("enquiry")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, crew (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","crew"].includes(viewer.role) && (
     <ImportDialog ui={enquiryUi} run={(data) => importEnquiries({ data })} undo={(id) => undoImportEnquiries({ data: id })} />
   );
   return (
@@ -87671,7 +87694,7 @@ function EnquiriesPage() {
   { value: "-followUpOn", label: "Follow up on, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/enquiries", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/enquiries", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -88151,7 +88174,8 @@ function JobsPage() {
       {w.newOne("job")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, crew (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","crew"].includes(viewer.role) && (
     <ImportDialog ui={jobUi} run={(data) => importJobs({ data })} undo={(id) => undoImportJobs({ data: id })} />
   );
   return (
@@ -88182,7 +88206,7 @@ function JobsPage() {
   { value: "-year", label: "Year, Z to A" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/jobs", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/jobs", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -89268,7 +89292,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "576863d1 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "3705f9b1 generated",
+  "package.json": "08b34f49 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "bb99542b generated",
@@ -89331,16 +89355,16 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Dashboard.tsx": "98bcd927 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "35ef7a8a kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
@@ -89402,7 +89426,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "114b2cca generated",
-  "src/routes/enquiries/index.tsx": "74104296 generated",
+  "src/routes/enquiries/index.tsx": "7602842e generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
@@ -89410,7 +89434,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8cc9e0b7 generated",
   "src/routes/jobs/$id.tsx": "0e5a54dd generated",
-  "src/routes/jobs/index.tsx": "631b8020 generated",
+  "src/routes/jobs/index.tsx": "44a3b1b0 generated",
   "src/routes/jobs/new.tsx": "65893714 generated",
   "src/routes/privacy/index.tsx": "d583618f generated",
   "src/routes/robots[.]txt.ts": "e65ef773 generated",
@@ -89553,7 +89577,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -89575,7 +89599,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -92707,7 +92731,8 @@ function ItemsPage() {
       {w.newOne("item")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={itemUi} run={(data) => importItems({ data })} undo={(id) => undoImportItems({ data: id })} />
   );
   return (
@@ -92732,7 +92757,7 @@ function ItemsPage() {
   },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/items", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/items", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -93403,7 +93428,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "dc5f9838 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "d808ed91 generated",
+  "package.json": "4d3821a9 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "d370f823 generated",
@@ -93447,16 +93472,16 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "35ef7a8a kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
@@ -93525,7 +93550,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "781b7593 generated",
   "src/routes/items/$id.tsx": "6a20f2c4 generated",
-  "src/routes/items/index.tsx": "dbfe2752 generated",
+  "src/routes/items/index.tsx": "b1939eda generated",
   "src/routes/items/new.tsx": "6d8d9bc4 generated",
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
@@ -93670,7 +93695,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -93692,7 +93717,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -98969,7 +98994,8 @@ function DishesPage() {
       {w.newOne("dish")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={dishUi} run={(data) => importDishes({ data })} undo={(id) => undoImportDishes({ data: id })} />
   );
   return (
@@ -98996,7 +99022,7 @@ function DishesPage() {
   },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/dishes", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/dishes", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -99353,7 +99379,8 @@ function MenusPage() {
       {w.newOne("menu")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={menuUi} run={(data) => importMenus({ data })} undo={(id) => undoImportMenus({ data: id })} />
   );
   return (
@@ -99379,7 +99406,7 @@ function MenusPage() {
   },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/menus", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/menus", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -99644,7 +99671,8 @@ function ServiceHoursPage() {
       {w.newOne("service hour")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={serviceHourUi} run={(data) => importServiceHours({ data })} undo={(id) => undoImportServiceHours({ data: id })} />
   );
   return (
@@ -99670,7 +99698,7 @@ function ServiceHoursPage() {
   },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/service-hours", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/service-hours", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -100717,7 +100745,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "38d783e1 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "95e709eb generated",
+  "package.json": "1c9ababf generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "ebbede8f generated",
@@ -100777,15 +100805,15 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "35ef7a8a kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
@@ -100843,17 +100871,17 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/dishes/$id.tsx": "a9415b76 generated",
-  "src/routes/dishes/index.tsx": "b6f7a07a generated",
+  "src/routes/dishes/index.tsx": "7e0ffa26 generated",
   "src/routes/dishes/new.tsx": "eb5a9a82 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4acae87e generated",
   "src/routes/menu/index.tsx": "e68100b9 generated",
   "src/routes/menus/$id.tsx": "4f4ae484 generated",
-  "src/routes/menus/index.tsx": "8acbe075 generated",
+  "src/routes/menus/index.tsx": "b8590c03 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",
   "src/routes/robots[.]txt.ts": "82e4d36e generated",
   "src/routes/service-hours/$id.tsx": "6282fccd generated",
-  "src/routes/service-hours/index.tsx": "6efae8a3 generated",
+  "src/routes/service-hours/index.tsx": "702ceed7 generated",
   "src/routes/service-hours/new.tsx": "bb3fae1a generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "29e35b26 generated",
@@ -101000,7 +101028,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -101022,7 +101050,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -108665,7 +108693,6 @@ export const incidentUpdateUi: RecordUi<IncidentUpdateRow> = {
   label: "Incident update",
   pluralLabel: "Incident updates",
   titleField: "message",
-  descriptionField: "message",
   columns: ["message", "incidentId", "at", "status"],
   fields: [
     {
@@ -112727,7 +112754,8 @@ function ComponentsPage() {
       {w.newOne("component")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin"].includes(viewer.role) && (
     <ImportDialog ui={componentUi} run={(data) => importComponents({ data })} undo={(id) => undoImportComponents({ data: id })} />
   );
   return (
@@ -113254,7 +113282,8 @@ function IncidentsPage() {
       {w.newOne("incident")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={incidentUi} run={(data) => importIncidents({ data })} undo={(id) => undoImportIncidents({ data: id })} />
   );
   return (
@@ -113274,7 +113303,7 @@ function IncidentsPage() {
   },
 ]}
         values={values}
-        onChange={(next) => navigate({ to: "/incidents", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/incidents", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -113804,7 +113833,8 @@ function MaintenancePage() {
       {w.newOne("maintenance")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={maintenanceUi} run={(data) => importMaintenances({ data })} undo={(id) => undoImportMaintenances({ data: id })} />
   );
   return (
@@ -114620,7 +114650,8 @@ function UpdatesPage() {
       {w.newOne("incident update")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, staff (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","staff"].includes(viewer.role) && (
     <ImportDialog ui={incidentUpdateUi} run={(data) => importIncidentUpdates({ data })} undo={(id) => undoImportIncidentUpdates({ data: id })} />
   );
   return (
@@ -115251,7 +115282,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "07adc3df generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "258eba1c generated",
+  "package.json": "b0664fc0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "44f7ef50 generated",
@@ -115291,7 +115322,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/incident-update.import.ts": "2512bea4 generated",
   "src/generated/incident-update.schema.ts": "cc47d218 generated",
   "src/generated/incident-update.server.ts": "f9a4754d generated",
-  "src/generated/incident-update.ts": "eefb0ef7 generated",
+  "src/generated/incident-update.ts": "5bd23744 generated",
   "src/generated/incident.import.server.ts": "f466f13d generated",
   "src/generated/incident.import.ts": "f56f7242 generated",
   "src/generated/incident.schema.ts": "45d7d984 generated",
@@ -115324,7 +115355,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "98bcd927 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
@@ -115333,10 +115364,10 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
@@ -115417,18 +115448,18 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/components/$id.tsx": "dc8ee51a generated",
-  "src/routes/components/index.tsx": "505a019a generated",
+  "src/routes/components/index.tsx": "0a0b413b generated",
   "src/routes/components/new.tsx": "0fbd3870 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/history/$address.tsx": "971802d2 generated",
   "src/routes/history/index.tsx": "21415972 generated",
   "src/routes/incidents/$id.tsx": "bf4ecf44 generated",
-  "src/routes/incidents/index.tsx": "7c4beb6e generated",
+  "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "a2f3f35d generated",
   "src/routes/index.tsx": "82ce7233 generated",
   "src/routes/maintenance/$id.tsx": "0ad33c2b generated",
-  "src/routes/maintenance/index.tsx": "cf3eb42f generated",
+  "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
   "src/routes/maintenance/new.tsx": "569f7977 generated",
   "src/routes/mcp.ts": "0d8813db generated",
   "src/routes/overview/index.tsx": "be91b9dc generated",
@@ -115438,7 +115469,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/team/activity.tsx": "ded514ba generated",
   "src/routes/team/index.tsx": "dafa2829 generated",
   "src/routes/updates/$id.tsx": "68a6081c generated",
-  "src/routes/updates/index.tsx": "11c7f442 generated",
+  "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
@@ -115580,7 +115611,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.28",
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
@@ -115602,7 +115633,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
@@ -119016,7 +119047,6 @@ export const messageUi: RecordUi<MessageRow> = {
   label: "Message",
   pluralLabel: "Messages",
   titleField: "content",
-  descriptionField: "content",
   columns: ["content", "sender", "supportCaseId", "agentId", "fromEmail"],
   fields: [
     {
@@ -121965,7 +121995,8 @@ function CasesPage() {
       {w.newOne("support case")}
     </Link>
   );
-  const importButton = canCreate && (
+  // Import is for admin, agent (by rule; say it with import).
+  const importButton = canCreate && viewer != null && ["admin","agent"].includes(viewer.role) && (
     <ImportDialog ui={supportCaseUi} run={(data) => importSupportCases({ data })} undo={(id) => undoImportSupportCases({ data: id })} />
   );
   return (
@@ -122004,7 +122035,7 @@ function CasesPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
-        onChange={(next) => navigate({ to: "/cases", search: { q, ...next }, replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: "/cases", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
         <SelectionBar
@@ -123358,7 +123389,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "919e3cd9 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "650d1857 generated",
+  "package.json": "0012faa3 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "21a3a3f2 generated",
@@ -123393,7 +123424,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/hooks.ts": "1260830e generated",
   "src/generated/message.schema.ts": "4261619c generated",
   "src/generated/message.server.ts": "dcd218ac generated",
-  "src/generated/message.ts": "bbf512fd generated",
+  "src/generated/message.ts": "2a92a5e4 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
   "src/generated/pages.ts": "f7a896bd generated",
@@ -123420,16 +123451,16 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "0f5bfdfd kit",
+  "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
-  "src/kit/ModelTable.tsx": "5252e1d6 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PictureDialog.tsx": "c482ecbe kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
@@ -123505,7 +123536,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/cases/$id.tsx": "69d4f745 generated",
-  "src/routes/cases/index.tsx": "f45f99ca generated",
+  "src/routes/cases/index.tsx": "dc35f958 generated",
   "src/routes/cases/new.tsx": "0befc28f generated",
   "src/routes/events.ts": "f683a575 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",

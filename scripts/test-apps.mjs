@@ -29,8 +29,10 @@ import fc from "fast-check";
 import { chromium } from "playwright";
 import { seeded, validateSpec, walk } from "../packages/core/dist/index.js";
 import { startFakeModel } from "./fake-model.mjs";
-import { checkPorts } from "./ports.mjs";
+import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
+import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
+import { walkRecord } from "./walk-record.mjs";
 
 // How long the waits are, times TEST_PATIENCE (the gate sets it from the machine's load, 1 to 3):
 // a check that waits a minute on a quiet machine waits three under load, so a slow answer is
@@ -47,7 +49,11 @@ const examples = process.argv.slice(2).length
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
 
+const passed = walkRecord("scripts/test-apps.mjs");
 const failures = [];
+/** First loads reloaded because only the network broke them (T1707), and the app they were in. */
+let retried = 0;
+let app = "";
 // The secret of the mail address incomingMailFlow adds on the booking site (integrations.md §3).
 process.env.INCOMING_SUPPORT_SECRET = "support-secret";
 // And mailThreadFlow's, with the mailbox a reply goes to (mail-threads.md §4).
@@ -146,6 +152,7 @@ async function serve(dir, port, mode, env = {}) {
   // A fixed port: Vite would otherwise move to another one while the old server is stopping.
   const args =
     mode === "dev" ? ["exec", "vite", "dev", "--port", String(port), "--strictPort"] : ["start"];
+  await claimPort(port, dir, 10_000 * P);
   const server = spawn("pnpm", args, {
     cwd: dir,
     env: { ...process.env, PORT: String(port), ...authEnv(port), ...env },
@@ -199,11 +206,166 @@ async function hydrated(page) {
   );
 }
 
-/** Opens a page and waits until it is interactive: the dev server loads code on demand. */
+/**
+ * Opens a page and waits until it is interactive: the dev server loads code on demand. A page that
+ * never gets there says what it saw on the failure's own line (T1568, T1523: a page that did not
+ * hydrate in two minutes): its errors, requests that failed or answered 5xx, and the dev server's
+ * own lines (a dependency optimized mid-load reloads the page).
+ */
 async function open(page, url) {
-  await page.goto(url);
-  await page.waitForLoadState("networkidle");
-  await hydrated(page);
+  // The dev server's routine lines are capped apart, so they never crowd out an error. CI's log is
+  // public: every line loses an address's query, fragment and sign-in, and anything long enough to
+  // be a token.
+  const seen = [];
+  const net = [];
+  const vite = [];
+  const redact = (line) =>
+    line
+      .replace(/\/\/[^/\s@]+@/g, "//")
+      .replace(/((?:https?:)?\/[^\s?#"'`]*)[?#]\S*/g, "$1?…")
+      .replace(/[A-Za-z0-9_\-+=]{32,}/g, "…");
+  const clean = (line) => redact(line.replace(/\s+/g, " ")).slice(0, 160);
+  const add = (list, max, line) => list.length < max && list.push(clean(line));
+  // Every failure, uncapped and unshortened: what decides whether only the network broke the load.
+  const events = [];
+  let again = true;
+  const warn = (why) => {
+    again = false;
+    retried++;
+    console.log(`  ${RETRIED} ${app} ${clean(why)}`);
+  };
+  const where = (address) => address.split(/[?#]/)[0];
+  const onConsole = (m) => {
+    // Chrome says each failed request again as "Failed to load resource"; the request lines have it.
+    if (m.text().startsWith("Failed to load resource")) return;
+    if (m.type() === "error") {
+      events.push({ kind: "error", text: m.text() });
+      add(seen, 10, `error: ${m.text()}`);
+    }
+    // The last four, so a reload late in the load is not crowded out by the first connects.
+    else if (m.text().startsWith("[vite]")) vite.push(clean(m.text())) > 4 && vite.shift();
+  };
+  const onError = (e) => {
+    events.push({ kind: "error", text: e?.message || String(e) });
+    add(seen, 10, `pageerror: ${e?.message || String(e)}`);
+  };
+  // Requests have their own cap, so a run of failed ones never hides a page error. One a reload cut
+  // off is not why a page failed.
+  const onFailed = (r) => {
+    const why = r.failure()?.errorText ?? "";
+    if (why.includes("ERR_ABORTED")) return;
+    events.push({ kind: "request", text: why, script: r.resourceType() === "script" });
+    add(net, 5, `failed: ${where(r.url())} ${why}`);
+  };
+  const onResponse = (r) => {
+    if (r.status() < 400) return;
+    events.push({ kind: "response", text: String(r.status()) });
+    add(net, 5, `${r.status()}: ${where(r.url())}`);
+  };
+  // Scripts asked for and not yet answered: a page that never comes alive may wait on one (T1623).
+  const scripts = new Map();
+  const onRequest = (r) => r.resourceType() === "script" && scripts.set(r, Date.now());
+  const onSettled = (r) => scripts.delete(r);
+  page.on("console", onConsole);
+  page.on("pageerror", onError);
+  page.on("requestfailed", onFailed);
+  page.on("response", onResponse);
+  page.on("request", onRequest);
+  page.on("requestfinished", onSettled);
+  page.on("requestfailed", onSettled);
+  try {
+    await page.goto(url).catch((error) => {
+      const why = String(error?.message ?? error).split("\n")[0];
+      if (!why.includes("ERR_NETWORK_CHANGED") || (events.length && !networkOnly(events)))
+        throw error;
+      warn(why);
+      return page.goto(url);
+    });
+    try {
+      await page.waitForLoadState("networkidle");
+      await hydrated(page);
+    } catch (error) {
+      // A page that is there but never live (T1622: no line at all in 180 s, not even Vite's
+      // client) says what it was doing, then is reloaded once. A reload that brings it alive is
+      // said too and still fails the step: a page that needs one is a finding.
+      if (error instanceof Error && error.name === "TimeoutError") {
+        const [first, ...rest] = error.message.split("\n");
+        const before = [...events];
+        const { why, alive } = await notLive(page, scripts, vite.length > 0, where);
+        // Only the network broke it, and the reload came alive without a further failure: on.
+        if (again && alive && networkOnly(before)) {
+          await page.waitForLoadState("networkidle");
+          await hydrated(page);
+          if (events.length === before.length) {
+            warn(net[0] ?? before[0].text);
+            return;
+          }
+        }
+        error.message = [`${first} (${why})`, ...rest].join("\n");
+      }
+      throw error;
+    }
+  } catch (error) {
+    // On the first line, the one a failure's report prints; Playwright's call log stays below it.
+    const saw = [...seen, ...net, ...vite];
+    if (error instanceof Error && saw.length) {
+      const [first, ...rest] = error.message.split("\n");
+      error.message = [`${redact(first)} (the page saw: ${saw.join(" | ")})`, ...rest].join("\n");
+    }
+    throw error;
+  } finally {
+    page.off("console", onConsole);
+    page.off("pageerror", onError);
+    page.off("requestfailed", onFailed);
+    page.off("response", onResponse);
+    page.off("request", onRequest);
+    page.off("requestfinished", onSettled);
+    page.off("requestfailed", onSettled);
+  }
+}
+
+/**
+ * What a page that never became live was doing: its readyState, whether Vite's client ran, the
+ * scripts still unanswered, and what one reload did (T1623).
+ */
+async function notLive(page, scripts, viteRan, where) {
+  const ask = (fn) =>
+    Promise.race([
+      page.evaluate(fn),
+      new Promise((resolve) => setTimeout(() => resolve("no answer in 5 s"), 5000).unref()),
+    ]).catch((e) => `no answer (${String(e?.message ?? e).split("\n")[0]})`);
+  const state = await ask(() => document.readyState);
+  const now = Date.now();
+  const waiting = [...scripts].map(
+    ([r, at]) => `${where(r.url())} ${Math.round((now - at) / 1000)} s`,
+  );
+  const lines = [
+    `readyState ${state}`,
+    viteRan ? "Vite's client ran" : "Vite's client said nothing",
+    waiting.length
+      ? `${waiting.length} script(s) unanswered: ${waiting.slice(0, 5).join(", ")}`
+      : "no script unanswered",
+  ];
+  // Only the page's own marker is awaited after the reload: a quiet network is not the question.
+  const start = Date.now();
+  let step = "the reload";
+  let alive = false;
+  try {
+    await page.reload({ waitUntil: "commit", timeout: 30_000 * P });
+    step = "the page after a reload";
+    await page
+      .locator('body[data-hydrated="true"]')
+      .waitFor({ state: "attached", timeout: 30_000 * P });
+    alive = true;
+    lines.push(
+      `a reload brought it alive in ${Math.round((Date.now() - start) / 1000)} s: the first load needed a reload`,
+    );
+  } catch (e) {
+    lines.push(
+      `a reload did not bring it alive: ${step} timed out or failed (${String(e?.message ?? e).split("\n")[0]})`,
+    );
+  }
+  return { why: `not live: ${lines.join("; ")}`, alive };
 }
 
 /** Chooses a related record in a searchable field: type part of its name, click it. */
@@ -407,6 +569,11 @@ async function calendarFlow(base) {
     await moved(thisWeek);
     if (!page.url().includes("time=morning")) throw new Error("Next dropped the time of day");
     await page.getByRole("button", { name: "Any time", exact: true }).click();
+    // The address first, then the button drawn chosen: the next click starts from the page as it is.
+    await page.waitForURL((url) => !url.searchParams.has("time"));
+    await page
+      .locator('[data-part="time-of-day"] button[aria-pressed="true"]', { hasText: "Any time" })
+      .waitFor({ timeout: 10000 * P });
     // The page's own filters (A 215 5b): a class type's chip shows only its classes, in the address.
     const types = page.locator('[data-kit="filters"] fieldset', {
       has: page.locator("legend", { hasText: "Class type" }),
@@ -436,6 +603,18 @@ async function calendarFlow(base) {
       throw new Error("Previous dropped the class type");
     await types.getByRole("button", { name: chosen }).click();
     await page.waitForURL((url) => !url.search.includes("classType="));
+    // Two quick clicks, the second before the page is drawn again, keep both choices (T1470): each
+    // builds its address from the one in force, not the one the page was drawn with.
+    await page.getByRole("button", { name: "Morning", exact: true }).click();
+    await types.getByRole("button", { name: chosen }).click();
+    await page.waitForURL(
+      (url) => url.searchParams.get("time") === "morning" && url.searchParams.has("classType"),
+    );
+    await page.getByRole("button", { name: "Any time", exact: true }).click();
+    await types.getByRole("button", { name: chosen }).click();
+    await page.waitForURL(
+      (url) => !url.searchParams.has("time") && !url.searchParams.has("classType"),
+    );
     await page.getByRole("button", { name: "Previous" }).click();
     await page.waitForFunction(
       (text) => [...document.querySelectorAll("h2")].some((h) => h.textContent === text),
@@ -3338,7 +3517,10 @@ async function rulesFlow(base) {
     // offered on the customer's page.
     await open(page, `${base}/customers`);
     await page.getByRole("button", { name: "Nordic Timber Oy" }).first().click();
-    await page.getByRole("button", { name: "Thank" }).click();
+    // On the record page, and its button alone: more than one button there matches "Thank".
+    await page.waitForURL(/\/customers\/[^/?]+/);
+    await page.getByRole("heading", { name: "Nordic Timber Oy" }).waitFor({ timeout: 10000 * P });
+    await page.getByRole("button", { name: "Thank", exact: true }).click();
     await page
       .getByRole("checkbox", { name: "Thanked", checked: true })
       .waitFor({ timeout: 10000 * P });
@@ -4067,6 +4249,30 @@ async function painterFlow(dir, base) {
         .first(),
     );
     await page.getByRole("button", { name: "Send enquiry", exact: true }).waitFor();
+
+    // open: picture: a card's picture opens whole, steps to the next record's, and closes.
+    await open(page, `${base}/jobs`);
+    const cardCovers = page.locator('[data-kit="model-table"] [data-part="cover"]');
+    await cardCovers.nth(1).waitFor();
+    const coverName = async (i) =>
+      (await cardCovers.nth(i).getAttribute("aria-label"))?.replace(/^Open /, "") ?? "";
+    const [firstName, secondName] = [await coverName(0), await coverName(1)];
+    if (!firstName || !secondName || firstName === secondName)
+      throw new Error(`/jobs covers are not named apart: "${firstName}", "${secondName}"`);
+    const captionShows = (name) =>
+      page.waitForFunction(
+        (n) => document.querySelector("dialog[open] figcaption")?.textContent?.includes(n),
+        name,
+      );
+    await cardCovers.first().click();
+    const shownWhole = page.locator("dialog[open] figure");
+    await captionShows(firstName);
+    await loaded(shownWhole.locator("img"));
+    await page.getByRole("button", { name: "Next picture", exact: true }).click();
+    await captionShows(secondName);
+    await loaded(shownWhole.locator("img"));
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.locator("dialog[open]").waitFor({ state: "detached" });
 
     // One job without pictures among pictured ones keeps the cards even with a placeholder; a
     // filter that leaves only that job shows a text card, never an empty slot.
@@ -5970,9 +6176,14 @@ async function askPanelFlow(dir, base) {
       .nth(2)
       .getByText("From your records")
       .waitFor({ timeout: 10000 * P });
-    // The button opens the sheet once the page runs in the browser.
+    // The button is on the page before the page runs in the browser, and a click then is lost: click
+    // again until the sheet is open.
     await page.reload({ waitUntil: "networkidle" });
-    await page.locator('[data-kit="ask-launch"]').click();
+    await hydrated(page);
+    for (let tries = 0; tries < 30 * P && !(await sheet.isVisible()); tries++) {
+      await page.locator('[data-kit="ask-launch"]').click();
+      await sheet.waitFor({ timeout: 1000 }).catch(() => {});
+    }
     await sheet.locator("[data-answer]").nth(2).getByText("From your records").waitFor();
     // may: change: the model's proposal is a card in the app's words, made only once confirmed.
     await sheet.getByLabel("Question").fill("start the newsletter draft");
@@ -6227,6 +6438,16 @@ async function filmFlow(dir, base) {
   const hero = page.locator("[data-hero]");
   const playing = hero.locator("video[data-playing]");
   const mark = hero.locator('[data-part="ai-mark"]').first();
+  // The film starts once its player has data: wait for that on the page as opened, not reopen it
+  // at once, so a slow runner gets there (T1573). Each reopen would start the load again.
+  const plays = () =>
+    playing
+      .first()
+      .waitFor({ timeout: 10000 * P })
+      .then(
+        () => true,
+        () => false,
+      );
   try {
     writeFileSync(film, readFileSync(join(repo, "scripts", "fixtures", "film.mp4")));
     change("setSectionFilm", "home", "hero", "images/hero-film.mp4");
@@ -6242,8 +6463,7 @@ async function filmFlow(dir, base) {
       if (layout !== "inset") change("setSectionLook", "home", "hero", "layout", layout);
       await until(
         `${base}/`,
-        async () =>
-          (await hero.getAttribute("data-layout")) === layout && (await playing.count()) > 0,
+        async () => (await hero.getAttribute("data-layout")) === layout && (await plays()),
         `the ${layout} hero's film does not play`,
       );
       if (await mark.isVisible())
@@ -6333,8 +6553,7 @@ async function filmFlow(dir, base) {
     change("setSectionLook", "home", "hero", "layout", "photo");
     await until(
       `${base}/`,
-      async () =>
-        (await hero.getAttribute("data-layout")) === "photo" && (await playing.count()) > 0,
+      async () => (await hero.getAttribute("data-layout")) === "photo" && (await plays()),
       "the photo hero's film does not play",
     );
     const top = await hero.evaluate((section) => {
@@ -9117,11 +9336,15 @@ async function browserFlow(dir, base) {
 
 for (const [index, example] of examples.entries()) {
   console.log(`\n${example}`);
+  app = example;
   const dir = join(mkdtempSync(join(tmpdir(), `smithable-${example}-`)), "app");
   dirs.push(dir);
   // Parallel runs (scripts/test-apps-parallel.mjs) give each process its own ports.
   const port = Number(process.env.TEST_APPS_PORT ?? 4400) + index;
-  checkPorts(`${example} (TEST_APPS_PORT)`, [port, port + 100, port + 200, port + 300]);
+  checkPorts(
+    `${example} (TEST_APPS_PORT)`,
+    APP_OFFSETS.map((offset) => port + offset),
+  );
   const reported = failures.length;
   try {
     // Its own administrator: the default is the Git user's address, which on a developer's
@@ -9225,14 +9448,16 @@ for (const [index, example] of examples.entries()) {
       run("pnpm", ["test"], dir),
     );
     step("the generated smoke tests pass: every page opens for every role that may see it", () =>
-      run("pnpm", ["test:smoke"], dir, { SMOKE_PORT: String(port + 200) }),
+      run("pnpm", ["test:smoke"], dir, { SMOKE_PORT: String(port + APP_PORT.smoke) }),
     );
 
     if (existsSync(join(dir, "src/lib/auth.ts")))
       await asyncStep(
         "without BETTER_AUTH_SECRET and BETTER_AUTH_URL, the built app signs nobody in",
         async () => {
-          const env = { ...process.env, PORT: String(port + 300) };
+          const noSecret = port + APP_PORT.noSecret;
+          await claimPort(noSecret, dir, 10_000 * P);
+          const env = { ...process.env, PORT: String(noSecret) };
           delete env.BETTER_AUTH_SECRET;
           delete env.BETTER_AUTH_URL;
           const server = spawn("pnpm", ["start"], { cwd: dir, env });
@@ -9246,7 +9471,7 @@ for (const [index, example] of examples.entries()) {
                 // Any answer at all: an app that refuses to run answers every request with 500.
                 for (let i = 0; i < 120 * P; i++) {
                   const answer = await fetch(
-                    `http://localhost:${port + 300}/api/auth/get-session`,
+                    `http://localhost:${noSecret}/api/auth/get-session`,
                   ).catch(() => undefined);
                   if (answer) return `sign-in answered ${answer.status}`;
                   await new Promise((r) => setTimeout(r, 500));
@@ -9265,18 +9490,18 @@ for (const [index, example] of examples.entries()) {
     if (example === "crm")
       await asyncStep(
         "in the production build an administrator opens a new customer from its address and gets the form, with whom to give it to",
-        () => productionFormFlow(dir, port + 450),
+        () => productionFormFlow(dir, port + APP_PORT.demoFlows),
       );
     if (example === "booking")
       await asyncStep(
         "in the production build a member who opens a staff page by its address gets the refusal, answered 403 (A 214)",
-        () => productionRefusalFlow(dir, port + 450),
+        () => productionRefusalFlow(dir, port + APP_PORT.demoFlows),
       );
 
     if (example === "crm")
       await asyncStep(
         "a demo (DEMO_VISITORS=1) gives each visitor a copy of the data of their own: one visitor's new customer, another never sees; its development door is shut (every /_dev/ path a 404)",
-        () => demoVisitorsFlow(dir, port + 400),
+        () => demoVisitorsFlow(dir, port + APP_PORT.demoVisitors),
       );
 
     // A door secret as a host would give one: a production build still has no door (A 180).
@@ -10452,7 +10677,7 @@ test("the session cookie's name and attributes", async () => {
         },
       );
     const receiver = example === "status" ? await callReceiver() : undefined;
-    stop = await serve(dir, port + 100, "dev", {
+    stop = await serve(dir, port + APP_PORT.dev, "dev", {
       ...receiver?.env,
       DEV_DOOR_SECRET: DOOR_SECRET,
       // The kiosk's staff get a push (notifications.md §4) from a push service on this machine.
@@ -10464,7 +10689,7 @@ test("the session cookie's name and attributes", async () => {
       ...(example === "crm" ? { MAIL_MODE: "outbox" } : {}),
     });
     try {
-      const base = `http://localhost:${port + 100}`;
+      const base = `http://localhost:${port + APP_PORT.dev}`;
       await asyncStep(
         "the dev server hands out no file of the app's data (the database, the outbox)",
         async () => {
@@ -10919,4 +11144,5 @@ if (failures.length) {
   process.exit(1);
 }
 for (const dir of dirs) rmSync(join(dir, ".."), { recursive: true, force: true });
-console.log(`\nAll ${examples.length} example apps passed.`);
+passed(examples.join(" "));
+console.log(`\nAll ${examples.length} example apps passed.${retriedNote(retried)}`);

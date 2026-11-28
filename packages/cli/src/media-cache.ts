@@ -6,9 +6,13 @@
 // nothing is fetched.
 import { createHash, randomBytes } from "node:crypto";
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -16,6 +20,7 @@ import {
   statSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -246,6 +251,45 @@ function dropMediaHere(dir: string, asset: string, variant?: string): void {
   else if (existsSync(join(folder, variant))) unlinkSync(join(folder, variant));
 }
 
+/**
+ * Keeps the cache out of the project's history (T1697): the starters' .gitignore names
+ * public/media only since 2026-11-24, and .gitignore is written once, so in an older project the
+ * fetched files were changes no operation made, and every change after them was refused. The
+ * repository's own exclude file says it without touching a project file; through no link.
+ */
+function keepMediaOutOfGitHere(dir: string): void {
+  const repository = join(dir, ".git");
+  if (!existsSync(repository) || !lstatSync(repository).isDirectory()) return;
+  const info = join(repository, "info");
+  folder(info);
+  // One descriptor for the check, the read and the append: a link or a pipe put there is never
+  // followed or waited on; the pictures are fetched all the same.
+  let fd: number;
+  try {
+    fd = openSync(
+      join(info, "exclude"),
+      constants.O_RDWR |
+        constants.O_CREAT |
+        constants.O_APPEND |
+        constants.O_NOFOLLOW |
+        constants.O_NONBLOCK,
+      0o644,
+    );
+  } catch {
+    return;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return;
+    const text = readFileSync(fd, "utf8");
+    if (text.split("\n").some((line) => line.trim() === MEDIA_EXCLUDE)) return;
+    writeSync(fd, `${text && !text.endsWith("\n") ? "\n" : ""}${MEDIA_EXCLUDE}\n`);
+  } finally {
+    closeSync(fd);
+  }
+}
+const MEDIA_EXCLUDE = "/public/media/";
+
+export const keepMediaOutOfGit = asProject("keepMediaOutOfGit", keepMediaOutOfGitHere);
 export const cachedMedia = asProject("cachedMedia", cachedMediaHere);
 export const placeMedia = asProject("placeMedia", placeMediaHere);
 export const dropMedia = asProject("dropMedia", dropMediaHere);
@@ -279,6 +323,7 @@ export async function syncMedia(
   { recheck = false }: { recheck?: boolean } = {},
 ): Promise<MediaSync> {
   const done: MediaSync = { written: [], removed: [], missing: [], faults: [] };
+  keepMediaOutOfGit(dir);
   const cached = cachedMedia(dir, recheck);
   const records = new Map<string, Promise<Record<string, string> | undefined>>();
   const record = (asset: string) => {
@@ -335,30 +380,32 @@ export async function syncMedia(
  * A failure is said and the preview goes on; the files are asked for again at the next change.
  */
 export function mediaSyncer(dir: string, source: MediaSource, say: (line: string) => void) {
-  let tail: Promise<void> = Promise.resolve();
-  let queued: { recheck: boolean; done: Promise<void> } | undefined;
+  let tail: Promise<unknown> = Promise.resolve();
+  let queued: { recheck: boolean; done: Promise<number> } | undefined;
   // A recheck that failed is owed: the next sync is one, whatever it was asked as.
   let owed = false;
-  const run = async (asked: boolean): Promise<void> => {
+  const run = async (asked: boolean): Promise<number> => {
     const recheck = asked || owed;
     try {
-      const { missing, faults } = await syncMedia(dir, source, { recheck });
+      const { written, missing, faults } = await syncMedia(dir, source, { recheck });
       for (const fault of faults) say(`A stored picture was not placed: ${fault}.\n`);
       owed = false;
       if (missing.length) say(`Stored pictures not available: ${missing.join(", ")}.\n`);
+      return written.length;
     } catch (error) {
       owed = recheck;
       say(`Stored pictures could not be fetched: ${(error as Error).message}\n`);
+      return 0;
     }
   };
   // A change asked for while one is waiting joins it, so each caller's promise ends after a sync
-  // that started after its change.
-  const sync = (recheck = false): Promise<void> => {
+  // that started after its change. It answers how many files that sync fetched.
+  const sync = (recheck = false): Promise<number> => {
     if (queued) {
       queued.recheck ||= recheck;
       return queued.done;
     }
-    const next: { recheck: boolean; done: Promise<void> } = { recheck, done: tail };
+    const next = { recheck, done: Promise.resolve(0) };
     next.done = tail.then(() => {
       queued = undefined;
       return run(next.recheck);
