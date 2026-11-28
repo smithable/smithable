@@ -1,7 +1,7 @@
 // A hero's film in its selection form, under its picture (docs/design/section-film.md §1): the
 // owner's own MP4, tried on like the picture (Cancel undoes it), Remove. Studio's server reads the
 // file's bytes against the rules and names the one it breaks; the form checks only type and size.
-// Hosted, Choose opens Photos and videos for a stored video (media-storage.md §7), whose record the
+// Hosted, Choose media opens the media library for a stored video (media-storage.md §7), whose record the
 // host gives the operation.
 import type { ContentImage } from "@smithable/core";
 import { useState } from "react";
@@ -21,9 +21,9 @@ export function filmFileRefusal(file: {
 }): string | undefined {
   // Some systems give an MP4 no type: its name lets it through to the server, which reads its bytes.
   const mp4 = file.type === "video/mp4" || (file.type === "" && /\.mp4$/i.test(file.name));
-  if (!mp4) return "A film is an MP4 file.";
+  if (!mp4) return "A video is an MP4 file.";
   if (file.size > FILM_MAX_BYTES)
-    return `This file is ${(file.size / 1_000_000).toFixed(1)} MB; a film is at most 5 MB.`;
+    return `This file is ${(file.size / 1_000_000).toFixed(1)} MB; a video is at most 5 MB.`;
   return undefined;
 }
 
@@ -65,17 +65,17 @@ export function SectionFilm({
   };
   return (
     <fieldset className="space-y-2" data-section-film>
-      <legend className="text-xs text-muted">Film</legend>
+      <legend className="text-xs text-muted">Video</legend>
       <div className="flex items-center gap-2">
         <span className="min-w-0 truncate text-sm text-quiet">
           {film?.src
             ? film.src.slice("images/".length)
             : film
               ? "A stored video"
-              : "No film: the picture stands still."}
+              : "No video: the picture stands still."}
         </span>
         <label className="ml-auto shrink-0 cursor-pointer rounded border border-line px-2 py-1 text-sm hover:bg-subtle focus-within:ring-2 focus-within:ring-accent has-[:disabled]:opacity-60">
-          {film ? "Replace" : "Add a film"}
+          {film ? "Replace" : "Add a video"}
           <input
             type="file"
             accept=".mp4,video/mp4"
@@ -90,11 +90,11 @@ export function SectionFilm({
         <button
           type="button"
           disabled={held}
-          aria-expanded={choosing}
+          aria-haspopup="dialog"
           className="shrink-0 rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
-          onClick={() => setChoosing((open) => !open)}
+          onClick={() => setChoosing(true)}
         >
-          Choose
+          Choose media
         </button>
         {film && (
           <button
@@ -110,6 +110,7 @@ export function SectionFilm({
       {choosing && (
         <PhotoLibrary
           kind="video"
+          title={`Choose a video for ${page} › ${section} › Video`}
           current={film?.asset ?? film?.src}
           choose={(picked) => {
             setChoosing(false);

@@ -26,6 +26,7 @@ import wordmarkDark from "./brand/wordmark-dark.svg";
 import { Ask, type AudioActivity, usePresentation } from "./builder/Ask";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
+import { PhotoLibrary } from "./builder/PhotoLibrary";
 import { whereShows } from "./builder/preview-follow";
 import { SelectedButton, selectedButton } from "./builder/SelectedButton";
 import {
@@ -290,6 +291,8 @@ export function App() {
   const [lookFinished, setLookFinished] = useState<string>();
   // The Look panel (T1145): the whole app's look beside the preview, opened from the toolbar.
   const [lookOpen, setLookOpen] = useState(false);
+  // The media library from the top bar, to manage files without changing a page (T1814).
+  const [mediaOpen, setMediaOpen] = useState(false);
   const [troubleshooting, setTroubleshooting] = useState(false);
   const wakingNow = useSyncExternalStore(waking.subscribe, waking.get);
   const [outbox, setOutbox] = useState(false);
@@ -1694,6 +1697,11 @@ export function App() {
       <path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3h.01" />
     </ToolbarButton>
   );
+  const mediaAction = (
+    <ToolbarButton label="Media library" text={narrow} onClick={() => setMediaOpen(true)}>
+      <path d="M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01" />
+    </ToolbarButton>
+  );
   const settingsAction = (
     <ToolbarButton
       label="All settings"
@@ -1708,6 +1716,7 @@ export function App() {
   );
   return (
     <div className={cx("h-full", motion && "motion")}>
+      {mediaOpen && <PhotoLibrary close={() => setMediaOpen(false)} />}
       {/* Behind the overlay Studio loads as ever, taking no click or key (smith-first.md §12.1). */}
       <div
         inert={overlaid || undefined}
@@ -1772,6 +1781,7 @@ export function App() {
                     {undoHistory}
                     {outboxAction}
                     {settingsAction}
+                    {mediaAction}
                     {lookAction}
                   </>
                 )}
@@ -1824,6 +1834,7 @@ export function App() {
                       {outboxAction}
                       {helpAction}
                       {settingsAction}
+                      {mediaAction}
                     </>
                   )}
                   {narrow && (
