@@ -26,6 +26,31 @@ export class SiteFetchError extends Error {
     this.code = code;
   }
 }
+/** The charset parameter of a Content-Type, reading quoted values as values. */
+export function mimeCharset(contentType: string): string | undefined {
+  let at = contentType.indexOf(";");
+  while (at !== -1 && at < contentType.length) {
+    const eq = contentType.indexOf("=", at + 1);
+    if (eq === -1) return undefined;
+    const name = contentType
+      .slice(at + 1, eq)
+      .trim()
+      .toLowerCase();
+    let end = eq + 1;
+    let value = "";
+    if (contentType[end] === '"') {
+      for (end++; end < contentType.length && contentType[end] !== '"'; end++)
+        value += contentType[end] === "\\" ? contentType[++end] : contentType[end];
+      end = contentType.indexOf(";", end);
+    } else {
+      end = contentType.indexOf(";", end);
+      value = contentType.slice(eq + 1, end === -1 ? undefined : end).trim();
+    }
+    if (name === "charset") return value.toLowerCase() || undefined;
+    at = end;
+  }
+  return undefined;
+}
 /** Decode once for both screening and extraction; never inspect a lossy UTF-8 rendition. */
 export function decodeSiteText(
   bytes: Uint8Array,
@@ -40,7 +65,7 @@ export function decodeSiteText(
     if (strict)
       throw new SiteFetchError("UTF-32 site text is not supported.", false, "text-encoding");
     else return Buffer.from(bytes).toString("utf8");
-  let charset = /(?:^|;)\s*charset\s*=\s*["']?([^;\s"']+)/i.exec(contentType)?.[1]?.toLowerCase();
+  let charset = mimeCharset(contentType);
   if (bytes[0] === 0xff && bytes[1] === 0xfe) charset = "utf-16le";
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) charset = "utf-16be";
   else if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) charset = "utf-8";
@@ -48,18 +73,16 @@ export function decodeSiteText(
     charset = /<meta\b[^>]*\bcharset\s*=\s*["']?([^;\s"'/>]+)/i
       .exec(Buffer.from(bytes.subarray(0, 1024)).toString("latin1"))?.[1]
       ?.toLowerCase();
+    // HTML prescan labels cannot change ASCII markup into UTF-16 without a transport/BOM signal.
+    if (
+      charset &&
+      /^(?:utf-16(?:le|be)?|unicode|unicodefeff|unicodefffe|ucs-2|csunicode|iso-10646-ucs-2)$/.test(
+        charset,
+      )
+    )
+      charset = "utf-8";
     if (charset === "x-user-defined") charset = "windows-1252";
   }
-  // Without a byte-order mark, a label (header or meta) cannot turn ASCII markup into UTF-16.
-  if (
-    charset &&
-    !(bytes[0] === 0xff && bytes[1] === 0xfe) &&
-    !(bytes[0] === 0xfe && bytes[1] === 0xff) &&
-    /^(?:utf-16(?:le|be)?|unicode|unicodefeff|unicodefffe|ucs-2|csunicode|iso-10646-ucs-2)$/.test(
-      charset,
-    )
-  )
-    charset = "utf-8";
   try {
     return new TextDecoder(charset ?? "utf-8", { fatal: strict }).decode(bytes);
   } catch {

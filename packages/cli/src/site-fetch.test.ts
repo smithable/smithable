@@ -201,11 +201,12 @@ test("the session's time limit and elapsed time follow the injected clock", asyn
   await expect(session.page(`${base}/one`, base)).rejects.toMatchObject({ code: "site-timeout" });
 });
 
-test("robots.txt is read as UTF-8 whatever charset its header names, and a BOM-less UTF-16 label is not honored", async () => {
+test("robots.txt is read as UTF-8 whatever charset its header names, and the charset is read as a MIME parameter", async () => {
   const session = createSiteFetch(`${base}/secret`, options());
-  expect(decodeSiteText(Buffer.from("<p>hi</p>"), "text/html; charset=utf-16le", true)).toBe(
-    "<p>hi</p>",
-  );
-  expect(decodeSiteText(Buffer.from("x"), "text/plain; xcharset=utf-16le")).toBe("x");
+  expect(decodeSiteText(Buffer.from("é"), "text/plain; xcharset=windows-1252")).toBe("é");
+  expect(
+    decodeSiteText(Buffer.from("é"), 'text/plain; note="a; charset=windows-1252"; charset=utf-8'),
+  ).toBe("é");
+  expect(decodeSiteText(Buffer.from([0xe9]), 'text/plain; charset="windows-1252"')).toBe("é");
   await expect(session.page(`${base}/secret`)).rejects.toMatchObject({ code: "robots-denied" });
 });
