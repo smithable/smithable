@@ -1,0 +1,390 @@
+// Quick runs of mixed changes against a local Studio, under a made load, and after each run: the
+// files are clean, every page the spec lists answers from the server render with its own heading,
+// and a page that is gone answers not found. For what only a busy machine shows (a preview left
+// behind its files after back-to-back undos).
+//
+// Not in the gate. A heavy job, run by hand after `pnpm build`:
+//   node scripts/studio-burst.mjs [--rounds 30] [--seed N] [--load N] [--out DIR]
+// TEST_STUDIO_PORT is Studio's port (default 4400); the preview takes the next one.
+// No browser: only what the server renders is checked.
+import { execFileSync, spawn } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { Worker } from "node:worker_threads";
+import { loadSpec } from "../packages/cli/dist/validate.js";
+
+const { values } = parseArgs({
+  options: {
+    rounds: { type: "string", default: "30" },
+    seed: { type: "string", default: String(Date.now() % 100000) },
+    load: { type: "string", default: String(Math.max(1, availableParallelism() - 2)) },
+    out: { type: "string" },
+  },
+});
+const rounds = Number(values.rounds);
+const seed = Number(values.seed);
+const load = Number(values.load);
+const port = Number(process.env.TEST_STUDIO_PORT ?? 4400);
+const studio = `http://localhost:${port}`;
+const preview = `http://localhost:${port + 1}`;
+const root = resolve(import.meta.dirname, "..");
+const cli = join(root, "packages/cli/dist/bin.js");
+const work = mkdtempSync(join(tmpdir(), "studio-burst-"));
+const dir = join(work, "app");
+const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), "studio-burst-out-"));
+mkdirSync(out, { recursive: true });
+const admin = "studio-test@smithable.ai";
+const env = {
+  ...process.env,
+  XDG_CONFIG_HOME: join(work, "config"),
+  SMITHABLE_TIMINGS: "1",
+  GIT_AUTHOR_NAME: "burst",
+  GIT_AUTHOR_EMAIL: "burst@example.invalid",
+  GIT_COMMITTER_NAME: "burst",
+  GIT_COMMITTER_EMAIL: "burst@example.invalid",
+};
+
+/** Seeded, so a failing run's changes can be made again. */
+let state = seed;
+const random = () => {
+  state = (state + 0x6d2b79f5) | 0;
+  let t = Math.imul(state ^ (state >>> 15), 1 | state);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const pick = (list) => list[Math.floor(random() * list.length)];
+
+const run = (command, args) => execFileSync(command, args, { cwd: dir, env, encoding: "utf8" });
+const spec = () => {
+  const { ir } = loadSpec(dir, { out() {}, err() {} });
+  if (!ir) throw new Error("The spec does not load.");
+  return ir;
+};
+
+// The app: the CRM, with a landing page whose picture the runs switch.
+console.log(`Seed ${seed}, ${rounds} rounds, load ${load}; results in ${out}`);
+execFileSync("node", [cli, "new", dir, "--starter", "crm", "--admin", admin], {
+  env,
+  stdio: "ignore",
+});
+mkdirSync(join(dir, "public/images"), { recursive: true });
+const PICTURES = ["burst-a.png", "burst-b.png"];
+const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+for (const name of PICTURES)
+  writeFileSync(join(dir, "public/images", name), Buffer.from(PNG, "base64"));
+run("git", ["add", "public/images"]);
+run("git", ["commit", "-qm", "burst pictures"]);
+run("node", [cli, "op", "addLandingPage", "welcome", "/welcome", "--setup"]);
+
+let log = "";
+let timings = [];
+let server;
+const workers = [];
+const stop = () => {
+  for (const worker of workers) worker.terminate();
+  if (server?.exitCode === null) process.kill(-server.pid, "SIGTERM");
+};
+process.on("exit", stop);
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(130));
+
+const until = async (what, ok, seconds = 300) => {
+  for (let i = 0; i < seconds * 5; i++) {
+    if (await ok().catch(() => false)) return;
+    if (server.exitCode !== null) break;
+    await delay(200);
+  }
+  throw new Error(`${what} did not answer.\n${log.slice(-3000)}`);
+};
+const get = (url, options) =>
+  fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60_000), ...options });
+
+// --- Signing in, as a person does: a code by mail, which development keeps in the outbox.
+const outbox = join(dir, "data/mail/outbox");
+const mails = () =>
+  existsSync(outbox)
+    ? readdirSync(outbox)
+        .filter((f) => !f.startsWith("."))
+        .sort()
+    : [];
+const auth = (path, body) =>
+  get(`${preview}/api/auth/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: preview },
+    body: JSON.stringify(body),
+  });
+const signIn = async () => {
+  const before = new Set(mails());
+  const sent = await auth("email-otp/send-verification-otp", { email: admin, type: "sign-in" });
+  if (!sent.ok) throw new Error(`Sending a code answered ${sent.status}.`);
+  let mail;
+  await until(
+    "The code's mail",
+    async () => {
+      mail = mails().find((f) => !before.has(f));
+      return Boolean(mail);
+    },
+    30,
+  );
+  const text = readFileSync(join(outbox, mail), "utf8");
+  // Written in two groups of three: "123 456".
+  const otp = / is (\d{3}) ?(\d{3})\./.exec(text)?.slice(1).join("");
+  if (!otp) throw new Error(`No code in the mail:\n${text}`);
+  const signed = await auth("sign-in/email-otp", { email: admin, otp });
+  if (!signed.ok) throw new Error(`Signing in answered ${signed.status}.`);
+  return signed.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+};
+
+// --- The changes.
+const api = async (path, body) => {
+  const answer = await get(`${studio}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-smithable": "1" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(600_000),
+  });
+  const result = await answer.json().catch(() => ({}));
+  return { ok: answer.ok && result.ok !== false, status: answer.status, result };
+};
+const op = (name, args) => ({
+  label: `${name} ${Object.values(args).join(" ")}`,
+  send: () => api("/api/op", { name, args, confirm: true }),
+});
+const undo = { label: "undo", send: () => api("/api/undo", { confirm: true }) };
+const redo = { label: "redo", send: () => api("/api/redo", { confirm: true }) };
+
+let added = 0;
+/** One change that fits the spec as it stands, or none when it has nothing to change. */
+const change = () => {
+  const ir = spec();
+  const extra = ir.pages.filter((p) => p.id.startsWith("extra"));
+  const models = ir.models.map((m) => m.name).filter((name) => name !== "User");
+  const kinds = [
+    () => {
+      added++;
+      return op("addPage", {
+        page: `extra${added}`,
+        model: pick(models),
+        route: `/extra-${added}`,
+      });
+    },
+    () => extra.length > 0 && op("removePage", { page: pick(extra).id }),
+    () => {
+      const [from, to] = models.includes("FollowUp")
+        ? ["FollowUp", "Reminder"]
+        : ["Reminder", "FollowUp"];
+      return models.includes(from) && op("renameModel", { from, to });
+    },
+    () => op("setDefaultAccess", { access: pick(["shared", "private"]) }),
+    () => op("setTheme", { density: pick(["comfortable", "standard", "compact"]) }),
+    () =>
+      ir.pages.some((p) => p.id === "welcome") &&
+      op("setSectionPicture", {
+        page: "welcome",
+        section: "hero",
+        src: `images/${pick(PICTURES)}`,
+        alt: "A picture",
+      }),
+    () => undo,
+    () => redo,
+  ];
+  return pick(kinds)();
+};
+/** A burst: changes one after another, or a few and then as many undos at once. */
+const burst = async () => {
+  const done = [];
+  const make = async (step) => {
+    if (!step) return;
+    const { ok, status, result } = await step.send();
+    const why = ok
+      ? ""
+      : ` (refused ${status}: ${String(result.message ?? result.output).slice(0, 200)})`;
+    done.push(step.label + why);
+  };
+  const count = 3 + Math.floor(random() * 6);
+  for (let i = 0; i < count; i++) await make(change());
+  if (random() < 0.6) {
+    const back = 2 + Math.floor(random() * 6);
+    for (let i = 0; i < back; i++) await make(undo);
+    if (random() < 0.3) await make(redo);
+  }
+  return done;
+};
+
+// --- The checks.
+const titles = () => {
+  const text = readFileSync(join(dir, "src/generated/pages.ts"), "utf8");
+  const block = /export const pageUi = \{([\s\S]*?)\n\} satisfies/.exec(text)?.[1] ?? "";
+  return new Map(
+    [...block.matchAll(/^ {2}"?(\w+)"?: \{\s*title: ("(?:[^"\\]|\\.)*")/gm)].map((m) => [
+      m[1],
+      JSON.parse(m[2]),
+    ]),
+  );
+};
+const unescaped = (html) =>
+  html
+    .replace(/<!--.*?-->/gs, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .trim();
+
+/** What each route should answer, from the files as they now are. */
+const expected = (seen) => {
+  const names = titles();
+  const wanted = new Map();
+  for (const page of spec().pages) {
+    const landing = page.pattern.kind === "landing";
+    const title = names.get(page.id);
+    if (!landing && !title) throw new Error(`No title for the page ${page.id}.`);
+    wanted.set(page.route, { status: 200, heading: landing ? undefined : title });
+    // A list's form for a new record has a route of its own.
+    if (existsSync(join(dir, "src/routes", page.route, "new.tsx")))
+      wanted.set(`${page.route}/new`, { status: 200 });
+  }
+  for (const route of seen) if (!wanted.has(route)) wanted.set(route, { status: 404 });
+  return wanted;
+};
+const wrong = async (route, want, cookie) => {
+  try {
+    const answer = await get(`${preview}${route}`, { headers: { cookie } });
+    const html = await answer.text();
+    if (answer.status !== want.status) return `${route}: ${answer.status}, not ${want.status}`;
+    if (want.status !== 200) return;
+    const headings = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => unescaped(m[1]));
+    if (!headings.length) return `${route}: no heading`;
+    if (want.heading && !headings.includes(want.heading))
+      return `${route}: heading ${JSON.stringify(headings)}, not ${JSON.stringify(want.heading)}`;
+  } catch (error) {
+    return `${route}: ${error.message}`;
+  }
+};
+/** What is still wrong after a short while, and what was wrong only at first. */
+const check = async (wanted, cookie) => {
+  let left = [...wanted];
+  let first;
+  for (let attempt = 0; attempt < 8 && left.length; attempt++) {
+    if (attempt) await delay(2000);
+    const found = [];
+    for (const [route, want] of left) {
+      const why = await wrong(route, want, cookie);
+      if (why) found.push([route, want, why]);
+    }
+    left = found;
+    first ??= found.map((f) => f[2]);
+  }
+  const still = left.map((f) => f[2]);
+  return { still, late: first.filter((why) => !still.includes(why)) };
+};
+
+const results = [];
+try {
+  server = spawn("node", [cli, "studio", dir, "--port", String(port)], {
+    env,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  for (const stream of [server.stdout, server.stderr])
+    stream.on("data", (chunk) => {
+      log += chunk;
+      appendFileSync(join(out, "studio.log"), chunk);
+      for (const line of String(chunk).split("\n"))
+        if (line.includes("[time] change")) timings.push(line);
+    });
+  await until("Studio", async () => (await get(`${studio}/api/project`)).ok);
+  await until("The preview", async () => (await get(`${preview}/sign-in`)).ok);
+  const seen = new Set();
+  let cookie = await signIn();
+  const start = await check(expected(seen), cookie);
+  if (start.still.length) throw new Error(`Wrong before any change:\n${start.still.join("\n")}`);
+  for (let i = 0; i < load; i++) workers.push(new Worker("for (;;) {}", { eval: true }));
+
+  for (let round = 1; round <= rounds; round++) {
+    const began = Date.now();
+    timings = [];
+    for (const route of expected(seen).keys()) seen.add(route);
+    // Someone looking at the app meanwhile: the server renders pages while the files change.
+    let looking = true;
+    const looked = (async () => {
+      while (looking) {
+        for (const route of seen) {
+          if (!looking) break;
+          await get(`${preview}${route}`, { headers: { cookie } })
+            .then((answer) => answer.arrayBuffer())
+            .catch(() => {});
+        }
+        await delay(100);
+      }
+    })();
+    let changes = [];
+    let found = { still: [], late: [] };
+    try {
+      changes = await burst();
+      await get(`${preview}/__smithable/settled`);
+    } finally {
+      looking = false;
+      await looked;
+    }
+    const dirty = run("git", ["status", "--porcelain"]).trim();
+    try {
+      cookie = await signIn();
+      found = await check(expected(seen), cookie);
+    } catch (error) {
+      found.still.push(error.message);
+    }
+    if (dirty) found.still.push(`files not clean:\n${dirty}`);
+    for (const route of expected(seen).keys()) seen.add(route);
+    const result = {
+      round,
+      ms: Date.now() - began,
+      changes,
+      failures: found.still,
+      late: found.late,
+      timings,
+    };
+    results.push(result);
+    writeFileSync(
+      join(out, `round-${String(round).padStart(2, "0")}.json`),
+      `${JSON.stringify(result, null, 2)}\n`,
+    );
+    console.log(
+      `Round ${round}/${rounds}: ${found.still.length ? "FAILED" : "ok"}, ${changes.length} changes, ${Math.round(result.ms / 1000)} s${found.late.length ? `, ${found.late.length} right only after a wait` : ""}`,
+    );
+    for (const why of found.still) console.log(`  ${why}`);
+  }
+} finally {
+  stop();
+  const failed = results.filter((r) => r.failures.length);
+  const slowest = results.toSorted((a, b) => b.ms - a.ms)[0];
+  const lines = [
+    `Seed ${seed}, load ${load}: ${results.length}/${rounds} rounds, ${failed.length} failed.`,
+    ...failed.flatMap((r) => [
+      `Round ${r.round}: ${r.changes.join("; ")}`,
+      ...r.failures.map((f) => `  ${f}`),
+    ]),
+    ...(slowest ? [`Slowest, round ${slowest.round} (${slowest.ms} ms):`, ...slowest.timings] : []),
+  ];
+  writeFileSync(join(out, "summary.txt"), `${lines.join("\n")}\n`);
+  console.log(lines.join("\n"));
+  rmSync(work, { recursive: true, force: true });
+  process.exitCode = failed.length || results.length < rounds ? 1 : 0;
+}
