@@ -3,16 +3,18 @@ import { changeLine, changeTiming, during, installing, lapped } from "./change-t
 
 describe("a change's timing line", () => {
   it("names each stage, and the stages add up to the total", () => {
-    const timing = { ...changeTiming("setSectionPicture"), since: 1000 };
+    const timing = { ...changeTiming("setSectionPicture"), since: 1000, mark: 1000 };
     during(timing, () => {
-      lapped("start", 5);
-      lapped("apply and validate", 20);
-      lapped("generate", 100);
+      lapped("start", 1005);
+      lapped("apply and validate", 1025);
+      // Another change in between has its own clock and its own laps.
+      during(changeTiming("redo"), () => lapped("generate", 9000));
+      lapped("generate", 1125);
       installing("node_modules is missing");
-      lapped("install", 900);
-      lapped("commit", 30);
+      lapped("install", 2025);
+      lapped("commit", 2055);
     });
-    lapped("commit", 7000); // outside a change: nobody's
+    expect(lapped("commit", 9000)).toBeUndefined(); // outside a change: nobody's
     const after = { change: "abc1234", devServer: 850, previewReady: 400, mediaSync: 60 };
     expect(changeLine(timing, { ...after, mediaFiles: 2 }, 1000 + 2400)).toBe(
       '[time] change {"change":"abc1234","operation":"setSectionPicture","ms":{"apply":25,' +

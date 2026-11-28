@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { lapped } from "./change-timing.js";
+import { lapped, marked } from "./change-timing.js";
 import { childOptions } from "./secrets.js";
 
 /** Where commands write their output; tests capture it. */
@@ -45,14 +45,14 @@ export function tool(dir: string, name: string, args: string[]): [string, string
 let lapStart = Date.now();
 export function lap(step: string): void {
   if (!process.env.SMITHABLE_TIMINGS) return;
-  const ms = Date.now() - lapStart;
+  const ms = lapped(step) ?? Date.now() - lapStart;
   process.stderr.write(`[time] ${step}: ${ms} ms\n`);
-  lapped(step, ms);
   lapStart = Date.now();
 }
 /** Starts the clock again: the first step of a new piece of work is not the wait before it. */
 export function lapFrom(): void {
   lapStart = Date.now();
+  marked(lapStart);
 }
 /** One line beside the timings (why a step ran), with SMITHABLE_TIMINGS set. */
 export function note(line: string): void {

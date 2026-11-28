@@ -8,6 +8,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export interface ChangeTiming {
   operation: string;
   since: number;
+  /** Where its next lap starts: its own, so another change's laps do not move it. */
+  mark: number;
   laps: Record<string, number>;
   installBecause?: string;
   /** The change failed halfway and was put back. */
@@ -29,18 +31,31 @@ export interface Followed {
 
 const current = new AsyncLocalStorage<ChangeTiming>();
 
-export const changeTiming = (operation: string): ChangeTiming => ({
-  operation,
-  since: Date.now(),
-  laps: {},
-});
+export const changeTiming = (operation: string): ChangeTiming => {
+  const now = Date.now();
+  return { operation, since: now, mark: now, laps: {} };
+};
 
 /** Runs a change so that its laps are kept with it, and no other change's. */
 export const during = <T>(timing: ChangeTiming, run: () => T): T => current.run(timing, run);
 
-export function lapped(step: string, ms: number): void {
-  const laps = current.getStore()?.laps;
-  if (laps) laps[step] = (laps[step] ?? 0) + ms;
+/** Starts the running change's clock again. */
+export function marked(now = Date.now()): void {
+  const timing = current.getStore();
+  if (timing) timing.mark = now;
+}
+
+/**
+ * A step of the running change ended: how long it took, by the change's own clock. Undefined
+ * outside a change.
+ */
+export function lapped(step: string, now = Date.now()): number | undefined {
+  const timing = current.getStore();
+  if (!timing) return undefined;
+  const ms = now - timing.mark;
+  timing.laps[step] = (timing.laps[step] ?? 0) + ms;
+  timing.mark = now;
+  return ms;
 }
 
 export function installing(why: string): void {

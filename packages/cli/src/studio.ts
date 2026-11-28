@@ -772,6 +772,7 @@ export async function studio(
   void media?.sync(true);
   // One line per change with SMITHABLE_TIMINGS (change-timing.ts), once the preview answers again.
   const head = () => git(dir, ["rev-parse", "--short", "HEAD"]).out.trim() || undefined;
+  // An undo has no start of its own among its laps: the plain clock starts here too.
   const timeChange = (operation: string) => {
     lapFrom();
     return changeTiming(operation);

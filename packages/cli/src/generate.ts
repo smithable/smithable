@@ -272,8 +272,10 @@ export async function runTools(
     note(`install because ${reason}`);
     installBecause(reason);
   }
-  if (install && !installing(dir, () => run(["install", "--silent"]))) return 1;
+  // A failed install is timed too: the change that is put back says how long it tried.
+  const ok = !install || installing(dir, () => run(["install", "--silent"]));
   lap("install");
+  if (!ok) return 1;
   if (schema) {
     const made = await steps.createMigration(migration);
     if (made === undefined && !migrate(dir, migration, run)) return 1;
