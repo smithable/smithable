@@ -34,7 +34,8 @@
 # Studio's check, which reads it). Read only with SESSION=ci; no session's gate skips them.
 # "scripts/gate.sh --plan" prints the plan without a ticket or the lock. The exit status is the
 # check's, or 75 (too many ahead) or 76 (one of its ports is taken, scripts/gate-ports.mjs). The
-# lock is released when the gate ends, however it ends.
+# lock is released when the gate ends, however it ends. Just after a boot it first waits for the
+# clean-up of /tmp to end.
 set -u
 # Everything below is one block, so bash has read the whole file before it runs any of it: a
 # copy that is replaced while gates run from it (it happened, and six gates died of a syntax
@@ -104,8 +105,8 @@ waiting() {
 # Whether a gate holds the lock now. The note of who runs is not proof: a gate that was stopped
 # from outside leaves it behind, and it then counted as one ahead for everyone.
 running() {
-  if (exec 8>>"$lock"; flock -n 8); then
-    rm -f "$lock.who"
+  # The notes go while the probe still holds the lock: a gate that starts now keeps its own.
+  if (exec 8>>"$lock"; flock -n 8 && rm -f "$lock.who" "$lock.step"); then
     return 1
   fi
 }
@@ -270,6 +271,16 @@ echo "$session" >> "$turns"
 echo "$session in $(pwd) since $(date +%H:%M)" > "$lock.who"
 umask "$umask_was"
 
+# Right after a boot, systemd's clean-up of /tmp runs for some minutes and takes folders a check is
+# using (T1812): a gate whose turn has come waits it out, half an hour at most (GATE_SWEEP_MAX).
+boot_wait=$SECONDS
+swept=
+while [ "$(timeout 10 systemctl is-active systemd-tmpfiles-setup.service 2>/dev/null)" = activating ] && [ $((SECONDS - boot_wait)) -lt "${GATE_SWEEP_MAX:-1800}" ]; do
+  [ -n "$swept" ] || echo "gate.sh: waiting for the boot's clean-up of /tmp (systemd-tmpfiles-setup) to end."
+  swept=1
+  sleep "${GATE_SWEEP_EVERY:-10}"
+done
+
 # How patient the checks are: their waits (a minute for a page in Studio's check, the apps'
 # health) are multiplied by TEST_PATIENCE, set here unless given: 2 as a rule, since the gate's
 # own checks load the machine whatever it was doing at the start (CI's run with patience 1 ran
@@ -319,8 +330,13 @@ timed() {
   local name=$1 from status
   shift
   from=$(date +%s)
+  # The step that runs now, beside the lock, for who may not start work beside some of them (T1817).
+  # Removed first: another user's file is not writable, the folder is.
+  rm -f "$lock.step"
+  (umask 002; echo "$name" > "$lock.step")
   "$@"
   status=$?
+  rm -f "$lock.step"
   times="$times, $name $(($(date +%s) - from))s"
   return $status
 }
@@ -369,6 +385,6 @@ if [ -n "$p" ]; then
   times="$times; plan: $row${p%% why=*}"
 fi
 echo "gate.sh: times: $times; $(($(date +%s) - started))s run, exit $status."
-rm -f "$lock.who"
+rm -f "$lock.who" "$lock.step"
 exit $status
 }
