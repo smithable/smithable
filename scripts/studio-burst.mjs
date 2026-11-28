@@ -174,16 +174,17 @@ const change = () => {
   const ir = spec();
   const extra = ir.pages.filter((p) => p.id.startsWith("extra"));
   const models = ir.models.map((m) => m.name).filter((name) => name !== "User");
+  const add = () => {
+    added++;
+    return op("addPage", { page: `extra${added}`, model: pick(models), route: `/extra-${added}` });
+  };
+  const remove = () => extra.length > 0 && op("removePage", { page: pick(extra).id });
   const kinds = [
-    () => {
-      added++;
-      return op("addPage", {
-        page: `extra${added}`,
-        model: pick(models),
-        route: `/extra-${added}`,
-      });
-    },
-    () => extra.length > 0 && op("removePage", { page: pick(extra).id }),
+    // Twice each: pages that come and go are what changes the routes.
+    add,
+    add,
+    remove,
+    remove,
     () => {
       const [from, to] = models.includes("FollowUp")
         ? ["FollowUp", "Reminder"]
@@ -293,7 +294,7 @@ const check = async (wanted, cookie) => {
     first ??= found.map((f) => f[2]);
   }
   const still = left.map((f) => f[2]);
-  return { still, late: first.filter((why) => !still.includes(why)) };
+  return { still, late: first.filter((why) => !still.includes(why)), routes: wanted.size };
 };
 
 const results = [];
@@ -359,6 +360,7 @@ try {
       changes,
       failures: found.still,
       late: found.late,
+      routes: found.routes,
       timings,
     };
     results.push(result);
@@ -367,7 +369,7 @@ try {
       `${JSON.stringify(result, null, 2)}\n`,
     );
     console.log(
-      `Round ${round}/${rounds}: ${found.still.length ? "FAILED" : "ok"}, ${changes.length} changes, ${Math.round(result.ms / 1000)} s${found.late.length ? `, ${found.late.length} right only after a wait` : ""}`,
+      `Round ${round}/${rounds}: ${found.still.length ? "FAILED" : "ok"}, ${changes.length} changes, ${found.routes ?? 0} routes, ${Math.round(result.ms / 1000)} s${found.late.length ? `, ${found.late.length} right only after a wait` : ""}`,
     );
     for (const why of found.still) console.log(`  ${why}`);
   }
