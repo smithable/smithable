@@ -370,12 +370,26 @@ try {
       await looked;
     }
     const dirty = run("git", ["status", "--porcelain"]).trim();
+    // Signing in is a route of the app too: tried again, and the pages are checked either way.
+    let lost;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (attempt) await delay(2000);
+      try {
+        cookie = await signIn();
+        lost = undefined;
+        break;
+      } catch (error) {
+        lost = error.message;
+      }
+    }
     try {
-      cookie = await signIn();
       found = await check(expected(seen), cookie);
     } catch (error) {
       found.still.push(error.message);
     }
+    if (lost) found.still.push(`signing in: ${lost}`);
+    // No change leaves files for the next one to trip over.
+    found.still.push(...changes.filter((line) => line.includes("Commit or discard")));
     if (broke) found.still.push(broke);
     if (dirty) found.still.push(`files not clean:\n${dirty}`);
     for (const route of expected(seen).keys()) seen.add(route);
