@@ -43,6 +43,8 @@ const root = resolve(import.meta.dirname, "..");
 const cli = join(root, "packages/cli/dist/bin.js");
 const work = mkdtempSync(join(tmpdir(), "studio-burst-"));
 const dir = join(work, "app");
+if (!Number.isInteger(rounds) || rounds < 1)
+  throw new Error("--rounds takes a whole number from 1.");
 const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), "studio-burst-out-"));
 mkdirSync(out, { recursive: true });
 const admin = "studio-test@smithable.ai";
@@ -93,12 +95,22 @@ let log = "";
 let timings = [];
 let server;
 const workers = [];
-const stop = () => {
-  for (const worker of workers) worker.terminate();
-  if (server?.exitCode === null) process.kill(-server.pid, "SIGTERM");
+/** Whether anything of Studio's group (the preview too) could still be signalled. */
+const signal = (name) => {
+  try {
+    return Boolean(server?.pid) && process.kill(-server.pid, name);
+  } catch {
+    return false;
+  }
 };
-process.on("exit", stop);
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(130));
+const stop = async () => {
+  for (const worker of workers) worker.terminate();
+  signal("SIGTERM");
+  for (let i = 0; i < 100 && signal(0); i++) await delay(100);
+  signal("SIGKILL");
+};
+process.on("exit", () => signal("SIGTERM"));
+for (const name of ["SIGINT", "SIGTERM"]) process.on(name, () => process.exit(130));
 
 const until = async (what, ok, seconds = 300) => {
   for (let i = 0; i < seconds * 5; i++) {
@@ -158,10 +170,15 @@ const api = async (path, body) => {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(600_000),
   });
-  const result = await answer.json().catch(() => ({}));
-  return { ok: answer.ok && result.ok !== false, status: answer.status, result };
+  const result = await answer.json().catch(() => undefined);
+  // A change may be refused; a server error or an answer that is none is a fault.
+  const fault = answer.status >= 500 || result === undefined;
+  const ok = answer.ok && !fault && result.ok !== false;
+  return { ok, fault, status: answer.status, result: result ?? {} };
 };
 const op = (name, args) => ({
+  // A page this change adds, to be asked for even if the same burst takes it away again.
+  route: name === "addPage" ? args.route : undefined,
   label: `${name} ${Object.values(args).join(" ")}`,
   send: () => api("/api/op", { name, args, confirm: true }),
 });
@@ -223,15 +240,19 @@ const change = () => {
   ];
   return pick(kinds)();
 };
+/** Every route a page has had: what the pages are checked against. */
+const seen = new Set();
 /** A burst: changes one after another, or a few and then as many undos at once. */
 const burst = async (done) => {
   const make = async (step) => {
     if (!step) return;
-    const { ok, status, result } = await step.send();
+    const { ok, fault, status, result } = await step.send();
+    if (ok && step.route) seen.add(step.route);
     const why = ok
       ? ""
       : ` (refused ${status}: ${String(result.message ?? result.output).slice(0, 200)})`;
     done.push(step.label + why);
+    if (fault) throw new Error(`${step.label}${why}`);
   };
   const count = 3 + Math.floor(random() * 6);
   // Half the rounds leave the preview time to take each change, so the undos meet it settled.
@@ -301,19 +322,19 @@ const wrong = async (route, want, cookie) => {
 };
 /** What is still wrong after a short while, and what was wrong only at first. */
 const check = async (wanted, cookie) => {
-  let left = [...wanted];
+  let still = [];
   let first;
-  for (let attempt = 0; attempt < 8 && left.length; attempt++) {
+  // The whole sweep again after a failure: a page that was right may have gone wrong meanwhile.
+  for (let attempt = 0; attempt < 8; attempt++) {
     if (attempt) await delay(2000);
-    const found = [];
-    for (const [route, want] of left) {
+    still = [];
+    for (const [route, want] of wanted) {
       const why = await wrong(route, want, cookie);
-      if (why) found.push([route, want, why]);
+      if (why) still.push(why);
     }
-    left = found;
-    first ??= found.map((f) => f[2]);
+    first ??= still;
+    if (!still.length) break;
   }
-  const still = left.map((f) => f[2]);
   return { still, late: first.filter((why) => !still.includes(why)), routes: wanted.size };
 };
 
@@ -333,7 +354,6 @@ try {
     });
   await until("Studio", async () => (await get(`${studio}/api/project`)).ok);
   await until("The preview", async () => (await get(`${preview}/sign-in`)).ok);
-  const seen = new Set();
   let cookie = await signIn();
   const start = await check(expected(seen), cookie);
   if (start.still.length) throw new Error(`Wrong before any change:\n${start.still.join("\n")}`);
@@ -361,7 +381,11 @@ try {
     let broke;
     try {
       await burst(changes);
-      await get(`${preview}/__smithable/settled`, { signal: AbortSignal.timeout(600_000) });
+      const settled = await get(`${preview}/__smithable/settled`, {
+        signal: AbortSignal.timeout(600_000),
+      });
+      if (!settled.ok || (await settled.text()) !== "settled")
+        throw new Error(`the preview's settled answered ${settled.status}.`);
     } catch (error) {
       // A change or the preview that never answers fails the round; the next one goes on.
       broke = `the burst did not finish: ${error.message}`;
@@ -413,7 +437,7 @@ try {
     for (const why of found.still) console.log(`  ${why}`);
   }
 } finally {
-  stop();
+  await stop();
   const failed = results.filter((r) => r.failures.length);
   const slowest = results.toSorted((a, b) => b.ms - a.ms)[0];
   const lines = [
