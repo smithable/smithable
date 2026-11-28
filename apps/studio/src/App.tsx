@@ -79,6 +79,7 @@ import { StudioHelp } from "./StudioHelp";
 import { type Hint, StudioHint, useStudioHint } from "./StudioHints";
 import { StudioOverlay } from "./StudioOverlay";
 import { keptPage, Preview, Trace } from "./shared";
+import { callStartingNote } from "./speech/call-audio";
 import { useStudioQuestion } from "./studio-questions";
 import { TroubleshootDialog } from "./Troubleshoot";
 import { Button, cx, Panel, Tabs, useMedia } from "./ui";
@@ -1893,7 +1894,7 @@ export function App() {
                           {speakingHidden
                             ? "Smith is speaking"
                             : audio.call === "starting"
-                              ? "Starting call…"
+                              ? callStartingNote
                               : "Listening"}
                         </span>
                         {(onCall || listening) && (
@@ -1907,7 +1908,11 @@ export function App() {
                               smithFace.current?.focus();
                             }}
                           >
-                            {onCall ? "End call" : "Stop listening"}
+                            {audio.call === "starting"
+                              ? "Cancel call start"
+                              : onCall
+                                ? "End call"
+                                : "Stop listening"}
                           </button>
                         )}
                       </div>

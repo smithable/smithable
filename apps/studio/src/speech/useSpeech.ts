@@ -3,8 +3,9 @@
 // and calls (the voice detector starts and ends each utterance while Smith is silent). Barge-in waits for the speaker test (§4.3); a `browser` voice never has it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { callStartingNote, startCallAudio } from "./call-audio";
 import { playback } from "./playback";
-import { type Ear, loadDetector, openEar } from "./vad";
+import type { Detector, Ear } from "./vad";
 import { framer, segmenter } from "./vad-core";
 import { type Browser, browserOf, usableVoices, whereLine } from "./words";
 
@@ -326,10 +327,13 @@ export function useSpeech(
   listenNow.current = listen;
   // A stopped or superseded call closes anything it opened while awaiting permission.
   const generation = useRef(0);
+  const callStart = useRef<AbortController | undefined>(undefined);
   const stopCall = (note?: string) => {
     if (callNow.current === "idle") return;
     setHearingError(undefined);
     generation.current++;
+    callStart.current?.abort();
+    callStart.current = undefined;
     ear.current?.stop();
     ear.current = undefined;
     setCall("idle");
@@ -353,7 +357,7 @@ export function useSpeech(
       save({ ...settings, told: true });
     }
     const cancelled = () => mine !== generation.current;
-    setCallNote("Starting call…");
+    setCallNote(callStartingNote);
     if (onDeviceOnly && localHearing === undefined) {
       // The policy keeps hearing on this computer: asked here, once, before anything opens.
       const local = await (
@@ -369,14 +373,17 @@ export function useSpeech(
         return false;
       }
     }
-    const found = await loadDetector();
-    if (cancelled()) return false;
+    const controller = new AbortController();
+    callStart.current = controller;
+    let detector: Detector | undefined;
     const segments = segmenter();
     let frames: ((chunk: Float32Array) => Float32Array[]) | undefined;
     let queue = Promise.resolve();
     let opened: Ear;
     try {
-      opened = await openEar((chunk, rate) => {
+      const audio = await startCallAudio(controller, (chunk, rate) => {
+        const found = detector;
+        if (!found || cancelled()) return;
         frames ??= framer(rate);
         for (const frame of frames(chunk))
           queue = queue
@@ -405,14 +412,12 @@ export function useSpeech(
             // A frame the detector failed on is skipped; the next ones still run.
             .catch(() => undefined);
       });
+      [opened, detector] = audio;
     } catch (error) {
-      if (cancelled()) return false;
-      setCallNote(
-        error instanceof DOMException && error.name === "NotAllowedError"
-          ? "Microphone access was refused. Allow the microphone for this Studio address in your browser's site settings, then try again. You can type instead."
-          : "The microphone could not be opened. Check that it is connected and allowed, then try again. You can type instead.",
-      );
+      if (!cancelled() && error instanceof Error) setCallNote(error.message);
       return false;
+    } finally {
+      if (callStart.current === controller) callStart.current = undefined;
     }
     if (cancelled()) {
       opened.stop();
@@ -420,7 +425,7 @@ export function useSpeech(
     }
     ear.current = opened;
     lastHeard.current = Date.now();
-    setCallNote(found.kind === "simple" ? "A simpler voice detector is in use." : undefined);
+    setCallNote(undefined);
     channel.current?.postMessage("listening");
     return true;
   };
@@ -482,6 +487,7 @@ export function useSpeech(
   useEffect(
     () => () => {
       generation.current++;
+      callStart.current?.abort();
       ear.current?.stop();
       rec.current?.abort();
     },

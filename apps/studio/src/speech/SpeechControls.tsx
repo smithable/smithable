@@ -94,10 +94,12 @@ export function SpeechControls({
             !onCall &&
             (inputDisabled || !speech.canHear || !speech.canSpeak || speech.checkingHearing)
           }
-          label={onCall ? "End call" : "Start call"}
+          label={
+            speech.call === "starting" ? "Cancel call start" : onCall ? "End call" : "Start call"
+          }
           onClick={onCall ? speech.endCall : speech.startCall}
         >
-          <PhoneIcon active={onCall} />
+          <PhoneIcon active={speech.call === "active"} />
         </IconButton>
         <IconButton
           className={cx(speech.blocked && "animate-pulse border-accent")}
