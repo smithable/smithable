@@ -96,6 +96,7 @@ test("the gate's own status comes back, and the sampler ends with it at once", (
       timeout: 30000,
     });
     assert.equal(r.status, 37, r.stderr);
+    assert.match(r.stdout, /^gate\.sh: times: queued \d+s, job \d+s; \d+s run, exit 37\.$/m);
     assert.ok(Date.now() - started < 20000, "no sampler kept the output open");
   } finally {
     rmSync(home, { recursive: true, force: true });
