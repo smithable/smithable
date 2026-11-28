@@ -41,6 +41,13 @@ import {
 } from "./ask.js";
 import { BETA, readBeta } from "./beta.js";
 import { cardTexts } from "./card.js";
+import {
+  type ChangeTiming,
+  changeLine,
+  changeTiming,
+  during,
+  type Followed,
+} from "./change-timing.js";
 import { logTokens } from "./context.js";
 import { customize } from "./customize.js";
 import { devServerEnv } from "./dev.js";
@@ -55,7 +62,7 @@ import {
 } from "./generation-job.js";
 import { asMade, git, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
-import { type Io, timed, tool } from "./io.js";
+import { type Io, lapFrom, tool } from "./io.js";
 import { lookContext } from "./look-context.js";
 import { mintLookTicket } from "./look-ticket.js";
 import { mcpServer } from "./mcp.js";
@@ -730,8 +737,8 @@ export async function studio(
           signal: AbortSignal.timeout(5000),
         }),
       )
-      .catch(() => undefined)
-      .then(renders);
+      .catch(() => undefined);
+  const settledAndRenders = () => settled().then(renders);
   /**
    * The watcher being quiet is not the server being whole: under load, TanStack Start writes
    * the route tree and rebuilds its modules for seconds after, and a page loaded then met a
@@ -752,9 +759,10 @@ export async function studio(
           answer.status < 500 && !(await answer.text()).includes('data-kit="error"'),
         () => false,
       );
-      if (clean) return;
+      if (clean) return true;
       await new Promise((r) => setTimeout(r, 300));
     }
+    return false;
   };
   // The project's stored pictures, fetched in a hosted workspace (media-storage.md §4): each one
   // cached is asked for again at start, and what a change puts in use is in place before the
@@ -762,21 +770,36 @@ export async function studio(
   const mediaSource = hostedMediaSource();
   const media = mediaSource ? mediaSyncer(dir, mediaSource, (line) => io.err(line)) : undefined;
   void media?.sync(true);
-  // Each step's time after a change, with SMITHABLE_TIMINGS (T1703: a hosted change's wait after
-  // its operation was not in the workspace's log).
-  const changed = (data: unknown) => {
-    const since = Date.now();
-    let step = since;
+  // One line per change with SMITHABLE_TIMINGS (change-timing.ts), once the preview answers again.
+  const head = () => git(dir, ["rev-parse", "--short", "HEAD"]).out.trim() || undefined;
+  const timeChange = (operation: string) => {
+    lapFrom();
+    return changeTiming(operation);
+  };
+  const report = (timing: ChangeTiming, after: Followed) => {
+    if (process.env.SMITHABLE_TIMINGS) process.stderr.write(`${changeLine(timing, after)}\n`);
+  };
+  const changed = (data: unknown, timing = changeTiming("other")) => {
+    // Read now: a later change may have moved on by the time the preview answers.
+    const after: Followed = { change: head() };
+    let step = Date.now();
+    const lap = () => {
+      const ms = Date.now() - step;
+      step = Date.now();
+      return ms;
+    };
     void settled()
       .then(() => {
-        timed("change: dev server settled", step);
-        step = Date.now();
-        return media?.sync();
+        after.devServer = lap();
+        return renders();
       })
-      .then(() => {
-        if (media) timed("change: media sync", step);
+      .then(async (clean) => {
+        after.previewReady = lap();
+        if (!clean) after.previewTimedOut = true;
+        const files = await media?.sync();
+        if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
         send("changed", data);
-        timed("change: preview told to reload", since);
+        report(timing, after);
       });
   };
   // The sample users (sample-users.md §4–§6), acting in the preview through its door.
@@ -870,15 +893,26 @@ export async function studio(
    * when the packages changed with it (an owner's own package came or went) is it started
    * again, since what it had loaded may be gone.
    */
-  const restored = (packagesBefore: string) => {
+  const restored = (packagesBefore: string, timing?: ChangeTiming) => {
     if (installed() !== packagesBefore) {
       stopApp();
       startApp();
-      void Promise.resolve(media?.sync()).then(() => send("changed", {}));
+      const after: Followed = { change: head(), previewRestarted: true };
+      const since = Date.now();
+      void Promise.resolve(media?.sync()).then(async (files) => {
+        const synced = Date.now();
+        if (files !== undefined)
+          Object.assign(after, { mediaSync: synced - since, mediaFiles: files });
+        send("changed", {});
+        if (!timing || !process.env.SMITHABLE_TIMINGS) return;
+        if (!(await renders())) after.previewTimedOut = true;
+        after.previewReady = Date.now() - synced;
+        report(timing, after);
+      });
       return;
     }
     reopenDatabase(dir);
-    changed({});
+    changed({}, timing);
   };
   const stopApp = () => {
     const child = app;
@@ -1181,7 +1215,7 @@ export async function studio(
       fallback = notice;
       keepFallback(fallback);
     }
-    await settled();
+    await settledAndRenders();
     // The log starts with the person's app: nothing of the app that was here, and nothing
     // of what the dev server said while the files under it were being exchanged.
     logs.length = 0;
@@ -1610,6 +1644,7 @@ export async function studio(
           pictureOffer,
           inkWashOffer,
         } = await body();
+        const timing = timeChange(String(name));
         if (expectedLookProject !== undefined && expectedLookProject !== lookProject)
           return json(
             {
@@ -1732,57 +1767,59 @@ export async function studio(
         const packages = installed();
         let diagnostics: Diagnostic[] | undefined;
         let themeChange: { change: string; revision: string } | undefined;
-        const result = await capture((io) =>
-          runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
-            yes: confirm === true,
-            ...(filled ? { from: "host" as const } : {}),
-            onResult: (result) => {
-              if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
-              if (
-                // Look's and a section form's try-on (T1196): the change, so Cancel can undo it.
-                [
-                  "setTheme",
-                  "resetThemeOverride",
-                  "setPictureStyle",
-                  "setAiBadge",
-                  "setSectionLook",
-                  "setSectionPicture",
-                  "setSectionFilm",
-                ].includes(String(name)) &&
-                result.ok &&
-                result.verification?.revision
-              )
-                themeChange = {
-                  change: result.verification.revision,
-                  revision: projectRevision(dir),
-                };
-            },
-            ...(expectedLookProject !== undefined
-              ? {
-                  projectCheck: () =>
-                    expectedLookProject === lookProject &&
-                    (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
-                }
-              : {}),
-            ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
-            ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
-            ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
-            ...(typeof requestId === "string" ? { requestId } : {}),
-            reportLater: true,
-            where: "studio",
-            trace: traceIdOf(req.headers.traceparent),
-            ...(given && bytes
-              ? {
-                  files: [
-                    {
-                      path: given.path as string,
-                      bytes,
-                      fresh: ["setSectionPicture", "setSectionFilm"].includes(String(name)),
-                    },
-                  ],
-                }
-              : {}),
-          }),
+        const result = await during(timing, () =>
+          capture((io) =>
+            runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
+              yes: confirm === true,
+              ...(filled ? { from: "host" as const } : {}),
+              onResult: (result) => {
+                if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
+                if (
+                  // Look's and a section form's try-on (T1196): the change, so Cancel can undo it.
+                  [
+                    "setTheme",
+                    "resetThemeOverride",
+                    "setPictureStyle",
+                    "setAiBadge",
+                    "setSectionLook",
+                    "setSectionPicture",
+                    "setSectionFilm",
+                  ].includes(String(name)) &&
+                  result.ok &&
+                  result.verification?.revision
+                )
+                  themeChange = {
+                    change: result.verification.revision,
+                    revision: projectRevision(dir),
+                  };
+              },
+              ...(expectedLookProject !== undefined
+                ? {
+                    projectCheck: () =>
+                      expectedLookProject === lookProject &&
+                      (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
+                  }
+                : {}),
+              ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
+              ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
+              ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
+              ...(typeof requestId === "string" ? { requestId } : {}),
+              reportLater: true,
+              where: "studio",
+              trace: traceIdOf(req.headers.traceparent),
+              ...(given && bytes
+                ? {
+                    files: [
+                      {
+                        path: given.path as string,
+                        bytes,
+                        fresh: ["setSectionPicture", "setSectionFilm"].includes(String(name)),
+                      },
+                    ],
+                  }
+                : {}),
+            }),
+          ),
         );
         // A destructive operation stops to ask; the Studio shows the impact and a confirm button.
         const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
@@ -1791,11 +1828,12 @@ export async function studio(
           result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
         if (result.ok) {
           inkWash.clear();
-          changed({ description: result.output });
+          changed({ description: result.output }, timing);
         }
         // A change that failed halfway was rolled back, its database included: the preview
         // reopens it, as after an undo.
-        else if (result.output.includes("Nothing was changed.")) restored(packages);
+        else if (result.output.includes("Nothing was changed."))
+          restored(packages, { ...timing, rolledBack: true });
         // A failure of this change (not a refusal, and not an earlier failure).
         const report = result.ok ? undefined : offerReport(asked);
         return json({
@@ -2068,8 +2106,9 @@ export async function studio(
       if (req.method === "POST" && url.pathname === "/api/redo") {
         // As an operation: the app regenerates and the preview follows.
         const packages = installed();
-        const result = await capture((io) => redo(dir, io));
-        if (result.ok) restored(packages);
+        const timing = timeChange("redo");
+        const result = await during(timing, () => capture((io) => redo(dir, io)));
+        if (result.ok) restored(packages, timing);
         return json(result);
       }
       // A workspace that waited for whoever claims it gets their app: once, and only when
@@ -2266,17 +2305,20 @@ export async function studio(
             );
           const packages = installed();
           let revision: string | undefined;
-          const result = await capture((io) =>
-            undo(dir, io, {
-              change: expectedChange,
-              revision: expectedRevision,
-              onResult: (value) => {
-                revision = value;
-              },
-            }),
+          const timing = timeChange("undo");
+          const result = await during(timing, () =>
+            capture((io) =>
+              undo(dir, io, {
+                change: expectedChange,
+                revision: expectedRevision,
+                onResult: (value) => {
+                  revision = value;
+                },
+              }),
+            ),
           );
           if (result.ok) {
-            restored(packages);
+            restored(packages, timing);
             undoResult();
           }
           return json({ ...result, revision });
@@ -2285,19 +2327,23 @@ export async function studio(
         // One change by its id (studio-v3.md §3): the newest as before, an earlier one reversed
         // as a new change, or refused; `check` only asks.
         if (typeof change === "string") {
-          const result = await capture((io) =>
-            undoChange(dir, io, change, { check: check === true, yes: confirm === true }),
+          const timing = timeChange("undo");
+          const result = await during(timing, () =>
+            capture((io) =>
+              undoChange(dir, io, change, { check: check === true, yes: confirm === true }),
+            ),
           );
           const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
           if (result.ok && !check) {
             undoResult();
-            changed({ description: result.output });
+            changed({ description: result.output }, timing);
           }
           return json({ ...result, needsConfirm });
         }
-        const result = await capture((io) => undoLatest(dir, io));
+        const timing = timeChange("undo");
+        const result = await during(timing, () => capture((io) => undoLatest(dir, io)));
         // The database went back to its snapshot: the preview reopens it, then the result is kept.
-        if (result.ok) restored(packages);
+        if (result.ok) restored(packages, timing);
         if (result.ok) undoResult();
         return json(result);
       }
