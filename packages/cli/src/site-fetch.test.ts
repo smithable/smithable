@@ -6,7 +6,12 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { describePage, readPage, readPageCommand } from "./from-page.js";
 import { type SiteBundleResult, siteBundleResult } from "./site-bundle.js";
 import { readSite } from "./site-fetch.js";
-import { allowedByRobots, createSiteFetch, decodeSiteText } from "./site-fetch-policy.js";
+import {
+  allowedByRobots,
+  createSiteFetch,
+  decodeSiteText,
+  robotsUtf8,
+} from "./site-fetch-policy.js";
 
 let server: Server;
 let base: string;
@@ -211,4 +216,35 @@ test("robots.txt is read as UTF-8 whatever charset its header names, and the cha
   expect(decodeSiteText(Buffer.from([0xe9]), "text/plain;; charset=windows-1252")).toBe("é");
   expect(decodeSiteText(Buffer.from([0xe9]), "text/plain; flag; charset=windows-1252")).toBe("é");
   await expect(session.page(`${base}/secret`)).rejects.toMatchObject({ code: "robots-denied" });
+});
+
+test("a robots.txt that is not UTF-8 text stops the read instead of counting as no rules", async () => {
+  expect(robotsUtf8(Buffer.from("\ufeffUser-agent: *\nDisallow: /x\n"))).toBe(
+    "User-agent: *\nDisallow: /x\n",
+  );
+  expect(
+    robotsUtf8(Buffer.from([0xff, 0xfe, ...Buffer.from("Disallow: /", "utf16le")])),
+  ).toBeUndefined();
+  expect(robotsUtf8(Buffer.from("Disallow: /", "utf16le"))).toBeUndefined();
+  const other = createServer((req, res) => {
+    if (req.url === "/robots.txt")
+      return res.end(
+        Buffer.concat([
+          Buffer.from([0xff, 0xfe]),
+          Buffer.from("User-agent: *\nDisallow: /\n", "utf16le"),
+        ]),
+      );
+    res.writeHead(200, { "content-type": "text/html" }).end(html("<p>open</p>"));
+  });
+  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+  const at = `http://127.0.0.1:${(other.address() as { port: number }).port}`;
+  try {
+    const session = createSiteFetch(at, {
+      refuse: () => false,
+      ports: [80, 443, Number(new URL(at).port)],
+    });
+    await expect(session.page(at)).rejects.toMatchObject({ code: "robots-unavailable" });
+  } finally {
+    await new Promise<void>((resolve) => other.close(() => resolve()));
+  }
 });
