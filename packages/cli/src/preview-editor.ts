@@ -820,7 +820,7 @@ const ID = "virtual:smithable-editor";
 /** The Vite plugin: serves the runtime and imports it from the app's router module. */
 /** The parts of Vite's dev server the plugin uses. */
 interface DevServer {
-  watcher: { on(event: string, listener: () => void): void };
+  watcher: { on(event: string, listener: (file: string) => void): void };
   /** Node's HTTP server under the dev server; none in middleware mode. */
   httpServer?: UpgradeServer | null;
   /** Vite's environments (client, ssr), each with the channel to its hot-reload clients. */
@@ -1042,7 +1042,9 @@ export function smithableEditor(
      * it renders never rests on the watcher having seen each write of it (T1792). The file's
      * own stat decides, not the watcher (a missed or late event is the fault) and not its
      * content (after A, B, A the content is A again while the server may have compiled B);
-     * a change that leaves the tree alone (a label) pays nothing.
+     * a change that leaves the tree alone (a label) pays nothing. A write of the tree that
+     * lands after settled answered (the two route generators racing, past the 3 s cap) is
+     * caught by the watcher: outside a settled, a changed stamp starts the server again too.
      */
     configureServer(server: DevServer) {
       // First, before Vite's own middlewares: nothing is served without the token.
@@ -1068,9 +1070,20 @@ export function smithableEditor(
       if (options.holdUpdates) holdFullReloads(server);
       let changed = 0;
       let tree: string | undefined;
+      let settling = 0;
+      const routes = join(dir, "src/routeTree.gen.ts");
+      const fresh = () => {
+        const now = fileStamp(routes);
+        if (now !== tree) {
+          reloadServer(server);
+          tree = now;
+        }
+      };
       for (const event of ["add", "change", "unlink"])
-        server.watcher.on(event, () => {
+        server.watcher.on(event, (file) => {
           changed = Date.now();
+          if (options.holdUpdates && settling === 0 && tree !== undefined && file === routes)
+            fresh();
           // A content/auth/source change may regenerate identical CSS bytes. Invalidate the
           // compiled generation marker anyway, so a new document cannot inherit an old label.
           if (look)
@@ -1083,13 +1096,14 @@ export function smithableEditor(
       server.middlewares.use("/__smithable/settled", async (_req, res) => {
         const start = Date.now();
         const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-        // The change may still be on its way to the watcher.
-        while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
-        while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
-        const now = options.holdUpdates ? fileStamp(join(dir, "src/routeTree.gen.ts")) : tree;
-        if (now !== tree) {
-          reloadServer(server);
-          tree = now;
+        settling++;
+        try {
+          // The change may still be on its way to the watcher.
+          while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
+          while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
+          if (options.holdUpdates) fresh();
+        } finally {
+          settling--;
         }
         res.end("settled");
       });
