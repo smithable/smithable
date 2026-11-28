@@ -454,6 +454,136 @@ test("in Studio the dev server's hot updates for generated files are held back; 
   );
 });
 
+test("a settled change to the route tree starts the server side again from the files; full reloads are held in the browser only (T1792)", async () => {
+  const { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  // The app's folder, as the preview's dev server runs in it, with its route tree.
+  const app = mkdtempSync(join(tmpdir(), "smithable-settled-"));
+  const tree = join(app, "src/routeTree.gen.ts");
+  mkdirSync(join(app, "src"));
+  writeFileSync(tree, "export const routeTree = 'A';\n");
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(app);
+  try {
+    const dev = () => {
+      const sent = { client: [] as unknown[], ssr: [] as unknown[], worker: [] as unknown[] };
+      const invalidated: string[] = [];
+      const cleared: string[] = [];
+      const routes = new Map<string, (req: unknown, res: { end(body: string): void }) => unknown>();
+      const watching: ((file: string) => void)[] = [];
+      const server = {
+        watcher: {
+          on: (_event: string, listener: (file: string) => void) => void watching.push(listener),
+        },
+        middlewares: {
+          use: (path: unknown, handler: unknown) => {
+            if (typeof path === "string") routes.set(path, handler as never);
+          },
+        },
+        environments: Object.fromEntries(
+          (["client", "ssr", "worker"] as const).map((name) => [
+            name,
+            {
+              // A second browser environment, named otherwise; ssr runs in this process.
+              config: { consumer: name === "ssr" ? "server" : "client" },
+              ...(name === "ssr"
+                ? { runner: { evaluatedModules: { clear: () => void cleared.push(name) } } }
+                : {}),
+              hot: {
+                send: (payload: unknown) => {
+                  sent[name].push(payload);
+                },
+              },
+              moduleGraph: {
+                getModulesByFile: () => undefined,
+                invalidateModule: () => undefined,
+                invalidateAll: () => {
+                  invalidated.push(name);
+                },
+              },
+            },
+          ]),
+        ),
+      };
+      const settled = async () => {
+        const answered: string[] = [];
+        await routes.get("/__smithable/settled")?.(
+          {},
+          { end: (body) => answered.push(`${body} after ${cleared.length} cleared`) },
+        );
+        return answered;
+      };
+      const write = (file: string) => {
+        for (const listener of watching) listener(file);
+      };
+      return { server, sent, invalidated, cleared, settled, write };
+    };
+    const studio = dev();
+    smithableEditor({ holdUpdates: true }).configureServer(studio.server as never);
+    // The dev server's own full reloads: held for the browser, passed to the server's runner.
+    const reload = { type: "full-reload" };
+    const custom = { type: "full-reload", triggeredBy: "/app/src/custom/pages/Hello.tsx" };
+    for (const environment of Object.values(studio.server.environments))
+      for (const payload of [reload, custom]) environment.hot.send(payload);
+    expect(studio.sent.client).toEqual([custom]);
+    expect(studio.sent.worker).toEqual([custom]);
+    expect(studio.sent.ssr).toEqual([reload, custom]);
+    // Settled: the server side forgets what it compiled and ran, before the answer; the browser
+    // environments are untouched, and the runner in this process gets no queued message.
+    expect(await studio.settled()).toEqual(["settled after 1 cleared"]);
+    expect(studio.invalidated).toEqual(["ssr"]);
+    expect(studio.cleared).toEqual(["ssr"]);
+    expect(studio.sent.ssr).toEqual([reload, custom]);
+    expect(studio.sent.client).toEqual([custom]);
+    // A change that leaves the route tree alone (a label) pays nothing; the tree written again,
+    // even with the content it had (A, B, A), and the tree gone, each start the server again.
+    expect(await studio.settled()).toEqual(["settled after 1 cleared"]);
+    writeFileSync(tree, "export const routeTree = 'A';\n");
+    utimesSync(tree, new Date(), new Date(Date.now() + 5000));
+    expect(await studio.settled()).toEqual(["settled after 2 cleared"]);
+    expect(await studio.settled()).toEqual(["settled after 2 cleared"]);
+    rmSync(tree);
+    expect(await studio.settled()).toEqual(["settled after 3 cleared"]);
+    expect(studio.invalidated).toEqual(["ssr", "ssr", "ssr"]);
+    expect(studio.sent.ssr).toEqual([reload, custom]);
+    // The tree written after settled answered (the two route generators racing): the watcher's
+    // event starts the server again at once; an event for a tree settled already saw, or for
+    // another file, costs nothing.
+    writeFileSync(tree, "export const routeTree = 'B';\n");
+    studio.write(join(app, "src/routes/index.tsx"));
+    expect(studio.cleared).toHaveLength(3);
+    studio.write(tree);
+    expect(studio.cleared).toHaveLength(4);
+    studio.write(tree);
+    expect(studio.cleared).toHaveLength(4);
+    expect(await studio.settled()).toEqual(["settled after 4 cleared"]);
+    // The watcher's path as given relative to the app; and an event for a write settled saw.
+    writeFileSync(tree, "export const routeTree = 'C';\n");
+    studio.write("src/routeTree.gen.ts");
+    expect(studio.cleared).toHaveLength(5);
+    writeFileSync(tree, "export const routeTree = 'D';\n");
+    utimesSync(tree, new Date(), new Date(Date.now() + 10000));
+    expect(await studio.settled()).toEqual(["settled after 6 cleared"]);
+    studio.write(tree);
+    expect(studio.cleared).toHaveLength(6);
+    // A runner outside the process (no runner here) is told by a full reload.
+    const outside = dev();
+    delete (outside.server.environments.ssr as { runner?: unknown }).runner;
+    smithableEditor({ holdUpdates: true }).configureServer(outside.server as never);
+    expect(await outside.settled()).toEqual(["settled after 0 cleared"]);
+    expect(outside.sent.ssr).toEqual([{ type: "full-reload", path: "*" }]);
+    // Outside Studio (the theme lab, a plain dev server) the dev server is left to itself.
+    const plain = dev();
+    smithableEditor().configureServer(plain.server as never);
+    expect(await plain.settled()).toEqual(["settled after 0 cleared"]);
+    expect(plain.invalidated).toEqual([]);
+    expect(plain.sent).toEqual({ client: [], ssr: [], worker: [] });
+  } finally {
+    cwd.mockRestore();
+    rmSync(app, { recursive: true, force: true });
+  }
+}, 30000);
+
 test("on a host the preview takes Studio's token on every request, requests and upgrades alike; without a digest nothing is served", () => {
   const call = (guard: Middleware, token?: string) => {
     const res = { statusCode: 200, headers: {} as Record<string, string>, body: "" };
