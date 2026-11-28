@@ -16,6 +16,7 @@ import {
 } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
+import { installing as installBecause } from "./change-timing.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { templateKitRevision } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
@@ -267,9 +268,14 @@ export async function runTools(
   const steps = stepsFor(dir, io);
   lap("generate");
   // Why, beside its time: a hosted change that installed for 24 s said only how long (T1703).
-  if (install) note(`install because ${reason}`);
-  if (install && !installing(dir, () => run(["install", "--silent"]))) return 1;
+  if (reason !== undefined) {
+    note(`install because ${reason}`);
+    installBecause(reason);
+  }
+  // A failed install is timed too: the change that is put back says how long it tried.
+  const ok = !install || installing(dir, () => run(["install", "--silent"]));
   lap("install");
+  if (!ok) return 1;
   if (schema) {
     const made = await steps.createMigration(migration);
     if (made === undefined && !migrate(dir, migration, run)) return 1;
