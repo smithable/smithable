@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { describePage, readPage, readPageCommand } from "./from-page.js";
 import { type SiteBundleResult, siteBundleResult } from "./site-bundle.js";
 import { readSite } from "./site-fetch.js";
-import { allowedByRobots, createSiteFetch } from "./site-fetch-policy.js";
+import { allowedByRobots, createSiteFetch, decodeSiteText } from "./site-fetch-policy.js";
 
 let server: Server;
 let base: string;
@@ -27,6 +27,10 @@ beforeEach(async () => {
       return res
         .writeHead(200, { "content-type": "image/png" })
         .end(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]));
+    if (req.url === "/latin")
+      return res
+        .writeHead(200, { "content-type": "text/html; charset=windows-1252" })
+        .end(Buffer.from(html("<p>Caf\u00e9 \u00d6land</p>"), "latin1"));
     if (req.url === "/one" && onServicesRequest) return onServicesRequest();
     if (req.url === "/one")
       return res
@@ -166,4 +170,29 @@ test("local outer traversal honors caller-lowered page, depth and byte limits wi
   expect(result.bundle.crawl.diagnostics.some((message) => message.includes("At most"))).toBe(
     false,
   );
+});
+
+test("site text is decoded by its charset, and strict decoding refuses what it cannot read exactly", async () => {
+  const session = createSiteFetch(`${base}/latin`, options());
+  const page = await session.page(`${base}/latin`);
+  expect(page.html).toContain("Café Öland");
+  const meta = Buffer.from('<meta charset="iso-8859-1"><p>\u00e5</p>', "latin1");
+  expect(decodeSiteText(meta, "text/html", true)).toContain("å");
+  expect(decodeSiteText(Buffer.from([0xef, 0xbb, 0xbf, 0x68, 0x69]))).toBe("hi");
+  expect(() => decodeSiteText(Buffer.from([0xc3, 0x28]), "text/plain; charset=utf-8")).toThrow(
+    "could not be decoded",
+  );
+  expect(decodeSiteText(Buffer.from([0xc3, 0x28]), "text/plain; charset=utf-8", false, false)).toBe(
+    "\ufffd(",
+  );
+});
+
+test("the session's time limit and elapsed time follow the injected clock", async () => {
+  let at = 1_000;
+  const session = createSiteFetch(base, { ...options(), now: () => at });
+  await session.page(base);
+  at += 250;
+  expect(session.snapshot().elapsedMs).toBe(250);
+  at += 120_000;
+  await expect(session.page(`${base}/one`, base)).rejects.toThrow();
 });

@@ -26,6 +26,45 @@ export class SiteFetchError extends Error {
     this.code = code;
   }
 }
+/** Decode once for both screening and extraction; never inspect a lossy UTF-8 rendition. */
+export function decodeSiteText(
+  bytes: Uint8Array,
+  contentType = "",
+  html = false,
+  strict = true,
+): string {
+  if (
+    (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0xfe && bytes[3] === 0xff) ||
+    (bytes[0] === 0xff && bytes[1] === 0xfe && bytes[2] === 0 && bytes[3] === 0)
+  )
+    if (strict)
+      throw new SiteFetchError("UTF-32 site text is not supported.", false, "text-encoding");
+    else return Buffer.from(bytes).toString("utf8");
+  let charset = /charset\s*=\s*["']?([^;\s"']+)/i.exec(contentType)?.[1];
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) charset = "utf-16le";
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) charset = "utf-16be";
+  else if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) charset = "utf-8";
+  else if (!charset && html) {
+    charset = /<meta\b[^>]*\bcharset\s*=\s*["']?([^;\s"'/>]+)/i
+      .exec(Buffer.from(bytes.subarray(0, 1024)).toString("latin1"))?.[1]
+      ?.toLowerCase();
+    // HTML prescan labels cannot change ASCII markup into UTF-16 without a transport/BOM signal.
+    if (
+      charset &&
+      /^(?:utf-16(?:le|be)?|unicode|unicodefeff|unicodefffe|ucs-2|csunicode|iso-10646-ucs-2)$/.test(
+        charset,
+      )
+    )
+      charset = "utf-8";
+    if (charset === "x-user-defined") charset = "windows-1252";
+  }
+  try {
+    return new TextDecoder(charset ?? "utf-8", { fatal: strict }).decode(bytes);
+  } catch {
+    if (!strict) return Buffer.from(bytes).toString("utf8");
+    throw new SiteFetchError("The site text could not be decoded.", false, "text-encoding");
+  }
+}
 const blocked = new BlockList();
 for (const [net, bits] of [
   ["0.0.0.0", 8],
@@ -83,6 +122,9 @@ export interface FetchOptions {
   refuse?: (address: string) => boolean;
   ports?: number[];
   resolve?: (host: string) => Promise<{ address: string; family: number }[]>;
+  /** Refuse site text whose charset cannot be decoded exactly, instead of a lossy UTF-8 reading. */
+  strictText?: boolean;
+  now?: () => number;
   /** Only lower limits are accepted. */
   limits?: Partial<{
     pages: number;
@@ -238,6 +280,7 @@ export interface SiteResponse {
   bytes: Uint8Array;
   url: string;
   type: string;
+  html?: string;
   requestedUrl: string;
   fromUrl?: string;
   depth: number;
@@ -284,7 +327,9 @@ export function siteFetchLimits(options: FetchOptions["limits"]): SiteLimits {
 }
 export function createSiteFetch(start: string, options: FetchOptions = {}) {
   const limits = siteFetchLimits(options.limits);
-  const began = Date.now();
+  const now = options.now ?? Date.now;
+  const began = now();
+  const strictText = options.strictText === true;
   const controller = new AbortController();
   const deadline = AbortSignal.timeout(limits.milliseconds);
   const signal = AbortSignal.any([
@@ -332,7 +377,7 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
     if (options.signal?.aborted) throw options.signal.reason;
     if (controller.signal.aborted && controller.signal.reason instanceof SiteFetchError)
       throw controller.signal.reason;
-    if (signal.aborted || Date.now() - began >= limits.milliseconds)
+    if (signal.aborted || now() - began >= limits.milliseconds)
       failure(
         "site-timeout",
         `The site took longer than ${Math.round(limits.milliseconds / 1000)} seconds.`,
@@ -391,7 +436,13 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
   async function once(
     url: URL,
     max: number,
-  ): Promise<{ status: number; type: string; location: string | undefined; bytes: Buffer }> {
+  ): Promise<{
+    status: number;
+    type: string;
+    location: string | undefined;
+    bytes: Buffer;
+    headers: IncomingMessage["headers"];
+  }> {
     active();
     check(url);
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT)]);
@@ -421,7 +472,13 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
             // Never drain unneeded redirect/error bodies: no unbounded transfer hidden outside the byte budget.
             if ((status >= 300 && status < 400) || status >= 400) {
               response.destroy();
-              resolve({ status, type, location, bytes: Buffer.alloc(0) });
+              resolve({
+                status,
+                type,
+                location,
+                bytes: Buffer.alloc(0),
+                headers: response.headers,
+              });
               return;
             }
             if (
@@ -475,7 +532,13 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
               }
             });
             response.on("end", () =>
-              resolve({ status, type, location, bytes: Buffer.concat(chunks) }),
+              resolve({
+                status,
+                type,
+                location,
+                bytes: Buffer.concat(chunks),
+                headers: response.headers,
+              }),
             );
             response.on("aborted", () =>
               reject(
@@ -530,7 +593,12 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
               result.status >= 500 || result.status === 0,
             );
           const policy = {
-            text: result.bytes.toString("utf8"),
+            text: decodeSiteText(
+              result.bytes,
+              String(result.headers["content-type"] ?? ""),
+              false,
+              strictText,
+            ),
             url: at.href,
             status: result.status,
           };
@@ -629,8 +697,18 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
           failure("content-type", `${at.href} is not a web page.`);
         if (kind === "asset" && !raster(answer.bytes, answer.type))
           failure("asset-type", "The picture is not a supported JPEG, PNG or WebP file.");
+        const html =
+          kind === "page"
+            ? decodeSiteText(
+                answer.bytes,
+                String(answer.headers["content-type"] ?? ""),
+                true,
+                strictText,
+              )
+            : undefined;
         const result: SiteResponse = {
           bytes: answer.bytes,
+          ...(html === undefined ? {} : { html }),
           url: at.href,
           type: answer.type,
           requestedUrl,
@@ -661,7 +739,7 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
     signal,
     snapshot: (): SiteFetchSnapshot => ({
       ...snapshot,
-      elapsedMs: Math.min(Date.now() - began, limits.milliseconds),
+      elapsedMs: Math.min(now() - began, limits.milliseconds),
       ...(deadline.aborted && !snapshot.stoppedReason ? { stoppedReason: "site-timeout" } : {}),
       diagnostics: [...snapshot.diagnostics],
     }),
