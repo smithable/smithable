@@ -226,6 +226,7 @@ test("a robots.txt that is not UTF-8 text stops the read instead of counting as 
     robotsUtf8(Buffer.from([0xff, 0xfe, ...Buffer.from("Disallow: /", "utf16le")])),
   ).toBeUndefined();
   expect(robotsUtf8(Buffer.from("Disallow: /", "utf16le"))).toBeUndefined();
+  expect(robotsUtf8(Uint8Array.of(0x44, 0xe9, 0x0a))).toBeUndefined();
   const other = createServer((req, res) => {
     if (req.url === "/robots.txt")
       return res.end(
