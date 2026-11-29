@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -82,26 +90,35 @@ test("while its checks run, the log gets the load and the busiest processes", ()
 
 test("a process the sampler leaves behind does not keep the lock (T1836)", () => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-left-"));
+  const left = join(home, "left");
+  const pid = () => Number(readFileSync(left, "utf8"));
   try {
     // A top that leaves a process of its own, as a sampler's grandchild outlives the gate under load.
     const bin = join(home, "bin");
     mkdirSync(bin);
-    writeFileSync(join(bin, "top"), "#!/bin/sh\nsleep 5 >/dev/null 2>&1 &\n", { mode: 0o755 });
+    writeFileSync(
+      join(bin, "top"),
+      '#!/bin/sh\nsleep 20 >/dev/null 2>&1 &\necho $! > "$GATE_HOME/left"\n',
+      { mode: 0o755 },
+    );
     const r = spawnSync("bash", [gate], {
       env: {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         GATE_HOME: home,
         SESSION: "t",
-        GATE_RUN: "sleep 2.5",
+        // The job ends only once the sampler has left its process behind.
+        GATE_RUN: 'until [ -s "$GATE_HOME/left" ]; do sleep 0.2; done',
         GATE_LOAD_EVERY: "1",
       },
       encoding: "utf8",
-      timeout: 30000,
+      timeout: 15000,
     });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(idle(home), 0, "the lock is free again");
+    assert.ok(process.kill(pid(), 0), "the process left behind is still running");
   } finally {
+    if (existsSync(left)) spawnSync("kill", [String(pid())]);
     rmSync(home, { recursive: true, force: true });
   }
 });
