@@ -313,6 +313,70 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
+    // Bulk import (T1890), against a stand-in for the hosted library: three files at once, one
+    // refused while the others are made ready; a retry sends only that one, under the import id it
+    // kept; the list is still there when the panel is opened again, and nothing was placed.
+    const stored = new Map();
+    const importIds = [];
+    let refuse = true;
+    await page.route(/\/_smithable\/media(\/|\?|$)/, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const json = (status, body) =>
+        route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (request.method() === "POST" && url.pathname === "/_smithable/media") {
+        const name = decodeURIComponent(request.headers()["x-file-name"] ?? "");
+        const importId = request.headers()["x-import-id"];
+        importIds.push(`${name}:${importId}`);
+        if (name === "big.jpg" && refuse) return json(413, { error: "This file is too large." });
+        const id = `m_01hz8k3q4r5s6t7v8w9x0y1z${String(stored.size).padStart(2, "0")}`;
+        if (![...stored.values()].some((f) => f.importId === importId))
+          stored.set(id, { id, name, kind: "image", state: "ready", here: false, importId });
+        return json(202, { id: [...stored.values()].find((f) => f.importId === importId).id });
+      }
+      const one = url.pathname.match(/^\/_smithable\/media\/(m_\w+)$/)?.[1];
+      if (one && stored.has(one)) return json(200, stored.get(one));
+      if (url.pathname === "/_smithable/media/status")
+        return json(200, { files: [...stored.values()] });
+      if (url.pathname === "/_smithable/media") return json(200, { assets: [...stored.values()] });
+      return route.fulfill({ status: 404, body: "" });
+    });
+    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    const hosted = page.getByRole("dialog", { name: "Media library", exact: true });
+    const jpeg = (name) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from("x") });
+    await hosted
+      .locator('input[type="file"]')
+      .setInputFiles([jpeg("one.jpg"), jpeg("big.jpg"), jpeg("two.jpg")]);
+    const row = (name) => hosted.locator("[data-library-imports] li").filter({ hasText: name });
+    await row("one.jpg").and(hosted.locator('[data-import-state="ready"]')).waitFor();
+    await row("two.jpg").and(hosted.locator('[data-import-state="ready"]')).waitFor();
+    await row("big.jpg").and(hosted.locator('[data-import-state="failed"]')).waitFor();
+    await hosted
+      .getByRole("alert")
+      .filter({ hasText: "big.jpg: This file is too large." })
+      .waitFor();
+    refuse = false;
+    await hosted.getByRole("button", { name: "Try the failed file again", exact: true }).click();
+    await row("big.jpg").and(hosted.locator('[data-import-state="ready"]')).waitFor();
+    const sentBig = importIds.filter((i) => i.startsWith("big.jpg:"));
+    assert.equal(sentBig.length, 2, "big.jpg should be sent twice");
+    assert.equal(sentBig[0], sentBig[1], "a retry should keep its import id");
+    assert.equal(importIds.length, 4, "only the failed file should be sent again");
+    assert.equal(stored.size, 3);
+    await hosted.getByRole("button", { name: "Close", exact: true }).click();
+    await hosted.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    assert.equal(await row(".jpg").count(), 3, "the batch should still be listed when reopened");
+    await hosted.getByRole("button", { name: "Clear this list", exact: true }).click();
+    await hosted.locator("[data-library-imports]").waitFor({ state: "detached" });
+    await hosted.getByRole("button", { name: "Close", exact: true }).click();
+    await hosted.waitFor({ state: "detached" });
+    await page.unroute(/\/_smithable\/media(\/|\?|$)/);
+    assert.equal(
+      await frame.locator('img[src*="m_01hz8k3q"]').count(),
+      0,
+      "importing places nothing",
+    );
     // A gallery's pictures, several at once (T1818): picks in order (an unpick moves a file
     // to the end), at most one per place, what each shows required, one batch for all, and Cancel takes them all back.
     const gallery = frame.locator('[data-kit=section][data-section="gallery"]');
