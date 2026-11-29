@@ -1,0 +1,53 @@
+import { expect, test } from "vitest";
+import {
+  emptyLibraryFilters,
+  filterLibrary,
+  libraryFacets,
+  orientationOf,
+} from "./library-filters";
+
+const fields = {
+  alt: "Åland workshop",
+  subject: "Joinery",
+  tags: ["timber", "tools"],
+  role: "hero",
+  style: "natural",
+  width: 1200,
+  height: 800,
+};
+
+test("the same search and facets apply to rows supplied by either source", () => {
+  const publicRow = { id: "catalog", ...fields };
+  const privateRow = { id: "m_authorized", name: "workshop.webp", ...fields };
+  const filters = {
+    ...emptyLibraryFilters,
+    query: "aland JOINERY timber",
+    role: "hero",
+    style: "natural",
+    orientation: "landscape" as const,
+  };
+  expect(filterLibrary([publicRow], filters)).toEqual([publicRow]);
+  expect(filterLibrary([privateRow], filters)).toEqual([privateRow]);
+  expect(libraryFacets([publicRow])).toEqual(libraryFacets([privateRow]));
+  expect(filterLibrary([privateRow], { ...filters, query: "another owner" })).toEqual([]);
+});
+
+test("entries with absent metadata still appear and can match their names", () => {
+  const row = { id: "local", name: "Stone bench.webp" };
+  expect(filterLibrary([row], emptyLibraryFilters)).toEqual([row]);
+  expect(filterLibrary([row], { ...emptyLibraryFilters, query: "bench" })).toEqual([row]);
+  expect(filterLibrary([row], { ...emptyLibraryFilters, style: "natural" })).toEqual([]);
+  expect(libraryFacets([row, fields])).toEqual({
+    roles: ["hero"],
+    styles: ["natural"],
+    orientations: ["landscape"],
+  });
+});
+
+test("orientation comes from valid dimensions", () => {
+  expect(orientationOf({ width: 400, height: 800 })).toBe("portrait");
+  expect(orientationOf({ width: 400, height: 400 })).toBe("square");
+  expect(orientationOf({ width: 0, height: 800 })).toBeUndefined();
+  expect(orientationOf({ width: Infinity, height: 800 })).toBeUndefined();
+  expect(orientationOf({})).toBeUndefined();
+});
