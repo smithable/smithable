@@ -71,7 +71,9 @@ export async function readSite(start: string, options: FetchOptions = {}): Promi
         const response = await session.page(address.href, link.page);
         if (bundle.pages.some((page) => page.url === response.url)) continue;
         visited.add(response.url);
-        const html = response.html ?? decodeSiteText(response.bytes, response.type, true, false);
+        const html =
+          response.html ??
+          decodeSiteText(response.bytes, response.contentType ?? response.type, true, false);
         bundle.pages.push({
           id: createHash("sha256").update(response.url).digest("hex").slice(0, 24),
           url: response.url,
