@@ -185,6 +185,7 @@ export function SectionPicture({
           title={`Choose a picture for ${page} › ${section} › ${label ?? "Picture"}`}
           current={image?.asset ?? image?.src}
           choose={chosen}
+          subject={image?.library?.subject}
           close={() => setChoosing(false)}
           busy={held}
           wordsFirst={alt.trim() ? undefined : "Say first what the picture shows."}

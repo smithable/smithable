@@ -147,6 +147,12 @@ export interface ContentImage {
   /** What the picture is, as the image library said when it was placed (picture-kinds.md §2). */
   kind?: PictureKind;
   /**
+   * A stored photograph from the hosted service's picture library (picture-providers.md §4): which
+   * provider, style and subject it came from, so a later change of style replaces it and leaves the
+   * owner's own pictures. Written by the host beside `kind`, only with `asset`.
+   */
+  library?: ContentLibrary;
+  /**
    * The owner kept a picture an AI made where it presents their work (picture-kinds.md §6): the
    * release review does not ask again. Gone as soon as the picture changes (forgetKept).
    */
@@ -161,6 +167,13 @@ export interface ContentImage {
   widths?: number[];
   /** A short silent loop over the picture (section-film.md): a hero's only. */
   film?: ContentFilm;
+}
+
+/** Where a stored library photograph came from: lower-case names, and the subject it shows. */
+export interface ContentLibrary {
+  provider: string;
+  style: string;
+  subject: string;
 }
 
 /**
@@ -1003,6 +1016,7 @@ function readPicture(
   generated?: true;
   kept?: true;
   kind?: PictureKind;
+  library?: ContentLibrary;
   width?: number;
   widths?: number[];
 } {
@@ -1012,7 +1026,7 @@ function readPicture(
       "src",
       "alt",
       "generated",
-      ...(sized ? ["asset", "kind", "kept", "width", "widths"] : []),
+      ...(sized ? ["asset", "kind", "library", "kept", "width", "widths"] : []),
       ...(film ? ["film"] : []),
     ],
   });
@@ -1021,6 +1035,8 @@ function readPicture(
   const keep = entries.find((e) => e.key === "kept");
   const sort = entries.find((e) => e.key === "kind");
   const kind = sort && readPictureKind(ctx, sort.value, where);
+  const from = entries.find((e) => e.key === "library");
+  const library = from && readLibrary(ctx, from.value, where);
   const own = entries.find((e) => e.key === "width");
   const copies = entries.find((e) => e.key === "widths");
   const texts = readTexts(
@@ -1029,7 +1045,14 @@ function readPicture(
     where,
     ["src", "alt", "asset"],
     entries.filter(
-      (e) => e !== flag && e !== keep && e !== sort && e !== own && e !== copies && e !== reel,
+      (e) =>
+        e !== flag &&
+        e !== keep &&
+        e !== sort &&
+        e !== from &&
+        e !== own &&
+        e !== copies &&
+        e !== reel,
     ),
   );
   const width = own && readWidths(ctx, own.value, where, false)?.[0];
@@ -1063,15 +1086,52 @@ function readPicture(
       "invalid-value",
       `"kept" of ${where} says the owner kept a picture an AI made: it needs "generated: true" beside it.`,
     );
+  // The library's pictures are photographs it stores: a file of the project's own has no library.
+  if (library && (kind !== "photograph" || texts.asset === undefined))
+    ctx.error(
+      from?.value ?? null,
+      "invalid-value",
+      `"library" of ${where} says which library photograph it is: it needs "asset" and "kind: photograph" beside it.`,
+    );
   return {
     ...texts,
     ...(reel ? { film: reel.value } : {}),
     ...(generated ? { generated: true as const } : {}),
     ...(kept && generated ? { kept: true as const } : {}),
     ...(kind ? { kind } : {}),
+    ...(library && kind === "photograph" && texts.asset !== undefined ? { library } : {}),
     ...(width ? { width } : {}),
     ...(widths && !misfit ? { widths } : {}),
   };
+}
+
+const LIBRARY_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** A picture's `library`: `{ provider, style, subject }`, two lower-case names and a text. */
+function readLibrary(
+  ctx: ParseContext,
+  node: ParsedNode | null,
+  where: string,
+): ContentLibrary | undefined {
+  const at = `"library" of ${where}`;
+  const entries = checkKeys(ctx, mapEntries(ctx, node, at) ?? [], at, {
+    allowed: ["provider", "style", "subject"],
+  });
+  const value = (key: string) => {
+    const n = entries.find((e) => e.key === key)?.value;
+    return isScalar(n) && typeof n.value === "string" ? n.value.trim() : "";
+  };
+  const provider = value("provider");
+  const style = value("style");
+  const subject = value("subject");
+  if (LIBRARY_NAME.test(provider) && LIBRARY_NAME.test(style) && subject)
+    return { provider, style, subject };
+  ctx.error(
+    node,
+    "invalid-value",
+    `${capitalize(at)} needs "provider" and "style" (lower-case names, e.g. a-provider) and "subject" (what it shows).`,
+  );
+  return undefined;
 }
 
 /** A picture's `kind`: one of PICTURE_KINDS. */
@@ -1129,7 +1189,7 @@ function readImage(
   where: string,
   filmed = false,
 ): ContentImage | undefined {
-  const { src, asset, alt, generated, kept, kind, width, widths, film } = readPicture(
+  const { src, asset, alt, generated, kept, kind, library, width, widths, film } = readPicture(
     ctx,
     node,
     where,
@@ -1170,6 +1230,7 @@ function readImage(
     ...(generated ? { generated } : {}),
     ...(kept ? { kept } : {}),
     ...(kind ? { kind } : {}),
+    ...(library ? { library } : {}),
     ...(width ? { width } : {}),
     ...(widths ? { widths } : {}),
     ...(film !== undefined ? optional("film", readFilm(ctx, film, `the film of ${where}`)) : {}),

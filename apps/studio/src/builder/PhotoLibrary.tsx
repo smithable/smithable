@@ -17,6 +17,7 @@ import {
   untilReady,
   uploadFile,
 } from "./photo-library";
+import { SuggestedRow } from "./SuggestedRow";
 
 /** The play badge's mark, over a video's still (T1814). */
 const play = (
@@ -50,6 +51,7 @@ export function PhotoLibrary({
   show,
   slots,
   chooseSeveral,
+  subject,
 }: {
   /** The dialog's title: where a choice goes (page, section, slot), or the library itself. */
   title?: string;
@@ -71,6 +73,8 @@ export function PhotoLibrary({
   slots?: string[];
   /** Hands the files picked for slots back, in slot order, each with what it shows. */
   chooseSeveral?: (picked: (({ asset: string } | { src: string }) & { alt: string })[]) => void;
+  /** What the slot's picture shows, as recorded when it was placed: licensed suggestions of it. */
+  subject?: string;
 }) {
   const picking = Boolean(choose || slots);
   // Choosing for several places: the files in the order picked, and what each shows.
@@ -270,7 +274,9 @@ export function PhotoLibrary({
             A video plays without its sound, at most 1080 high, 3 to 12 seconds long.
           </p>
         )}
-        {/* Room for a Suggested row above the owner's files (T1774), not built yet. */}
+        {choose && kind === "image" && subject && library?.hosted && (
+          <SuggestedRow subject={subject} choose={choose} held={held} />
+        )}
         {library && (library.files.length === 0 || (!library.hosted && kind === "video")) && (
           <p className="text-sm text-quiet">
             {!library.hosted && kind === "video"

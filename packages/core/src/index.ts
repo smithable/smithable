@@ -106,6 +106,7 @@ export type {
   ContentFilm,
   ContentImage,
   ContentIR,
+  ContentLibrary,
   FieldContent,
   ModelContent,
   PageContent,

@@ -1,0 +1,103 @@
+import { expect, test } from "vitest";
+import { keepSuggestion, readSuggestions } from "./picture-suggestions";
+
+const ASSET = "m_01hz8k3q4r5s6t7v8w9x0y1z2a";
+
+const answer = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+function service(routes: Record<string, () => Response>) {
+  const asked: string[] = [];
+  const fetcher = async (path: string, init?: RequestInit) => {
+    asked.push(`${init?.method ?? "GET"} ${path}${init?.body ? ` ${init.body}` : ""}`);
+    return routes[path]?.() ?? new Response(null, { status: 404 });
+  };
+  return { fetcher, asked };
+}
+
+const STYLES = {
+  styles: [
+    {
+      id: "studio",
+      kind: "photograph",
+      provider: "a-provider",
+      credit: { text: "Photos from a provider", url: "https://example.com", perPicture: true },
+    },
+    { id: "drawn", kind: "illustration", credit: { text: "x", perPicture: false } },
+    { id: "BAD", kind: "photograph", credit: { text: "x", perPicture: false } },
+  ],
+};
+
+test("T1850 only photographs of the slot's subject are suggested, each with its credit", async () => {
+  const { fetcher, asked } = service({
+    "/_smithable/picture-library": () => answer(200, STYLES),
+    "/_smithable/picture-library/studio": () =>
+      answer(200, {
+        pictures: [
+          { id: "p1", subject: "A Bakery", alt: "Bread", author: "Ana", sourceUrl: "https://s/1" },
+          { id: "p2", subject: "a harbour", alt: "Boats" },
+          { id: "../x", subject: "a bakery" },
+          { id: "p3", subject: "a bakery", sourceUrl: "javascript:alert(1)" },
+        ],
+      }),
+  });
+  const found = await readSuggestions(" a bakery ", fetcher);
+  expect(found.map((s) => s.id)).toEqual(["p1", "p3"]);
+  expect(found[0]).toEqual({
+    style: "studio",
+    id: "p1",
+    alt: "Bread",
+    author: "Ana",
+    sourceUrl: "https://s/1",
+    preview: "/_smithable/picture-library/studio/p1/w480.webp",
+    credit: { text: "Photos from a provider", url: "https://example.com", perPicture: true },
+  });
+  expect(found[1]).not.toHaveProperty("sourceUrl");
+  // Neither the illustration nor the malformed style is opened.
+  expect(asked).toEqual([
+    "GET /_smithable/picture-library",
+    "GET /_smithable/picture-library/studio",
+  ]);
+});
+
+test("T1850 no suggestions locally, for no subject, or when the service fails", async () => {
+  expect(await readSuggestions("a bakery", service({}).fetcher)).toEqual([]);
+  expect(await readSuggestions("", service({}).fetcher)).toEqual([]);
+  const broken = async () => {
+    throw new Error("offline");
+  };
+  expect(await readSuggestions("a bakery", broken)).toEqual([]);
+});
+
+test("T1850 at most twelve are suggested", async () => {
+  const pictures = Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, subject: "a bakery" }));
+  const { fetcher } = service({
+    "/_smithable/picture-library": () => answer(200, STYLES),
+    "/_smithable/picture-library/studio": () => answer(200, { pictures }),
+  });
+  expect(await readSuggestions("a bakery", fetcher)).toHaveLength(12);
+});
+
+test("T1850 Keep gives the kept copy's asset, or the service's reason in plain words", async () => {
+  const kept = service({
+    "/_smithable/picture-library/studio/keep": () =>
+      answer(200, { provider: "a-provider", pictures: [{ id: "p1", asset: ASSET }] }),
+  });
+  expect(await keepSuggestion({ style: "studio", id: "p1" }, kept.fetcher)).toEqual({
+    asset: ASSET,
+  });
+  expect(kept.asked).toEqual(['POST /_smithable/picture-library/studio/keep {"pictures":["p1"]}']);
+  const full = service({
+    "/_smithable/picture-library/studio/keep": () =>
+      answer(409, { error: "Full.", reason: "account-full" }),
+  });
+  expect(await keepSuggestion({ style: "studio", id: "p1" }, full.fetcher)).toEqual({
+    why: "Your library is full: delete a file first.",
+  });
+  const odd = service({
+    "/_smithable/picture-library/studio/keep": () =>
+      answer(200, { pictures: [{ id: "p1", asset: "../x" }] }),
+  });
+  expect(await keepSuggestion({ style: "studio", id: "p1" }, odd.fetcher)).toHaveProperty("why");
+  expect(await keepSuggestion({ style: "../x", id: "p1" }, odd.fetcher)).toHaveProperty("why");
+});

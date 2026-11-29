@@ -383,6 +383,18 @@ test("§7 the service's film record: only a video's, a height only with its file
     },
     m_01hz8k3q4r5s6t7v8w9x0y1z2c: { kind: "image", width: 1600, widths: [480] },
     m_01hz8k3q4r5s6t7v8w9x0y1z2d: { kind: "video", width: 1920, heights: [720] },
+    m_01hz8k3q4r5s6t7v8w9x0y1z2h: {
+      kind: "image",
+      width: 1600,
+      widths: [],
+      library: { provider: "a-provider", style: "studio", subject: " a bakery " },
+    },
+    m_01hz8k3q4r5s6t7v8w9x0y1z2j: {
+      kind: "image",
+      width: 1600,
+      widths: [],
+      library: { provider: "A Provider", style: "studio", subject: "a bakery" },
+    },
   };
   const server = createServer((req, res) => {
     const record = records[(req.url ?? "").slice("/media/".length)];
@@ -408,6 +420,14 @@ test("§7 the service's film record: only a video's, a height only with its file
     expect(await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2c")).toBeUndefined();
     expect(await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2d")).toBeUndefined();
     expect(await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2e")).toBeUndefined();
+    // A Keep copy's record says where it came from; a malformed one counts as none (T1850).
+    expect(await s.sizes?.("m_01hz8k3q4r5s6t7v8w9x0y1z2h")).toEqual({
+      width: 1600,
+      widths: [],
+      library: { provider: "a-provider", style: "studio", subject: "a bakery" },
+    });
+    expect(await s.sizes?.("m_01hz8k3q4r5s6t7v8w9x0y1z2j")).toEqual({ width: 1600, widths: [] });
+    expect(await s.sizes?.("m_01hz8k3q4r5s6t7v8w9x0y1z2c")).toEqual({ width: 1600, widths: [480] });
     expect(await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2f")).toBeUndefined();
     expect((await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2g"))?.heights).toEqual([1080]);
     expect(await s.film("../x")).toBeUndefined();
@@ -428,6 +448,21 @@ test("§7 the host fills a stored choice's record from the service, never the ca
   const picture: Record<string, unknown> = { asset: ID, rendition: { width: 9999 } };
   expect(await hostRecord("setSectionPicture", picture, s)).toBe(true);
   expect(picture.rendition).toEqual({ width: 1600, widths: [480] });
+  // The caller's own library is dropped; only the record's is filled (T1850).
+  const claimed: Record<string, unknown> = {
+    asset: ID,
+    library: { provider: "x", style: "y", subject: "z" },
+  };
+  expect(await hostRecord("setSectionPicture", claimed, s)).toBe(true);
+  expect(claimed).not.toHaveProperty("library");
+  const LIB = { provider: "a-provider", style: "studio", subject: "a bakery" };
+  const { source: kept } = source(
+    {},
+    { sizes: async () => ({ width: 1600, widths: [], library: LIB }) },
+  );
+  const library: Record<string, unknown> = { asset: ID };
+  expect(await hostRecord("setSectionPicture", library, kept)).toBe(true);
+  expect(library).toEqual({ asset: ID, rendition: { width: 1600 }, library: LIB });
   const stranger: Record<string, unknown> = { asset: OTHER, rendition: { width: 9999 } };
   expect(await hostRecord("setSectionPicture", stranger, s)).toBe(false);
   expect(stranger).not.toHaveProperty("rendition");
