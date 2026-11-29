@@ -19,7 +19,10 @@ case "$a" in
   *"--json headRefOid"*) head ;;
   # The lock is held here: the refresher's touch has to start before it is released (T1841).
   "pr update-branch"*)
-    [ -z "$WAIT_TOUCH" ] || for _ in $(seq 1000); do [ -e "$d/started" ] && break; /bin/sleep 0.01; done
+    if [ -n "$WAIT_TOUCH" ]; then
+      for _ in $(seq 1000); do [ -e "$d/started" ] && break; /bin/sleep 0.01; done
+      [ -e "$d/started" ] || { echo "the refresher's touch did not start" >&2; exit 1; }
+    fi
     touch "$d/updated" ;;
   "api repos/o/r/commits/new/check-runs -q .total_count")
     n=$(cat "$d/asked" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/asked"
