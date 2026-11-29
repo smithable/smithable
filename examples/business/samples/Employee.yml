@@ -1,0 +1,15 @@
+# Illustrative people. Replace them, and the sample photos, with your own.
+- name: Ella Sundberg
+  role: Florist and owner
+  about: "Opened the shop in 2014 after ten years in a flower market. Makes most of the wedding work."
+  order: 1
+  photo: { file: florist-bouquet-b.webp, alt: "A florist tying a bouquet of white roses", generated: true, kind: ai-realistic }
+- name: Jonas Holm
+  role: Florist
+  about: "Plants, gardens and the funeral work. Ask him why your plant is sad."
+  order: 2
+- name: Linnea Ek
+  role: Orders and deliveries
+  about: "Takes the orders, keeps the books and drives the van in town."
+  order: 3
+  photo: { file: people-office-b.webp, alt: "A person working at a laptop, seen from behind", generated: true, kind: ai-realistic }

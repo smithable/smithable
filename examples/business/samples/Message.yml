@@ -1,0 +1,4 @@
+# Messages visitors sent from the contact form.
+- { name: Maria Söderlund, email: maria@example.ax, phone: "+358 40 512 3301", message: "Could you make a bouquet in blue and white for Saturday? About forty euros.", status: new }
+- { name: Peter Lindholm, email: peter.lindholm@example.fi, message: "We marry in June. Could we come in and talk about the flowers?", status: new }
+- { name: Anna Karlsson, email: anna.k@example.se, message: "Do you deliver to Jomala?", status: answered }
