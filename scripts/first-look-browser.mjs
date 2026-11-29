@@ -1,7 +1,7 @@
 // A focused real-daemon check, also included in test-studio.mjs. No model is configured.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { startFakeModel } from "./fake-model.mjs";
@@ -12,6 +12,7 @@ import { checkStudioQuestions } from "./studio-question-checks.mjs";
 import { checkStudioSelection } from "./studio-selection-checks.mjs";
 import { checkStudioSmoke } from "./studio-smoke-checks.mjs";
 import { checkStudioSpeech } from "./studio-speech-checks.mjs";
+import { checkStoredMediaRoute, startFakeMedia } from "./studio-stored-media-checks.mjs";
 import { stopStudioFixture } from "./studio-test-processes.mjs";
 
 const repo = resolve(import.meta.dirname, "..");
@@ -35,6 +36,15 @@ for (const key of Object.keys(env))
 const model = speech ? await startFakeModel() : undefined;
 if (model)
   Object.assign(env, { SMITHABLE_LOCAL_MODEL: "fake-model", SMITHABLE_LOCAL_URL: model.url });
+// The selection run's Studio reads stored files from a stand-in service (T1567), under a HOME of
+// its own; git's identity, pnpm's store and caches stay the real ones.
+const media = selection ? await startFakeMedia(root) : undefined;
+if (media)
+  Object.assign(env, media.env, {
+    GIT_CONFIG_GLOBAL: join(homedir(), ".gitconfig"),
+    XDG_DATA_HOME: process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"),
+    XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
+  });
 let server,
   browser,
   log = "";
@@ -84,8 +94,10 @@ try {
     execFileSync("git", ["-C", dir, "clean", "-fdq"]);
   };
   if (smoke) await checkStudioSmoke(browser, base, root, asMade);
-  else if (selection) await checkStudioSelection(browser, base);
-  else if (speech) {
+  else if (selection) {
+    await checkStudioSelection(browser, base);
+    await checkStoredMediaRoute(base, dir);
+  } else if (speech) {
     // As test-studio gives them: the first-look picker counted as seen, except for the guide's
     // check, which passes it itself.
     const seen = async (options) => {
@@ -147,6 +159,7 @@ try {
   } finally {
     if (server) await stopStudioFixture(server, root);
     await model?.close();
+    media?.close();
   }
   if (process.env.FIRST_LOOK_EVIDENCE) {
     mkdirSync(process.env.FIRST_LOOK_EVIDENCE, { recursive: true });
