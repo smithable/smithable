@@ -51,10 +51,10 @@ test("a spawn that fails counts as a stop and starts again", () => {
     );
     preview.start();
     children[0]?.emit("error", new Error("spawn EAGAIN"));
-    // An "exit" may follow the "error": still one restart.
-    children[0]?.emit("exit");
     vi.advanceTimersByTime(1000);
     expect(children).toHaveLength(2);
+    // An "exit" may follow the "error": no second restart.
+    children[0]?.emit("exit");
     vi.advanceTimersByTime(120_000);
     expect(children).toHaveLength(2);
     preview.close();

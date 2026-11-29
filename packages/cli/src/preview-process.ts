@@ -71,7 +71,10 @@ export function previewProcess(
       waiting = setTimeout(start, delay);
     };
     child.on("exit", stopped);
-    child.on("error", stopped);
+    // With a pid it did start (a kill that failed, say), and its "exit" tells when it ends.
+    child.on("error", () => {
+      if (!child.pid) stopped();
+    });
   };
   const close = () => {
     closing.abort();
