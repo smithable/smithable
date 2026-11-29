@@ -6,6 +6,7 @@ import { LookSession } from "../first-look";
 import type { Selection } from "../preview";
 import { Button, useMedia } from "../ui";
 import { PhotoLibrary } from "./PhotoLibrary";
+import { MOST_AT_ONCE } from "./photo-library";
 import { type FilmChoice, SectionFilm } from "./SectionFilm";
 import { SectionPicture } from "./SectionPicture";
 import { SectionSketch } from "./SectionSketch";
@@ -139,6 +140,10 @@ const named = (kind: string, key: string, value: string) =>
   (key === "height" ? HEIGHTS[value] : undefined) ??
   humanize(value);
 
+/** One place as it was when the library opened: which item and what it is called (not its picture,
+ * which a failed try may reread differently). */
+const placeKey = (place: { index: number; label: string }) => `${place.index}\u0000${place.label}`;
+
 /** The form's width on the desk, as its class says (lg:w-[26rem]): its drawings, four to a row. */
 export const SECTION_FORM_WIDTH = 416;
 
@@ -201,8 +206,16 @@ export function SelectedSection({
       ),
   );
   const [busy, setBusy] = useState(false);
-  // The library open to fill several of the section's item pictures in one change.
-  const [several, setSeveral] = useState(false);
+  // The library open to fill several of the section's item pictures in one change, for the
+  // section it was opened on: a selection moved elsewhere closes it (T1861).
+  const where = `${section.page}/${section.section}`;
+  const [severalFor, setSeveralFor] = useState<{ where: string; places: string[] }>();
+  // Cleared, not only hidden, so coming back to the section does not reopen it.
+  if (severalFor && severalFor.where !== where) setSeveralFor(undefined);
+  const several = severalFor?.where === where;
+  // The section as it is now, for a choice made while files were being brought in.
+  const now = useRef(section);
+  now.current = section;
   // The choice clicked shows as chosen at once, with a working sign, while it is applied (T1692).
   const [pending, setPending] = useState<{ key: string; value: string }>();
   const [changed, setChanged] = useState(false);
@@ -288,30 +301,45 @@ export function SelectedSection({
         ),
     );
   // Several item pictures at once: one change (a batch), so one Cancel or undo takes all back.
-  const chooseSeveral = (picked: { src?: string; asset?: string; alt: string }[]) => {
-    setSeveral(false);
+  // The library stays open, with its picks and words, until the change is made (T1861).
+  const chooseSeveral = async (picked: { src?: string; asset?: string; alt: string }[]) => {
+    const section = now.current;
     const slots = section.itemPictures.slice(0, picked.length);
-    // A place gone while the library was open: nothing is placed, not even the rest.
-    if (slots.length < picked.length) {
-      setError("The section changed while you were choosing. Choose again.");
-      return;
-    }
-    return attempt("pictures", JSON.stringify(picked), (revision) =>
-      api.lookChange(
-        "batch",
-        {
-          operations: picked.map((args, at) => ({
-            op: "setSectionPicture",
-            args: { page: section.page, section: section.section, ...args, item: slots[at].index },
-          })),
-          label: `Place ${picked.length} pictures in ${section.label}`,
-        },
-        revision,
-        lookProject,
-        undefined,
-        true,
-      ),
+    // A place gone or moved while the library was open: nothing is placed, not even the rest.
+    if (
+      section.page + "/" + section.section !== severalFor?.where ||
+      slots.some((slot, at) => placeKey(slot) !== severalFor.places[at]) ||
+      slots.length < picked.length
+    )
+      return "The section changed while you were choosing. Choose again.";
+    const failed = await attempt(
+      "pictures",
+      JSON.stringify(picked),
+      (revision) =>
+        api.lookChange(
+          "batch",
+          {
+            operations: picked.map((args, at) => ({
+              op: "setSectionPicture",
+              args: {
+                page: section.page,
+                section: section.section,
+                ...args,
+                item: slots[at].index,
+              },
+            })),
+            label: `Place ${picked.length} pictures in ${section.label}`,
+          },
+          revision,
+          lookProject,
+          undefined,
+          true,
+        ),
+      // Said in the library, which stays open; not again behind it.
+      false,
     );
+    if (!failed) setSeveralFor(undefined);
+    return failed;
   };
   // A hero's film, tried on the same way: its file goes in with the change and leaves with its undo.
   const chooseFilm = (picked?: FilmChoice, file?: { path: string; data: string }) =>
@@ -328,16 +356,21 @@ export function SelectedSection({
     key: string,
     value: string,
     apply: (revision: string) => ReturnType<typeof api.lookChange>,
-  ) => {
+    show = true,
+  ): Promise<string | undefined> => {
     // A file read after the form was closed is not sent: what was kept or undone stays so.
-    if (running.current || !mounted.current) return;
+    if (running.current || !mounted.current)
+      return "Another change is being made. Try again in a moment.";
+    let failed: string | undefined;
     running.current = true;
     setBusy(true);
     setError(undefined);
     try {
       await session.set(key, value, apply);
     } catch (reason) {
-      setError((reason as Error).message);
+      // Never empty: an empty reason would read as done.
+      failed = (reason as Error)?.message || "The change could not be made. Try again.";
+      if (show) setError(failed);
     } finally {
       setChanged(session.changed);
       await reread();
@@ -347,6 +380,7 @@ export function SelectedSection({
         setPending(undefined);
       }
     }
+    return failed;
   };
   const cancel = async () => {
     if (running.current) return;
@@ -484,16 +518,25 @@ export function SelectedSection({
           />
         ))}
         {section.itemPictures.length > 1 && (
-          <Button variant="ghost" disabled={busy} onClick={() => setSeveral(true)}>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() =>
+              setSeveralFor({
+                where,
+                places: section.itemPictures.slice(0, MOST_AT_ONCE).map(placeKey),
+              })
+            }
+          >
             Place several pictures
           </Button>
         )}
         {several && (
           <PhotoLibrary
-            title={`Pictures for ${section.label}`}
-            slots={section.itemPictures.map(({ label }) => label)}
-            chooseSeveral={(picked) => void chooseSeveral(picked)}
-            close={() => setSeveral(false)}
+            title={`Pictures for ${section.label}${section.itemPictures.length > MOST_AT_ONCE ? ` (the first ${MOST_AT_ONCE} places; one change places at most ${MOST_AT_ONCE})` : ""}`}
+            slots={section.itemPictures.slice(0, MOST_AT_ONCE).map(({ label }) => label)}
+            chooseSeveral={chooseSeveral}
+            close={() => setSeveralFor(undefined)}
             busy={busy}
           />
         )}

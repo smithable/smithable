@@ -8,6 +8,9 @@ import type { LibraryFields } from "./library-filters";
 
 export const LIBRARY_PATH = "/_smithable/media";
 
+/** The most steps one change takes (the CLI's BATCH_STEPS): the most places filled at once. */
+export const MOST_AT_ONCE = 50;
+
 export type StoredFile = LibraryFields & {
   id: string;
   name: string;
