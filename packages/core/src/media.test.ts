@@ -3,7 +3,7 @@
 import { expect, test } from "vitest";
 import { applyOperation, applyOperations, findOperation } from "./apply.js";
 import { pictureAt, pictureFile, validateContent } from "./content.js";
-import { broughtMedia, lostMedia, mediaInUse, slotName } from "./media.js";
+import { broughtMedia, lostMedia, mediaInUse, mediaPlaces, slotName } from "./media.js";
 import { refusedArgs } from "./operation.js";
 import { validateSpec } from "./spec.js";
 import { verificationBefore } from "./verification.js";
@@ -266,4 +266,29 @@ test("the stored file already there takes new words without sizes, and a proposa
       undo: "full",
     },
   ]);
+});
+
+test("mediaPlaces names every use: a stored file twice, a local path, and a film inside its still", () => {
+  const content = [
+    "pages:",
+    "  home:",
+    "    hero:",
+    "      image:",
+    "        asset: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "        film: { asset: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, heights: [720] }",
+    "    gallery:",
+    "      items:",
+    "        - image: { src: images/one.webp, alt: One }",
+    "        - image: { asset: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, alt: Again }",
+  ].join("\n");
+  expect(mediaPlaces({ content })).toEqual([
+    { at: ["pages", "home", "hero", "image"], file: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+    { at: ["pages", "home", "hero", "image", "film"], file: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+    { at: ["pages", "home", "gallery", "items", "0", "image"], file: "images/one.webp" },
+    {
+      at: ["pages", "home", "gallery", "items", "1", "image"],
+      file: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    },
+  ]);
+  expect(mediaPlaces({})).toEqual([]);
 });

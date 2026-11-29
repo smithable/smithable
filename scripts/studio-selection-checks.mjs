@@ -245,19 +245,53 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     await frame.locator("[data-hero] img").first().waitFor();
-    // The Photos and videos panel (T1458): locally it lists the project's pictures, marks the one
-    // in use, and choosing another is tried on like any change; Cancel puts the first back.
+    // The media library (T1458, T1814): a dialog named for the slot it fills. Locally it lists the
+    // project's pictures and marks the one in use. Escape changes nothing and gives focus back to
+    // Choose media; choosing another is tried on like any change, and Cancel puts the first back.
     await selectOn();
     await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
-    await sectionForm.getByRole("button", { name: "Photos and videos", exact: true }).click();
-    const library = sectionForm.locator("[data-photo-library]");
+    const chooseMedia = sectionForm
+      .locator("[data-section-picture]")
+      .first()
+      .getByRole("button", { name: "Choose media", exact: true });
+    await chooseMedia.click();
+    const library = page.getByRole("dialog", { name: /^Choose a picture for / });
+    await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
+    // The arrow keys move between the tiles, the one here now included, once the form is no
+    // longer busy (its tiles are disabled then).
+    await library
+      .getByRole("button", { name: "Use picture: logo.webp", exact: true })
+      .and(page.locator(":enabled"))
+      .waitFor();
+    await library.locator("[data-library-tile]").first().focus();
+    const tileFocused = () =>
+      page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    const firstTile = await tileFocused();
+    await page.keyboard.press("ArrowRight");
+    const tiles = await library
+      .locator("[data-library-tile]")
+      .evaluateAll((all) => all.map((tile) => tile.getAttribute("aria-label")));
+    assert.notEqual(
+      await tileFocused(),
+      firstTile,
+      `ArrowRight did not move to the next tile: from ${firstTile} among ${JSON.stringify(tiles)}`,
+    );
+    await page.keyboard.press("Escape");
+    await library.waitFor({ state: "detached" });
+    assert.equal(
+      await chooseMedia.evaluate((button) => button === document.activeElement),
+      true,
+      "Escape did not give focus back to Choose media",
+    );
+    await sectionForm.waitFor();
+    await chooseMedia.click();
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
     const chosen = page.waitForResponse(
       (response) =>
         response.url() === `${base}/api/op` &&
         response.request().postDataJSON()?.name === "setSectionPicture",
     );
-    await library.getByRole("button", { name: "Use logo.webp", exact: true }).click();
+    await library.getByRole("button", { name: "Use picture: logo.webp", exact: true }).click();
     const op = await chosen;
     assert.equal(op.request().postDataJSON()?.args?.src, "images/logo.webp");
     assert.equal((await op.json()).ok, true);
@@ -266,6 +300,70 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     await frame.locator('[data-hero] img[src*="hero"]').first().waitFor();
+    // The top bar's library says where a file is used, and a use opens its section (T1818).
+    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    const managing = page.getByRole("dialog", { name: "Media library", exact: true });
+    await managing.getByRole("button", { name: "Picture: hero.webp", exact: true }).click();
+    const uses = managing.locator("[data-library-uses]");
+    await uses.getByText("Used in this project", { exact: true }).waitFor();
+    const use = uses.getByRole("button", { name: /^the picture of hero on / });
+    assert.equal(await use.count(), 1, "hero.webp should be used once, in the hero");
+    await use.click();
+    await managing.waitFor({ state: "detached" });
+    await sectionForm.waitFor();
+    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await sectionForm.waitFor({ state: "hidden" });
+    // A gallery's pictures, several at once (T1818): picks in order (an unpick moves a file
+    // to the end), at most one per place, what each shows required, one batch for all, and Cancel takes them all back.
+    const gallery = frame.locator('[data-kit=section][data-section="gallery"]');
+    await selectOn();
+    await pickAfterChange(gallery, sectionForm, { position: { x: 4, y: 4 } });
+    await sectionForm.getByRole("button", { name: "Place several pictures", exact: true }).click();
+    const several = page.getByRole("dialog", { name: /^Pictures for / });
+    const tile = (name) =>
+      several.getByRole("button", {
+        name: new RegExp(`^Picture: ${name.replaceAll(".", "\\.")}(, number \\d+)?$`),
+      });
+    // The app's own pictures, a starter's gallery folder too. A pick past the places is refused,
+    // and an unpick makes room.
+    await tile("gallery/studio.webp").click();
+    await tile("gallery/coast.webp").click();
+    await tile("gallery/studio.webp").click();
+    await tile("gallery/studio.webp").click();
+    await tile("gallery/class.webp").click();
+    await tile("hero.webp").click();
+    await several.getByText(/^All 3 places have a picture\./).waitFor();
+    await tile("gallery/class.webp").click();
+    const order = several.locator("[data-library-several] li");
+    assert.equal(await order.count(), 2);
+    assert.match(await order.first().innerText(), /^1\. gallery\/coast\.webp → Picture 1/);
+    assert.match(await order.nth(1).innerText(), /^2\. gallery\/studio\.webp → Picture 2/);
+    await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
+    await several.getByText("Say first what each picture shows.", { exact: true }).waitFor();
+    for (const name of ["gallery/coast.webp", "gallery/studio.webp"])
+      await several.getByLabel(`What ${name} shows`, { exact: true }).fill(`The ${name}`);
+    const placed = page.waitForResponse(
+      (response) =>
+        response.url() === `${base}/api/op` && response.request().postDataJSON()?.name === "batch",
+    );
+    await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
+    const batch = await placed;
+    const sent = batch.request().postDataJSON().args;
+    assert.equal((await batch.json()).ok, true, "the batch should apply");
+    assert.deepEqual(
+      sent.operations.map((step) => [step.op, step.args.item, step.args.src]),
+      [
+        ["setSectionPicture", 0, "images/gallery/coast.webp"],
+        ["setSectionPicture", 1, "images/gallery/studio.webp"],
+      ],
+    );
+    await several.waitFor({ state: "detached" });
+    // Placed: the class picture (place 2) gave way to the studio's; Cancel brings it back.
+    const classPicture = frame.locator('[data-section="gallery"] img[src*="class"]');
+    await classPicture.first().waitFor({ state: "detached" });
+    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await sectionForm.waitFor({ state: "hidden" });
+    await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is
     // tried on, and Cancel takes it away again.
     await selectOn();
@@ -322,14 +420,14 @@ export async function checkStudioSelection(browser, base) {
       true,
       `Remove was refused: ${JSON.stringify(filmAnswer).slice(0, 600)}`,
     );
-    await filmRow.getByText("No film: the picture stands still.", { exact: true }).waitFor();
+    await filmRow.getByText("No video: the picture stands still.", { exact: true }).waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     for (const { src } of [tried, again])
       assert.equal(await filmServed(src), false, `Cancel left ${src} in the app`);
     await selectOn();
     await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
-    await filmRow.getByText("No film: the picture stands still.", { exact: true }).waitFor();
+    await filmRow.getByText("No video: the picture stands still.", { exact: true }).waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     // Select stays on after a form closes (T1684): with it on, the link is selected, not followed.

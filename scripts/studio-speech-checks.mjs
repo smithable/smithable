@@ -178,7 +178,7 @@ export async function checkStudioSpeech(
           configurable: true,
         });
       }, support);
-      await page.route("**/vad/**", (route) => route.abort());
+      await fakeDetector(page);
       await page.route("**/api/project", async (route) => {
         const response = await route.fetch({ maxRetries: 1 });
         const body = await response.json();
@@ -480,6 +480,36 @@ async function callGreetingFinished(page, calls) {
   );
 }
 
+// Stands in for onnxruntime in the page: a frame with sound in it is speech.
+const FAKE_ORT = `
+export const env = { wasm: {} };
+export class Tensor { constructor(type, data) { this.data = data; } }
+export const InferenceSession = {
+  create: async () => ({
+    run: async ({ input }) => ({
+      output: { data: [input.data.subarray(64).some((x) => Math.abs(x) > 0.1) ? 1 : 0] },
+    }),
+  }),
+};
+`;
+
+/** A call needs the downloaded voice detector: a stand-in for it, so nothing is downloaded. */
+export async function fakeDetector(page) {
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (url, init) => {
+      if (!String(url).includes("/vad/")) return fetch(url, init);
+      // A check sets this for a download that fails.
+      return window.speechFixture?.detectorDownload === "fail"
+        ? Promise.reject(new TypeError("Fixture: no download"))
+        : Promise.resolve(new Response(new Uint8Array(1)));
+    };
+  });
+  await page.route("**/assets/ort.wasm.min-*.js", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: FAKE_ORT }),
+  );
+}
+
 export async function feedSpeechFrames(page, fixture, voiced) {
   await page.evaluate(
     ({ fixture, voiced }) => {
@@ -595,19 +625,21 @@ async function checkSmithCall(page) {
     true,
   );
 
-  // End call is also reachable while the permission prompt is outstanding.
+  // The start can be cancelled while the permission prompt is outstanding, with Smith hidden too.
   await page.evaluate(() => {
     window.speechFixture.micPermission = "hold";
   });
   await start.click();
   await page.waitForFunction(() => Boolean(window.speechFixture.releasePermission));
   await face.click();
-  await endHidden.waitFor();
+  const cancel = header.getByRole("button", { name: "Cancel call start", exact: true });
+  await cancel.waitFor();
   assert.equal(await hint.isVisible(), false, "the first-hide hint was repeated");
-  await endHidden.click();
+  await cancel.click();
   await page.evaluate(() => window.speechFixture.releasePermission());
   await page.waitForFunction(() => window.speechFixture.released === 2);
-  await endHidden.waitFor({ state: "hidden" });
+  await cancel.waitFor({ state: "hidden" });
+  assert.equal(await endHidden.count(), 0);
   assert.equal(await page.evaluate(() => window.speechSynthesis.speaking), false);
 
   await page.setViewportSize({ width: 1600, height: 1000 });
@@ -638,8 +670,20 @@ async function checkSmithCall(page) {
   assert.equal(await page.evaluate(() => window.speechFixture.released), 1);
   await face.click();
   await page.getByRole("button", { name: "Turn Smith's voice off", exact: true }).waitFor();
+  // A detector that cannot be downloaded ends the start with its own words and lets the mic go.
+  await page.goto(new URL("?guide=off", page.url()).href);
+  await openSmith(page);
+  await page.evaluate(() => {
+    window.speechFixture.detectorDownload = "fail";
+  });
+  await start.click();
+  await page
+    .getByText(/The voice detector could not be downloaded.*You can type instead/)
+    .waitFor();
+  await page.waitForFunction(() => window.speechFixture.released === 1);
+  assert.equal(await start.isEnabled(), true);
   console.log(
-    "  ✓ Smith call: one press, hidden conversation and End call, mic-only stop, denied and cancelled capture, reduced motion",
+    "  ✓ Smith call: one press, hidden conversation and End call, mic-only stop, denied and cancelled capture, failed detector, reduced motion",
   );
 }
 

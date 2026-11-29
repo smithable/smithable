@@ -38,6 +38,35 @@ export function mediaSlots(
   return found;
 }
 
+/** A place in the content file that shows a file: a stored one by its id, or a local path. */
+export interface MediaPlace {
+  at: string[];
+  file: string;
+}
+
+/**
+ * Every place a revision's content file shows a file (media-library.md, step 2): a stored file by
+ * its asset, a picture kept in the project by its src, and a film inside a picture as a place of
+ * its own. Each use counts, so a file shown twice has two places. In the file's own order.
+ */
+export function mediaPlaces(files: { content?: string }): MediaPlace[] {
+  const found: MediaPlace[] = [];
+  const walk = (value: unknown, at: string[]) => {
+    if (Array.isArray(value)) for (const [i, v] of value.entries()) walk(v, [...at, String(i)]);
+    else if (value && typeof value === "object") {
+      const o = value as Record<string, unknown>;
+      const file = typeof o.asset === "string" ? o.asset : typeof o.src === "string" ? o.src : "";
+      if (!file) for (const [key, v] of Object.entries(o)) walk(v, [...at, key]);
+      else {
+        found.push({ at, file });
+        if (o.film && typeof o.film === "object") walk(o.film, [...at, "film"]);
+      }
+    }
+  };
+  if (files.content) walk(new YamlEditor(files.content).get([]), []);
+  return found;
+}
+
 /**
  * The places that held a stored file before a change and hold another file or none after it
  * (§2), so the person confirms every slot an operation would empty. A file counts by its places:

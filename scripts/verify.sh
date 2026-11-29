@@ -4,6 +4,11 @@
 # hook warns without it). scripts/verify.sh --lint runs lint alone and writes its marker. Other
 # arguments go to the unit tests (scripts/verify.sh --maxWorkers=4). The tests in
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
+# --lint also runs, when the change touches apps/studio or examples and no gate runs or waits, the
+# build (it has Studio's own type check) and, for examples, the tests that create from a starter
+# (T1838): both failed first in CI.
+# While a gate is in a browser step, lint and build run at low priority and Biome on two threads: a
+# lint beside it timed the gate out (T1855).
 # vitest is called directly: through "pnpm test --" it reads every option after the -- as nothing.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -12,7 +17,40 @@ before=$(scripts/mark-verified.sh --tree) || exit 1
 # refuses, and the build's own rewrite cannot hide it. The full run goes on past it, so that the
 # build rewrites the file, and ends without markers (the tree changed).
 current() { node scripts/embed.mjs --check; }
-if [ "${1:-}" = --lint ]; then pnpm lint && current && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
+# The gate names its step beside its lock (scripts/gate.sh); a name left by a stopped gate has no
+# lock held and does not count.
+gently() {
+  local home=${GATE_HOME:-/var/lib/smithable-gate} step=
+  [ -n "${GATE_HOME:-}" ] || [ -w "$home" ] || home=$HOME/repos
+  read -r step 2>/dev/null < "$home/.gate-lock.step" || :
+  if [[ $step =~ ^(apps|studio|release-review|visual)$ ]] && ! flock -n "$home/.gate-lock" true 2>/dev/null; then
+    echo "verify: a gate is in its browser step ($step): $* runs at low priority."
+    BIOME_THREADS=2 nice -n 19 "$@"
+  else
+    "$@"
+  fi
+}
+changed_checks() {
+  local changed idle=0 tests
+  # A list that cannot be made (no origin/main) runs both checks.
+  changed=$(git diff --no-renames --name-only origin/main...HEAD && git diff --no-renames --name-only HEAD &&
+    git ls-files --others --exclude-standard) || changed=$'apps/studio/\nexamples/'
+  grep -qE '^(apps/studio|examples)/' <<<"$changed" || return 0
+  scripts/gate.sh --idle || idle=$?
+  if [ "$idle" = 1 ]; then
+    echo "verify: a gate runs or waits: the build and the starter tests are left to CI."
+    return 0
+  fi
+  [ "$idle" = 0 ] || return 1
+  echo "verify: apps/studio or examples changed: building."
+  gently pnpm build || return 1
+  grep -q '^examples/' <<<"$changed" || return 0
+  mapfile -t tests < <(git grep -lE 'STARTERS|starters\.gen|create\(' -- 'packages/cli/src/*.test.ts')
+  [ ${#tests[@]} -gt 0 ] || { echo "verify: no test that creates from a starter was found." >&2; return 1; }
+  echo "verify: examples changed: the tests that create from starters."
+  pnpm exec vitest run "${tests[@]}"
+}
+if [ "${1:-}" = --lint ]; then gently pnpm lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
 # Beside a running or waiting gate, the units take two workers whatever was asked (T1522): a full
 # suite beside a gate's browser phase slows both.
 args=("$@")
@@ -28,7 +66,7 @@ while IFS= read -r line; do
   args+=(--exclude "${line%%  *}")
   echo "verify: left out (slow; CI runs it): ${line%%  *} - ${line#*  }"
 done < scripts/slow-tests.txt
-if ! { pnpm lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } && pnpm build && pnpm exec vitest run "${args[@]}"; }; then
+if ! { gently pnpm lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } && gently pnpm build && pnpm exec vitest run "${args[@]}"; }; then
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi

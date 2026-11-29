@@ -177,7 +177,10 @@ export async function fetchPage(
       limits: { pages: 1, milliseconds: TIMEOUT },
     });
     const page = await session.page(address);
-    return { html: page.html ?? decodeSiteText(page.bytes, page.type, true, false), url: page.url };
+    return {
+      html: page.html ?? decodeSiteText(page.bytes, page.contentType ?? page.type, true, false),
+      url: page.url,
+    };
   } catch (error) {
     if (!local) {
       try {
