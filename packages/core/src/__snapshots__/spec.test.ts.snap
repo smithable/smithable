@@ -2534,6 +2534,312 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
 }
 `;
 
+exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
+{
+  "actions": [
+    {
+      "custom": false,
+      "input": [],
+      "name": "answered",
+      "on": "Message",
+      "set": [
+        {
+          "field": "status",
+          "value": "answered",
+        },
+      ],
+      "when": {
+        "status": "new",
+      },
+    },
+  ],
+  "app": {
+    "currency": "EUR",
+    "description": "A small business's own site, what it does, its pictures, its people and how to reach it, with the messages visitors send.",
+    "name": "Larkspur Flowers",
+    "timezone": "Europe/Mariehamn",
+  },
+  "extensions": {},
+  "incoming": [],
+  "models": [
+    {
+      "description": "A person who works here, shown to visitors.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "role",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "about",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "name": "photo",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "picture",
+          },
+          "unique": false,
+        },
+        {
+          "name": "order",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Employee",
+    },
+    {
+      "description": "What a visitor wrote from the contact form.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "email",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "email",
+          },
+          "unique": false,
+        },
+        {
+          "name": "phone",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "phone",
+          },
+          "unique": false,
+        },
+        {
+          "name": "message",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "byApp": true,
+          "default": "new",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "new",
+              "answered",
+            ],
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Message",
+    },
+  ],
+  "navigation": [
+    {
+      "name": "main",
+      "pages": [
+        "messages",
+        "people",
+        "team",
+      ],
+    },
+  ],
+  "outgoing": [],
+  "pages": [
+    {
+      "id": "home",
+      "pattern": {
+        "kind": "landing",
+        "sections": [
+          {
+            "button": "people",
+            "kind": "hero",
+            "name": "hero",
+          },
+          {
+            "kind": "features",
+            "name": "features",
+          },
+          {
+            "kind": "gallery",
+            "name": "gallery",
+          },
+          {
+            "kind": "records",
+            "limit": 6,
+            "model": "Employee",
+            "name": "team",
+          },
+          {
+            "form": "Message",
+            "kind": "contact",
+            "name": "contact",
+          },
+          {
+            "kind": "footer",
+            "name": "footer",
+          },
+        ],
+      },
+      "route": "/",
+      "sections": [
+        {
+          "button": "people",
+          "kind": "hero",
+          "name": "hero",
+        },
+        {
+          "kind": "features",
+          "name": "features",
+        },
+        {
+          "kind": "gallery",
+          "name": "gallery",
+        },
+        {
+          "kind": "records",
+          "limit": 6,
+          "model": "Employee",
+          "name": "team",
+        },
+        {
+          "form": "Message",
+          "kind": "contact",
+          "name": "contact",
+        },
+        {
+          "kind": "footer",
+          "name": "footer",
+        },
+      ],
+    },
+    {
+      "id": "people",
+      "pattern": {
+        "kind": "crud",
+        "model": "Employee",
+      },
+      "route": "/people",
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Employee",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "order",
+        "name",
+      ],
+    },
+    {
+      "actions": [
+        "answered",
+      ],
+      "defaultFilter": {
+        "status": "new",
+      },
+      "filters": [
+        "status",
+      ],
+      "id": "messages",
+      "pattern": {
+        "kind": "crud",
+        "model": "Message",
+      },
+      "route": "/messages",
+      "search": [
+        "name",
+        "email",
+        "message",
+      ],
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Message",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "createdAt",
+      ],
+    },
+    {
+      "id": "team",
+      "pattern": {
+        "kind": "users",
+        "mode": "manage",
+      },
+      "route": "/team",
+      "sections": [
+        {
+          "kind": "users",
+          "name": "users",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
+          "own": true,
+        },
+      ],
+    },
+  ],
+  "payments": [],
+  "queries": [],
+  "specVersion": "0.1",
+  "timers": [],
+}
+`;
+
 exports[`valid specs > ../../../examples/crm/smithable.yml 1`] = `
 {
   "actions": [

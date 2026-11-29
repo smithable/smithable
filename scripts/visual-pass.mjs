@@ -24,6 +24,7 @@ const STARTERS = [
   "barbers",
   "builder",
   "painter",
+  "business",
   "api",
 ];
 const { values: opts, positionals } = parseArgs({

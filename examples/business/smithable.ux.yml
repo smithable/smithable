@@ -1,0 +1,20 @@
+# How the app looks. Technology-neutral: presets and choices, never CSS.
+smithableUx: 0.1
+
+theme:
+  preset: modern
+
+tones:
+  Message.status: { new: warning, answered: success }
+
+pages:
+  home:
+    sections:
+      hero: { layout: photo }
+      gallery: { columns: 3 }
+      team: { layout: grid, columns: 3, band: muted }
+  people:
+    table: { view: cards, sort: order }
+  messages:
+    table:
+      columns: [name, email, phone, status]

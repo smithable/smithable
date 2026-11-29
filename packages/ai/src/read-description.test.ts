@@ -194,3 +194,8 @@ test("the app's name when the description gives one, by its shape; none invented
   ])
     expect(nameFrom(none), none).toBeUndefined();
 });
+
+test("generic business words beside a trade never make it the business starter", () => {
+  expect(readDescription("A plumber company website for our employees").kind).not.toBe("business");
+  expect(readDescription("A florist's website with our employees").kind).toBe("business");
+});
