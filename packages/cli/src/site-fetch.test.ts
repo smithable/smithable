@@ -260,6 +260,8 @@ test("the meta prescan skips comments and attributes that are not the charset", 
     "iso-8859-2",
   );
   expect(metaCharset('<meta data-charset="koi8-r">')).toBeUndefined();
+  expect(metaCharset('<meta-item charset="koi8-r"><meta charset="utf-8">')).toBe("utf-8");
+  expect(metaCharset('<meta name="a>b" charset="iso-8859-2">')).toBe("iso-8859-2");
   expect(
     metaCharset('<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">'),
   ).toBe("windows-1251");

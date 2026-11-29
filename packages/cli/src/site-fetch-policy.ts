@@ -68,7 +68,7 @@ export function mimeCharset(contentType: string): string | undefined {
 /** The HTML prescan's charset: <meta charset> or <meta http-equiv=content-type content=…>, comments skipped. */
 export function metaCharset(head: string): string | undefined {
   const text = head.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-  for (const tag of text.matchAll(/<meta\b([^>]*)>?/gi)) {
+  for (const tag of text.matchAll(/<meta(?=[\s/>])((?:"[^"]*"|'[^']*'|[^>"'])*)>?/gi)) {
     const attrs = new Map<string, string>();
     for (const a of (tag[1] ?? "").matchAll(
       /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
