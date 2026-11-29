@@ -122,8 +122,9 @@ cue(
 cue("builder", 2, "renovation renovations enquiry enquiries plumber electrician roofer");
 cue("painter", 4, "painter painters painting decorator decorators");
 cue("painter", 2, "facade facades repaint repainting wallpaper");
-cue("business", 3, "florist florists storefront");
-cue("business", 2, "business businesses company firm employees");
+cue("business", 3, "business businesses florist florists storefront");
+// Generic words only tip the balance: a trade named beside them keeps its own starter.
+cue("business", 1, "company firm employees");
 
 // Who it is for. "My" and "our" say whose it is, which is the app's audience only for an app
 // that looks inward (my clients, our pipeline): "my shop" and "our workshops" are a business
