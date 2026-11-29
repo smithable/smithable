@@ -18,11 +18,11 @@ export function SuggestedRow({
   const [keeping, setKeeping] = useState<string>();
   const [refused, setRefused] = useState<string>();
   // A Keep that answers after the chooser closed, or after the slot changed, places nothing.
-  const current = useRef(0);
+  const live = useRef<string | undefined>(subject);
   useEffect(() => {
-    current.current += 1;
+    live.current = subject;
     return () => {
-      current.current += 1;
+      live.current = undefined;
     };
   }, [subject]);
   useEffect(() => {
@@ -36,9 +36,8 @@ export function SuggestedRow({
   const keep = async (s: Suggestion) => {
     setRefused(undefined);
     setKeeping(s.id);
-    const asked = current.current;
     const kept = await keepSuggestion(s);
-    if (asked !== current.current) return;
+    if (live.current !== subject) return;
     setKeeping(undefined);
     if ("why" in kept) return setRefused(kept.why);
     choose(kept);
