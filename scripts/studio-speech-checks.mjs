@@ -178,7 +178,7 @@ export async function checkStudioSpeech(
           configurable: true,
         });
       }, support);
-      await page.route("**/vad/**", (route) => route.abort());
+      await fakeDetector(page);
       await page.route("**/api/project", async (route) => {
         const response = await route.fetch({ maxRetries: 1 });
         const body = await response.json();
@@ -477,6 +477,33 @@ async function callGreetingFinished(page, calls) {
       window.speechFixture.utterances.filter((u) => u.text === "I’m listening.").length === count &&
       !window.speechSynthesis.speaking,
     calls,
+  );
+}
+
+// Stands in for onnxruntime in the page: a frame with sound in it is speech.
+const FAKE_ORT = `
+export const env = { wasm: {} };
+export class Tensor { constructor(type, data) { this.data = data; } }
+export const InferenceSession = {
+  create: async () => ({
+    run: async ({ input }) => ({
+      output: { data: [input.data.subarray(64).some((x) => Math.abs(x) > 0.1) ? 1 : 0] },
+    }),
+  }),
+};
+`;
+
+/** A call needs the downloaded voice detector: a stand-in for it, so nothing is downloaded. */
+export async function fakeDetector(page) {
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (url, init) =>
+      String(url).includes("/vad/")
+        ? Promise.resolve(new Response(new Uint8Array(1)))
+        : fetch(url, init);
+  });
+  await page.route("**/assets/ort.wasm.min-*.js", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: FAKE_ORT }),
   );
 }
 

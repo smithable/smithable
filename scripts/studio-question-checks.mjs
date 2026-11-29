@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { openSmith } from "./studio-form-checks.mjs";
-import { feedSpeechFrames } from "./studio-speech-checks.mjs";
+import { fakeDetector, feedSpeechFrames } from "./studio-speech-checks.mjs";
 
 export async function checkStudioQuestions(browser, base) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -128,7 +128,7 @@ export async function checkStudioQuestions(browser, base) {
       },
       { name: project.name },
     );
-    await page.route("**/vad/**", (route) => route.abort());
+    await fakeDetector(page);
     await page.route("**/api/project", async (route) => {
       const response = await route.fetch({
         maxRetries: route.request().method() === "GET" ? 1 : 0,
