@@ -396,7 +396,10 @@ async function applyAndCheckpoint(
     io.err(`A change takes at most ${BATCH_STEPS} steps; this one has ${batch.length}.\n`);
     return 2;
   }
-  const label = batch && typeof args.label === "string" ? args.label.trim().slice(0, 120) : "";
+  const label =
+    batch && typeof args.label === "string"
+      ? args.label.replace(/\s+/g, " ").trim().slice(0, 120)
+      : "";
   for (const step of batch ?? (operation ? [{ op: operation.name, args }] : [])) {
     const found = findOperation(step.op, plugins);
     const refusal = found && refusedArgs(found, step.args ?? {}, flags.from ?? "person");

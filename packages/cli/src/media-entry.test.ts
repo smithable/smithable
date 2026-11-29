@@ -125,7 +125,7 @@ test("a batch is one change under its own name, at most BATCH_STEPS steps (T1818
     op: "setSectionPicture",
     args: { ...hero, asset: ID, alt, rendition: { width: 960 } },
   });
-  const batch = { operations: [place("First"), place("Second")], label: "Place 2 pictures" };
+  const batch = { operations: [place("First"), place("Second")], label: " Place 2\n pictures " };
   const before = execFileSync("git", ["rev-list", "--count", "HEAD"], {
     cwd: dir,
     encoding: "utf8",

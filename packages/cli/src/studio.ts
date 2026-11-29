@@ -79,7 +79,7 @@ import {
   openVersion,
   SUPERSEDED,
 } from "./old-version.js";
-import { projectFiles, runOperation } from "./op.js";
+import { BATCH_STEPS, projectFiles, runOperation } from "./op.js";
 import { readOutbox } from "./outbox.js";
 import {
   type LibraryVersion,
@@ -1683,9 +1683,11 @@ export async function studio(
           name === "batch" && Array.isArray(listed?.operations)
             ? listed.operations
             : [{ op: name, args }];
+        // Over the cap, refused below before any step is looked up.
         try {
-          for (const step of steps)
-            if (await hostRecord(String(step?.op), step?.args, mediaSource)) filled = true;
+          if (steps.length <= BATCH_STEPS)
+            for (const step of steps)
+              if (await hostRecord(String(step?.op), step?.args, mediaSource)) filled = true;
         } catch {
           return json(
             { ok: false, output: "The photo library could not be reached. Try again in a moment." },
@@ -1804,6 +1806,7 @@ export async function studio(
                 if (
                   // Look's and a section form's try-on (T1196): the change, so Cancel can undo it;
                   // a batch of try-ons too, as the one change it is (T1818).
+                  steps.length > 0 &&
                   steps.every((step) => TRY_ONS.includes(String(step?.op))) &&
                   result.ok &&
                   result.verification?.revision

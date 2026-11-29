@@ -291,13 +291,18 @@ export function SelectedSection({
   const chooseSeveral = (picked: { src?: string; asset?: string; alt: string }[]) => {
     setSeveral(false);
     const slots = section.itemPictures.slice(0, picked.length);
+    // A place gone while the library was open: nothing is placed, not even the rest.
+    if (slots.length < picked.length) {
+      setError("The section changed while you were choosing. Choose again.");
+      return;
+    }
     return attempt("pictures", JSON.stringify(picked), (revision) =>
       api.lookChange(
         "batch",
         {
           operations: picked.map((args, at) => ({
             op: "setSectionPicture",
-            args: { page: section.page, section: section.section, ...args, item: slots[at]?.index },
+            args: { page: section.page, section: section.section, ...args, item: slots[at].index },
           })),
           label: `Place ${picked.length} pictures in ${section.label}`,
         },
