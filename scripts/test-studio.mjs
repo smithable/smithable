@@ -3173,8 +3173,12 @@ try {
       await preview
         .getByRole("heading", { name: "Acme CRM", level: 1 })
         .waitFor({ timeout: 60000 * P });
+      // Still said on the public page, so only the sign-out can take it away.
+      await status.waitFor({ timeout: 10000 * P });
       await preview.locator('[data-part="sign-out"]').first().click();
       await status.waitFor({ state: "detached", timeout: 10000 * P });
+      // Signed out, the preview stays on the landing page: no /sign-in cleared it.
+      await preview.getByRole("heading", { name: "Acme CRM", level: 1 }).waitFor();
       await op("removeSampleUser", { name: "Maja" });
       // The later steps want the preview signed in as before: the owner's sign-out is forgotten.
       await preview
