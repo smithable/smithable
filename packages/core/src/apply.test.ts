@@ -1813,6 +1813,7 @@ pages:
     { op: "addPage", args: { page: "customers", model: "Supplier" } },
   ]);
   expect(refused.ok).toBe(false);
+  if (!refused.ok) expect(refused.message).toMatch(/^Step 2 of 2 \(addPage\): /);
   expect(applyOperations({ spec }, []).ok).toBe(false);
 });
 

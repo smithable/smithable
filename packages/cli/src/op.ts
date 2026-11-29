@@ -294,6 +294,9 @@ export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins
   };
 }
 
+/** The most steps one batch change takes. */
+export const BATCH_STEPS = 50;
+
 export async function runOperation(
   dir: string,
   io: Io,
@@ -388,6 +391,15 @@ async function applyAndCheckpoint(
     io.err(`Unknown operation "${name}".\n`);
     return 2;
   }
+  // A list a person can still read back as one change, and its own name for the history.
+  if (batch && batch.length > BATCH_STEPS) {
+    io.err(`A change takes at most ${BATCH_STEPS} steps; this one has ${batch.length}.\n`);
+    return 2;
+  }
+  const label =
+    batch && typeof args.label === "string"
+      ? args.label.replace(/\s+/g, " ").trim().slice(0, 120)
+      : "";
   for (const step of batch ?? (operation ? [{ op: operation.name, args }] : [])) {
     const found = findOperation(step.op, plugins);
     const refusal = found && refusedArgs(found, step.args ?? {}, flags.from ?? "person");
@@ -491,6 +503,8 @@ async function applyAndCheckpoint(
     : batch
       ? applyOperations(files, batch)
       : applyOperation(files, operation?.name ?? name, args);
+  // The group's one line in the history (and the undo's), not one per step.
+  if (result.ok && label) result.description = label;
   const depth = flags.verify ?? "change";
   // What the change will do, every check not run (change-verified.md §4); filled as it runs.
   const verifyBefore = () => {

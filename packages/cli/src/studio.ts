@@ -79,7 +79,7 @@ import {
   openVersion,
   SUPERSEDED,
 } from "./old-version.js";
-import { projectFiles, runOperation } from "./op.js";
+import { BATCH_STEPS, projectFiles, runOperation } from "./op.js";
 import { readOutbox } from "./outbox.js";
 import {
   type LibraryVersion,
@@ -138,6 +138,17 @@ import { undo, undoChange, undoLatest } from "./undo.js";
 import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
+
+/** The changes a Look panel or a section form tries on, which Cancel undoes by their id. */
+const TRY_ONS = [
+  "setTheme",
+  "resetThemeOverride",
+  "setPictureStyle",
+  "setAiBadge",
+  "setSectionLook",
+  "setSectionPicture",
+  "setSectionFilm",
+];
 
 /** The built Studio app (apps/studio), next to the CLI in the repository. */
 /** A message shown once when Studio next opens, e.g. why a description could not be used. */
@@ -547,8 +558,9 @@ export const projectMedia = (dir: string, path: string): Buffer | undefined =>
     : undefined;
 
 /**
- * The project's own pictures for the Photos panel (media-storage.md §6): names directly under
- * public/images/ that are plain files of a picture type, through no link; sorted.
+ * The project's own pictures for the Photos panel (media-storage.md §6): plain files of a picture
+ * type under public/images/, in up to two folders below it too (a starter's gallery, T1818),
+ * through no link; sorted.
  */
 export function projectPhotos(dir: string): string[] {
   const images = join(dir, "public", "images");
@@ -561,19 +573,23 @@ export function projectPhotos(dir: string): string[] {
     }
   };
   if (!is(join(dir, "public"), "isDirectory") || !is(images, "isDirectory")) return [];
-  let names: string[];
-  try {
-    names = readdirSync(images);
-  } catch {
-    return [];
-  }
-  return names
-    .filter(
-      (name) =>
-        /^[\w-][\w.-]*\.(webp|avif|jpe?g|png)$/i.test(name) && is(join(images, name), "isFile"),
-    )
-    .sort()
-    .map((name) => `images/${name}`);
+  const found: string[] = [];
+  const visit = (folder: string, at: string, depth: number) => {
+    let names: string[];
+    try {
+      names = readdirSync(folder);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (!/^[\w-][\w.-]*$/.test(name)) continue;
+      const path = join(folder, name);
+      if (/\.(webp|avif|jpe?g|png)$/i.test(name) && is(path, "isFile")) found.push(`${at}${name}`);
+      else if (depth < 3 && is(path, "isDirectory")) visit(path, `${at}${name}/`, depth + 1);
+    }
+  };
+  visit(images, "images/", 1);
+  return found.sort();
 }
 
 /** A declared plugin's code as Studio serves it to the tab: the project's own file, or none. */
@@ -1666,8 +1682,17 @@ export async function studio(
         // A stored file's sizes or film record are the service's, never the caller's
         // (media-storage.md §2, §7): read here, and given as the host's.
         let filled = false;
+        // A batch's steps each, so a list that places stored files gets their records too.
+        const listed = args as { operations?: { op?: unknown; args?: unknown }[] } | undefined;
+        const steps =
+          name === "batch" && Array.isArray(listed?.operations)
+            ? listed.operations
+            : [{ op: name, args }];
+        // Over the cap, refused below before any step is looked up.
         try {
-          filled = await hostRecord(String(name), args, mediaSource);
+          if (steps.length <= BATCH_STEPS)
+            for (const step of steps)
+              if (await hostRecord(String(step?.op), step?.args, mediaSource)) filled = true;
         } catch {
           return json(
             { ok: false, output: "The photo library could not be reached. Try again in a moment." },
@@ -1784,16 +1809,10 @@ export async function studio(
               onResult: (result) => {
                 if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
                 if (
-                  // Look's and a section form's try-on (T1196): the change, so Cancel can undo it.
-                  [
-                    "setTheme",
-                    "resetThemeOverride",
-                    "setPictureStyle",
-                    "setAiBadge",
-                    "setSectionLook",
-                    "setSectionPicture",
-                    "setSectionFilm",
-                  ].includes(String(name)) &&
+                  // Look's and a section form's try-on (T1196): the change, so Cancel can undo it;
+                  // a batch of try-ons too, as the one change it is (T1818).
+                  steps.length > 0 &&
+                  steps.every((step) => TRY_ONS.includes(String(step?.op))) &&
                   result.ok &&
                   result.verification?.revision
                 )
