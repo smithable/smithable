@@ -256,7 +256,8 @@ export async function checkStudioSelection(browser, base) {
     await chooseMedia.click();
     const library = page.getByRole("dialog", { name: /^Choose a picture for / });
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
-    // The arrow keys move between the tiles, once the form is no longer busy (tiles are disabled then).
+    // The arrow keys move between the tiles, the one here now included, once the form is no
+    // longer busy (its tiles are disabled then).
     await library
       .getByRole("button", { name: "Use picture: logo.webp", exact: true })
       .and(page.locator(":enabled"))
@@ -269,7 +270,14 @@ export async function checkStudioSelection(browser, base) {
       page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
     const firstTile = await tileFocused();
     await page.keyboard.press("ArrowRight");
-    assert.notEqual(await tileFocused(), firstTile, "ArrowRight did not move to the next tile");
+    const tiles = await library
+      .locator("[data-library-tile]")
+      .evaluateAll((all) => all.map((tile) => tile.getAttribute("aria-label")));
+    assert.notEqual(
+      await tileFocused(),
+      firstTile,
+      `ArrowRight did not move to the next tile: from ${firstTile} among ${JSON.stringify(tiles)}`,
+    );
     await page.keyboard.press("Escape");
     await library.waitFor({ state: "detached" });
     assert.equal(
