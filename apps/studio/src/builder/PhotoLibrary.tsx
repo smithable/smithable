@@ -285,6 +285,7 @@ export function PhotoLibrary({
   };
   // Closed or gone (another section chosen): a wait that ends later places nothing.
   const open = useRef(true);
+  const placing = useRef(false);
   useEffect(() => {
     open.current = true;
     return () => {
@@ -318,6 +319,8 @@ export function PhotoLibrary({
 
   // The picked files, each granted to this project first, handed back in the order picked.
   const placeSeveral = async () => {
+    // A second click in the same tick, before working shows, starts nothing.
+    if (placing.current) return;
     setSaid(undefined);
     if (picks.some((key) => !alts[key]?.trim()))
       return setSaid("Say first what each picture shows.");
@@ -327,6 +330,7 @@ export function PhotoLibrary({
       return setSaid("A picked file is no longer in the library. Unpick it and choose again.");
     // Held from the first grant to the answer, so no click slips in between (T1861); always let go.
     setWorking("Placing the pictures…");
+    placing.current = true;
     try {
       for (const file of files) {
         if (!file || typeof file === "string" || file.here) continue;
@@ -347,6 +351,7 @@ export function PhotoLibrary({
     } catch {
       if (open.current) setSaid("The pictures could not be placed. Try again in a moment.");
     } finally {
+      placing.current = false;
       if (open.current) setWorking(undefined);
     }
   };

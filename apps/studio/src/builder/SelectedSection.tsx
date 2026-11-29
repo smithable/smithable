@@ -140,6 +140,10 @@ const named = (kind: string, key: string, value: string) =>
   (key === "height" ? HEIGHTS[value] : undefined) ??
   humanize(value);
 
+/** One place as it was when the library opened: which item and what it is called (not its picture,
+ * which a failed try may reread differently). */
+const placeKey = (place: { index: number; label: string }) => `${place.index}\u0000${place.label}`;
+
 /** The form's width on the desk, as its class says (lg:w-[26rem]): its drawings, four to a row. */
 export const SECTION_FORM_WIDTH = 416;
 
@@ -151,10 +155,6 @@ export const SECTION_FORM_WIDTH = 416;
  * (fact decisions.studio-try-then-apply). Placed next to the selection by Studio when it fits
  * there; a sheet at the foot on a phone.
  */
-/** One place as it was when the library opened: where it is, what it is called, what it shows. */
-const placeKey = (place: { index: number; label: string; image?: unknown }) =>
-  JSON.stringify([place.index, place.label, place.image ?? null]);
-
 export function SelectedSection({
   section,
   project,
