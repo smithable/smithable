@@ -23,6 +23,7 @@ import {
   filterLibrary,
   type LibraryFilters,
   libraryFacets,
+  libraryResultText,
 } from "./library-filters";
 import {
   type CatalogImage,
@@ -355,6 +356,7 @@ export function PhotoLibrary({
   const visibleFiles = publicView ? [] : filterLibrary(files, filters);
   const source = publicView ? publicImages : files;
   const count = publicView ? visibleCatalog.length : visibleFiles.length;
+  const partial = !publicView && library?.hosted === true && library.more;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -452,10 +454,24 @@ export function PhotoLibrary({
             facets={libraryFacets(source)}
           />
         )}
-        {source.length > 0 && (
-          <p aria-live="polite" className="text-xs text-quiet">
-            {count === 0 ? "No matches." : `Showing ${count} of ${source.length}`}
-          </p>
+        {(source.length > 0 || partial) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p aria-live="polite" className="text-xs text-quiet">
+              {libraryResultText(count, source.length, partial)}
+            </p>
+            {partial &&
+              (library.next ? (
+                <button
+                  type="button"
+                  className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
+                  onClick={() => void older()}
+                >
+                  Show older files
+                </button>
+              ) : (
+                <p className="text-xs text-quiet">Only your newest 500 files are shown.</p>
+              ))}
+          </div>
         )}
         {publicView && (
           <div>
@@ -666,20 +682,6 @@ export function PhotoLibrary({
             })}
           </ul>
         )}
-        {!publicView &&
-          library?.hosted &&
-          library.more &&
-          (library.next ? (
-            <button
-              type="button"
-              className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
-              onClick={() => void older()}
-            >
-              Show older files
-            </button>
-          ) : (
-            <p className="text-xs text-quiet">Only your newest 500 files are shown.</p>
-          ))}
         {deleting && (
           <div role="alertdialog" aria-label="Delete this file" className="space-y-1 text-sm">
             <p>

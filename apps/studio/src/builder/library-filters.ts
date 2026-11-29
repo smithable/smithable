@@ -66,3 +66,9 @@ export function libraryFacets(rows: readonly LibraryFields[]) {
     orientations: [...new Set(rows.flatMap((row) => orientationOf(row) ?? []))].sort(),
   };
 }
+
+/** A partial result describes exactly how many files the filters have seen. */
+export function libraryResultText(matches: number, loaded: number, partial: boolean): string {
+  if (partial) return `Showing ${matches} of ${loaded} loaded`;
+  return matches === 0 ? "No matches." : `Showing ${matches} of ${loaded}`;
+}

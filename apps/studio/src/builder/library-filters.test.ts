@@ -3,6 +3,7 @@ import {
   emptyLibraryFilters,
   filterLibrary,
   libraryFacets,
+  libraryResultText,
   orientationOf,
 } from "./library-filters";
 
@@ -50,4 +51,17 @@ test("orientation comes from valid dimensions", () => {
   expect(orientationOf({ width: 0, height: 800 })).toBeUndefined();
   expect(orientationOf({ width: Infinity, height: 800 })).toBeUndefined();
   expect(orientationOf({})).toBeUndefined();
+});
+
+test("a filtered page reports its loaded rows while older files remain", () => {
+  const first = [{ name: "counter.webp" }];
+  const filters = { ...emptyLibraryFilters, query: "garden" };
+  expect(libraryResultText(filterLibrary(first, filters).length, first.length, true)).toBe(
+    "Showing 0 of 1 loaded",
+  );
+  const all = [...first, { name: "garden.webp" }];
+  expect(libraryResultText(filterLibrary(all, filters).length, all.length, false)).toBe(
+    "Showing 1 of 2",
+  );
+  expect(libraryResultText(0, all.length, false)).toBe("No matches.");
 });
