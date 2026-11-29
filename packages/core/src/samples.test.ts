@@ -423,3 +423,61 @@ pages:
     ],
   ]);
 });
+
+test("sample records of an occupies model never take one resource's time twice (T1712)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Barber:
+    fields: { name: string! }
+    schedule: { hours: { mon-sat: "09:00-17:00" }, gap: 10 }
+  Service:
+    fields: { name: string!, minutes: int! = 30 }
+  Appointment:
+    fields:
+      service: Service!
+      barber: Barber!
+      startsAt: datetime!
+      status: { type: requested | confirmed | cancelled, default: requested }
+    occupies:
+      resource: barber
+      starts: startsAt
+      duration: service.minutes
+      while: { status: [requested, confirmed] }
+pages:
+  appointments: { crud: Appointment }
+`,
+  }).ir;
+  if (!spec) throw new Error("the spec is invalid");
+  const said = (appointments: string) =>
+    validateSamples(
+      Object.entries({
+        "samples/Barber.yml": "- { name: Ana }\n- { name: Bo }\n",
+        "samples/Service.yml": "- { name: Cut, minutes: 45 }\n- { name: Trim }\n",
+        "samples/Appointment.yml": appointments,
+      }).map(([path, text]) => ({ path, text })),
+      spec,
+    ).diagnostics.map((d) => d.message);
+  const at = (barber: string, time: string, more = "") =>
+    `- { service: Cut, barber: ${barber}, startsAt: "2026-12-01 ${time}"${more} }\n`;
+  // Apart by the length and the gap, another barber, or cancelled: all fit.
+  expect(
+    said(
+      at("Ana", "09:00") +
+        at("Ana", "09:55") +
+        at("Bo", "09:10") +
+        at("Ana", "09:20", ", status: cancelled"),
+    ),
+  ).toEqual([]);
+  // Inside the 45 minutes, or inside the gap after them, takes the first's time.
+  expect(said(at("Ana", "09:00") + at("Ana", "09:30") + at("Ana", "09:50"))).toEqual([
+    "Record 2 of Appointment takes the time of record 1: one barber cannot be in both (with 10 minutes between).",
+    "Record 3 of Appointment takes the time of record 1: one barber cannot be in both (with 10 minutes between).",
+  ]);
+  // A length read from the service's default (30), not past it.
+  expect(
+    said('- { service: Trim, barber: Ana, startsAt: "2026-12-01 09:00" }\n' + at("Ana", "09:40")),
+  ).toEqual([]);
+});
