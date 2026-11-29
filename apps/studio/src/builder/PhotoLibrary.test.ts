@@ -64,27 +64,30 @@ test("focus goes back to the opener, else to Choose media once it is enabled aga
     focus: () => focused.push(name),
   });
   expect(canTakeFocus(body, body)).toBe(false);
-  returnFocus(control("opener"), () => control("choose"), body);
+  returnFocus(control("opener"), () => control("choose"), { body });
   expect(focused).toEqual(["opener"]);
   // Opened from a pointer click that focused nothing, and the button still disabled by the change.
   const choose = control("choose", true);
   const waits: (() => void)[] = [];
-  returnFocus(
-    body,
-    () => choose,
-    body,
-    (again) => waits.push(again),
-  );
+  const later = (again: () => void) => waits.push(again);
+  const page = { body, activeElement: body as unknown };
+  returnFocus(body, () => choose, page, later);
   expect(focused).toEqual(["opener"]);
   choose.disabled = false;
   waits.shift()?.();
   expect(focused).toEqual(["opener", "choose"]);
   // A disabled opener counts as gone too; no fallback, nothing is tried again.
-  returnFocus(
-    control("opener", true),
-    () => undefined,
-    body,
-    (again) => waits.push(again),
-  );
+  returnFocus(control("opener", true), () => undefined, { body }, later);
   expect(waits).toHaveLength(0);
+  // A retry does not take focus from where the user moved it.
+  const late = control("late", true);
+  returnFocus(body, () => late, page, later);
+  page.activeElement = control("elsewhere");
+  late.disabled = false;
+  waits.shift()?.();
+  expect(focused).toEqual(["opener", "choose"]);
+  // An opener whose focus() did not take falls back to Choose media.
+  page.activeElement = body;
+  returnFocus(control("hidden"), () => control("choose"), page);
+  expect(focused).toEqual(["opener", "choose", "hidden", "choose"]);
 });

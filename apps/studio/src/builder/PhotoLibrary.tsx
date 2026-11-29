@@ -71,6 +71,7 @@ export function tileStep(key: string, at: number, count: number, columns: number
 const COLUMNS = 3;
 
 type Focusable = { focus?: () => void; isConnected?: boolean; disabled?: boolean };
+type Page = { body?: unknown; activeElement?: unknown };
 
 /**
  * Everything outside the dialog is made inert while it is open (aria-modal alone leaves the page
@@ -80,8 +81,9 @@ type Focusable = { focus?: () => void; isConnected?: boolean; disabled?: boolean
 export function inertAround(node: Element | null): () => void {
   const made: Element[] = [];
   for (let at = node; at?.parentElement; at = at.parentElement) {
+    // Live regions (the toaster) stay out of it, so their announcements are still heard.
     for (const other of at.parentElement.children)
-      if (other !== at && !(other as HTMLElement).inert) {
+      if (other !== at && !(other as HTMLElement).inert && !other.getAttribute?.("aria-live")) {
         (other as HTMLElement).inert = true;
         made.push(other);
       }
@@ -105,18 +107,22 @@ export function canTakeFocus(element: Focusable | null | undefined, body?: unkno
 export function returnFocus(
   opener: Focusable | null | undefined,
   fallback: () => Focusable | null | undefined,
-  body?: unknown,
+  page: Page = {},
   later: (again: () => void) => void = (again) => setTimeout(again, 100),
   tries = 30,
 ): void {
+  const { body } = page;
+  const nowhere = () => !page.activeElement || page.activeElement === body;
+  // A focus() that did not take (an opener inside a hidden part) counts as not focusable.
   if (canTakeFocus(opener, body)) {
     opener?.focus?.();
-    return;
+    if (page.activeElement === undefined || page.activeElement === opener) return;
   }
   const target = fallback();
   if (canTakeFocus(target, body)) target?.focus?.();
+  // Retried only while focus is still nowhere: never taken from where the user moved it.
   else if (target && tries > 0)
-    later(() => returnFocus(undefined, fallback, body, later, tries - 1));
+    later(() => nowhere() && returnFocus(undefined, fallback, page, later, tries - 1));
 }
 
 export function PhotoLibrary({
@@ -222,7 +228,7 @@ export function PhotoLibrary({
     dialog.current?.querySelector<HTMLElement>("[data-library-close]")?.focus();
     return () => {
       undo();
-      returnFocus(opener, () => returnTo?.current, document.body);
+      returnFocus(opener, () => returnTo?.current, document);
     };
   }, [returnTo]);
   const keys = (event: KeyboardEvent) => {
