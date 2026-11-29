@@ -291,6 +291,8 @@ export interface PictureStyles {
   project?: string;
   current?: string;
   error?: string;
+  /** The section pictures a licensed style would replace (picture-providers.md §5.1). */
+  slots?: import("./builder/picture-suggestions").LibrarySlot[];
   styles: {
     id: string;
     name: string;
