@@ -701,6 +701,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (location.pathname !== "/sign-in") return clearInterval(signIn);
     if (document.body.dataset.hydrated !== "true") return;
     clearInterval(signIn);
+    // Studio's Follow asks for a sample user (?as=): the page signs in as them, never as admin (T1752).
+    if (new URLSearchParams(location.search).has("as")) return;
     try {
       if (sessionStorage.getItem(SIGNED_OUT)) return;
     } catch {

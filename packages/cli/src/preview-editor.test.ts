@@ -322,6 +322,12 @@ test("the preview signs in whenever it shows the sign-in page, until the owner s
   expect(after.clicked).toEqual([]);
 });
 
+test("Follow's sign-in page (?as=) is left to sign in as the sample user, never as admin (T1752)", () => {
+  const follow = page("/sign-in", {}, false, [], "?as=sample-maja&redirect=/");
+  follow.tick();
+  expect(follow.clicked).toEqual([]);
+});
+
 test("an empty theme CSS takes a tried theme off again (the first-look picker's Cancel)", () => {
   const { send, theme } = page();
   send({ type: "smithable:theme-css", css: ":root { --radius: 0; }" });

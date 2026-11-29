@@ -321,12 +321,21 @@ export function App() {
     if (!followed || !revision) return;
     // Only the latest revision's answer counts: an older one arriving last would bring back a removed user.
     let current = true;
-    api.people().then(
-      (people) => current && setPeople(people),
-      () => {},
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A read that fails is tried again a few times, so a removed user does not stay on the badge
+    // until some later change (T1752).
+    const read = (tries: number): void => {
+      api.people().then(
+        (people) => current && setPeople(people),
+        () => {
+          if (current && tries > 0) timer = setTimeout(() => read(tries - 1), 2000);
+        },
+      );
+    };
+    read(3);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
   }, [followed, revision]);
   useEffect(() => {
