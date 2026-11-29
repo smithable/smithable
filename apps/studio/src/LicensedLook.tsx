@@ -18,7 +18,9 @@ export function LicensedLook({
   onBack: () => void;
 }) {
   const current = slotsStyle(slots);
-  const canGoBack = slots.some((s) => s.style && s.file);
+  // The way back is one change too: as many steps as licensed slots with a file of their own.
+  const backCount = slots.filter((s) => s.style && s.file).length;
+  const canGoBack = backCount > 0 && backCount <= BATCH_STEPS;
   if (!styles.length && !canGoBack) return null;
   // One change takes at most this many steps (the host's BATCH_STEPS): a larger app is told so
   // before it chooses, never refused after (T1883).
