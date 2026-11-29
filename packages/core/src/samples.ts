@@ -294,7 +294,8 @@ function noOverlap(
   const owner = ir.models.find((m) => m.name === (resource.type as { model: string }).model);
   const gap = (owner?.schedule?.gap ?? 0) * 60_000;
   const fieldOf = (m: ModelIR | undefined, row: Record<string, unknown>, name: string) =>
-    row[name] ?? m?.fields.find((f) => f.name === name)?.default;
+    // An explicit null stays null, as the seed stores it; only a field left out takes its default.
+    name in row ? row[name] : m?.fields.find((f) => f.name === name)?.default;
   const [ref, minutesField] = o.duration.split(".");
   const refField = model.fields.find((f) => f.name === ref);
   const target =
