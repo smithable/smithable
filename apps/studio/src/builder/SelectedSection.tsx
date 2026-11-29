@@ -359,8 +359,8 @@ export function SelectedSection({
     show = true,
   ): Promise<string | undefined> => {
     // A file read after the form was closed is not sent: what was kept or undone stays so.
-    if (running.current || !mounted.current)
-      return "Another change is being made. Try again in a moment.";
+    if (!mounted.current) return "The form was closed before the change was made.";
+    if (running.current) return "Another change is being made. Try again in a moment.";
     let failed: string | undefined;
     running.current = true;
     setBusy(true);

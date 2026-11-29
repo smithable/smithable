@@ -1825,6 +1825,15 @@ pages:
     for (const d of invalid.diagnostics) expect(d.message).toMatch(/^Step 2 of 2 \(addField\): /);
   }
   expect(applyOperations({ spec }, []).ok).toBe(false);
+  // One step alone: its message and diagnostics as the operation gave them, unprefixed.
+  const single = applyOperations({ spec }, [
+    { op: "addField", args: { model: "Nobody", field: "owner", type: "string" } },
+  ]);
+  expect(single.ok).toBe(false);
+  if (!single.ok) {
+    expect(single.message).not.toMatch(/^Step /);
+    for (const d of single.diagnostics) expect(d.message).not.toMatch(/^Step /);
+  }
 });
 
 test("setHeroButtons sets the pages a hero's buttons open, a second one beside the first; none takes one away", () => {

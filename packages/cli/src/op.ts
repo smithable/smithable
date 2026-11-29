@@ -5,6 +5,7 @@ import {
   AI_BADGE_OFF_REFUSAL,
   applyOperation,
   applyOperations,
+  BATCH_STEPS,
   broughtMedia,
   checkOf,
   type Depth,
@@ -294,8 +295,8 @@ export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins
   };
 }
 
-/** The most steps one batch change takes. */
-export const BATCH_STEPS = 50;
+/** The most steps one batch change takes, as core has it. */
+export { BATCH_STEPS };
 
 export async function runOperation(
   dir: string,

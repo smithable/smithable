@@ -150,6 +150,9 @@ export function operationsSetting(
  * descriptions joined, the effects and the files added or removed gathered, destructive when
  * any is.
  */
+/** The most steps one batch change takes (the CLI refuses more; Studio offers no more at once). */
+export const BATCH_STEPS = 50;
+
 export function applyOperations(
   files: ProjectFiles,
   steps: { op: string; args: OperationArgs }[],
