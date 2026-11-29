@@ -83,6 +83,7 @@ import { BATCH_STEPS, projectFiles, runOperation } from "./op.js";
 import { readOutbox } from "./outbox.js";
 import {
   type LibraryVersion,
+  librarySlots,
   libraryVersion,
   linkedRecordPath,
   placedRealistic,
@@ -1538,8 +1539,11 @@ export async function studio(
         while (pictureOffers.size >= 20)
           pictureOffers.delete(pictureOffers.keys().next().value as string);
         pictureOffers.set(offer, { project, version, hashes, expires: Date.now() + 10 * 60_000 });
+        // The section pictures a licensed style would replace, each with its subject (T1877).
+        const content = readTreeText(join(dir, "smithable.content.yml"));
+        const slots = content ? librarySlots(dir, version, content) : [];
         // Whether switching the AI badge off asks first (picture-kinds.md §3).
-        return json({ ...cards, offer, project, realistic: placedRealistic(dir) });
+        return json({ ...cards, offer, project, slots, realistic: placedRealistic(dir) });
       }
       // A style card's preview, served by Studio from its offer's pinned version (T951).
       if (req.method === "GET" && url.pathname === "/api/picture-styles/preview") {
