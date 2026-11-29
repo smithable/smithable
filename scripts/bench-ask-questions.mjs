@@ -804,7 +804,11 @@ export const QUESTIONS = {
   ],
 
   records: [
-    { q: "How many items are in the collection?", kind: "number", expect: (d) => d.Item.length },
+    {
+      q: "How many cards are listed, traded-away ones included?",
+      kind: "number",
+      expect: (d) => d.Item.length,
+    },
     {
       q: "Which are our favorites?",
       kind: "names",
@@ -818,61 +822,64 @@ export const QUESTIONS = {
       ],
     },
     {
-      q: "Which items were added in September 2026?",
+      q: "Which cards were added in September 2026?",
       kind: "names",
       expect: (d) =>
         d.Item.filter((i) => String(i.addedOn).startsWith("2026-09")).map((i) => i.name),
     },
     {
-      q: "How many items are archived?",
+      q: "How many cards have we traded away?",
       kind: "number",
       expect: (d) => d.Item.filter((i) => i.kind === "archived").length,
     },
     {
-      q: "Which items have a link?",
+      q: "Which cards have a link?",
       kind: "names",
       expect: (d) => d.Item.filter((i) => i.link).map((i) => i.name),
     },
-    { q: "How many items of each kind?", kind: "pairs", expect: (d) => count(d.Item, "kind") },
-    { q: "What do we know about the wall clock?", kind: "text", expect: () => ["1840"] },
     {
-      q: "Which item came from a café?",
+      q: "How many cards of each kind? Name the kinds general, favorite and archived.",
+      kind: "pairs",
+      expect: (d) => count(d.Item, "kind"),
+    },
+    { q: "What is the Clockwork Heron's card number?", kind: "text", expect: () => ["47"] },
+    {
+      q: "Which card did we find in a café?",
       kind: "names",
       expect: (d) => d.Item.filter((i) => /café|cafe/i.test(i.summary ?? "")).map((i) => i.name),
     },
     {
-      q: "When was the brass ship's lamp added?",
+      q: "When was the Storm Tern added?",
       kind: "text",
-      expect: (d) => [named(d.Item, "name", "Brass ship's lamp").addedOn],
+      expect: (d) => [named(d.Item, "name", "Storm Tern").addedOn],
     },
     {
-      q: "Make the linen tablecloth a favorite.",
+      q: "Make the Reed Weaver a favorite.",
       kind: "change",
-      check: (a) => named(a.Item, "name", "Linen tablecloth")?.kind === "favorite",
+      check: (a) => named(a.Item, "name", "Reed Weaver")?.kind === "favorite",
     },
     {
-      q: "Archive the wool blanket.",
+      q: "We traded away the Wool Moth.",
       kind: "change",
-      check: (a) => named(a.Item, "name", "Wool blanket")?.kind === "archived",
+      check: (a) => named(a.Item, "name", "Wool Moth")?.kind === "archived",
     },
     {
-      q: "Add a copper kettle we found today: a dented copper kettle from a summer house in Föglö.",
-      kind: "change",
-      check: (a, b) =>
-        a.Item.length === b.Item.length + 1 && a.Item.some((i) => /copper kettle/i.test(i.name)),
-    },
-    {
-      q: "Remove the enamel coffee pot.",
+      q: "Add a card we found today: Copper Eel, a creased card from a summer house in Föglö.",
       kind: "change",
       check: (a, b) =>
-        Boolean(named(b.Item, "name", "Enamel coffee pot")) &&
-        !named(a.Item, "name", "Enamel coffee pot"),
+        a.Item.length === b.Item.length + 1 && a.Item.some((i) => /copper eel/i.test(i.name)),
     },
     {
-      q: "The birch bark basket's link should be https://sv.wikipedia.org/wiki/Näver.",
+      q: "Remove the Kettle Newt card.",
+      kind: "change",
+      check: (a, b) =>
+        Boolean(named(b.Item, "name", "Kettle Newt")) && !named(a.Item, "name", "Kettle Newt"),
+    },
+    {
+      q: "The Birch Imp's link should be https://sv.wikipedia.org/wiki/Näver.",
       kind: "change",
       check: (a) =>
-        named(a.Item, "name", "Birch bark basket")?.link === "https://sv.wikipedia.org/wiki/Näver",
+        named(a.Item, "name", "Birch Imp")?.link === "https://sv.wikipedia.org/wiki/Näver",
     },
   ],
 };
