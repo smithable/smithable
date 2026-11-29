@@ -2,8 +2,9 @@
 // what it shows, Replace with the owner's file, Remove. Each is one setSectionPicture, tried on in
 // the form like a layout (Cancel undoes it); an uploaded file goes in with the change and leaves
 // with its undo.
-import type { ContentImage } from "@smithable/core";
-import { useId, useState } from "react";
+import { type ContentImage, pictureAt, pictureFile } from "@smithable/core";
+import { useEffect, useId, useState } from "react";
+import { PhotoLibrary } from "./PhotoLibrary";
 
 export const PICTURE_TYPES: Record<string, string> = {
   "image/webp": "webp",
@@ -27,6 +28,34 @@ export function fileRefusal(file: { type: string; size: number }): string | unde
   return undefined;
 }
 
+/** The waits before a thumbnail that did not load is asked for again: about half a minute in all. */
+const RETRY_MS = [500, 1000, 2000, 4000, 8000, 15000];
+
+/**
+ * A picture's thumbnail that asks again when it does not load (T1691): in a hosted workspace a
+ * stored picture's files are fetched just after the change that names it (media-storage.md §4),
+ * so the form's first ask can come before they are there.
+ */
+function Thumbnail({ src }: { src: string }) {
+  const [tries, setTries] = useState({ src, n: 0, waiting: false });
+  const at = tries.src === src ? tries : { src, n: 0, waiting: false };
+  useEffect(() => {
+    if (!at.waiting) return;
+    const timer = setTimeout(() => setTries({ src, n: at.n + 1, waiting: false }), RETRY_MS[at.n]);
+    return () => clearTimeout(timer);
+  }, [src, at.n, at.waiting]);
+  return (
+    <img
+      src={at.n ? `${src}${src.includes("?") ? "&" : "?"}try=${at.n}` : src}
+      alt=""
+      onError={() => {
+        if (at.n < RETRY_MS.length) setTries({ src, n: at.n, waiting: true });
+      }}
+      className="h-12 w-16 shrink-0 rounded border border-line object-cover"
+    />
+  );
+}
+
 export function SectionPicture({
   page,
   section,
@@ -39,7 +68,10 @@ export function SectionPicture({
   section: string;
   image: ContentImage | undefined;
   label?: string;
-  change: (args: { src?: string; alt?: string }, file?: { path: string; data: string }) => void;
+  change: (
+    args: { src?: string; asset?: string; alt?: string },
+    file?: { path: string; data: string },
+  ) => void;
   busy: boolean;
 }) {
   const [alt, setAlt] = useState(image?.alt ?? "");
@@ -47,6 +79,14 @@ export function SectionPicture({
   // A file being read: nothing else is sent meanwhile.
   const [reading, setReading] = useState(false);
   const held = busy || reading;
+  const [choosing, setChoosing] = useState(false);
+  // A file chosen in the panel goes in with the words given here, as an upload does.
+  const chosen = (picked: { asset: string } | { src: string }) => {
+    setRefused(undefined);
+    if (!alt.trim()) return setRefused("Say first what the picture shows.");
+    setChoosing(false);
+    change({ ...picked, alt: alt.trim() });
+  };
   const altId = useId();
   const replace = (file: File | undefined) => {
     setRefused(undefined);
@@ -73,10 +113,8 @@ export function SectionPicture({
       <legend className="text-xs text-muted">{label}</legend>
       <div className="flex items-center gap-2">
         {image ? (
-          <img
-            src={`/api/${image.src}`}
-            alt=""
-            className="h-12 w-16 shrink-0 rounded border border-line object-cover"
+          <Thumbnail
+            src={`/api/${image.asset && image.widths?.length ? pictureAt(image, Math.min(...image.widths)) : pictureFile(image)}`}
           />
         ) : (
           <span className="text-sm text-quiet">No picture: the section shows its text alone.</span>
@@ -94,6 +132,15 @@ export function SectionPicture({
             }}
           />
         </label>
+        <button
+          type="button"
+          disabled={held}
+          aria-expanded={choosing}
+          className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
+          onClick={() => setChoosing(!choosing)}
+        >
+          Photos and videos
+        </button>
         {image && (
           <button
             type="button"
@@ -121,12 +168,27 @@ export function SectionPicture({
             type="button"
             disabled={held}
             className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
-            onClick={() => change({ src: image.src, alt: alt.trim() })}
+            // The same file, stored or the project's, with new words: never no file, which removes it.
+            onClick={() =>
+              change({
+                ...(image.asset !== undefined ? { asset: image.asset } : { src: image.src }),
+                alt: alt.trim(),
+              })
+            }
           >
             Save
           </button>
         )}
       </div>
+      {choosing && (
+        <PhotoLibrary
+          current={image?.asset ?? image?.src}
+          choose={chosen}
+          close={() => setChoosing(false)}
+          busy={held}
+          wordsFirst={alt.trim() ? undefined : "Say first what the picture shows."}
+        />
+      )}
       {refused && (
         <p role="alert" className="text-xs text-red-700">
           {refused}

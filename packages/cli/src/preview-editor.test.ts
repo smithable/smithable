@@ -24,6 +24,7 @@ function page(
   crashed = false,
   records: string[] = [],
   search = "",
+  fields: { flash: boolean; top?: number }[] = [],
 ) {
   // The dev server's error overlay, put up by the test; the observers watching for it, and the
   // timers the runtime sets, run by hand.
@@ -54,6 +55,8 @@ function page(
     followContext?: number;
     navigationId?: number;
     documentId?: string;
+    /** The change a flash answers for. */
+    key?: number | null;
     /** The origin it was posted to. */
     to?: string;
   }[] = [];
@@ -62,6 +65,7 @@ function page(
       posted.push(to === undefined ? message : { ...message, to }),
   };
   const scrolled: number[] = [];
+  const scrolledBy: number[] = [];
   const reloads: number[] = [];
   const window = {
     parent,
@@ -69,6 +73,7 @@ function page(
     fetch: () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("<html>") }),
     innerHeight: 800,
     scrollTo: (_x: number, y: number) => scrolled.push(y),
+    scrollBy: ({ top }: { top: number }) => scrolledBy.push(top),
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       type === "message" && listeners.push(listener),
   };
@@ -90,22 +95,29 @@ function page(
       return element;
     },
     getElementById: (id: string) => head.find((e) => e.id === id) ?? null,
+    getSelection: () => ({ selectAllChildren() {} }),
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       type === "click" && clicks.push(listener),
     querySelectorAll: (selector: string) =>
-      selector === '[data-part="record-open"][data-record-id]'
-        ? records.map((id) => ({ dataset: { recordId: id } }))
-        : selector === "[data-dev-role]"
-          ? buttons
-          : selector === "button"
-            ? signInButtons
-            : selector === "[data-kit=error]" && crashed
-              ? [{}]
-              : selector === "vite-error-overlay" && overlay.shown
+      selector.startsWith("[data-sm-concept=")
+        ? fields.map((field) => ({
+            setAttribute: () => (field.flash = true),
+            removeAttribute: () => (field.flash = false),
+            getBoundingClientRect: () => ({ top: field.top ?? 0, bottom: (field.top ?? 0) + 40 }),
+          }))
+        : selector === '[data-part="record-open"][data-record-id]'
+          ? records.map((id) => ({ dataset: { recordId: id } }))
+          : selector === "[data-dev-role]"
+            ? buttons
+            : selector === "button"
+              ? signInButtons
+              : selector === "[data-kit=error]" && crashed
                 ? [{}]
-                : [],
+                : selector === "vite-error-overlay" && overlay.shown
+                  ? [{}]
+                  : [],
     styleSheets: [{ cssRules: [darkRule] }],
-    body: { dataset: { hydrated: "true" } },
+    body: { dataset: { hydrated: "true" } as { hydrated?: string } },
     documentElement: {
       attributes: new Set<string>(),
       toggleAttribute(name: string, on: boolean) {
@@ -175,8 +187,10 @@ function page(
     head,
     darkRule,
     root: document.documentElement,
+    body: document.body,
     clicked,
     scrolled,
+    scrolledBy,
     posted,
     reloads,
     tick: () => {
@@ -192,6 +206,17 @@ function page(
       const due = [...timers.values()];
       timers.clear();
       for (const t of due) t();
+    },
+    /** A click on an element, through the page's own click listeners. */
+    click: (target: unknown) => {
+      for (const c of clicks)
+        c({
+          target,
+          preventDefault() {},
+          stopPropagation() {},
+          stopImmediatePropagation() {},
+          shiftKey: false,
+        });
     },
     /** The owner presses the app's Sign out. */
     signOut: () => {
@@ -428,6 +453,136 @@ test("in Studio the dev server's hot updates for generated files are held back; 
     "smithableEditor({ holdUpdates: true, token: true })",
   );
 });
+
+test("a settled change to the route tree starts the server side again from the files; full reloads are held in the browser only (T1792)", async () => {
+  const { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  // The app's folder, as the preview's dev server runs in it, with its route tree.
+  const app = mkdtempSync(join(tmpdir(), "smithable-settled-"));
+  const tree = join(app, "src/routeTree.gen.ts");
+  mkdirSync(join(app, "src"));
+  writeFileSync(tree, "export const routeTree = 'A';\n");
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(app);
+  try {
+    const dev = () => {
+      const sent = { client: [] as unknown[], ssr: [] as unknown[], worker: [] as unknown[] };
+      const invalidated: string[] = [];
+      const cleared: string[] = [];
+      const routes = new Map<string, (req: unknown, res: { end(body: string): void }) => unknown>();
+      const watching: ((file: string) => void)[] = [];
+      const server = {
+        watcher: {
+          on: (_event: string, listener: (file: string) => void) => void watching.push(listener),
+        },
+        middlewares: {
+          use: (path: unknown, handler: unknown) => {
+            if (typeof path === "string") routes.set(path, handler as never);
+          },
+        },
+        environments: Object.fromEntries(
+          (["client", "ssr", "worker"] as const).map((name) => [
+            name,
+            {
+              // A second browser environment, named otherwise; ssr runs in this process.
+              config: { consumer: name === "ssr" ? "server" : "client" },
+              ...(name === "ssr"
+                ? { runner: { evaluatedModules: { clear: () => void cleared.push(name) } } }
+                : {}),
+              hot: {
+                send: (payload: unknown) => {
+                  sent[name].push(payload);
+                },
+              },
+              moduleGraph: {
+                getModulesByFile: () => undefined,
+                invalidateModule: () => undefined,
+                invalidateAll: () => {
+                  invalidated.push(name);
+                },
+              },
+            },
+          ]),
+        ),
+      };
+      const settled = async () => {
+        const answered: string[] = [];
+        await routes.get("/__smithable/settled")?.(
+          {},
+          { end: (body) => answered.push(`${body} after ${cleared.length} cleared`) },
+        );
+        return answered;
+      };
+      const write = (file: string) => {
+        for (const listener of watching) listener(file);
+      };
+      return { server, sent, invalidated, cleared, settled, write };
+    };
+    const studio = dev();
+    smithableEditor({ holdUpdates: true }).configureServer(studio.server as never);
+    // The dev server's own full reloads: held for the browser, passed to the server's runner.
+    const reload = { type: "full-reload" };
+    const custom = { type: "full-reload", triggeredBy: "/app/src/custom/pages/Hello.tsx" };
+    for (const environment of Object.values(studio.server.environments))
+      for (const payload of [reload, custom]) environment.hot.send(payload);
+    expect(studio.sent.client).toEqual([custom]);
+    expect(studio.sent.worker).toEqual([custom]);
+    expect(studio.sent.ssr).toEqual([reload, custom]);
+    // Settled: the server side forgets what it compiled and ran, before the answer; the browser
+    // environments are untouched, and the runner in this process gets no queued message.
+    expect(await studio.settled()).toEqual(["settled after 1 cleared"]);
+    expect(studio.invalidated).toEqual(["ssr"]);
+    expect(studio.cleared).toEqual(["ssr"]);
+    expect(studio.sent.ssr).toEqual([reload, custom]);
+    expect(studio.sent.client).toEqual([custom]);
+    // A change that leaves the route tree alone (a label) pays nothing; the tree written again,
+    // even with the content it had (A, B, A), and the tree gone, each start the server again.
+    expect(await studio.settled()).toEqual(["settled after 1 cleared"]);
+    writeFileSync(tree, "export const routeTree = 'A';\n");
+    utimesSync(tree, new Date(), new Date(Date.now() + 5000));
+    expect(await studio.settled()).toEqual(["settled after 2 cleared"]);
+    expect(await studio.settled()).toEqual(["settled after 2 cleared"]);
+    rmSync(tree);
+    expect(await studio.settled()).toEqual(["settled after 3 cleared"]);
+    expect(studio.invalidated).toEqual(["ssr", "ssr", "ssr"]);
+    expect(studio.sent.ssr).toEqual([reload, custom]);
+    // The tree written after settled answered (the two route generators racing): the watcher's
+    // event starts the server again at once; an event for a tree settled already saw, or for
+    // another file, costs nothing.
+    writeFileSync(tree, "export const routeTree = 'B';\n");
+    studio.write(join(app, "src/routes/index.tsx"));
+    expect(studio.cleared).toHaveLength(3);
+    studio.write(tree);
+    expect(studio.cleared).toHaveLength(4);
+    studio.write(tree);
+    expect(studio.cleared).toHaveLength(4);
+    expect(await studio.settled()).toEqual(["settled after 4 cleared"]);
+    // The watcher's path as given relative to the app; and an event for a write settled saw.
+    writeFileSync(tree, "export const routeTree = 'C';\n");
+    studio.write("src/routeTree.gen.ts");
+    expect(studio.cleared).toHaveLength(5);
+    writeFileSync(tree, "export const routeTree = 'D';\n");
+    utimesSync(tree, new Date(), new Date(Date.now() + 10000));
+    expect(await studio.settled()).toEqual(["settled after 6 cleared"]);
+    studio.write(tree);
+    expect(studio.cleared).toHaveLength(6);
+    // A runner outside the process (no runner here) is told by a full reload.
+    const outside = dev();
+    delete (outside.server.environments.ssr as { runner?: unknown }).runner;
+    smithableEditor({ holdUpdates: true }).configureServer(outside.server as never);
+    expect(await outside.settled()).toEqual(["settled after 0 cleared"]);
+    expect(outside.sent.ssr).toEqual([{ type: "full-reload", path: "*" }]);
+    // Outside Studio (the theme lab, a plain dev server) the dev server is left to itself.
+    const plain = dev();
+    smithableEditor().configureServer(plain.server as never);
+    expect(await plain.settled()).toEqual(["settled after 0 cleared"]);
+    expect(plain.invalidated).toEqual([]);
+    expect(plain.sent).toEqual({ client: [], ssr: [], worker: [] });
+  } finally {
+    cwd.mockRestore();
+    rmSync(app, { recursive: true, force: true });
+  }
+}, 30000);
 
 test("on a host the preview takes Studio's token on every request, requests and upgrades alike; without a digest nothing is served", () => {
   const call = (guard: Middleware, token?: string) => {
@@ -746,5 +901,73 @@ test("on the hosted shape the preview reports its pages to the Studio origin the
     expect(navigation()).toMatchObject({ path: "/invoices", followContext: 1, to: studio });
   } finally {
     delete named.__smithableStudioOrigins;
+  }
+});
+
+test("a change is flashed once the page is hydrated, never on the server's HTML before (T1657)", () => {
+  // Below the fold: the page is 800 high, the field starts at 1000.
+  const field = { flash: false, top: 1000 };
+  const shown = page("/", {}, false, [], "", [field]);
+  // The runtime escapes the concept with the browser's CSS.escape; Node has none.
+  const global = globalThis as { CSS?: { escape: (s: string) => string } };
+  global.CSS ??= { escape: (s) => s };
+  shown.body.dataset.hydrated = undefined;
+  shown.send({ type: "smithable:highlight", concepts: ["field:Order.notes"], key: 7 });
+  expect(field.flash).toBe(false);
+  expect(shown.posted.some((m) => m.type === "flashed")).toBe(false);
+  shown.later();
+  expect(field.flash).toBe(false);
+  // A newer change before hydration ends the older one's wait: one flash, answered with its key.
+  shown.send({ type: "smithable:highlight", concepts: ["field:Order.notes"], key: 8 });
+  shown.body.dataset.hydrated = "true";
+  shown.later();
+  expect(field.flash).toBe(true);
+  expect(shown.posted.filter((m) => m.type === "flashed").map((m) => m.key)).toEqual([8]);
+  // The flashed field is brought into view, by the page's own scroll only (T1668): to its bottom.
+  expect(shown.scrolledBy).toEqual([240]);
+});
+
+test("a text changed in place and saved with Enter is sent to Studio once, not again by the blur", () => {
+  const { send, posted, click } = page();
+  const Element = class {};
+  vi.stubGlobal("Element", Element);
+  try {
+    send({ type: "smithable:follow-context", context: 1 });
+    send({ type: "smithable:select-mode", on: true });
+    const listeners: Record<string, (event: unknown) => void> = {};
+    const text = Object.assign(new Element(), {
+      dataset: { smText: "pages.home.hero.title" },
+      textContent: "Find your calm",
+      isContentEditable: false,
+      closest: (selector: string) => (selector === "[data-sm-text]" ? text : null),
+      focus() {},
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        listeners[type] = listener;
+      },
+      removeEventListener: (type: string, listener: (event: unknown) => void) => {
+        if (listeners[type] === listener) delete listeners[type];
+      },
+    });
+    // As in a browser: editing turned off on the focused text blurs it, once.
+    let focused = true;
+    let editable = "inherit";
+    Object.defineProperty(text, "contentEditable", {
+      set(on: string) {
+        editable = on;
+        if (on !== "false" || !focused) return;
+        focused = false;
+        listeners.blur?.({});
+      },
+    });
+    click(text);
+    text.textContent = "Slow down a little";
+    listeners.keydown?.({ key: "Enter", preventDefault() {} });
+    expect(posted.filter((m) => m.type === "text")).toEqual([
+      expect.objectContaining({ path: "pages.home.hero.title", text: "Slow down a little" }),
+    ]);
+    // And the text is no longer editable.
+    expect(editable).toBe("false");
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

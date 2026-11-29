@@ -1,8 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { changeDetail, pictureRefusal, refusal, studio, trace, unchangedEdit } from "./studio.js";
+import {
+  changeDetail,
+  pictureRefusal,
+  projectPhotos,
+  refusal,
+  studio,
+  trace,
+  unchangedEdit,
+} from "./studio.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -112,6 +120,8 @@ test("the trace has each change's id, the person's files it changed and a model'
     expect(added?.files).toEqual(["smithable.yml", "src/custom/actions/merge.ts"]);
     expect(added?.rewritten).toEqual(["src/generated/schema.ts"]);
     expect(added?.request).toBeUndefined();
+    // In UTC, not git's local offset: Studio's thread sorts these beside its own UTC times.
+    expect(added?.at).toBe(new Date(added?.at ?? "").toISOString());
     const detail = changeDetail(dir, added?.id ?? "");
     expect(detail?.patch).toContain("+models: {}");
     expect(detail?.patch).not.toContain("src/generated");
@@ -124,7 +134,7 @@ test("the trace has each change's id, the person's files it changed and a model'
     rmSync(dir, { recursive: true, force: true });
   }
   // A real project's trace: seconds on a loaded machine, so not vitest's five.
-}, 30_000);
+});
 
 test("a request's body is refused past its limit, before it is read in full", async () => {
   const { readJson, TooLarge } = await import("./studio.js");
@@ -229,4 +239,14 @@ test("a section's picture comes as a new picture file named as its src", () => {
   expect(
     pictureRefusal("setSectionPicture", "public/images/a.webp", webp, { src: "images/b.webp" }),
   ).toMatch(/at most 2 MB/);
+});
+
+test("the Photos panel's local list: plain pictures directly under public/images/, no links", () => {
+  const dir = tempDir("photos-");
+  expect(projectPhotos(dir)).toEqual([]);
+  mkdirSync(join(dir, "public", "images", "deep"), { recursive: true });
+  for (const name of ["b.webp", "a.JPG", ".hidden.png", "notes.txt", "c.svg"])
+    writeFileSync(join(dir, "public", "images", name), "x");
+  symlinkSync("/etc/hostname", join(dir, "public", "images", "link.png"));
+  expect(projectPhotos(dir)).toEqual(["images/a.JPG", "images/b.webp"]);
 });

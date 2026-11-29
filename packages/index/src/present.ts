@@ -70,7 +70,25 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
     const ordered = [...ir.pages].sort((a, b) => Number(b.route === "/") - Number(a.route === "/"));
     const open = ordered.filter((p) => !auth || auth.public.pages.includes(p.id));
     const closed = ordered.filter((p) => !open.includes(p));
-    const words = (pages: typeof ordered) => list(pages.map((p) => pageWords(ir, content, p.id)));
+    // Pages that would read the same (my-bookings and bookings, both "bookings") are named by their
+    // ids instead, until no two read alike: a renamed page may meet a third page's words (one
+    // titled "My bookings"). Two ids that read alike (myBookings and my-bookings, on routes of their
+    // own) are written as they are. A page only moves forward (words, the id read out, the id), so
+    // the loop ends.
+    const byId = (id: string) => humanize(id).toLowerCase();
+    const said = new Map(ordered.map((p) => [p.id, pageWords(ir, content, p.id)]));
+    for (let changed = true; changed; ) {
+      changed = false;
+      const all = [...said.values()];
+      for (const [id, w] of said) {
+        if (w === id || all.filter((x) => x === w).length < 2) continue;
+        const twin = ordered.some((o) => o.id !== id && byId(o.id) === w);
+        if (w === byId(id) && !twin) continue;
+        said.set(id, w === byId(id) ? id : byId(id));
+        changed = true;
+      }
+    }
+    const words = (pages: typeof ordered) => list(pages.map((p) => said.get(p.id) ?? ""));
     const text =
       open.length && closed.length
         ? `It has ${words(open)} for everyone, and for those who sign in: ${words(closed)}.`
@@ -111,6 +129,8 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
       const what = (r: (typeof roles)[number]) => {
         const d = r.description?.trim().replace(/\.$/, "");
         if (!d) return "";
+        // Several sentences ("Reception. Runs the day.") are kept as written, in parentheses.
+        if (/[.!?] /.test(d)) return ` (${d})`;
         return /^(A|An|The) /.test(d)
           ? `, ${d.charAt(0).toLowerCase()}${d.slice(1)}`
           : `, which ${d.charAt(0).toLowerCase()}${d.slice(1)}`;
@@ -156,13 +176,37 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
 
   // 5. Signed in: what each role may do, the record rule included.
   if (auth && auth.signIn !== "none") {
+    // With private records, "their own records only" is said of the roles it holds for: a role
+    // whose read grant names kinds sees everyone's of those, its own of the rest (T1685). It is
+    // what they see: a write grant changes records, it does not show them.
+    const others = auth.roles.filter((r) => r.name !== "admin");
+    const reads = (r: (typeof others)[number]) =>
+      r.grants === "all" ||
+      r.grants.read === "all" ||
+      (r.grants.read?.length &&
+        ir.models.every((m) => r.grants !== "all" && r.grants.read?.includes(m.name)))
+        ? "all"
+        : r.grants.read?.length
+          ? r.grants.read
+          : undefined;
+    const perRole = auth.defaultAccess !== "shared" && others.some((r) => reads(r));
+    const own = (r: (typeof others)[number]) => {
+      const read = reads(r);
+      if (!read) return ["sees only their own records"];
+      return read === "all" ? [] : ["sees only their own records of the rest"];
+    };
     const rule =
       auth.defaultAccess === "shared"
         ? "Everyone who signs in sees all records and changes the ones they own"
-        : "Everyone who signs in works on their own records only";
-    const roles = auth.roles
-      .filter((r) => r.name !== "admin")
-      .map((r) => `the ${r.name} role ${list(grantWords(r).split("; "))}`);
+        : "Everyone who signs in sees only their own records";
+    const roles = others.map((r) => {
+      const granted = grantWords(r);
+      const said = granted === "only their own records" ? [] : granted.split("; ");
+      return `the ${r.name} role ${list(perRole ? [...said, ...own(r)] : said.length ? said : [granted])}`;
+    });
+    const lead = perRole
+      ? roles.join("; ").replace(/^t/, "T")
+      : `${rule}${roles.length ? `; ${roles.join("; ")}` : ""}`;
     const pages = auth.roles.length
       ? ir.pages.filter(
           (p) => !auth.public.pages.includes(p.id) && pageAccess(p, auth).roles.length,
@@ -170,7 +214,7 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
       : [];
     parts.push({
       part: "signedIn",
-      text: `${rule}${roles.length ? `; ${roles.join("; ")}` : ""}. Admins do everything.`,
+      text: `${lead}. Admins do everything.`,
       concepts: [...auth.roles.map((r) => `role:${r.name}`), ...pages.map((p) => `page:${p.id}`)],
       expression: "proud",
     });

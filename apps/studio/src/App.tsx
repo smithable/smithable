@@ -26,8 +26,13 @@ import wordmarkDark from "./brand/wordmark-dark.svg";
 import { Ask, type AudioActivity, usePresentation } from "./builder/Ask";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
+import { whereShows } from "./builder/preview-follow";
 import { SelectedButton, selectedButton } from "./builder/SelectedButton";
-import { SelectedNavigation, selectedNavigation } from "./builder/SelectedNavigation";
+import {
+  SelectedNavigation,
+  selectedNavigation,
+  selectedNavigationKey,
+} from "./builder/SelectedNavigation";
 import {
   beside,
   SECTION_FORM_WIDTH,
@@ -49,6 +54,7 @@ import { InkWashNotice } from "./InkWashNotice";
 import { LookPanel } from "./LookPanel";
 import { logStore } from "./logs";
 import { Making } from "./Making";
+import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
 import { ApplyVersionDialog, OldVersion, type OpenOld, openOldTab } from "./OldVersion";
 import { OutboxDialog } from "./Outbox";
 import { PeoplePanel } from "./People";
@@ -58,6 +64,7 @@ import {
   clearPreviewSelection,
   isPreviewMessage,
   type Place,
+  previewEdit,
   reselectInPreview,
   revealPreviewSelection,
   type Selection,
@@ -73,6 +80,7 @@ import { StudioHelp } from "./StudioHelp";
 import { type Hint, StudioHint, useStudioHint } from "./StudioHints";
 import { StudioOverlay } from "./StudioOverlay";
 import { keptPage, Preview, Trace } from "./shared";
+import { callStartingNote } from "./speech/call-audio";
 import { useStudioQuestion } from "./studio-questions";
 import { TroubleshootDialog } from "./Troubleshoot";
 import { Button, cx, Panel, Tabs, useMedia } from "./ui";
@@ -214,17 +222,39 @@ export function App() {
     report?: "offer";
     /** Something went wrong (not a change refused): the bar offers Troubleshoot. */
     failure?: boolean;
-    /** Left for Studio by the making or the daemon (a description that could not be used). */
-    notice?: boolean;
+    /** Left for Studio by the making or the daemon (a description that could not be used): its id. */
+    notice?: string;
     diagnostics?: PresentedDiagnostic[];
   }>();
   const [reporting, setReporting] = useState(false);
-  // Studio hands a notice to the first read of the project only, so whichever read that is (the
-  // page loading, a reconnect, the catch-up after a change) shows it.
-  const noticed = useCallback((next: Project) => {
-    if (next.notice) setMessage({ ok: false, text: next.notice, notice: true });
-    return next;
+  // Studio keeps its one-time notice in every read of the project until Builder says it showed it,
+  // so whichever read comes first here (the page loading, a reconnect, the catch-up after a change)
+  // shows it, and a read that is not the page's does not take it (T1599).
+  // The notices put on the page, and those whose acknowledgement failed (notice.ts, T1602).
+  // Said seen as it is put on the page: a message that replaces the banner before it renders
+  // does not leave it unsaid, to come back with the next read.
+  const noticesSeen = useRef<NoticesSeen>({ shown: new Set(), failed: new Set() });
+  const acknowledge = useCallback((id: string) => {
+    const seen = noticesSeen.current;
+    seen.shown.add(id);
+    seen.failed.delete(id);
+    api.noticeSeen(id).catch(() => {
+      seen.failed.add(id);
+    });
   }, []);
+  const noticed = useCallback(
+    (next: Project) => {
+      const { notice, noticeId } = next;
+      const step = notice ? noticeStep(noticesSeen.current, noticeId) : "none";
+      if (step === "show" && notice && noticeId) {
+        noticeShown(noticesSeen.current, noticeId);
+        setMessage({ ok: false, text: notice, notice: noticeId });
+      }
+      if (step !== "none" && noticeId) acknowledge(noticeId);
+      return next;
+    },
+    [acknowledge],
+  );
   // A held fix opened from the service's link, ?fix=<id> (A 245): read once, then gone from the address.
   const [fixLine, setFixLine] = useState<string>();
   useEffect(() => {
@@ -273,6 +303,42 @@ export function App() {
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [people, setPeople] = useState<PeopleState>();
   const [go, setGo] = useState<{ path: string; key: number }>();
+  // The sample user the preview was last signed in as by Follow, said beside its address (T1687).
+  const [followed, setFollowed] = useState<string>();
+  const previewingAs = people?.people.find((p) => p.id === followed);
+  // Not said once it may be untrue: the person is gone from the sample users, or the preview
+  // is on a sign-in page (the door refused, or they signed out of a page that needs a session).
+  useEffect(() => {
+    if (followed && people && !previewingAs) setFollowed(undefined);
+  }, [followed, people, previewingAs]);
+  // The sample users are read again after each change while one is followed: the panel reads them
+  // only while open, and a change made with it closed (removeSampleUser) must still clear this.
+  // Keyed on the revision, which every change moves: the sample users (samples/people.yml) are
+  // not among the spec files in project.files.
+  const revision = project?.revision;
+  useEffect(() => {
+    if (!followed || !revision) return;
+    // Only the latest revision's answer counts: an older one arriving last would bring back a removed user.
+    let current = true;
+    api.people().then(
+      (people) => current && setPeople(people),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [followed, revision]);
+  useEffect(() => {
+    if (!followed) return;
+    const onMessage = (e: MessageEvent) => {
+      if (!isPreviewMessage(e) || e.data.type !== "navigated") return;
+      const at = new URL(e.data.path, "http://preview");
+      if (["/sign-in", "/sign-up"].includes(at.pathname) && !at.searchParams.has("as"))
+        setFollowed(undefined);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [followed]);
   // Whether No code's editors open the preview's page as it changes (the link beside the address).
   const [following, setFollowingState] = useState(() => {
     try {
@@ -319,11 +385,17 @@ export function App() {
   // The section form's own height as drawn (SelectedSection measures it), to place it wholly on the screen.
   const [sectionHeight, setSectionHeight] = useState(260);
   const [selectionHost, setSelectionHost] = useState<HTMLDivElement | null>(null);
+  // Closing a part's form ends that selection only: Select stays on for the next click (T1684).
   const clearSelection = useCallback(() => {
     setSelectedPart(undefined);
-    setSelecting(false);
     clearPreviewSelection();
   }, []);
+  const stopSelecting = useCallback(() => {
+    clearSelection();
+    setSelecting(false);
+  }, [clearSelection]);
+  const selectedNow = useRef(selectedPart);
+  selectedNow.current = selectedPart;
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (
@@ -332,7 +404,9 @@ export function App() {
       )
         return;
       if (event.key === "Shift") setShiftSelect(true);
-      if (event.key === "Escape" && (selecting || selectedPart)) clearSelection();
+      // Escape lets go of the part first, then of Select.
+      if (event.key === "Escape" && selectedPart) clearSelection();
+      else if (event.key === "Escape" && selecting) stopSelecting();
     };
     const keyup = (event: KeyboardEvent) => {
       if (event.key === "Shift") setShiftSelect(false);
@@ -350,7 +424,7 @@ export function App() {
       window.removeEventListener("blur", blur);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [clearSelection, selectedPart, selecting]);
+  }, [clearSelection, stopSelecting, selectedPart, selecting]);
   const [place, setPlace] = useState<Place>(() => {
     try {
       const kept = JSON.parse(sessionStorage.getItem("smithable:place") ?? "") as Place;
@@ -719,7 +793,12 @@ export function App() {
   useEffect(() => {
     const receiveSelection = (event: MessageEvent) => {
       if (!isPreviewMessage(event)) return;
-      if (event.data.type === "selection-cleared") clearSelection();
+      // The page lets go of its part (Escape there, the part gone, another page), or, with
+      // nothing selected, Escape there ends Select.
+      if (event.data.type === "selection-cleared") {
+        if (selectedNow.current) clearSelection();
+        else if (event.data.escape) stopSelecting();
+      }
       // Shift held in the page selects for as long as it is held: the Select button shows it (T1238).
       if (event.data.type === "shift") setShiftSelect(event.data.on === true);
       // A page loaded again while Shift was held never says it was let go.
@@ -746,7 +825,7 @@ export function App() {
     };
     window.addEventListener("message", receiveSelection);
     return () => window.removeEventListener("message", receiveSelection);
-  }, [clearSelection, reveal, selectingCode]);
+  }, [clearSelection, stopSelecting, reveal, selectingCode]);
   const lookApp = project?.localDir ?? project?.name ?? "";
   const initialLook = Boolean(
     project &&
@@ -929,7 +1008,7 @@ export function App() {
     setBusy(false);
     setMessage({
       ok: result.ok,
-      text: result.ok && plain ? `Undid: ${plain}` : (result.output.split("\n")[0] ?? ""),
+      text: result.ok && plain ? `Undid: ${plain}` : plainRefusal(result.output),
     });
   });
 
@@ -990,6 +1069,8 @@ export function App() {
 
   // Ctrl+Z (Cmd+Z) undoes the last change, outside text fields, here and in the preview;
   // Ctrl+Shift+Z or Ctrl+Y makes it again.
+  const runKey = useRef(run);
+  runKey.current = run;
   const undoKey = useRef(() => {});
   undoKey.current = () => {
     if (!busy && !viewingOld) void undo();
@@ -1017,7 +1098,10 @@ export function App() {
       }
     };
     const onMessage = (e: MessageEvent) => {
-      if (isPreviewMessage(e) && e.data.type === "undo") undoKey.current();
+      if (!isPreviewMessage(e)) return;
+      if (e.data.type === "undo") undoKey.current();
+      const edit = previewEdit(e.data);
+      if (edit) void runKey.current(edit.op, edit.args);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("message", onMessage);
@@ -1381,6 +1465,14 @@ export function App() {
         assumptions={assumptions}
         {...(project.beta ? { beta: project.beta } : {})}
         words={words}
+        showMe={(operation) => {
+          const path = whereShows(operation, spec.ir);
+          if (!path) return undefined;
+          return () => {
+            openPreviewWindow();
+            setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }));
+          };
+        }}
         waiting={project.waiting}
         selection={selectedPart?.concept}
         trace={project.trace}
@@ -1705,7 +1797,7 @@ export function App() {
                   pressed={selecting || shiftSelect}
                   onClick={() => {
                     openPreviewWindow();
-                    if (selecting) clearSelection();
+                    if (selecting) stopSelecting();
                     else {
                       setSelecting(true);
                       requestAnimationFrame(() => previewFrame()?.focus());
@@ -1718,8 +1810,12 @@ export function App() {
                   <>
                     {undoHistory}
                     {outboxAction}
+                    {settingsAction}
+                    {lookAction}
                   </>
                 )}
+                {/* Three groups (T1693): what acts on the app, then Review and Publish, then Help and More. */}
+                <ToolbarDivider />
                 <Button
                   variant="ghost"
                   data-review-launch
@@ -1756,13 +1852,8 @@ export function App() {
                     <path d="M7 17H6a4 4 0 1 1 1-8 6 6 0 0 1 11-.5 4 4 0 0 1 0 8.5h-1M12 21V12m-3 3 3-3 3 3" />
                   </ToolbarGlyph>
                 </Button>
-                {!narrow && (
-                  <>
-                    {helpAction}
-                    {settingsAction}
-                    {lookAction}
-                  </>
-                )}
+                <ToolbarDivider />
+                {!narrow && helpAction}
                 <ToolbarMore
                   hint={narrow ? hintAt(["selection", "change-applied", "look-kept"]) : undefined}
                 >
@@ -1849,7 +1940,7 @@ export function App() {
                           {speakingHidden
                             ? "Smith is speaking"
                             : audio.call === "starting"
-                              ? "Starting call…"
+                              ? callStartingNote
                               : "Listening"}
                         </span>
                         {(onCall || listening) && (
@@ -1863,7 +1954,11 @@ export function App() {
                               smithFace.current?.focus();
                             }}
                           >
-                            {onCall ? "End call" : "Stop listening"}
+                            {audio.call === "starting"
+                              ? "Cancel call start"
+                              : onCall
+                                ? "End call"
+                                : "Stop listening"}
                           </button>
                         )}
                       </div>
@@ -2104,12 +2199,14 @@ export function App() {
             state={people}
             auth={spec.auth}
             onState={setPeople}
-            onFollow={(id) =>
+            followed={previewingAs?.id}
+            onFollow={(id) => {
+              setFollowed(id);
               setGo((g) => ({
                 path: `/sign-in?as=${encodeURIComponent(id)}&redirect=/`,
                 key: (g?.key ?? 0) + 1,
-              }))
-            }
+              }));
+            }}
             onClose={() => setPeopleOpen(false)}
           />
         )}
@@ -2199,6 +2296,7 @@ export function App() {
                   highlight={highlight}
                   pages={pages}
                   go={go}
+                  previewingAs={previewingAs}
                   following={following}
                   onFollowing={
                     // Behavior and Layout follow the preview; Who can and Content have no page
@@ -2418,13 +2516,13 @@ export function App() {
               </>
             )}
             {narrow && guiding && !guideBlocked && guideLine && phoneWindow !== "smith" && (
-              // The guide's line where Smith's thread is not on screen: one line at the window's
-              // foot, with its chips (A 172).
+              // The guide's line where Smith's thread is not on screen: at the window's foot, its
+              // text whole and its chips under it (A 172; cut short, it hid what the stop says).
               <div
                 data-guide-card={guideLine.stop.anchor}
-                className="absolute inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-line bg-panel px-3 py-2 text-sm"
+                className="absolute inset-x-0 bottom-0 z-30 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-panel px-3 py-2 text-sm"
               >
-                <span className="min-w-0 flex-1 truncate">
+                <span className="min-w-0 basis-full">
                   {guideLine.stop.title}: {guideLine.stop.text}
                 </span>
                 {guideLine.chips.map((chip) => (
@@ -2621,6 +2719,7 @@ export function App() {
           project={project}
           refresh={refreshLook}
           close={clearSelection}
+          atPicture={selectedPart?.part === "picture"}
           ask={() => workIn("smith")}
           position={sectionPosition}
           measured={setSectionHeight}
@@ -2640,7 +2739,7 @@ export function App() {
       )}
       {navigation && (
         <SelectedNavigation
-          key={selectedPart?.concept}
+          key={selectedNavigationKey(selectedPart?.concept, navigation)}
           part={navigation}
           run={run}
           close={clearSelection}
@@ -2715,6 +2814,13 @@ function ToolbarButton({
   );
 }
 
+/** A thin line between the top bar's groups (T1693). */
+function ToolbarDivider() {
+  return (
+    <span aria-hidden="true" data-toolbar-divider className="mx-1 h-5 w-px shrink-0 bg-line" />
+  );
+}
+
 function ToolbarMore({ children, hint }: { children: React.ReactNode; hint?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -2756,9 +2862,15 @@ function ToolbarMore({ children, hint }: { children: React.ReactNode; hint?: Rea
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen(!open)}
-        className="h-8 rounded-md px-2 text-xs font-medium hover:bg-subtle"
+        aria-label="More"
+        title="More"
+        className="flex size-8 items-center justify-center rounded-md hover:bg-subtle"
       >
-        More
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="currentColor">
+          <circle cx="5" cy="12" r="1.75" />
+          <circle cx="12" cy="12" r="1.75" />
+          <circle cx="19" cy="12" r="1.75" />
+        </svg>
       </button>
       <div className="absolute top-full right-0 z-[65] mt-2" hidden={open}>
         {hint}
@@ -2796,7 +2908,9 @@ function PhoneRow({
   pan: React.HTMLAttributes<HTMLDivElement>;
   children: React.ReactNode;
 }) {
-  if (!narrow) return <>{children}</>;
+  // The same element on both sides of the breakpoint: a fragment on a wide screen made the grid
+  // and the preview's frame anew at each crossing, and the preview was white while it reloaded.
+  if (!narrow) return <div className="contents">{children}</div>;
   return (
     <div
       className="relative min-h-0 flex-1 overflow-hidden"
@@ -2829,6 +2943,8 @@ function PhoneArrow({
   show: (window: PhoneWindow) => void;
 }) {
   const label = `Show ${phonePaneNames[window]}`;
+  // As narrow as a generated app's phone gutter (20 px), so it covers no card; 44 px tall to tap
+  // (T1656).
   return (
     <button
       type="button"
@@ -2836,7 +2952,7 @@ function PhoneArrow({
       title={label}
       onClick={() => show(window)}
       className={cx(
-        "absolute top-1/2 z-40 flex size-8 -translate-y-1/2 items-center justify-center border border-line bg-panel text-lg text-fg shadow-xs hover:bg-subtle focus-visible:outline-2 focus-visible:outline-accent",
+        "absolute top-1/2 z-40 flex h-11 w-5 -translate-y-1/2 items-center justify-center border border-line bg-panel text-lg text-fg shadow-xs hover:bg-subtle focus-visible:outline-2 focus-visible:outline-accent",
         side === "left" ? "left-0 rounded-r" : "right-0 rounded-l",
       )}
     >

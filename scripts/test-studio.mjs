@@ -8,8 +8,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
@@ -59,6 +61,7 @@ import { checkStudioUsage } from "./studio-usage-checks.mjs";
 import { checkStudioValidation } from "./studio-validation-checks.mjs";
 import { checkPublicLook } from "./test-public-look.mjs";
 import { checkThemeLab } from "./theme-lab-checks.mjs";
+import { walkRecord } from "./walk-record.mjs";
 
 // A request on a kept-alive connection the server closed as idle at the same moment is reset
 // (ECONNRESET) before it is read: under load the client's own idle timer fires late, so it
@@ -72,6 +75,25 @@ const fetch = (url, init) =>
   });
 
 const repo = new URL("..", import.meta.url).pathname;
+// A walk on a Studio built before its source changed tests the old Studio (T1777): stop and say so.
+{
+  // Directories count too: a deleted source file changes its directory's time.
+  const src = join(repo, "apps/studio/src");
+  const newest = [
+    src,
+    join(repo, "apps/studio/index.html"),
+    ...readdirSync(src, { recursive: true, withFileTypes: true }).map((e) =>
+      join(e.parentPath, e.name),
+    ),
+  ].reduce((t, f) => Math.max(t, statSync(f).mtimeMs), 0);
+  const built = join(repo, "apps/studio/dist/index.html");
+  if (!existsSync(built) || newest > statSync(built).mtimeMs) {
+    console.error(
+      "apps/studio/src (or its index.html) is newer than apps/studio/dist: run pnpm build first.",
+    );
+    process.exit(1);
+  }
+}
 const cli = join(repo, "packages/cli/dist/bin.js");
 const root = mkdtempSync(join(tmpdir(), "smithable-studio-"));
 const dir = join(root, "crm");
@@ -81,6 +103,7 @@ const port = Number(process.env.TEST_STUDIO_PORT ?? 4900);
 // (scripts/test-visual.mjs), which the gate runs after this check.
 checkPorts("Studio's test (TEST_STUDIO_PORT)", [port, port + 1, port + 2, port + 3, port + 4]);
 const base = `http://localhost:${port}`;
+const passed = walkRecord("scripts/test-studio.mjs");
 let failed = false;
 
 /** A grey PNG of the size given, for the logo. */
@@ -362,7 +385,7 @@ try {
       await page.locator("iframe[title='App preview']").waitFor();
       const face = await openSmith(page);
       const hint = page.getByRole("button", {
-        name: "Click Smith to bring him back.",
+        name: "Tap or click Smith to bring him back.",
         exact: true,
       });
       await openSuggestedTopics(page);
@@ -757,6 +780,32 @@ try {
     },
   );
   await step(
+    "Follow signs the preview in as a sample user, shows it is on, and the preview says whom it is signed in as",
+    async () => {
+      await op("addSampleUser", { name: "Maja", role: "sales" });
+      await (await toolbarAction(page, "Sample users")).click();
+      const panel = page.getByRole("dialog", { name: "Sample users" });
+      const follow = panel.getByRole("button", { name: "Follow", exact: true });
+      await follow.waitFor({ timeout: 10000 * P });
+      await follow.click();
+      const following = panel.getByRole("button", { name: "Following", exact: true });
+      if ((await following.getAttribute("aria-pressed")) !== "true")
+        throw new Error("Following is not pressed");
+      await page
+        .getByRole("status")
+        .filter({ hasText: "Previewing as Maja, sales" })
+        .waitFor({ timeout: 10000 * P });
+      await panel.getByRole("button", { name: "Close" }).click();
+      await panel.waitFor({ state: "detached" });
+      await op("removeSampleUser", { name: "Maja" });
+      // Gone from the sample users, the preview no longer says it is signed in as them.
+      await page
+        .getByRole("status")
+        .filter({ hasText: "Previewing as" })
+        .waitFor({ state: "detached", timeout: 10000 * P });
+    },
+  );
+  await step(
     "the guide is Smith's: each stop a line in his thread with its place lit, once; Guide says it again; Code's tour with Code open; a reload shows nothing",
     async () => {
       // On a page of its own: every other step runs with ?guide=off.
@@ -856,6 +905,30 @@ try {
               // Smith says what he did once it is done: the field is there.
               if (place === "shown-smith" && spec() === before)
                 throw new Error("Smith said his change before it was made");
+              // "Here it is, in the form": the new field is in the preview's view, not below its
+              // fold (T1668).
+              // The preview may load again after the change, so the frame is looked up on each try.
+              if (place === "shown-smith") {
+                const body = fresh.frameLocator('iframe[title="App preview"]').locator("body");
+                const until = Date.now() + 20000 * P;
+                const inView = () =>
+                  body
+                    .evaluate(
+                      () =>
+                        [...document.querySelectorAll('[data-sm-concept$=".notes"]')].some((e) => {
+                          const r = e.getBoundingClientRect();
+                          return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+                        }),
+                      undefined,
+                      { timeout: 2000 },
+                    )
+                    .catch(() => false);
+                while (!(await inView())) {
+                  if (Date.now() > until)
+                    throw new Error("Smith's new field is not in the preview's view (T1668)");
+                  await fresh.waitForTimeout(200);
+                }
+              }
               await card.getByRole("button", { name: "Next", exact: true }).click();
             }
             await card.getByRole("button", { name: "Undo", exact: true }).click();
@@ -1956,12 +2029,26 @@ try {
       await shown.getByRole("button", { name: "Discard" }).waitFor();
       await shown.getByLabel("Refine the proposal").waitFor();
       await shown.getByRole("button", { name: "Apply" }).click();
+      // Which model made it and what it cost (T721); the trace keeps the tier and tokens. The
+      // change itself is told once, by the thread's line from the change log (T1603); the
+      // history's own receipt (data-receipt) says the same words, so it is left out here.
       await page
-        .getByText(
-          // Which model made it and what it cost (T721); the trace keeps the tier and tokens.
-          /^Done: Customers: added a mobile \(a phone number\)\. By fake-model, cost /,
-        )
+        .getByText(/^Done by fake-model, cost /)
+        .and(page.locator(":not([data-receipt])"))
+        .first()
         .waitFor({ timeout: 60000 * P });
+      if (
+        await page.getByText(/^Done: Customers: added a mobile.*\. (Done by|By) fake-model/).count()
+      )
+        throw new Error("Smith's reply tells the change again beside the thread's line");
+      // Told once in the thread, by its line from the change log (the thread can be on screen
+      // twice, in his window and his floating panel: the first).
+      const told = page
+        .getByRole("list", { name: "Thread" })
+        .first()
+        .getByText(/Customers: added a mobile \(a phone number\)/);
+      await told.first().waitFor({ timeout: 60000 * P });
+      if ((await told.count()) !== 1) throw new Error("The thread tells the change more than once");
       await trace
         .getByText("Customers: added a mobile (a phone number)")
         .waitFor({ timeout: 60000 * P });
@@ -2108,6 +2195,36 @@ try {
   await step(
     "Phone toolbar keeps primary controls within the screen and More is keyboard accessible",
     async () => {
+      // The preview's page survives the breakpoint both ways, not loaded again (white meanwhile).
+      const previewPage = () =>
+        page
+          .locator('iframe[title="App preview"]')
+          .elementHandle()
+          .then((e) => e?.contentFrame());
+      await (await previewPage())?.evaluate(() => {
+        window.smithableKept = true;
+      });
+      // The top bar in three groups (T1693): what acts on the app, Review and Publish, Help and More.
+      const order = await page
+        .locator("[data-studio-header]")
+        .evaluate((bar) =>
+          [...bar.querySelectorAll("button[aria-label], [data-toolbar-divider]")].map((e) =>
+            e.hasAttribute("data-toolbar-divider") ? "|" : e.getAttribute("aria-label"),
+          ),
+        );
+      const groups = order
+        .join(",")
+        .split("|")
+        .map((g) => g.split(",").filter(Boolean));
+      if (
+        groups.length !== 3 ||
+        !["Select", "Outbox", "All settings"].every((n) => groups[0].includes(n)) ||
+        !groups[1].includes("Publish") ||
+        !(groups[2].includes("Help") && groups[2].includes("More"))
+      )
+        throw new Error(`the top bar is not in three groups: ${order.join(" ")}`);
+      if ((await page.locator("[data-studio-header] button[aria-label=More]").innerText()).trim())
+        throw new Error("More shows a word, not its three dots");
       await page.setViewportSize({ width: 390, height: 844 });
       const header = page.locator("[data-studio-header]");
       const more = header.getByRole("button", { name: "More", exact: true });
@@ -2122,6 +2239,11 @@ try {
       if (!(await more.evaluate((button) => document.activeElement === button)))
         throw new Error("Help did not return focus to More");
       await page.setViewportSize({ width: 1920, height: 1000 });
+      await page.waitForFunction(() =>
+        document.querySelector('iframe[title="App preview"]')?.closest(".contents"),
+      );
+      if (!(await (await previewPage())?.evaluate(() => window.smithableKept === true)))
+        throw new Error("the preview was loaded again when the screen changed width");
     },
   );
   await step("the preview keeps its address when settings open or close", async () => {
@@ -2576,7 +2698,7 @@ try {
         const text = (path) =>
           page
             .context()
-            .request.get(new URL(path, app).toString())
+            .request.get(new URL(path, app).toString(), { maxRetries: 1 })
             .then(
               (r) => r.text(),
               () => "",
@@ -2868,7 +2990,38 @@ try {
         const select = page.getByRole("button", { name: "Select", exact: true });
         if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
         await preview.locator("html[data-sm-selecting]").waitFor({ state: "attached" });
+        // After a change the preview reloads, and a click on the outgoing page selects nothing
+        // (T1767): the clicked page is marked, and only a new page gets a second click.
+        await preview.locator("html").evaluate((html) => html.setAttribute("data-sm-clicked", ""));
         await target.click({ position });
+        // The selection mark sits on the target, on a box around it, or on a part inside it (a
+        // menu link's item).
+        const picked = () =>
+          target
+            .evaluate(
+              (el) =>
+                !!(el.closest("[data-sm-selected]") ?? el.querySelector("[data-sm-selected]")),
+              undefined,
+              { timeout: 2000 },
+            )
+            .catch(() => false);
+        const fresh = preview.locator("html[data-sm-selecting]:not([data-sm-clicked])");
+        const until = async (ms, orReloaded) => {
+          for (const end = Date.now() + ms; Date.now() < end; ) {
+            if (await picked()) return "picked";
+            if (orReloaded && (await fresh.count())) return "reloaded";
+            await new Promise((r) => setTimeout(r, 250));
+          }
+          return "nothing";
+        };
+        if ((await until(5000, false)) === "picked") return;
+        const next = await until(60000 * P, true);
+        if (next === "nothing")
+          throw new Error("a click selected nothing, and the preview did not reload");
+        if (next === "picked" || (await picked())) return;
+        await target.click({ position });
+        if ((await until(60000 * P, false)) !== "picked")
+          throw new Error("a click on the reloaded preview selected nothing either");
       };
       const topBar = preview.locator('header[data-sm-concept="navigation:landing.home"]');
       const originalPosition = await topBar.getAttribute("data-position");
@@ -2876,6 +3029,14 @@ try {
         originalPosition === "scrolling" ? ["sticky", "scrolling"] : ["scrolling", "sticky"];
       for (const position of positions) {
         await pick(topBar, { x: 4, y: 4 });
+        // Its box is drawn inside the bar, which runs to the window's edges (T1695).
+        const box = await topBar.evaluate((el) => {
+          const look = getComputedStyle(el);
+          return (
+            el.hasAttribute("data-sm-selected") && `${look.outlineStyle} ${look.outlineOffset}`
+          );
+        });
+        if (box !== "solid -2px") throw new Error(`the selected top bar's box: ${box}`);
         const settings = page.getByRole("form", { name: "Top bar", exact: true });
         await settings
           .getByRole("checkbox", { name: "Stays at the top when scrolling", exact: true })
@@ -2935,7 +3096,10 @@ try {
           : "topbar-centered";
       await pick(workspace, { x: 4, y: 4 });
       const workspaceSettings = page.getByRole("form", { name: "App navigation", exact: true });
-      await workspaceSettings.getByLabel("Menu placement", { exact: true }).selectOption(placement);
+      await workspaceSettings.getByRole("radio", { name: "Whole app", exact: true }).check();
+      await workspaceSettings
+        .getByLabel("Menu for the whole app", { exact: true })
+        .selectOption(placement);
       await workspaceSettings.getByRole("button", { name: "Apply", exact: true }).click();
       await workspaceSettings.waitFor({ state: "hidden" });
       const positioned = workspaceHeader.and(preview.locator(`[data-navigation="${placement}"]`));
@@ -2951,6 +3115,10 @@ try {
         )
         .first();
       if (!(await workspaceItem.isVisible())) {
+        // Select stays on after a form closes (T1684): the app's own menu is used with it off.
+        const select = page.getByRole("button", { name: "Select", exact: true });
+        if ((await select.getAttribute("aria-pressed")) === "true") await select.click();
+        await preview.locator("html[data-sm-selecting]").waitFor({ state: "detached" });
         await workspaceHeader
           .getByRole("button", { name: "Open menu", exact: true })
           .first()
@@ -2963,7 +3131,136 @@ try {
         .getByRole("button", { name: "Cancel", exact: true })
         .click();
       await op("setMenuLayout", { navigation: menuSource ?? "inherit" });
+      // Only this page: the page's frame, through the menu (T1695); Default says the rule.
+      await openPreview("/customers");
+      await pick(workspace, { x: 4, y: 4 });
+      await workspaceSettings.getByRole("radio", { name: "Default", exact: true }).check();
+      await workspaceSettings
+        .getByText(
+          "Landing pages and public articles are public pages; the rest are workspace pages.",
+          {
+            exact: true,
+          },
+        )
+        .waitFor();
+      await workspaceSettings.getByRole("radio", { name: "Only this page", exact: true }).check();
+      await workspaceSettings
+        .getByLabel("Menu for this page", { exact: true })
+        .selectOption("site");
+      await workspaceSettings.getByRole("button", { name: "Apply", exact: true }).click();
+      await workspaceSettings.waitFor({ state: "hidden" });
+      for (let i = 0; i < 60 * P && !framed(); i++) await new Promise((r) => setTimeout(r, 1000));
+      if (!framed()) throw new Error("Only this page did not give the customers the site's frame");
+      await op("setFrame", { page: "customers", frame: "default" });
       await sub("Behavior");
+    },
+  );
+
+  await step(
+    "a click on a section's picture opens its form at the picture, whose thumbnail asks again when it was not there yet; Select stays on after the form closes, and Show me opens where a change shows (T1686, T1691, T1684, T1682)",
+    async () => {
+      mkdirSync(join(dir, "public/images"), { recursive: true });
+      writeFileSync(join(dir, "public/images/walk-hero.png"), png(32, 20));
+      // As an upload through Studio would be: committed, so the change can be undone on its own.
+      for (const args of [
+        ["add", "public/images/walk-hero.png"],
+        ["-c", "user.name=walk", "-c", "user.email=walk@example.com", "commit", "-qm", "A picture"],
+      ])
+        if (spawnSync("git", args, { cwd: dir }).status !== 0)
+          throw new Error(`git ${args.at(-3)}`);
+      await op("setSectionPicture", {
+        page: "home",
+        section: "hero",
+        src: "images/walk-hero.png",
+        alt: "A grey square",
+      });
+      await openPreview("/home");
+      // The thumbnail's first ask finds nothing, as in a hosted workspace before its fetch (T1691).
+      let asked = 0;
+      const thumb = "**/api/images/walk-hero.png*";
+      await page.route(thumb, (route) =>
+        asked++ ? route.continue() : route.fulfill({ status: 404, body: "" }),
+      );
+      const select = page.getByRole("button", { name: "Select", exact: true });
+      if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
+      const picture = preview.locator('[data-kit=section][data-section="hero"] img').first();
+      const alt = page.getByLabel("What it shows", { exact: true });
+      // A click in a preview that reloads under it (the picture just set) selects nothing: again.
+      for (let i = 0; ; i++) {
+        await preview
+          .locator("html[data-sm-selecting]")
+          .waitFor({ state: "attached", timeout: 60000 * P });
+        await picture.dispatchEvent("click");
+        if (
+          await alt.waitFor({ timeout: 5000 }).then(
+            () => true,
+            () => false,
+          )
+        )
+          break;
+        if (i > 12 * P) throw new Error("the picture's click opened no form at the picture");
+      }
+      // Its picture's control has the focus, not the form's heading.
+      if (!(await page.evaluate(() => !!document.activeElement?.closest("[data-section-picture]"))))
+        throw new Error("the picture's control does not have the focus");
+      await page.waitForFunction(
+        () => (document.querySelector("[data-section-picture] img")?.naturalWidth ?? 0) > 0,
+        undefined,
+        { timeout: 15000 * P },
+      );
+      await page.unroute(thumb);
+      if (asked < 2) throw new Error(`the thumbnail was asked for ${asked} time(s), not again`);
+      // A layout clicked shows as chosen at once, with a working sign, while it is applied (T1692).
+      const hero = page.locator("[role=dialog]:has([data-section-picture])");
+      // Pinned by its place: "the first not chosen" is another button once this one is chosen.
+      const layouts = hero.locator("fieldset").first().locator("button");
+      const layout = layouts.nth(
+        await layouts.evaluateAll((all) =>
+          all.findIndex((one) => one.getAttribute("aria-pressed") === "false"),
+        ),
+      );
+      await layout.click();
+      await layout
+        .and(page.locator("[aria-pressed=true][aria-busy=true]"))
+        .waitFor({ timeout: 2000 });
+      await layout.getByRole("status").getByText("Changing…", { exact: true }).waitFor();
+      await layout.getByRole("status").waitFor({ state: "detached", timeout: 120000 * P });
+      await layout.and(page.locator("[aria-pressed=true]")).waitFor();
+      // Cancel puts the section back as it was, and closes the form.
+      await hero.getByRole("button", { name: "Cancel", exact: true }).click();
+      await alt.waitFor({ state: "hidden", timeout: 120000 * P });
+      // Closing the form ends that selection, not Select: the next click selects again.
+      if ((await select.getAttribute("aria-pressed")) !== "true")
+        throw new Error("closing the form turned Select off");
+      await preview
+        .locator("html[data-sm-selecting]")
+        .waitFor({ state: "attached", timeout: 10000 * P });
+      // Escape with nothing selected ends Select.
+      await page.keyboard.press("Escape");
+      await select.and(page.locator('[aria-pressed="false"]')).waitFor({ timeout: 5000 * P });
+      // A change shows on another page: the preview stays, and Show me opens it there.
+      await op("addField", { model: "Customer", field: "walkPhone", type: "string" });
+      const showMe = page
+        .getByRole("list", { name: "Thread" })
+        .getByRole("button", { name: "Show me", exact: true });
+      await showMe.waitFor({ timeout: 60000 * P });
+      await page.locator('[data-preview-page][data-preview-current="/home"]').waitFor();
+      await showMe.click();
+      await page
+        .locator('[data-preview-page][data-preview-current="/customers/new"]')
+        .waitFor({ timeout: 10000 * P });
+      for (const undo of [1, 2]) {
+        const undone = await fetch(`${base}/api/undo`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-smithable": "1" },
+          body: "{}",
+        });
+        if (!undone.ok) throw new Error(`undo ${undo} answered ${undone.status}`);
+      }
+      for (let i = 0; (await project()).files.spec.includes("walkPhone"); i++) {
+        if (i > 60 * P) throw new Error("the field was not undone");
+        await page.waitForTimeout(1000);
+      }
     },
   );
 
@@ -4351,4 +4648,5 @@ if (failed) {
 }
 rmSync(root, { recursive: true, force: true });
 await checkPicturePicker(port + 5);
+passed("studio");
 console.log("\nStudio works in both modes.");

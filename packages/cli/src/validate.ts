@@ -8,11 +8,13 @@ import {
   actionAccess,
   analyticsOf,
   type ContentIR,
+  cardCover,
   type Diagnostic,
   DUE_WITHIN,
   formatDiagnostic,
   formatsOf,
   hasErrors,
+  importOffer,
   initialsOf,
   LANGUAGES,
   modelAccess,
@@ -51,6 +53,7 @@ import {
 import { readFilm, sizeProblems } from "./film-check.js";
 import { hostedLevel, levelWarnings } from "./hosted-level.js";
 import type { Io } from "./io.js";
+import { mediaFindings } from "./media-cache.js";
 import { INK_WASH_GREYSCALE_CUTOFF, inkWashTreatment } from "./picture-recolour.js";
 import { badgeExplained, readRecords, sha256 } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
@@ -312,7 +315,12 @@ export function validate(
       found,
     );
     const films = ir && path ? filmFindings(dirname(path), content) : [];
-    if (ir && path) found.push(...privacyFindings(path, ir, auth, content, ux), ...films);
+    if (ir && path)
+      found.push(
+        ...privacyFindings(path, ir, auth, content, ux),
+        ...mediaFindings(dirname(path)),
+        ...films,
+      );
     const valid = Boolean(ir) && films.length === 0;
     io.out(`${JSON.stringify({ valid, diagnostics: found }, null, 2)}\n`);
     return valid ? 0 : 1;
@@ -322,6 +330,8 @@ export function validate(
   if (!ir) return 1;
   // Warnings after loading, from validate alone: the privacy page's completeness and review.
   for (const d of privacyFindings(path, ir, auth, content, ux)) io.err(`${formatDiagnostic(d)}\n`);
+  // A stored picture whose files are not here shows its frame (media-storage.md §3): a warning.
+  for (const d of mediaFindings(dirname(path))) io.err(`${formatDiagnostic(d)}\n`);
   // A film's bytes, read as Studio reads them at upload (section-film.md §2): one placed by hand
   // that breaks a rule fails the check.
   const films = filmFindings(dirname(path), content);
@@ -592,6 +602,20 @@ export function explainSpec(
       `${page.id} hero: button ${opens}; ${hero.secondButton ? `second button opens ${hero.secondButton}` : "no second button (secondButton)"}`,
     );
   }
+  // Each page's frame (page-sections.md §4; T1695): the ux file's frame, else its kind's.
+  for (const page of ir.pages) {
+    const kind = page.pattern.kind;
+    const set = ux?.pages[page.id]?.frame;
+    lines.push(
+      kind === "onboarding"
+        ? `${page.id} frame: its own (an onboarding page's)`
+        : kind === "landing" || (kind === "articles" && auth.public.pages.includes(page.id))
+          ? `${page.id} frame: site, a public page with the top menu and footer (by rule: landing pages and articles visitors open have it)`
+          : set
+            ? `${page.id} frame: ${set} (frame in smithable.ux.yml)`
+            : `${page.id} frame: app, a workspace page with the app's menu (by rule: landing pages and public articles are public pages, the rest workspace pages; say it with frame)`,
+    );
+  }
   // Which pictures the release review asks about (picture-kinds.md §6): the hero's always, a
   // gallery's or mediaText's only when the spec says they are the owner's work, never by name.
   for (const page of ir.pages) {
@@ -608,6 +632,26 @@ export function explainSpec(
   // How a list page's filter on a reference is picked (A 208): the ux file's word, else the count.
   for (const page of ir.pages) {
     const model = ir.models.find((m) => m.name === pageModel(page));
+    // Who the list offers Import from a file to (T1688): the import key, else the rule.
+    if (model && page.pattern.kind === "crud") {
+      const offer = importOffer(page, model, auth);
+      const who =
+        "all" in offer
+          ? "everyone who may add one"
+          : offer.roles.length
+            ? offer.roles.join(", ")
+            : "nobody";
+      lines.push(
+        `${page.id} import: offered to ${who} (${offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
+      );
+    }
+    // The cards' cover: the ux file's, else the model's first picture field.
+    const look = ux?.pages[page.id];
+    const cover = look?.view === "cards" && model ? cardCover(model, look) : undefined;
+    if (cover)
+      lines.push(
+        `${page.id} cards: cover ${cover.field.name} (${cover.byRule ? "by rule: the model's first picture field; say it with cover" : "cover"})${look?.open === "picture" ? "; a card's picture opens whole (open: picture)" : ""}`,
+      );
     for (const name of page.filters ?? []) {
       const field = model?.fields.find((x) => x.name === name);
       if (field?.type.kind !== "relation" || field.type.many || field.type.model === "User")

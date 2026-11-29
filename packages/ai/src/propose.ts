@@ -1,11 +1,13 @@
 // From a request in plain words to operations (ARCHITECTURE §9.1–9.4). The model only chooses
 // operations and their arguments; every proposal is dry-run against the project before anyone
 // sees it, and nothing is applied until the user confirms.
+
 import {
   type AnyOperation,
   type AuthIR,
   applyOperation,
   type Effect,
+  forModels,
   type OperationArgs,
   operationsFor,
   PEOPLE_PATH,
@@ -25,6 +27,7 @@ import {
   matchRequest,
   refusalOf,
 } from "@smithable/index";
+import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
 import {
   completeJson,
@@ -80,9 +83,12 @@ A record belongs to whoever created it. When the request says it belongs to, is 
 Use the exact names of models, fields and pages from the app. New names are camelCase (fields) or PascalCase (models).
 Field types (shorthand): string, text, email, phone, url, int, decimal, money, bool, date, datetime; choices as "a | b | c"; a reference to another model as "Customer"; a list of related records as "Order[]". Append ! for required, add "unique", and "= value" for a default: "email! unique", "int = 60".`;
 
-/** The operations a model may propose: the project's, its plugins' included, but the whole-file edit. */
+/**
+ * The operations a model may propose: the project's, its plugins' included, but the whole-file
+ * edit and those only a person or a host may call (forModels).
+ */
 const proposable = (plugins?: readonly SpecPlugin[]) =>
-  operationsFor(plugins).filter((o) => o.name !== "editSpec");
+  operationsFor(plugins).filter((o) => o.name !== "editSpec" && forModels(o));
 
 /** The operation's arguments, compactly: names, types, allowed values and hints. */
 export function signature(op: AnyOperation): string {
@@ -93,15 +99,17 @@ export function signature(op: AnyOperation): string {
     >;
     required?: string[];
   };
-  const args = Object.entries(schema.properties ?? {}).map(([name, p]) => {
-    const type = p.enum
-      ? p.enum.map((v) => JSON.stringify(v)).join(" | ")
-      : p.type === "array"
-        ? `${p.items?.type ?? "string"}[]`
-        : (p.type ?? "any");
-    const optional = schema.required?.includes(name) ? "" : "?";
-    return `${name}${optional}: ${type}${p.description ? ` (${p.description})` : ""}`;
-  });
+  const args = Object.entries(schema.properties ?? {})
+    .filter(([, p]) => !notForModels(p))
+    .map(([name, p]) => {
+      const type = p.enum
+        ? p.enum.map((v) => JSON.stringify(v)).join(" | ")
+        : p.type === "array"
+          ? `${p.items?.type ?? "string"}[]`
+          : (p.type ?? "any");
+      const optional = schema.required?.includes(name) ? "" : "?";
+      return `${name}${optional}: ${type}${p.description ? ` (${p.description})` : ""}`;
+    });
   return `- ${op.name} { ${args.join(", ")} }: ${op.summary}`;
 }
 
@@ -199,21 +207,37 @@ export function promptFor(
   };
 }
 
-/** A schema without Smithable's own annotations (x-smithable), which a strict server may refuse. */
+/**
+ * A schema without Smithable's own annotations (x-smithable), which a strict server may refuse,
+ * and without the arguments no model is offered: a host's and a person's own (refusedArgs).
+ */
 export function plainSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(plainSchema);
-  if (schema && typeof schema === "object")
-    return Object.fromEntries(
+  if (schema && typeof schema === "object") {
+    const plain: Record<string, unknown> = Object.fromEntries(
       Object.entries(schema as Record<string, unknown>)
-        .filter(([key]) => !key.startsWith("x-"))
+        .filter(([key, value]) => !key.startsWith("x-") && !notForModels(value))
         .map(([key, value]) => [key, plainSchema(value)]),
     );
+    // An argument left out is not required of the model either.
+    const properties = plain.properties as Record<string, unknown> | undefined;
+    if (properties && Array.isArray(plain.required))
+      plain.required = plain.required.filter((name) => Object.hasOwn(properties, name));
+    return plain;
+  }
   return schema;
 }
 
+/** An argument's schema that only a host or a person may give (refusedArgs in core). */
+const notForModels = (value: unknown) =>
+  !!value &&
+  typeof value === "object" &&
+  ((value as Record<string, unknown>)["x-host"] === true ||
+    (value as Record<string, unknown>)["x-not-for-models"] === true);
+
 interface Answer {
   kind?: string;
-  operations?: { op?: string; args?: OperationArgs }[];
+  operations?: unknown;
   question?: string;
   options?: string[];
   text?: string;
@@ -361,12 +385,14 @@ export async function proposeChange(options: {
     for (let attempt = 0; attempt < 1 + REPAIRS; attempt++) {
       let answer: Answer;
       try {
-        answer = (await completeJson(
-          provider,
-          // The second round says so, for a gateway that sends repairs to a stronger model.
-          { system, user: prompt, schema, fallbackSchema, ...(attempt ? { repair: true } : {}) },
-          usage,
-        )) as Answer;
+        answer = (answerOf(
+          await completeJson(
+            provider,
+            // The second round says so, for a gateway that sends repairs to a stronger model.
+            { system, user: prompt, schema, fallbackSchema, ...(attempt ? { repair: true } : {}) },
+            usage,
+          ),
+        ) ?? {}) as Answer;
       } catch (error) {
         // Paused: no other model on the same service would answer; said as such, not as a fault.
         if (error instanceof PausedError) return { kind: "paused", paused: error.paused, usage };
@@ -390,7 +416,12 @@ export async function proposeChange(options: {
         if (index === providers.length - 1) return { kind: "none", reason: none, usage };
         break;
       }
-      const checked = dryRun(files, answer.operations ?? []);
+      // The list as it is or from a JSON string; another shape is said, for the next round (T1718).
+      const read = operationsOf(answer);
+      const checked =
+        "problem" in read
+          ? ({ ok: false, message: `The answer has no operations: ${read.problem}.` } as const)
+          : dryRun(files, read.operations);
       // Operations that leave every file as it was are no change: nothing to apply or trace.
       if (checked.ok && unchanged(files, checked.files))
         return { kind: "none", reason: NOTHING, usage };

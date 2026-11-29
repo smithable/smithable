@@ -5,8 +5,8 @@
 // selected as its field, never changed in place as text. The app's own builds never include it.
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fontImportRuntime } from "@smithable/adapter-tanstack";
 import { lookCommandRuntime } from "@smithable/core";
 import { LOOK_FRAME_BODY } from "./look-frame-runtime.js";
@@ -46,6 +46,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
     "[data-sm-part=column][draggable=true]{cursor:grab!important}" +
     // A landing section runs to the window's edges: its box is drawn inside them, so all four sides show.
     "[data-kit=section][data-sm-hover],[data-kit=section][data-sm-selected]{outline-offset:-2px!important}" +
+    // So does the app's menu, a bar across the top or a side menu at the window's edge (T1695).
+    '[data-sm-concept^="navigation:"][data-sm-hover],[data-sm-concept^="navigation:"][data-sm-selected]{outline-offset:-2px!important}' +
     "html[data-sm-selecting] [data-sm-concept]{cursor:pointer!important}" +
     "html[data-sm-selecting] [data-sm-text]:hover{outline:2px dashed #e8590c!important;outline-offset:2px;cursor:text!important}" +
     // Being edited: an outline only, so the text keeps its own colors (a hero's white title on a pale box could not be read).
@@ -166,7 +168,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (quiet) return post({ type: "selection-moved", anchor: { left, right, top, bottom } });
     const heading = concept.startsWith("section:") ? marked.querySelector("h1, h2") : null;
     post({
-      type: "select", concept, part, page: marked.dataset.smPage ?? null, columns,
+      // The page's address too: the app's menu belongs to no page, and Studio finds it from there (T1695).
+      type: "select", concept, part, page: marked.dataset.smPage ?? null, path: location.pathname, columns,
       label: marked.matches(footerSelector) ? "Footer" : ((heading ?? marked).getAttribute("aria-label") || (heading ?? marked).textContent || "").trim().slice(0, 120),
       anchor: { left, right, top, bottom },
     });
@@ -209,9 +212,10 @@ if (typeof window !== "undefined" && window.parent !== window) {
     clear("data-sm-selected");
     clear("data-sm-hover");
   };
-  const loseSelection = () => {
+  // Escape says so: with nothing selected in Studio, only it ends Select there.
+  const loseSelection = (escape) => {
     clearSelection();
-    post({ type: "selection-cleared" });
+    post({ type: "selection-cleared", ...(escape ? { escape: true } : {}) });
   };
   // A section picked before its page loaded again (its look changed) is marked again once it shows,
   // or given up after ten seconds when it never does.
@@ -252,6 +256,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     flashing.set(element, setTimeout(() => element.removeAttribute("data-sm-flash"), 1600));
   };
   let watching = null;
+  let pending = null;
   window.addEventListener("message", (event) => {
     if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:highlight") return;
     if (!trusted(event.origin)) return;
@@ -259,8 +264,27 @@ if (typeof window !== "undefined" && window.parent !== window) {
     // Studio hears when the page has flashed (with the key it sent), so a change is flashed
     // once however often the page reloads for it, and never lost to a reload without it.
     const key = event.data.key ?? null;
-    const done = (elements) => {
-      elements.forEach(flash);
+    // Not before React has hydrated the page: an attribute on the server's HTML before then is a
+    // mismatch React warns of and never patches (T1657). A page that never hydrates (a crash)
+    // is flashed after ten seconds anyway, so Studio hears. Hydration may replace the element:
+    // what is flashed is what matches once hydrated, and a newer request ends an older wait.
+    const late = Date.now() + 10000;
+    const done = () => {
+      pending = null;
+      const now = document.querySelectorAll(selector);
+      if ((document.body.dataset.hydrated !== "true" || !now.length) && Date.now() < late)
+        return void (pending = setTimeout(done, 100));
+      now.forEach(flash);
+      // What the change touched is brought into view: a new field below the fold was flashed
+      // where nobody saw it while the guide said "here it is" (T1668). Nothing moves when it shows,
+      // and only the page scrolls: scrollIntoView would move Studio around the preview too.
+      const shown = now[0]?.getBoundingClientRect?.();
+      const by = !shown
+        ? 0
+        : shown.top < 0
+          ? shown.top
+          : Math.max(0, Math.min(shown.bottom - window.innerHeight, shown.top));
+      if (by) window.scrollBy({ top: by, behavior: "instant" });
       post({ type: "flashed", key });
     };
     const selector = (event.data.concepts ?? [])
@@ -272,14 +296,14 @@ if (typeof window !== "undefined" && window.parent !== window) {
       .join(",");
     if (!selector) return;
     watching?.disconnect();
-    const found = document.querySelectorAll(selector);
-    if (found.length) return done(found);
+    clearTimeout(pending);
+    if (document.querySelectorAll(selector).length) return done();
     const observer = new MutationObserver(() => {
       if (designOnly()) return observer.disconnect();
       const now = document.querySelectorAll(selector);
       if (!now.length) return;
       observer.disconnect();
-      done(now);
+      done();
     });
     watching = observer;
     // A renamed field may keep its element and change only its marker.
@@ -451,10 +475,12 @@ if (typeof window !== "undefined" && window.parent !== window) {
     text.contentEditable = "true";
     text.focus();
     document.getSelection().selectAllChildren(text);
+    // The listeners go first: turning editing off blurs the text, and a blur still listened to
+    // would save it a second time (one change, two commits).
     const done = (save) => {
-      text.contentEditable = "false";
       text.removeEventListener("keydown", keys);
       text.removeEventListener("blur", blur);
+      text.contentEditable = "false";
       const after = text.textContent.trim();
       if (save && after && after !== before.trim()) post({ type: "text", path: text.dataset.smText, text: after });
       else text.textContent = before;
@@ -474,7 +500,9 @@ if (typeof window !== "undefined" && window.parent !== window) {
     event.stopPropagation();
     if (!marked) {
       const section = sectionAt(event.target);
-      if (section) selectPart(section.element, section.concept);
+      // A click on the section's picture opens its form at the picture.
+      const picture = event.target instanceof Element && event.target.closest("img, picture");
+      if (section) selectPart(section.element, section.concept, picture ? "picture" : null);
       return;
     }
     // A selected column takes the keys, so Alt and the arrows move it.
@@ -518,7 +546,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (!designOnly() && !typing && event.key === "Escape" && (armed() || selected)) {
       event.preventDefault();
       temporary = false;
-      loseSelection();
+      loseSelection(true);
       paintSelect();
     }
     if (!designOnly() && (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z" && !typing) {
@@ -792,7 +820,7 @@ const ID = "virtual:smithable-editor";
 /** The Vite plugin: serves the runtime and imports it from the app's router module. */
 /** The parts of Vite's dev server the plugin uses. */
 interface DevServer {
-  watcher: { on(event: string, listener: () => void): void };
+  watcher: { on(event: string, listener: (file: string) => void): void };
   /** Node's HTTP server under the dev server; none in middleware mode. */
   httpServer?: UpgradeServer | null;
   /** Vite's environments (client, ssr), each with the channel to its hot-reload clients. */
@@ -800,9 +828,14 @@ interface DevServer {
     string,
     {
       hot: { send: (...args: unknown[]) => void };
+      /** Whom the environment serves: the browser ("client") or the server. */
+      config?: { consumer?: "client" | "server" };
+      /** The module runner in this process (a runnable environment, as TanStack Start's ssr). */
+      runner?: { evaluatedModules: { clear(): void } };
       moduleGraph?: {
         getModulesByFile(file: string): Set<unknown> | undefined;
         invalidateModule(module: unknown): void;
+        invalidateAll(): void;
       };
     }
   >;
@@ -990,8 +1023,10 @@ export function smithableEditor(
     hotUpdate(this: unknown, update: { file: string }) {
       // Only the browser's updates are held: the server's module runner takes every change, or
       // the page Studio reloads is rendered from the module before it (an old logo, an old menu).
-      const environment = (this as { environment?: { name: string } } | undefined)?.environment;
-      if (environment && environment.name !== "client") return undefined;
+      const environment = (
+        this as { environment?: Parameters<typeof browser>[1] & { name: string } } | undefined
+      )?.environment;
+      if (environment && !browser(environment.name, environment)) return undefined;
       return options.holdUpdates &&
         !/\/src\/custom\//.test(update.file) &&
         !WORDS_MODULE.test(update.file)
@@ -1002,7 +1037,14 @@ export function smithableEditor(
      * /__smithable/settled answers once the dev server has taken in the latest file changes:
      * its watcher saw them and has been quiet for 300 ms (at most 3 s). Studio waits for it
      * before reloading the preview; reloading while changed files are still being picked up
-     * can leave the request hanging.
+     * can leave the request hanging. In Studio, when the route tree is not the file it was at
+     * the last settled, the server then starts again from the files (`reloadServer`), so what
+     * it renders never rests on the watcher having seen each write of it (T1792). The file's
+     * own stat decides, not the watcher (a missed or late event is the fault) and not its
+     * content (after A, B, A the content is A again while the server may have compiled B);
+     * a change that leaves the tree alone (a label) pays nothing. A write of the tree that
+     * lands after settled answered (the two route generators racing, past the 3 s cap) is
+     * caught by the watcher: outside a settled, a changed stamp starts the server again too.
      */
     configureServer(server: DevServer) {
       // First, before Vite's own middlewares: nothing is served without the token.
@@ -1027,9 +1069,26 @@ export function smithableEditor(
       }
       if (options.holdUpdates) holdFullReloads(server);
       let changed = 0;
+      let tree: string | undefined;
+      let settling = 0;
+      const routes = join(dir, "src/routeTree.gen.ts");
+      const fresh = () => {
+        const now = fileStamp(routes);
+        if (now !== tree) {
+          reloadServer(server);
+          tree = now;
+        }
+      };
       for (const event of ["add", "change", "unlink"])
-        server.watcher.on(event, () => {
+        server.watcher.on(event, (file) => {
           changed = Date.now();
+          if (
+            options.holdUpdates &&
+            settling === 0 &&
+            tree !== undefined &&
+            resolve(dir, file) === routes
+          )
+            fresh();
           // A content/auth/source change may regenerate identical CSS bytes. Invalidate the
           // compiled generation marker anyway, so a new document cannot inherit an old label.
           if (look)
@@ -1042,9 +1101,15 @@ export function smithableEditor(
       server.middlewares.use("/__smithable/settled", async (_req, res) => {
         const start = Date.now();
         const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-        // The change may still be on its way to the watcher.
-        while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
-        while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
+        settling++;
+        try {
+          // The change may still be on its way to the watcher.
+          while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
+          while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
+          if (options.holdUpdates) fresh();
+        } finally {
+          settling--;
+        }
         res.end("settled");
       });
     },
@@ -1094,10 +1159,12 @@ if (typeof window !== "undefined") {
  * Full reloads the dev server's plugins send on their own (TanStack Start reloads every client
  * when it has generated the route tree again, on any change under src/routes) are dropped, as
  * the hot updates are (`hotUpdate` above): Studio makes the one reload. A reload for the app's
- * maker's own code (`triggeredBy` under src/custom) passes.
+ * maker's own code (`triggeredBy` under src/custom) passes. Held in the browser only: on the
+ * server, a full reload is how Vite's module runner drops the modules it has run.
  */
 export function holdFullReloads(server: Pick<DevServer, "environments">) {
-  for (const environment of Object.values(server.environments ?? {})) {
+  for (const [name, environment] of Object.entries(server.environments ?? {})) {
+    if (!browser(name, environment)) continue;
     const send = environment.hot.send.bind(environment.hot);
     environment.hot.send = (...args: unknown[]) => {
       const payload = args[0] as { type?: string; triggeredBy?: string } | undefined;
@@ -1109,6 +1176,44 @@ export function holdFullReloads(server: Pick<DevServer, "environments">) {
       send(...args);
     };
   }
+}
+
+/**
+ * Once a change has settled, the server side (every environment but the browser's) forgets
+ * every module it has compiled and run, and loads them again from the files, as Vite does
+ * itself when tsconfig.json changes. Without it, a burst of changes (undos one after another,
+ * under load) could leave a module compiled from a file the moment before its last write: the
+ * route tree without a page that is there, and that page answered 404 until the next change
+ * (T1792). A runner in this process forgets its modules here and now, before settled answers;
+ * a full reload through the hot channel waits in the runner's queue behind updates, with no
+ * word back when it is done, so it is only for a runner outside the process. The browser's
+ * reload stays Studio's, after this.
+ */
+export function reloadServer(server: Pick<DevServer, "environments">) {
+  for (const [name, environment] of Object.entries(server.environments ?? {})) {
+    if (browser(name, environment)) continue;
+    environment.moduleGraph?.invalidateAll();
+    if (environment.runner) environment.runner.evaluatedModules.clear();
+    else environment.hot.send({ type: "full-reload", path: "*" });
+  }
+}
+
+/** A file's identity and last write (inode, size, modified time), or "none". */
+function fileStamp(path: string): string {
+  try {
+    const { ino, size, mtimeMs } = statSync(path);
+    return `${ino}:${size}:${mtimeMs}`;
+  } catch {
+    return "none";
+  }
+}
+
+/** Whether an environment serves the browser: Vite's own `consumer`, else the name "client". */
+function browser(
+  name: string,
+  environment: { config?: { consumer?: "client" | "server" } },
+): boolean {
+  return (environment.config?.consumer ?? (name === "client" ? "client" : "server")) === "client";
 }
 
 /**
