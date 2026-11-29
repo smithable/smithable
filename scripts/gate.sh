@@ -298,6 +298,7 @@ fi
 # machine. Each row has the process, its user, its command's name and the last folder of its working
 # directory, never its arguments (CI's log is public). A process of another user shows no folder.
 # The sampler ends with the gate, or on its next turn when the gate was killed.
+# It does not get the lock (9>&-): a child it leaves behind would hold the lock past the gate (T1836).
 busiest() {
   top -b -n 2 -d 1 -o %CPU -w 250 2>/dev/null | awk '/^top -/ { f++ } f == 2 && $1 ~ /^[0-9]+$/ { print $1, $9 }' |
     head -5 | while read -r pid cpu; do
@@ -320,7 +321,7 @@ pressure() {
     pressure
     echo "gate.sh: $(date +%H:%M) load $(cut -d' ' -f1-3 /proc/loadavg); busiest:"
     busiest
-  done ) 2>/dev/null &
+  done ) 9>&- 2>/dev/null &
 sampler=$!
 
 # Where the time went, one line at the end of the log (T1801): the wait for a turn, each step that

@@ -80,6 +80,32 @@ test("while its checks run, the log gets the load and the busiest processes", ()
   }
 });
 
+test("a process the sampler leaves behind does not keep the lock (T1836)", () => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-left-"));
+  try {
+    // A top that leaves a process of its own, as a sampler's grandchild outlives the gate under load.
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "top"), "#!/bin/sh\nsleep 5 >/dev/null 2>&1 &\n", { mode: 0o755 });
+    const r = spawnSync("bash", [gate], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        GATE_HOME: home,
+        SESSION: "t",
+        GATE_RUN: "sleep 2.5",
+        GATE_LOAD_EVERY: "1",
+      },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(idle(home), 0, "the lock is free again");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("the gate's own status comes back, and the sampler ends with it at once", () => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-status-"));
   try {
