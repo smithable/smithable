@@ -33,7 +33,7 @@ export function LicensedLook({
                 style.credit.text
               )}
               {style.credit.perPicture &&
-                ` · by ${[...new Set([...style.picks.values()].map((p) => p.author))].join(", ")}`}
+                ` · ${[...style.picks].map(([subject, p]) => `${subject} by ${p.author}`).join(", ")}`}
             </p>
           </div>
           {current === style.id ? (

@@ -6,6 +6,7 @@ import {
   keepSuggestion,
   type LibrarySlot,
   licensedStyles,
+  pickedIds,
   readSuggestions,
   slotsStyle,
   swapSteps,
@@ -163,6 +164,8 @@ test("T1877 a licensed style is offered only with a picture for every slot, and 
   // A subject named like an object's own property is not covered by accident.
   expect(covers(studio, [{ ...(SLOTS[0] as LibrarySlot), subject: "constructor" }])).toBe(false);
   expect(covers(studio, SLOTS)).toBe(true);
+  // Only the current slots' pictures are kept.
+  expect(pickedIds(studio, SLOTS.slice(0, 1))).toEqual(["p2"]);
   const ids = [...studio.picks.values()].map((p) => p.id);
   const kept = await keepPictures("studio", ids, fetcher);
   expect(asked.at(-1)).toBe(

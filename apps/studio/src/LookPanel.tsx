@@ -18,6 +18,7 @@ import {
   type LibrarySlot,
   type LicensedStyle,
   licensedStyles,
+  pickedIds,
   swapSteps,
 } from "./builder/picture-suggestions";
 import type { Spec } from "./engine";
@@ -356,9 +357,7 @@ export function LookPanel({
                   if (!covers(style, slots))
                     throw new Error("The pictures changed: choose the style again.");
                   // One Keep for every picture, then one batch: a section changed since refuses all.
-                  const kept = await keepPictures(style.id, [
-                    ...new Set([...style.picks.values()].map((p) => p.id)),
-                  ]);
+                  const kept = await keepPictures(style.id, pickedIds(style, slots));
                   if ("why" in kept) throw new Error(kept.why);
                   return api.lookChange(
                     "batch",

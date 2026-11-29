@@ -127,7 +127,7 @@ export async function keepPictures(
       | undefined;
     if (!response.ok) {
       const reason = typeof body?.reason === "string" ? body.reason : undefined;
-      return { why: (reason && REFUSED[reason]) || COULD_NOT };
+      return { why: (reason && Object.hasOwn(REFUSED, reason) && REFUSED[reason]) || COULD_NOT };
     }
     const pictures = Array.isArray(body?.pictures) ? body.pictures : [];
     const assets: Record<string, string> = Object.create(null);
@@ -234,6 +234,11 @@ const place = (slot: LibrarySlot) => ({
   ...(slot.item !== undefined ? { item: slot.item } : {}),
   was: slot.was,
 });
+
+/** The pictures the style places in these slots, each once: what one Keep asks for. */
+export const pickedIds = (style: LicensedStyle, slots: LibrarySlot[]) => [
+  ...new Set(slots.map((s) => style.picks.get(subjectOf(s))?.id).filter((id) => id !== undefined)),
+];
 
 /** One batch step per slot, placing the kept pictures (`assets` by picture id). */
 export function swapSteps(
