@@ -1,11 +1,12 @@
 // Who may name a stored file at the CLI's door (media-storage.md §2): a model never, and only the
 // host gives its sizes; and a change that takes one out of its place says which place.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { ensureRepository } from "./git.js";
-import { runOperation } from "./op.js";
+import { BATCH_STEPS, runOperation } from "./op.js";
 import { captureIo } from "./test-io.js";
 
 vi.mock("./generate.js", () => ({ generate: vi.fn(async () => 0) }));
@@ -115,4 +116,33 @@ test("a loss that is no field's says so without inventing one (T1454)", async ()
   ).toBe(1);
   expect(io.stderr).toContain("what it takes away is lost; undo brings it back.");
   expect(io.stderr).not.toContain("undefined");
+});
+
+test("a batch is one change under its own name, at most BATCH_STEPS steps (T1818)", async () => {
+  const dir = project();
+  const io = captureIo();
+  const place = (alt: string) => ({
+    op: "setSectionPicture",
+    args: { ...hero, asset: ID, alt, rendition: { width: 960 } },
+  });
+  const batch = { operations: [place("First"), place("Second")], label: "Place 2 pictures" };
+  const before = execFileSync("git", ["rev-list", "--count", "HEAD"], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  expect(
+    await runOperation(dir, io, "batch", batch, { yes: true, reportLater: true, from: "host" }),
+  ).toBe(0);
+  const log = (args: string[]) =>
+    execFileSync("git", ["log", ...args], { cwd: dir, encoding: "utf8" }).trim();
+  expect(log(["-1", "--format=%s"])).toBe("smithable: Place 2 pictures");
+  // Both steps in the one commit: the history grew by one.
+  expect(Number(log(["--format=%s"]).split("\n").length)).toBe(Number(before) + 1);
+  expect(readFileSync(join(dir, "smithable.content.yml"), "utf8")).toContain("alt: Second");
+  const many = captureIo();
+  const operations = Array.from({ length: BATCH_STEPS + 1 }, () => place("A"));
+  expect(
+    await runOperation(dir, many, "batch", { operations }, { yes: true, reportLater: true }),
+  ).toBe(2);
+  expect(many.stderr).toContain(`at most ${BATCH_STEPS} steps`);
 });

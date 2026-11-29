@@ -162,9 +162,16 @@ export function applyOperations(
   const removed: string[] = [];
   const effects: Effect[] = [];
   let own = false;
-  for (const step of steps) {
+  for (const [index, step] of steps.entries()) {
     const result = applyOperation(current, step.op, step.args);
-    if (!result.ok) return result;
+    // Nothing of the list is applied; with more than one step, the one that failed is named.
+    if (!result.ok)
+      return steps.length > 1
+        ? {
+            ...result,
+            message: `Step ${index + 1} of ${steps.length} (${step.op}): ${result.message}`,
+          }
+        : result;
     current = result.files;
     descriptions.push(result.description);
     added.push(...result.added);

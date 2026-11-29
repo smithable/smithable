@@ -1667,7 +1667,14 @@ export async function studio(
         // (media-storage.md §2, §7): read here, and given as the host's.
         let filled = false;
         try {
-          filled = await hostRecord(String(name), args, mediaSource);
+          // A batch's steps each, so a list that places stored files gets their records too.
+          const listed = args as { operations?: { op?: unknown; args?: unknown }[] } | undefined;
+          const steps =
+            name === "batch" && Array.isArray(listed?.operations)
+              ? listed.operations
+              : [{ op: name, args }];
+          for (const step of steps)
+            if (await hostRecord(String(step?.op), step?.args, mediaSource)) filled = true;
         } catch {
           return json(
             { ok: false, output: "The photo library could not be reached. Try again in a moment." },
