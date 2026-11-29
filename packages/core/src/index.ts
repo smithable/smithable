@@ -228,9 +228,11 @@ export * from "./look-protocol.js";
 export {
   broughtMedia,
   lostMedia,
+  type MediaPlace,
   type MediaSlot,
   type MediaUse,
   mediaInUse,
+  mediaPlaces,
   mediaSlots,
   slotName,
 } from "./media.js";
