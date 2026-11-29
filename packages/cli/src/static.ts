@@ -273,7 +273,8 @@ export async function savePages(
     const body = (
       await localize(
         html,
-        /(?:src|href)="(\/files\/[^"]+|[^"]+\.(?:webp|png|jpe?g|svg|avif|gif|ico))"/g,
+        // A stored picture's address carries its content's tag after the extension (?v=).
+        /(?:src|href)="(\/files\/[^"]+|[^"?#]+\.(?:webp|png|jpe?g|svg|avif|gif|ico)(?:[?#][^"]*)?)"/g,
       )
     )
       .replace(/\ssrcset="[^"]*"/g, "")
