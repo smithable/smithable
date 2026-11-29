@@ -99,7 +99,7 @@ let timings = [];
 /** Each undo's previewReady in ms, over the whole run. */
 const undoWaits = [];
 const undoBound = values["undo-p90"] === undefined ? undefined : Number(values["undo-p90"]);
-if (undoBound !== undefined && !(undoBound > 0))
+if (undoBound !== undefined && !(Number.isFinite(undoBound) && undoBound > 0))
   throw new Error("--undo-p90 takes a number of ms.");
 let server;
 const workers = [];
@@ -359,17 +359,25 @@ try {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  for (const stream of [server.stdout, server.stderr])
+  for (const stream of [server.stdout, server.stderr]) {
+    // A chunk can end inside a line: only whole lines are read, the rest waits for the next one.
+    let rest = "";
     stream.on("data", (chunk) => {
       log += chunk;
       appendFileSync(join(out, "studio.log"), chunk);
-      for (const line of String(chunk).split("\n"))
-        if (line.includes("[time] change")) {
-          timings.push(line);
-          const ready = line.match(/"operation":"undo".*"previewReady":(\d+)/)?.[1];
-          if (ready) undoWaits.push(Number(ready));
-        }
+      const lines = (rest + chunk).split("\n");
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.includes("[time] change")) continue;
+        timings.push(line);
+        try {
+          const time = JSON.parse(line.slice(line.indexOf("{")));
+          if (time.operation === "undo" && Number.isFinite(time.ms?.previewReady))
+            undoWaits.push(time.ms.previewReady);
+        } catch {}
+      }
     });
+  }
   await until("Studio", async () => (await get(`${studio}/api/project`)).ok);
   await until("The preview", async () => (await get(`${preview}/sign-in`)).ok);
   let cookie = await signIn();
