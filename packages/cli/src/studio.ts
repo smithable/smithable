@@ -974,18 +974,27 @@ export async function studio(
   // the preview could stay on a refusal (A 237's gates, 2026-11-08). It waits for the preview
   // to answer again: the check runs synchronously, and started on a timer it held up the
   // preview's own readiness poll, so an undo waited ~9 s where a change waits under one (T1830).
-  const undoResult = (ready: Promise<void>) =>
-    void ready.then(() =>
+  // The undo's revision is read now: a change made while the preview settles has checks of its
+  // own, and verify() checks what is on disk, so a moved HEAD leaves the undo's check out. A
+  // preview that never settled still gets the check.
+  const undoResult = (ready: Promise<void>) => {
+    const undone = git(dir, ["rev-parse", "HEAD"]).out.trim();
+    const check = () =>
       setTimeout(() => {
         try {
           const head = git(dir, ["rev-parse", "HEAD"]).out.trim();
+          if (head !== undone) return;
           if (!readKept(dir, head, "studio") && !readKept(dir, head, "local"))
             verify(dir, { out: () => {}, err: () => {} }, { depth: "change", where: "studio" });
         } catch (error) {
           log(`Could not keep the undo's result: ${(error as Error).message}\n`);
         }
-      }, 0),
-    );
+      }, 0);
+    ready.then(check, (error) => {
+      log(`The preview did not answer after the undo: ${(error as Error).message}\n`);
+      check();
+    });
+  };
   // What a proposal will do before Apply (change-verified.md §4, §5.2): its consequences on
   // the project as it is now, every check not run, and the revision it was made against.
   const proposalVerification = (
