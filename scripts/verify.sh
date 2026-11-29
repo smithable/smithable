@@ -16,18 +16,21 @@ before=$(scripts/mark-verified.sh --tree) || exit 1
 # build rewrites the file, and ends without markers (the tree changed).
 current() { node scripts/embed.mjs --check; }
 changed_checks() {
-  local changed tests
-  # A clone with no origin/main has what is not committed alone.
-  changed=$(git diff --name-only origin/main...HEAD 2>/dev/null; git diff --name-only HEAD && git ls-files --others --exclude-standard) || return 1
+  local changed idle=0 tests
+  # A list that cannot be made (no origin/main) runs both checks.
+  changed=$(git diff --no-renames --name-only origin/main...HEAD && git diff --no-renames --name-only HEAD &&
+    git ls-files --others --exclude-standard) || changed=$'apps/studio/\nexamples/'
   grep -qE '^(apps/studio|examples)/' <<<"$changed" || return 0
-  if ! scripts/gate.sh --idle; then
+  scripts/gate.sh --idle || idle=$?
+  if [ "$idle" = 1 ]; then
     echo "verify: a gate runs or waits: the build and the starter tests are left to CI."
     return 0
   fi
+  [ "$idle" = 0 ] || return 1
   echo "verify: apps/studio or examples changed: building."
   pnpm build || return 1
   grep -q '^examples/' <<<"$changed" || return 0
-  mapfile -t tests < <(git grep -lE 'STARTERS|create\([^)]*"[a-z-]+"' -- 'packages/cli/src/*.test.ts')
+  mapfile -t tests < <(git grep -lE 'STARTERS|starters\.gen|create\(' -- 'packages/cli/src/*.test.ts')
   [ ${#tests[@]} -gt 0 ] || { echo "verify: no test that creates from a starter was found." >&2; return 1; }
   echo "verify: examples changed: the tests that create from starters."
   pnpm exec vitest run "${tests[@]}"

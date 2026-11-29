@@ -10,7 +10,7 @@ const verify = readFileSync(fileURLToPath(new URL("./verify.sh", import.meta.url
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 
 // verify.sh in a repository of its own, with pnpm, the gate and the marker standing in.
-function run(changed, { gate = 0, build = 0 } = {}) {
+function run(changed, { gate = 0, build = 0, vitest = 0, commit = false, main = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
   try {
     const write = (file, text, mode = 0o644) => {
@@ -32,15 +32,23 @@ function run(changed, { gate = 0, build = 0 } = {}) {
       0o755,
     );
     write("scripts/embed.mjs", "");
-    write("bin/pnpm", `#!/bin/sh\necho "$*" >> calls\n[ "$1" != build ] || exit ${build}\n`, 0o755);
+    write(
+      "bin/pnpm",
+      `#!/bin/sh\necho "$*" >> calls\n[ "$1" != build ] || exit ${build}\n[ "$1" != exec ] || exit ${vitest}\n`,
+      0o755,
+    );
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
     write(".gitignore", "calls\n");
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "main");
-    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    if (main) git("update-ref", "refs/remotes/origin/main", "HEAD");
     write(changed, "x\n");
+    if (commit) {
+      git("add", changed);
+      git("commit", "-qm", "branch");
+    }
     const r = spawnSync("bash", ["scripts/verify.sh", "--lint"], {
       cwd: dir,
       env: { ...env, PATH: `${join(dir, "bin")}:${env.PATH}` },
@@ -72,4 +80,21 @@ test("--lint gives no marker when the build fails, and leaves both to CI beside 
   assert.notEqual(failed.status, 0);
   assert.deepEqual(failed.calls, ["lint", "build"]);
   assert.deepEqual(run("examples/a.yml", { gate: 1 }).calls, ["lint", "marked"]);
+});
+
+test("--lint sees committed changes, and runs both checks with no origin/main", () => {
+  assert.deepEqual(run("apps/studio/src/a.ts", { commit: true }).calls, [
+    "lint",
+    "build",
+    "marked",
+  ]);
+  assert.equal(run("docs/a.md", { main: false }).calls[1], "build");
+});
+
+test("--lint gives no marker when a starter test or the idle check fails", () => {
+  for (const opts of [{ vitest: 1 }, { gate: 2 }]) {
+    const failed = run("examples/a.yml", opts);
+    assert.notEqual(failed.status, 0);
+    assert.ok(!failed.calls.includes("marked"), failed.calls.join());
+  }
 });
