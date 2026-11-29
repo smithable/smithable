@@ -248,5 +248,15 @@ test("the Photos panel's local list: plain pictures directly under public/images
   for (const name of ["b.webp", "a.JPG", ".hidden.png", "notes.txt", "c.svg"])
     writeFileSync(join(dir, "public", "images", name), "x");
   symlinkSync("/etc/hostname", join(dir, "public", "images", "link.png"));
-  expect(projectPhotos(dir)).toEqual(["images/a.JPG", "images/b.webp"]);
+  writeFileSync(join(dir, "public", "images", "deep", "d.png"), "x");
+  mkdirSync(join(dir, "public", "images", "a", "b", "c"), { recursive: true });
+  writeFileSync(join(dir, "public", "images", "a", "b", "three.png"), "x");
+  writeFileSync(join(dir, "public", "images", "a", "b", "c", "four.png"), "x");
+  symlinkSync(join(dir, "public", "images", "deep"), join(dir, "public", "images", "linked"));
+  expect(projectPhotos(dir)).toEqual([
+    "images/a.JPG",
+    "images/a/b/three.png",
+    "images/b.webp",
+    "images/deep/d.png",
+  ]);
 });

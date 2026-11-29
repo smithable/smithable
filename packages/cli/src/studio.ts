@@ -558,8 +558,9 @@ export const projectMedia = (dir: string, path: string): Buffer | undefined =>
     : undefined;
 
 /**
- * The project's own pictures for the Photos panel (media-storage.md §6): names directly under
- * public/images/ that are plain files of a picture type, through no link; sorted.
+ * The project's own pictures for the Photos panel (media-storage.md §6): plain files of a picture
+ * type under public/images/, in its folders too (a starter's gallery, T1818) up to three deep,
+ * through no link; sorted.
  */
 export function projectPhotos(dir: string): string[] {
   const images = join(dir, "public", "images");
@@ -572,19 +573,23 @@ export function projectPhotos(dir: string): string[] {
     }
   };
   if (!is(join(dir, "public"), "isDirectory") || !is(images, "isDirectory")) return [];
-  let names: string[];
-  try {
-    names = readdirSync(images);
-  } catch {
-    return [];
-  }
-  return names
-    .filter(
-      (name) =>
-        /^[\w-][\w.-]*\.(webp|avif|jpe?g|png)$/i.test(name) && is(join(images, name), "isFile"),
-    )
-    .sort()
-    .map((name) => `images/${name}`);
+  const found: string[] = [];
+  const visit = (folder: string, at: string, depth: number) => {
+    let names: string[];
+    try {
+      names = readdirSync(folder);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (!/^[\w-][\w.-]*$/.test(name)) continue;
+      const path = join(folder, name);
+      if (/\.(webp|avif|jpe?g|png)$/i.test(name) && is(path, "isFile")) found.push(`${at}${name}`);
+      else if (depth < 3 && is(path, "isDirectory")) visit(path, `${at}${name}/`, depth + 1);
+    }
+  };
+  visit(images, "images/", 1);
+  return found.sort();
 }
 
 /** A declared plugin's code as Studio serves it to the tab: the project's own file, or none. */
