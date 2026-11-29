@@ -799,14 +799,23 @@ try {
       await panel.waitFor({ state: "detached" });
       // Studio says so on the click; the preview itself is signed in as her: her name and role
       // beside its Sign out (T1752), in the menu a narrow preview folds away.
-      await preview.getByRole("button", { name: "Open menu", exact: true }).first().click();
+      // Opened again until it shows her: a click during the sign-in's redirect is lost with its page.
       const drawer = preview.getByRole("dialog", { name: "Menu", exact: true });
-      await drawer
+      const her = drawer
         .locator("div", { has: preview.locator('[data-part="sign-out"]') })
         .filter({ hasText: "Maja" })
         .filter({ hasText: "sales" })
-        .last()
-        .waitFor({ timeout: 30000 * P });
+        .last();
+      for (let tries = 0; ; tries++) {
+        if (!(await drawer.isVisible()))
+          await preview.getByRole("button", { name: "Open menu", exact: true }).first().click();
+        try {
+          await her.waitFor({ timeout: 5000 * P });
+          break;
+        } catch (error) {
+          if (tries >= 5) throw error;
+        }
+      }
       await drawer.press("Escape");
       await drawer.waitFor({ state: "hidden" });
       // The first read after the removal fails; Studio reads again, and the badge still goes (T1752).
