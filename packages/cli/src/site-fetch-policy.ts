@@ -65,6 +65,26 @@ export function mimeCharset(contentType: string): string | undefined {
   }
   return undefined;
 }
+/** The HTML prescan's charset: <meta charset> or <meta http-equiv=content-type content=…>, comments skipped. */
+export function metaCharset(head: string): string | undefined {
+  const text = head.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  for (const tag of text.matchAll(/<meta\b([^>]*)>?/gi)) {
+    const attrs = new Map<string, string>();
+    for (const a of (tag[1] ?? "").matchAll(
+      /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
+    )) {
+      const name = (a[1] ?? "").toLowerCase();
+      if (!attrs.has(name)) attrs.set(name, a[2] ?? a[3] ?? a[4] ?? "");
+    }
+    const direct = attrs.get("charset")?.trim().toLowerCase();
+    if (direct) return direct;
+    if (attrs.get("http-equiv")?.trim().toLowerCase() === "content-type") {
+      const fromContent = mimeCharset(attrs.get("content") ?? "");
+      if (fromContent) return fromContent;
+    }
+  }
+  return undefined;
+}
 /** Decode once for both screening and extraction; never inspect a lossy UTF-8 rendition. */
 export function decodeSiteText(
   bytes: Uint8Array,
@@ -84,9 +104,7 @@ export function decodeSiteText(
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) charset = "utf-16be";
   else if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) charset = "utf-8";
   else if (!charset && html) {
-    charset = /<meta\b[^>]*\bcharset\s*=\s*["']?([^;\s"'/>]+)/i
-      .exec(Buffer.from(bytes.subarray(0, 1024)).toString("latin1"))?.[1]
-      ?.toLowerCase();
+    charset = metaCharset(Buffer.from(bytes.subarray(0, 1024)).toString("latin1"));
     // HTML prescan labels cannot change ASCII markup into UTF-16 without a transport/BOM signal.
     if (
       charset &&
@@ -319,6 +337,8 @@ export interface SiteResponse {
   bytes: Uint8Array;
   url: string;
   type: string;
+  /** The full Content-Type header, parameters included. */
+  contentType?: string;
   html?: string;
   requestedUrl: string;
   fromUrl?: string;
@@ -752,6 +772,7 @@ export function createSiteFetch(start: string, options: FetchOptions = {}) {
           ...(html === undefined ? {} : { html }),
           url: at.href,
           type: answer.type,
+          contentType: String(answer.headers["content-type"] ?? ""),
           requestedUrl,
           ...(fromUrl ? { fromUrl } : {}),
           depth,

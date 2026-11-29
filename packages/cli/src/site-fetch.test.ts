@@ -10,6 +10,7 @@ import {
   allowedByRobots,
   createSiteFetch,
   decodeSiteText,
+  metaCharset,
   robotsUtf8,
 } from "./site-fetch-policy.js";
 
@@ -184,6 +185,7 @@ test("local outer traversal honors caller-lowered page, depth and byte limits wi
 test("site text is decoded by its charset, and strict decoding refuses what it cannot read exactly", async () => {
   const session = createSiteFetch(`${base}/latin`, options());
   const page = await session.page(`${base}/latin`);
+  expect(page.contentType).toBe("text/html; charset=windows-1252");
   expect(page.html).toContain("Café Öland");
   const meta = Buffer.from('<meta charset="iso-8859-1"><p>\u00e5</p>', "latin1");
   expect(decodeSiteText(meta, "text/html", true)).toContain("å");
@@ -248,4 +250,22 @@ test("a robots.txt that is not UTF-8 text stops the read instead of counting as 
   } finally {
     await new Promise<void>((resolve) => other.close(() => resolve()));
   }
+});
+
+test("the meta prescan skips comments and attributes that are not the charset", () => {
+  expect(metaCharset('<!-- <meta charset="koi8-r"> --><meta charset="windows-1252">')).toBe(
+    "windows-1252",
+  );
+  expect(metaCharset('<meta name="x" content="charset=koi8-r"><meta charset=iso-8859-2>')).toBe(
+    "iso-8859-2",
+  );
+  expect(metaCharset('<meta data-charset="koi8-r">')).toBeUndefined();
+  expect(
+    metaCharset('<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">'),
+  ).toBe("windows-1251");
+  expect(metaCharset('<meta content="text/html; charset=windows-1251">')).toBeUndefined();
+  expect(metaCharset("<!-- <meta charset=koi8-r>")).toBeUndefined();
+  expect(
+    decodeSiteText(Buffer.from('<!-- <meta charset="koi8-r"> --><p>é</p>'), "", true, true),
+  ).toContain("é");
 });
