@@ -1,0 +1,6 @@
+smithableAuth: 0.1
+signIn: { providers: [email], selfSignUp: false }
+defaultAccess: shared
+roles:
+  admin: { pages: all }
+  member: { pages: all }
