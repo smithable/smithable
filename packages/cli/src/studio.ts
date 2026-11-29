@@ -804,7 +804,8 @@ export async function studio(
   const report = (timing: ChangeTiming, after: Followed) => {
     if (process.env.SMITHABLE_TIMINGS) process.stderr.write(`${changeLine(timing, after)}\n`);
   };
-  const changed = (data: unknown, timing = changeTiming("other")) => {
+  // Resolves once the preview has answered again and Studio was told.
+  const changed = (data: unknown, timing = changeTiming("other")): Promise<void> => {
     // Read now: a later change may have moved on by the time the preview answers.
     const after: Followed = { change: head() };
     let step = Date.now();
@@ -813,7 +814,7 @@ export async function studio(
       step = Date.now();
       return ms;
     };
-    void settled()
+    return settled()
       .then(() => {
         after.devServer = lap();
         return renders();
@@ -918,13 +919,13 @@ export async function studio(
    * when the packages changed with it (an owner's own package came or went) is it started
    * again, since what it had loaded may be gone.
    */
-  const restored = (packagesBefore: string, timing?: ChangeTiming) => {
+  const restored = (packagesBefore: string, timing?: ChangeTiming): Promise<void> => {
     if (installed() !== packagesBefore) {
       stopApp();
       startApp();
       const after: Followed = { change: head(), previewRestarted: true };
       const since = Date.now();
-      void Promise.resolve(media?.sync()).then(async (files) => {
+      return Promise.resolve(media?.sync()).then(async (files) => {
         const synced = Date.now();
         if (files !== undefined)
           Object.assign(after, { mediaSync: synced - since, mediaFiles: files });
@@ -934,10 +935,9 @@ export async function studio(
         after.previewReady = Date.now() - synced;
         report(timing, after);
       });
-      return;
     }
     reopenDatabase(dir);
-    changed({}, timing);
+    return changed({}, timing);
   };
   const stopApp = () => {
     const child = app;
@@ -971,17 +971,21 @@ export async function studio(
   // checks: its revision gets a result that says so, the spec checked (change-verified.md §7).
   // Written after the undo has answered and the preview has its database back: run inside the
   // request, it held Studio up while the preview's connection pointed at the replaced file, and
-  // the preview could stay on a refusal (A 237's gates, 2026-11-08).
-  const undoResult = () =>
-    setTimeout(() => {
-      try {
-        const head = git(dir, ["rev-parse", "HEAD"]).out.trim();
-        if (!readKept(dir, head, "studio") && !readKept(dir, head, "local"))
-          verify(dir, { out: () => {}, err: () => {} }, { depth: "change", where: "studio" });
-      } catch (error) {
-        log(`Could not keep the undo's result: ${(error as Error).message}\n`);
-      }
-    }, 1000);
+  // the preview could stay on a refusal (A 237's gates, 2026-11-08). It waits for the preview
+  // to answer again: the check runs synchronously, and started on a timer it held up the
+  // preview's own readiness poll, so an undo waited ~9 s where a change waits under one (T1830).
+  const undoResult = (ready: Promise<void>) =>
+    void ready.then(() =>
+      setTimeout(() => {
+        try {
+          const head = git(dir, ["rev-parse", "HEAD"]).out.trim();
+          if (!readKept(dir, head, "studio") && !readKept(dir, head, "local"))
+            verify(dir, { out: () => {}, err: () => {} }, { depth: "change", where: "studio" });
+        } catch (error) {
+          log(`Could not keep the undo's result: ${(error as Error).message}\n`);
+        }
+      }, 0),
+    );
   // What a proposal will do before Apply (change-verified.md §4, §5.2): its consequences on
   // the project as it is now, every check not run, and the revision it was made against.
   const proposalVerification = (
@@ -2345,10 +2349,7 @@ export async function studio(
               }),
             ),
           );
-          if (result.ok) {
-            restored(packages, timing);
-            undoResult();
-          }
+          if (result.ok) undoResult(restored(packages, timing));
           return json({ ...result, revision });
         }
         const packages = installed();
@@ -2363,16 +2364,14 @@ export async function studio(
           );
           const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
           if (result.ok && !check) {
-            undoResult();
-            changed({ description: result.output }, timing);
+            undoResult(changed({ description: result.output }, timing));
           }
           return json({ ...result, needsConfirm });
         }
         const timing = timeChange("undo");
         const result = await undoing(timing, () => capture((io) => undoLatest(dir, io)));
         // The database went back to its snapshot: the preview reopens it, then the result is kept.
-        if (result.ok) restored(packages, timing);
-        if (result.ok) undoResult();
+        if (result.ok) undoResult(restored(packages, timing));
         return json(result);
       }
       // The Studio app itself; unknown paths get index.html (a single-page app).
