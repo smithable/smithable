@@ -1,6 +1,8 @@
 // The weekly run's last part (C 67, Fable 70): a starter made with `smithable new`, a random
 // sequence of changes through the command line, then the app's own type check. A sequence the
-// operation layer takes must leave an app that type-checks; a change it refuses is fine. The
+// operation layer takes must leave an app that type-checks; a change it refuses is fine. One
+// exception: the compiler never rewrites src/custom/, so code there that reads a renamed or
+// removed name is the owner's to update, when the change's result named that file. The
 // seed makes the sequences again: node scripts/random-typecheck.mjs --seed <n> [--runs <n>]
 // [--starters crm,booking] [--steps 4]. Needs `pnpm build` first and the network for installs.
 import { spawnSync } from "node:child_process";
@@ -63,6 +65,21 @@ function change(dir, next) {
 
 const run = (args, cwd) =>
   spawnSync(args[0], args.slice(1), { cwd, encoding: "utf8", timeout: 600_000 });
+/**
+ * Whether every type error is the owner's to fix: in a custom file a change named as one that
+ * may need updating, and about a name a change renamed or removed.
+ */
+function ownersToUpdate(output, named, gone) {
+  const errors = output.split("\n").filter((l) => /(^|\): )error TS\d+/.test(l));
+  return (
+    errors.length > 0 &&
+    errors.every(
+      (l) =>
+        named.has(l.slice(0, l.indexOf("("))) && [...gone].some((name) => l.includes(`'${name}'`)),
+    )
+  );
+}
+
 const failures = [];
 for (let i = 0; i < runs; i++) {
   const next = random(seed * 1000 + i);
@@ -87,17 +104,27 @@ for (let i = 0; i < runs; i++) {
       throw new Error(`smithable new: ${(made.stdout + made.stderr).slice(-600)}`);
     const dir = join(root, "app");
     const done = [];
+    const named = new Set();
+    const gone = new Set();
     for (let s = 0; s < steps; s++) {
       const op = change(dir, next);
-      const r = run([process.execPath, cli, "op", ...op, "--yes"], dir);
-      if (r.status === 0) done.push(op.join(" "));
+      const r = run([process.execPath, cli, "op", ...op, "--yes", "--json"], dir);
+      if (r.status !== 0) continue;
+      done.push(op.join(" "));
+      if (op[0] === "renameField" || op[0] === "removeField") gone.add(op[2]);
+      for (const c of JSON.parse(r.stdout).verification?.consequences ?? [])
+        if (c.about === "custom-code") named.add(c.says.split(" ")[0]);
     }
     const checked = run(["pnpm", "typecheck"], dir);
     const line = `run ${i} (${starter}): ${done.length ? done.join("; ") : "no change taken"}`;
-    if (checked.status !== 0) {
-      failures.push(`${line}\n${(checked.stdout + checked.stderr).slice(-2000)}`);
+    const output = checked.stdout + checked.stderr;
+    if (checked.status === 0) console.log(`✓ ${line}`);
+    else if (ownersToUpdate(output, named, gone))
+      console.log(`✓ ${line} (custom code to update: ${[...named].join(", ")})`);
+    else {
+      failures.push(`${line}\n${output.slice(-2000)}`);
       console.log(`✗ ${line}`);
-    } else console.log(`✓ ${line}`);
+    }
   } catch (error) {
     failures.push(`run ${i} (${starter}): ${error.message}`);
     console.log(`✗ run ${i} (${starter}): ${error.message.split("\n")[0]}`);
