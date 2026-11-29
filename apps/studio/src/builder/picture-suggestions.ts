@@ -104,12 +104,23 @@ export async function keepSuggestion(
   picked: Pick<Suggestion, "style" | "id">,
   fetcher: Fetch = fetch,
 ): Promise<{ asset: string } | { why: string }> {
-  if (!NAME.test(picked.style) || !PICTURE.test(picked.id)) return { why: COULD_NOT };
+  const kept = await keepPictures(picked.style, [picked.id], fetcher);
+  return "why" in kept ? kept : { asset: kept.assets[picked.id] as string };
+}
+
+/** Copies pictures of one style into the owner's library in one Keep: an asset for each, or why not. */
+export async function keepPictures(
+  style: string,
+  ids: string[],
+  fetcher: Fetch = fetch,
+): Promise<{ assets: Record<string, string> } | { why: string }> {
+  if (!NAME.test(style) || !ids.length || !ids.every((id) => PICTURE.test(id)))
+    return { why: COULD_NOT };
   try {
-    const response = await fetcher(`${PICTURE_LIBRARY_PATH}/${picked.style}/keep`, {
+    const response = await fetcher(`${PICTURE_LIBRARY_PATH}/${style}/keep`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ pictures: [picked.id] }),
+      body: JSON.stringify({ pictures: ids }),
     });
     const body = (await response.json().catch(() => undefined)) as
       | Record<string, unknown>
@@ -119,13 +130,117 @@ export async function keepSuggestion(
       return { why: (reason && REFUSED[reason]) || COULD_NOT };
     }
     const pictures = Array.isArray(body?.pictures) ? body.pictures : [];
-    const kept = pictures.find((p) => (p as Record<string, unknown>)?.id === picked.id) as
-      | Record<string, unknown>
-      | undefined;
-    return typeof kept?.asset === "string" && ASSET_ID.test(kept.asset)
-      ? { asset: kept.asset }
-      : { why: COULD_NOT };
+    const assets: Record<string, string> = {};
+    for (const p of pictures as Record<string, unknown>[]) {
+      if (typeof p?.id === "string" && typeof p.asset === "string" && ASSET_ID.test(p.asset))
+        assets[p.id] = p.asset;
+    }
+    // Every picture asked for, or none placed.
+    return ids.every((id) => assets[id]) ? { assets } : { why: COULD_NOT };
   } catch {
     return { why: COULD_NOT };
   }
+}
+
+/** A section picture the look wizard swaps (the host's `slots`, picture-providers.md §5.1). */
+export interface LibrarySlot {
+  page: string;
+  section: string;
+  item?: number;
+  file?: string;
+  subject: string;
+  style?: string;
+  was: string;
+}
+
+/** A licensed style with a picture for every slot's subject: the one it would place for each. */
+export interface LicensedStyle {
+  id: string;
+  name: string;
+  credit: Credit;
+  picks: Record<string, { id: string; alt: string }>;
+}
+
+/** The licensed styles that can dress every slot; none locally, with no slot, or on any failure. */
+export async function licensedStyles(
+  slots: LibrarySlot[],
+  fetcher: Fetch = fetch,
+): Promise<LicensedStyle[]> {
+  const subjects = [...new Set(slots.map((s) => s.subject.trim().toLowerCase()))];
+  if (!subjects.length) return [];
+  try {
+    const list = await json(fetcher, PICTURE_LIBRARY_PATH);
+    const styles = Array.isArray(list?.styles) ? list.styles : [];
+    const found: LicensedStyle[] = [];
+    for (const value of styles) {
+      const style = value as Record<string, unknown>;
+      const credit = style.credit as Record<string, unknown> | undefined;
+      const creditText = text(credit?.text);
+      if (style.kind !== "photograph" || typeof style.id !== "string" || !NAME.test(style.id))
+        continue;
+      if (!creditText) continue;
+      const listing = await json(fetcher, `${PICTURE_LIBRARY_PATH}/${style.id}`);
+      const picks: LicensedStyle["picks"] = {};
+      for (const item of Array.isArray(listing?.pictures) ? listing.pictures : []) {
+        const p = item as Record<string, unknown>;
+        const subject = text(p.subject)?.toLowerCase();
+        if (typeof p.id !== "string" || !PICTURE.test(p.id) || !subject) continue;
+        if (subjects.includes(subject) && !picks[subject])
+          picks[subject] = { id: p.id, alt: text(p.alt) ?? subject };
+      }
+      // A style is offered only when it has every subject: no app is left half dressed.
+      if (!subjects.every((s) => picks[s])) continue;
+      found.push({
+        id: style.id,
+        name: text(style.name) ?? style.id,
+        credit: {
+          text: creditText,
+          ...(link(credit?.url) ? { url: link(credit?.url) } : {}),
+          perPicture: credit?.perPicture === true,
+        },
+        picks,
+      });
+    }
+    return found;
+  } catch {
+    return [];
+  }
+}
+
+/** The style every slot shows, if they all show one. */
+export const slotsStyle = (slots: LibrarySlot[]) => {
+  const style = slots[0]?.style;
+  return style && slots.every((s) => s.style === style) ? style : undefined;
+};
+
+const place = (slot: LibrarySlot) => ({
+  page: slot.page,
+  section: slot.section,
+  ...(slot.item !== undefined ? { item: slot.item } : {}),
+  was: slot.was,
+});
+
+/** One batch step per slot, placing the kept pictures (`assets` by picture id). */
+export function swapSteps(
+  slots: LibrarySlot[],
+  style: LicensedStyle,
+  assets: Record<string, string>,
+) {
+  return slots.map((slot) => {
+    const pick = style.picks[slot.subject.trim().toLowerCase()] as { id: string; alt: string };
+    return {
+      op: "setSectionPicture",
+      args: { ...place(slot), asset: assets[pick.id], alt: pick.alt },
+    };
+  });
+}
+
+/** The way back: each licensed slot shows its placed file again; one without a file stays. */
+export function backSteps(slots: LibrarySlot[]) {
+  return slots
+    .filter((slot) => slot.style && slot.file)
+    .map((slot) => ({
+      op: "setSectionPicture",
+      args: { ...place(slot), src: `images/${slot.file}` },
+    }));
 }

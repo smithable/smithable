@@ -147,7 +147,15 @@ test("T1877 the wizard's slots: placed section pictures by subject, and licensed
       was: "images/samples/0.webp",
     },
     // A licensed picture stays a slot; its way back is the file of its subject.
-    { page: "home", section: "gallery", item: 1, file: "hero.webp", subject: "Cafe", was: ASSET },
+    {
+      page: "home",
+      section: "gallery",
+      item: 1,
+      file: "hero.webp",
+      subject: "Cafe",
+      style: "studio",
+      was: ASSET,
+    },
   ]);
   // With the hero file edited too, the licensed slot has no way back, and the hero is the owner's.
   writeFileSync(join(dir, "public", "images", "hero.webp"), bytes("my own cafe"));

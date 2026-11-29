@@ -321,6 +321,8 @@ export interface LibrarySlot {
   /** The placed file the slot shows, or had before a licensed style: the way back puts it again. */
   file?: string;
   subject: string;
+  /** The licensed style the slot shows, when it shows one. */
+  style?: string;
   /** What the slot shows now (its src or asset), for each step's `was`. */
   was: string;
 }
@@ -364,7 +366,14 @@ export function librarySlots(dir: string, version: LibraryVersion, content: stri
     const from = doc.get([...at, "library", "subject"]);
     if (typeof from === "string" && from.trim() && doc.get([...at, "asset"]) === file) {
       const back = fileOfSubject(from.trim());
-      slots.push({ ...where, ...(back ? { file: back } : {}), subject: from.trim(), was: file });
+      const style = doc.get([...at, "library", "style"]);
+      slots.push({
+        ...where,
+        ...(back ? { file: back } : {}),
+        subject: from.trim(),
+        ...(typeof style === "string" ? { style } : {}),
+        was: file,
+      });
     }
   }
   return slots;

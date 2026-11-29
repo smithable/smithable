@@ -11,8 +11,16 @@ import {
 } from "./AiBadge";
 import { api, type PictureStyles, type Project } from "./api";
 import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
+import {
+  backSteps,
+  keepPictures,
+  type LicensedStyle,
+  licensedStyles,
+  swapSteps,
+} from "./builder/picture-suggestions";
 import type { Spec } from "./engine";
 import { LookSession, triedThemeCss } from "./first-look";
+import { LicensedLook } from "./LicensedLook";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
 import { Button, cx, Select } from "./ui";
@@ -91,6 +99,16 @@ export function LookPanel({
       active = false;
     };
   }, [lookProject, session]);
+  // The hosted service's licensed styles that can dress every slot; none locally.
+  const [licensed, setLicensed] = useState<LicensedStyle[]>([]);
+  const slots = pictures?.slots;
+  useEffect(() => {
+    let active = true;
+    void licensedStyles(slots ?? []).then((found) => active && setLicensed(found));
+    return () => {
+      active = false;
+    };
+  }, [slots]);
   const [pending, setPending] = useState(0);
   const [closing, setClosing] = useState(false);
   // A brand color still waiting out its pause when Look closes is dropped, not applied.
@@ -237,6 +255,11 @@ export function LookPanel({
   const kind = chosenKind ?? startingKind(styles, pictures?.current);
   const ofKind = kindChoices(styles).find((c) => c.kind === kind)?.styles ?? [];
   const busy = closing || session.refused;
+  const refreshPictures = () =>
+    api.pictureStyles(lookProject).then(
+      (result) => setPictures({ ...result }),
+      () => undefined,
+    );
   // The theme in use first, then the rest in the gallery's order (T1195): the list scrolls.
   const themes = [
     ...project.themes.filter((t) => t.name === preset),
@@ -316,7 +339,45 @@ export function LookPanel({
             </Row>
           )}
           {styles.length > 0 && kind === "ai-realistic" && <BadgeNote />}
-          {styles.length > 0 && !ofKind.length && (
+          {kind === "photograph" && slots && (
+            <LicensedLook
+              styles={licensed}
+              slots={slots}
+              onChoose={(style) =>
+                void change("licensed", style.id, async (revision) => {
+                  // One Keep for every picture, then one batch: a section changed since refuses all.
+                  const kept = await keepPictures(style.id, [
+                    ...new Set(Object.values(style.picks).map((p) => p.id)),
+                  ]);
+                  if ("why" in kept) throw new Error(kept.why);
+                  return api.lookChange(
+                    "batch",
+                    {
+                      operations: swapSteps(slots, style, kept.assets),
+                      label: `Use ${style.name} pictures`,
+                    },
+                    revision,
+                    lookProject,
+                    undefined,
+                    true,
+                  );
+                }).then(refreshPictures)
+              }
+              onBack={() =>
+                void change("licensed", "", (revision) =>
+                  api.lookChange(
+                    "batch",
+                    { operations: backSteps(slots), label: "Back to the app's own pictures" },
+                    revision,
+                    lookProject,
+                    undefined,
+                    true,
+                  ),
+                ).then(refreshPictures)
+              }
+            />
+          )}
+          {styles.length > 0 && !ofKind.length && !(kind === "photograph" && licensed.length) && (
             <p className="text-sm text-muted" data-kind-not-yet>
               {KIND_WORDS[kind]}: {BADGE_WORDS.notYet}.
             </p>
@@ -338,12 +399,7 @@ export function LookPanel({
                   // A new object re-renders the select, so a refused style shows the kept one.
                   void change("pictures", style, (revision) =>
                     api.choosePictureStyle(style, revision, lookProject, pictures?.offer ?? ""),
-                  ).then(() =>
-                    api.pictureStyles(lookProject).then(
-                      (result) => setPictures({ ...result }),
-                      () => undefined,
-                    ),
-                  );
+                  ).then(refreshPictures);
                 }}
               />
             </Row>
