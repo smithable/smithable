@@ -19,6 +19,7 @@ import {
   type LicensedStyle,
   licensedStyles,
   pickedIds,
+  slotsStyle,
   swapSteps,
 } from "./builder/picture-suggestions";
 import type { Spec } from "./engine";
@@ -260,7 +261,10 @@ export function LookPanel({
   // The kind of pictures comes before their style (picture-kinds.md §1): the kind shown is the
   // one chosen here, else the current style's.
   const [chosenKind, setKind] = useState<PictureKind>();
-  const kind = chosenKind ?? startingKind(styles, pictures?.current);
+  // A licensed style in use is a photograph's, whatever library style is recorded (T1883).
+  const kind =
+    chosenKind ??
+    (slots && slotsStyle(slots) ? "photograph" : startingKind(styles, pictures?.current));
   const ofKind = kindChoices(styles).find((c) => c.kind === kind)?.styles ?? [];
   const busy = closing || session.refused;
   const refreshPictures = () =>

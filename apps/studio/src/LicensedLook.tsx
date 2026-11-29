@@ -4,6 +4,8 @@
 // way back puts the app's own placed files again.
 import { type LibrarySlot, type LicensedStyle, slotsStyle } from "./builder/picture-suggestions";
 
+const BATCH_STEPS = 50;
+
 export function LicensedLook({
   styles,
   slots,
@@ -16,10 +18,21 @@ export function LicensedLook({
   onBack: () => void;
 }) {
   const current = slotsStyle(slots);
-  const canGoBack = slots.some((s) => s.style && s.file);
+  // The way back is one change too: as many steps as licensed slots with a file of their own.
+  const backCount = slots.filter((s) => s.style && s.file).length;
+  const canGoBack = backCount > 0 && backCount <= BATCH_STEPS;
   if (!styles.length && !canGoBack) return null;
+  // One change takes at most this many steps (the host's BATCH_STEPS): a larger app is told so
+  // before it chooses, never refused after (T1883).
+  const tooMany = slots.length > BATCH_STEPS;
   return (
     <div className="space-y-2" data-licensed-styles>
+      {tooMany && styles.length > 0 && (
+        <p className="text-xs text-muted" data-licensed-too-many>
+          This app has {slots.length} picture places; a style is placed in one change of at most{" "}
+          {BATCH_STEPS}. Choose pictures section by section instead.
+        </p>
+      )}
       {styles.map((style) => (
         <div key={style.id} className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -38,7 +51,7 @@ export function LicensedLook({
           </div>
           {current === style.id ? (
             <span className="text-xs text-muted">In use</span>
-          ) : (
+          ) : tooMany ? null : (
             <button
               type="button"
               className="rounded border px-2 py-1 text-sm"

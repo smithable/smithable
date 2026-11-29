@@ -182,6 +182,8 @@ export function SelectedNavigation({
         event.preventDefault();
         if (!canSave) return;
         setSaving(true);
+        // A new Apply says only its own outcome (T1701).
+        setSaved(undefined);
         try {
           // One Apply may be two changes: when the second is refused, say the first stays.
           const done: string[] = [];
