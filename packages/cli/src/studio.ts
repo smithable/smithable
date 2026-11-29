@@ -139,6 +139,17 @@ import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
 
+/** The changes a Look panel or a section form tries on, which Cancel undoes by their id. */
+const TRY_ONS = [
+  "setTheme",
+  "resetThemeOverride",
+  "setPictureStyle",
+  "setAiBadge",
+  "setSectionLook",
+  "setSectionPicture",
+  "setSectionFilm",
+];
+
 /** The built Studio app (apps/studio), next to the CLI in the repository. */
 /** A message shown once when Studio next opens, e.g. why a description could not be used. */
 export const NOTICE = "data/.smithable/notice.txt";
@@ -1666,13 +1677,13 @@ export async function studio(
         // A stored file's sizes or film record are the service's, never the caller's
         // (media-storage.md §2, §7): read here, and given as the host's.
         let filled = false;
+        // A batch's steps each, so a list that places stored files gets their records too.
+        const listed = args as { operations?: { op?: unknown; args?: unknown }[] } | undefined;
+        const steps =
+          name === "batch" && Array.isArray(listed?.operations)
+            ? listed.operations
+            : [{ op: name, args }];
         try {
-          // A batch's steps each, so a list that places stored files gets their records too.
-          const listed = args as { operations?: { op?: unknown; args?: unknown }[] } | undefined;
-          const steps =
-            name === "batch" && Array.isArray(listed?.operations)
-              ? listed.operations
-              : [{ op: name, args }];
           for (const step of steps)
             if (await hostRecord(String(step?.op), step?.args, mediaSource)) filled = true;
         } catch {
@@ -1791,16 +1802,9 @@ export async function studio(
               onResult: (result) => {
                 if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
                 if (
-                  // Look's and a section form's try-on (T1196): the change, so Cancel can undo it.
-                  [
-                    "setTheme",
-                    "resetThemeOverride",
-                    "setPictureStyle",
-                    "setAiBadge",
-                    "setSectionLook",
-                    "setSectionPicture",
-                    "setSectionFilm",
-                  ].includes(String(name)) &&
+                  // Look's and a section form's try-on (T1196): the change, so Cancel can undo it;
+                  // a batch of try-ons too, as the one change it is (T1818).
+                  steps.every((step) => TRY_ONS.includes(String(step?.op))) &&
                   result.ok &&
                   result.verification?.revision
                 )

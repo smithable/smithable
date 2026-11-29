@@ -313,25 +313,29 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
-    // A gallery's pictures, several at once (T1818): the order shown before placing, a pick past
-    // the places refused, one batch for all, and Cancel takes them all back.
+    // A gallery's pictures, several at once (T1818): picks in order (an unpick moves a file
+    // to the end), what each shows required, one batch for all, and Cancel takes them all back.
     const gallery = frame.locator('[data-kit=section][data-section="gallery"]');
     await selectOn();
-    await gallery.scrollIntoViewIfNeeded();
     await pickAfterChange(gallery, sectionForm, { position: { x: 4, y: 4 } });
     await sectionForm.getByRole("button", { name: "Place several pictures", exact: true }).click();
     const several = page.getByRole("dialog", { name: /^Pictures for / });
-    const tile = (name) => several.getByRole("button", { name: `Picture: ${name}`, exact: true });
-    await tile("gallery/coast.webp").click();
-    await tile("gallery/studio.webp").click();
-    await tile("gallery/class.webp").click();
+    const tile = (name) =>
+      several.getByRole("button", {
+        name: new RegExp(`^Picture: ${name.replaceAll(".", "\\.")}(, number \\d+)?$`),
+      });
+    // The library offers the files under images/ itself (here hero and logo); picked in that order.
+    await tile("logo.webp").click();
     await tile("hero.webp").click();
-    await several.getByText(/^All 3 places have a picture\./).waitFor();
+    await tile("logo.webp").click();
+    await tile("logo.webp").click();
     const order = several.locator("[data-library-several] li");
-    assert.equal(await order.count(), 3);
-    assert.match(await order.first().innerText(), /^1\. gallery\/coast\.webp → Picture 1/);
-    await tile("gallery/class.webp").click();
-    for (const name of ["gallery/coast.webp", "gallery/studio.webp"])
+    assert.equal(await order.count(), 2);
+    assert.match(await order.first().innerText(), /^1\. hero\.webp → Picture 1/);
+    assert.match(await order.nth(1).innerText(), /^2\. logo\.webp → Picture 2/);
+    await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
+    await several.getByText("Say first what each picture shows.", { exact: true }).waitFor();
+    for (const name of ["hero.webp", "logo.webp"])
       await several.getByLabel(`What ${name} shows`, { exact: true }).fill(`The ${name}`);
     const placed = page.waitForResponse(
       (response) =>
@@ -344,15 +348,16 @@ export async function checkStudioSelection(browser, base) {
     assert.deepEqual(
       sent.operations.map((step) => [step.op, step.args.item, step.args.src]),
       [
-        ["setSectionPicture", 0, "images/gallery/coast.webp"],
-        ["setSectionPicture", 1, "images/gallery/studio.webp"],
+        ["setSectionPicture", 0, "images/hero.webp"],
+        ["setSectionPicture", 1, "images/logo.webp"],
       ],
     );
     await several.waitFor({ state: "detached" });
-    await frame.locator('[data-section="gallery"] img[src*="coast"]').first().waitFor();
+    await frame.locator('[data-section="gallery"] img[src*="logo"]').first().waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     await frame.locator('[data-section="gallery"] img[src*="studio"]').first().waitFor();
+    assert.equal(await frame.locator('[data-section="gallery"] img[src*="logo"]').count(), 0);
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is
     // tried on, and Cancel takes it away again.
     await selectOn();
