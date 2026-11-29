@@ -262,10 +262,7 @@ export async function checkStudioSelection(browser, base) {
       .getByRole("button", { name: "Use picture: logo.webp", exact: true })
       .and(page.locator(":enabled"))
       .waitFor();
-    await library
-      .getByRole("button", { name: /^Use picture: / })
-      .first()
-      .focus();
+    await library.locator("[data-library-tile]").first().focus();
     const tileFocused = () =>
       page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
     const firstTile = await tileFocused();

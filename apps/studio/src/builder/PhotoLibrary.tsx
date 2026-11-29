@@ -82,9 +82,28 @@ export function PhotoLibrary({
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.stopPropagation();
-      return close();
+      // The delete confirmation closes first; the library on the next Escape.
+      return deleting ? setDeleting(undefined) : close();
     }
-    const tiles = [...(dialog.current?.querySelectorAll<HTMLElement>("[data-library-tile]") ?? [])];
+    // Tab stays inside the dialog: past the last control it comes back to the first.
+    if (event.key === "Tab") {
+      const all = [
+        ...(dialog.current?.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), input:not(:disabled)",
+        ) ?? []),
+      ];
+      const edge = event.shiftKey ? all[0] : all[all.length - 1];
+      if (all.length && document.activeElement === edge) {
+        event.preventDefault();
+        (event.shiftKey ? all[all.length - 1] : all[0])?.focus();
+      }
+      return;
+    }
+    // A disabled tile cannot take focus, so the arrow keys step over it.
+    const tiles = [
+      ...(dialog.current?.querySelectorAll<HTMLElement>("[data-library-tile]:not(:disabled)") ??
+        []),
+    ];
     const at = tiles.indexOf(document.activeElement as HTMLElement);
     if (at < 0) return;
     const next = tileStep(event.key, at, tiles.length, COLUMNS);
@@ -169,7 +188,13 @@ export function PhotoLibrary({
               Upload
               <input
                 type="file"
-                accept={kind === "video" ? ".mp4,video/mp4" : "image/*"}
+                accept={
+                  !choose
+                    ? "image/*,.mp4,video/mp4"
+                    : kind === "video"
+                      ? ".mp4,video/mp4"
+                      : "image/*"
+                }
                 className="sr-only"
                 disabled={held}
                 onChange={(event) => {
@@ -249,8 +274,8 @@ export function PhotoLibrary({
                       // The file here now stays reachable by the arrow keys; a click on it changes nothing.
                       disabled={held || !made}
                       aria-current={key === current || undefined}
-                      aria-disabled={!usable || undefined}
-                      aria-label={`${usable ? `Use ${word.toLowerCase()}` : word}: ${name}${why ? `. ${why}` : ""}`}
+                      aria-disabled={!usable || key === current || undefined}
+                      aria-label={`${usable && key !== current ? `Use ${word.toLowerCase()}` : word}: ${name}${key === current ? ". Here now" : ""}${why ? `. ${why}` : ""}`}
                       title={why}
                       className="block w-full rounded border border-line hover:ring-2 hover:ring-accent focus:ring-2 focus:ring-accent disabled:opacity-60 aria-disabled:opacity-60"
                       onClick={() => {
