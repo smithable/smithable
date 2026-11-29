@@ -807,9 +807,12 @@ try {
         .filter({ hasText: "sales" })
         .last();
       for (let tries = 0; ; tries++) {
-        if (!(await drawer.isVisible()))
-          await preview.getByRole("button", { name: "Open menu", exact: true }).first().click();
         try {
+          if (!(await drawer.isVisible()))
+            await preview
+              .getByRole("button", { name: "Open menu", exact: true })
+              .first()
+              .click({ timeout: 5000 * P });
           await her.waitFor({ timeout: 5000 * P });
           break;
         } catch (error) {
@@ -830,7 +833,9 @@ try {
           .getByRole("status")
           .filter({ hasText: "Previewing as" })
           .waitFor({ state: "detached", timeout: 15000 * P });
-        if (!failed) throw new Error("no people read was made after the removal");
+        // The failed read and at least one read after it: the badge went by Studio reading again.
+        if (failed < 2)
+          throw new Error(`${failed} people reads after the removal; the retry was not seen`);
       } finally {
         await page.unroute("**/api/people");
       }
