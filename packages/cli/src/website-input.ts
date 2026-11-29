@@ -285,6 +285,17 @@ function privateFile(path: string): Buffer {
     closeSync(fd);
   }
 }
+/**
+ * Inputs this process read through consumeWebsiteInput with a matching full-content permit. A
+ * hosted `new` takes full content only from one of these. The permit is consistency, not the
+ * authority: full bytes exist in a workspace only when the service's reader was asked for them by a
+ * job whose mode the service set after its admission checks.
+ */
+const installedFull = new WeakSet<object>();
+/** Whether this input came through consumeWebsiteInput with a matching full-content permit. */
+export function installedFullContent(input: WebsiteGenerationInput | undefined): boolean {
+  return input !== undefined && installedFull.has(input);
+}
 export function consumeWebsiteInput(
   dir: string,
   generation: string,
@@ -340,6 +351,7 @@ export function consumeWebsiteInput(
       throw new Error("The website input changed while being read.");
     unlinkSync(path);
     if (lstatSync(permitPath, { throwIfNoEntry: false })) unlinkSync(permitPath);
+    if (mode === "full") installedFull.add(input);
     return input;
   } finally {
     closeSync(fd);

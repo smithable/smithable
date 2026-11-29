@@ -262,6 +262,7 @@ function LandingLayoutView({
             {onSignOut && (
               <button
                 type="button"
+                data-part="sign-out"
                 onClick={onSignOut}
                 className={buttonVariants({ variant: "ghost" })}
               >

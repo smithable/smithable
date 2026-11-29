@@ -31,10 +31,13 @@ The hero with the app's name and icon on it is a separate section, not written y
 - The kind is not a new key in the app's spec. `pictures.style` already names the style, and the style
   has one kind. Studio's choice of a kind only narrows the list of styles shown next. A kind with one
   style on offer selects that style at once; it is applied, as today, when the look is kept.
-- **Real photographs** is the kind's name in Studio. Its card carries the licence line (CC0: free to use,
-  no credit required), and the app keeps its credits file as today.
-- **Stock pictures** (a bought licence) are used only in Smithable's own showcase starters. They are
-  never offered in the picker and never written into a user's project, as first-look §6 already rules.
+- **Real photographs** is the kind's name in Studio. Each style's card carries its own licence line:
+  CC0 for the open library (free to use, no credit required), or a licensed source's credit line for
+  a style from a licensed source whose terms allow it, offered to signed-in users of the hosted
+  service only. The app keeps its credits file as today.
+- **Stock pictures** under any other licence are used only in Smithable's own showcase starters. They
+  are never offered in the picker and never written into a user's project, as first-look §6 already
+  rules.
 - The picker offers a kind only when the library has a complete set for the app in at least one of its
   styles (first-look §4.1). A kind with no complete set is shown as not available yet, not hidden, so
   the three choices stay in the same place.

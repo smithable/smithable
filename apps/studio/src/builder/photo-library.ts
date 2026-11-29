@@ -18,7 +18,7 @@ export type StoredFile = LibraryFields & {
   here: boolean;
 };
 export type Library =
-  | { hosted: true; files: StoredFile[]; more: boolean }
+  | { hosted: true; files: StoredFile[]; more: boolean; next?: string }
   | { hosted: false; files: string[] };
 
 export type CatalogImage = LibraryFields & { id: string; thumbnail: string };
@@ -107,16 +107,22 @@ export function storedFile(value: unknown): StoredFile | undefined {
  * /_smithable/media is no route of Studio's: its page or a 404, no JSON). Any other refusal (a
  * sign-in that ended, the service down) is said, never shown as the local list.
  */
-export async function readLibrary(fetcher: Fetch = fetch): Promise<Library | { why: string }> {
+export async function readLibrary(
+  fetcher: Fetch = fetch,
+  cursor?: string,
+): Promise<Library | { why: string }> {
   try {
-    const response = await fetcher(LIBRARY_PATH, { headers: { accept: "application/json" } });
+    const page = cursor ? `${LIBRARY_PATH}?cursor=${encodeURIComponent(cursor)}` : LIBRARY_PATH;
+    const response = await fetcher(page, { headers: { accept: "application/json" } });
     const hosted = await json(response);
     if (!response.ok && response.status !== 404) return { why: COULD_NOT };
     if (response.ok && hosted && Array.isArray(hosted.assets))
       return {
         hosted: true,
         files: hosted.assets.map(storedFile).filter((f): f is StoredFile => !!f),
-        more: hosted.more === true,
+        more: hosted.more === true || (typeof hosted.next === "string" && !!hosted.next),
+        // The next page's cursor (T1890); older services say only `more`.
+        ...(typeof hosted.next === "string" && hosted.next ? { next: hosted.next } : {}),
       };
     const local = await json(await fetcher("/api/photos"));
     if (!local || !Array.isArray(local.photos)) return { why: COULD_NOT };
@@ -131,11 +137,16 @@ export async function readLibrary(fetcher: Fetch = fetch): Promise<Library | { w
   }
 }
 
-/** Sends the owner's file to the library: its id while it is made ready, or the service's reason. */
+/**
+ * Sends the owner's file to the library: its id while it is made ready, or the service's reason.
+ * With `importId` (one per file, kept across its retries, T1890) the service answers a file it
+ * already has with the same id (200) instead of storing it twice.
+ */
 export async function uploadFile(
   file: { name: string; type: string; size: number },
   body: BodyInit,
   fetcher: Fetch = fetch,
+  importId?: string,
 ): Promise<{ id: string } | { why: string }> {
   try {
     const response = await fetcher(LIBRARY_PATH, {
@@ -144,12 +155,18 @@ export async function uploadFile(
         accept: "application/json",
         "content-type": file.type || "application/octet-stream",
         "x-file-name": encodeURIComponent(file.name),
+        ...(importId ? { "x-import-id": importId } : {}),
       },
       body,
     });
     const answer = await json(response);
-    if (response.status === 202 && typeof answer?.id === "string" && ASSET_ID.test(answer.id))
+    if (
+      (response.status === 202 || response.status === 200) &&
+      typeof answer?.id === "string" &&
+      ASSET_ID.test(answer.id)
+    )
       return { id: answer.id };
+    if (response.status === 409 && answer?.error === "import-id-reused") return { why: REUSED };
     return { why: typeof answer?.error === "string" && answer.error ? answer.error : COULD_NOT };
   } catch {
     return { why: COULD_NOT };
@@ -186,6 +203,36 @@ export async function readFile(id: string, fetcher: Fetch = fetch) {
     });
     if ([401, 403, 404].includes(response.status)) return null;
     return storedFile(await json(response));
+  } catch {
+    return;
+  }
+}
+
+const REUSED = "This upload was mixed up with another file. Remove it and add the file again.";
+
+/**
+ * Several stored files' states at once (T1890), up to 50: a reopened panel finds its uploads
+ * again. A file the service leaves out is not this project's to see any more: gone, not an error.
+ * Undefined when the service does not answer just now.
+ */
+export async function readStates(
+  ids: string[],
+  fetcher: Fetch = fetch,
+): Promise<Map<string, StoredFile> | undefined> {
+  const asked = ids.filter((id) => ASSET_ID.test(id)).slice(0, 50);
+  if (!asked.length) return new Map();
+  try {
+    const response = await fetcher(`${LIBRARY_PATH}/status?ids=${asked.join(",")}`, {
+      headers: { accept: "application/json" },
+    });
+    const answer = await json(response);
+    if (!response.ok || !answer || !Array.isArray(answer.files)) return;
+    const files = new Map<string, StoredFile>();
+    for (const value of answer.files) {
+      const file = storedFile(value);
+      if (file && asked.includes(file.id)) files.set(file.id, file);
+    }
+    return files;
   } catch {
     return;
   }

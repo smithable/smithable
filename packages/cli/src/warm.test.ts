@@ -44,3 +44,17 @@ test("warm-up uses the preview origin for health, redirects and modules", async 
     fetch.mockRestore();
   }
 });
+
+test("a stop ends the wait for a preview that has not answered, quietly", async () => {
+  const server = createServer((_req, res) => res.writeHead(503).end());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const said: string[] = [];
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 100);
+  const started = Date.now();
+  expect(await warmPreview(base, (text) => said.push(text), 240, {}, stop.signal)).toBe(0);
+  expect(Date.now() - started).toBeLessThan(2000);
+  expect(said).toEqual([]);
+  await new Promise((resolve) => server.close(resolve));
+});

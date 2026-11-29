@@ -6,6 +6,7 @@ import {
   grantFile,
   readCatalog,
   readLibrary,
+  readStates,
   storedFile,
   thumbnail,
   untilReady,
@@ -209,4 +210,53 @@ test("the same filters apply to catalog entries and the owner's authorized rows"
   expect(libraryFacets(own.files)).toEqual(libraryFacets(catalog));
   expect(await readCatalog(async () => reply(503, { images: [fields] }))).toHaveProperty("why");
   expect(await readCatalog(async () => reply(200, { images: [] }))).toEqual([]);
+});
+
+test("bulk import: the import id goes as a header, and a file the service already has is the same id", async () => {
+  const file = { name: "a.jpg", type: "image/jpeg", size: 3 };
+  let header: string | null = null;
+  const same = await uploadFile(
+    file,
+    "abc",
+    async (_url, init) => {
+      header = new Headers(init?.headers).get("x-import-id");
+      return reply(200, { id: ID });
+    },
+    "imp-1",
+  );
+  expect(header).toBe("imp-1");
+  expect(same).toEqual({ id: ID });
+  expect(
+    await uploadFile(file, "abc", async () => reply(409, { error: "import-id-reused" }), "imp-1"),
+  ).toEqual({
+    why: "This upload was mixed up with another file. Remove it and add the file again.",
+  });
+});
+
+test("bulk import: several states at once; one the service leaves out is simply not there", async () => {
+  const OTHER = "m_01hz8k3q4r5s6t7v8w9x0y1z2b";
+  let asked = "";
+  const states = await readStates([ID, OTHER, "not-an-id"], async (url) => {
+    asked = url;
+    return reply(200, { files: [{ id: ID, kind: "image", state: "ready", name: "a.jpg" }] });
+  });
+  expect(asked).toBe(`/_smithable/media/status?ids=${ID},${OTHER}`);
+  expect([...(states?.keys() ?? [])]).toEqual([ID]);
+  expect(await readStates([ID], async () => reply(503))).toBeUndefined();
+  expect(await readStates([], async () => reply(503))).toEqual(new Map());
+});
+
+test("paging: the next page's cursor, and older services' more alone", async () => {
+  let asked = "";
+  const page = await readLibrary(async (url) => {
+    asked = url;
+    return reply(200, { assets: [], next: "c 2" });
+  }, "c 1");
+  expect(asked).toBe("/_smithable/media?cursor=c%201");
+  expect(page).toEqual({ hosted: true, files: [], more: true, next: "c 2" });
+  expect(await readLibrary(async () => reply(200, { assets: [], more: true }))).toEqual({
+    hosted: true,
+    files: [],
+    more: true,
+  });
 });

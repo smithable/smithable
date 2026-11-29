@@ -321,18 +321,30 @@ export function App() {
     if (!followed || !revision) return;
     // Only the latest revision's answer counts: an older one arriving last would bring back a removed user.
     let current = true;
-    api.people().then(
-      (people) => current && setPeople(people),
-      () => {},
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A read that fails is tried again a few times, so a removed user does not stay on the badge
+    // until some later change (T1752).
+    const read = (tries: number): void => {
+      api.people().then(
+        (people) => current && setPeople(people),
+        () => {
+          if (current && tries > 0) timer = setTimeout(() => read(tries - 1), 2000);
+        },
+      );
+    };
+    read(3);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
   }, [followed, revision]);
   useEffect(() => {
     if (!followed) return;
     const onMessage = (e: MessageEvent) => {
-      if (!isPreviewMessage(e) || e.data.type !== "navigated") return;
+      if (!isPreviewMessage(e)) return;
+      // Signed out on a public page stays on it: the preview says so itself (T1705).
+      if (e.data.type === "signed-out") return setFollowed(undefined);
+      if (e.data.type !== "navigated") return;
       const at = new URL(e.data.path, "http://preview");
       if (["/sign-in", "/sign-up"].includes(at.pathname) && !at.searchParams.has("as"))
         setFollowed(undefined);

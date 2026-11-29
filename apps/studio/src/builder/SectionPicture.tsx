@@ -3,7 +3,7 @@
 // the form like a layout (Cancel undoes it); an uploaded file goes in with the change and leaves
 // with its undo.
 import { type ContentImage, pictureAt, pictureFile } from "@smithable/core";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PhotoLibrary } from "./PhotoLibrary";
 
 export const PICTURE_TYPES: Record<string, string> = {
@@ -80,6 +80,7 @@ export function SectionPicture({
   const [reading, setReading] = useState(false);
   const held = busy || reading;
   const [choosing, setChoosing] = useState(false);
+  const chooser = useRef<HTMLButtonElement>(null);
   // A file chosen in the panel goes in with the words given here, as an upload does.
   const chosen = (picked: { asset: string } | { src: string }) => {
     setRefused(undefined);
@@ -137,6 +138,7 @@ export function SectionPicture({
           disabled={held}
           aria-haspopup="dialog"
           className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
+          ref={chooser}
           onClick={() => setChoosing(true)}
         >
           Choose media
@@ -185,7 +187,9 @@ export function SectionPicture({
           title={`Choose a picture for ${page} › ${section} › ${label ?? "Picture"}`}
           current={image?.asset ?? image?.src}
           choose={chosen}
+          subject={image?.library?.subject}
           close={() => setChoosing(false)}
+          returnTo={chooser}
           busy={held}
           wordsFirst={alt.trim() ? undefined : "Say first what the picture shows."}
         />

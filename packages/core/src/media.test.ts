@@ -292,3 +292,93 @@ test("mediaPlaces names every use: a stored file twice, a local path, and a film
   ]);
   expect(mediaPlaces({})).toEqual([]);
 });
+
+test("a library photograph says where it came from beside its kind, and only as a stored photograph", () => {
+  const LIB = "{ provider: a-source, style: coast-light, subject: harbour }";
+  const good = `{ asset: ${ID}, alt: A harbour, width: 1600, kind: photograph, library: ${LIB} }`;
+  expect(errors(content(good))).toEqual([]);
+  const read = validateContent({ path: "smithable.content.yml", text: content(good) }, ir).content;
+  expect(read?.pages.home?.sections?.hero?.image?.library).toEqual({
+    provider: "a-source",
+    style: "coast-light",
+    subject: "harbour",
+  });
+  for (const [hero, says] of [
+    [
+      `{ src: images/a.webp, alt: A, kind: photograph, library: ${LIB} }`,
+      'needs "asset" and "kind: photograph"',
+    ],
+    [
+      `{ asset: ${ID}, alt: A, width: 1600, library: ${LIB} }`,
+      'needs "asset" and "kind: photograph"',
+    ],
+    [
+      `{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: A_Source, style: s, subject: x } }`,
+      "lower-case names",
+    ],
+    [
+      `{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: a, style: s } }`,
+      '"subject"',
+    ],
+    [
+      `{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: a, style: s, subject: x, url: y } }`,
+      "",
+    ],
+  ] as [string, string][])
+    expect(
+      errors(content(hero)).map((d) => d.message),
+      hero,
+    ).toEqual([expect.stringContaining(says)]);
+});
+
+test("setSectionPicture writes a library photograph's kind and origin from the host, and a new file drops them", () => {
+  const library = { provider: "a-source", style: "coast-light", subject: "harbour" };
+  const set = place({ asset: ID, alt: "A harbour", rendition: { width: 1600 }, library });
+  if (!set.ok) throw new Error(set.message);
+  expect(errors(set.files.content ?? "")).toEqual([]);
+  const read = validateContent({ path: "smithable.content.yml", text: set.files.content ?? "" }, ir)
+    .content?.pages.home?.sections?.hero?.image;
+  expect(read).toMatchObject({ asset: ID, kind: "photograph", library });
+  // Only the host gives it, as it gives the renditions.
+  expect(refusedArgs(findOperation("setSectionPicture")!, { library }, "person")).toBeDefined();
+  // Another stored file of the owner's own is not the library's.
+  const own = applyOperation(set.files, "setSectionPicture", {
+    page: "home",
+    section: "hero",
+    asset: OTHER,
+    alt: "Our roof",
+    rendition: { width: 960 },
+  });
+  if (!own.ok) throw new Error(own.message);
+  expect(own.files.content).not.toContain("library");
+  expect(own.files.content).not.toContain("kind");
+  const wrong = place({ src: "images/a.webp", alt: "A", library });
+  expect(wrong.ok).toBe(false);
+  // A stored file is never changed by a plain text edit (Astra's read of T1850).
+  const edited = applyOperation(set.files, "setText", {
+    path: ["pages", "home", "hero", "image", "asset"],
+    text: OTHER,
+  });
+  expect(edited.ok).toBe(false);
+  // The record's origin over a file once marked as an AI's: the mark and its answer go.
+  const marked = {
+    ...own.files,
+    content: (own.files.content ?? "").replace(
+      `asset: ${OTHER}`,
+      `asset: ${OTHER}\n        generated: true\n        kept: true`,
+    ),
+  };
+  expect(marked.content).toContain("generated: true");
+  const over = applyOperation(marked, "setSectionPicture", {
+    page: "home",
+    section: "hero",
+    asset: OTHER,
+    alt: "Our roof",
+    rendition: { width: 960 },
+    library,
+  });
+  if (!over.ok) throw new Error(over.message);
+  expect(over.files.content).not.toContain("generated");
+  expect(over.files.content).not.toContain("kept");
+  expect(over.files.content).toContain("photograph");
+});

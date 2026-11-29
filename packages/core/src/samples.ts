@@ -213,6 +213,7 @@ export function validateSamples(
   for (const { model, ctx } of parsed) {
     const before = ctx.diagnostics.length;
     if (model.capacity) withinCapacity(ctx, model, ir, samples, at);
+    if (model.occupies) noOverlap(ctx, model, ir, samples, at);
     diagnostics.push(...ctx.diagnostics.slice(before));
   }
   return { samples, diagnostics };
@@ -271,6 +272,67 @@ function withinCapacity(
         "over-capacity",
         `Record ${i + 1} of ${model.name} is one more than the ${max} ${per.name} ${n} takes.`,
       );
+  });
+}
+
+/**
+ * A model that occupies a resource's time is seeded from its file alone, so no two of its sample
+ * records take one resource at once, as the app refuses: each keeps the schedule's gap after it,
+ * and only a record that meets `while` takes time. A length the samples cannot know (a generated
+ * service) leaves that record unchecked.
+ */
+function noOverlap(
+  ctx: ParseContext,
+  model: ModelIR,
+  ir: SpecIR,
+  samples: SamplesIR,
+  at: WeakMap<object, ParsedNode>,
+): void {
+  const o = model.occupies;
+  const resource = model.fields.find((f) => f.name === o?.resource);
+  if (!o || resource?.type.kind !== "relation") return;
+  const owner = ir.models.find((m) => m.name === (resource.type as { model: string }).model);
+  const gap = (owner?.schedule?.gap ?? 0) * 60_000;
+  const fieldOf = (m: ModelIR | undefined, row: Record<string, unknown>, name: string) =>
+    // An explicit null stays null, as the seed stores it; only a field left out takes its default.
+    name in row ? row[name] : m?.fields.find((f) => f.name === name)?.default;
+  const [ref, minutesField] = o.duration.split(".");
+  const refField = model.fields.find((f) => f.name === ref);
+  const target =
+    minutesField && refField?.type.kind === "relation"
+      ? ir.models.find((m) => m.name === (refField.type as { model: string }).model)
+      : undefined;
+  const minutesOf = (row: Record<string, unknown>): unknown => {
+    if (!minutesField) return fieldOf(model, row, o.duration);
+    const n = row[ref ?? ""];
+    const parent = typeof n === "number" && target ? samples[target.name]?.[n - 1] : undefined;
+    return parent ? fieldOf(target, parent, minutesField) : undefined;
+  };
+  const holds = (row: Record<string, unknown>) =>
+    Object.entries(o.while ?? {}).every(([name, want]) => {
+      const value = fieldOf(model, row, name);
+      return Array.isArray(want) ? want.includes(value as string) : value === want;
+    });
+  // By record, so a clash names its record; a record that takes no time leaves a hole.
+  const taken: ({ n: unknown; from: number; until: number } | undefined)[] = [];
+  (samples[model.name] ?? []).forEach((row, i) => {
+    const n = row[resource.name];
+    const from = Date.parse(String(row[o.starts] ?? ""));
+    const minutes = minutesOf(row);
+    if (typeof n !== "number" || Number.isNaN(from) || typeof minutes !== "number" || !holds(row))
+      return;
+    const until = from + minutes * 60_000;
+    const clash = taken.findIndex(
+      (t) => t?.n === n && from < t.until + gap && until + gap > t.from,
+    );
+    if (clash >= 0)
+      ctx.error(
+        at.get(row) ?? null,
+        "overlapping-time",
+        `Record ${i + 1} of ${model.name} takes the time of record ${clash + 1}: one ${resource.name} cannot be in both${gap ? ` (with ${gap / 60_000} minutes between)` : ""}.`,
+        `Move one of them, or give it another ${resource.name}.`,
+      );
+    taken[i] = { n, from, until };
   });
 }
 

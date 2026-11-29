@@ -16,7 +16,7 @@ import {
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PictureCredit, PictureEntry } from "@smithable/ai";
-import { badgedByDefault, type PictureKind, YamlEditor } from "@smithable/core";
+import { badgedByDefault, mediaPlaces, type PictureKind, YamlEditor } from "@smithable/core";
 import { asProject } from "./as-project.js";
 import { databasePath } from "./database.js";
 import type { InkWashColours } from "./ink-wash-raster.js";
@@ -311,6 +311,84 @@ export function planStyle(
     plan.writes.push({ file, entry, record: recordOf(version, entry, role ?? "sample") });
   }
   return plan;
+}
+
+/** A section picture the look wizard's licensed style would replace (picture-providers.md §5.1). */
+export interface LibrarySlot {
+  page: string;
+  section: string;
+  item?: number;
+  /** The placed file the slot shows, or had before a licensed style: the way back puts it again. */
+  file?: string;
+  /** What that file shows, as the library says: the way back's alt. */
+  alt?: string;
+  subject: string;
+  /** The licensed style the slot shows, when it shows one. */
+  style?: string;
+  /** What the slot shows now (its src or asset), for each step's `was`. */
+  was: string;
+}
+
+/**
+ * The section pictures a licensed style replaces: each showing a placed library file whose bytes
+ * still match its record, and each stored photograph whose `library` names a subject. The sample
+ * records' pictures are files of the repository and stay (§5.1); the mark is never one.
+ */
+export function librarySlots(dir: string, version: LibraryVersion, content: string): LibrarySlot[] {
+  const records = rebuildRecords(dir, version);
+  const byId = new Map(version.entries.map((e) => [e.id, e]));
+  const subjects = new Map<string, string>();
+  const alts = new Map<string, string>();
+  for (const file of placedFiles(dir)) {
+    const record = records[file];
+    const subject = record?.entry ? byId.get(record.entry)?.subject : undefined;
+    if (roleOf(file) === "logo" || !subject || !record?.sha256) continue;
+    const bytes = readTreeOrNone(join(imagesDir(dir), file), OWN_PICTURE);
+    if (bytes && sha256(bytes) === record.sha256) {
+      subjects.set(file, subject);
+      const alt = record.entry ? byId.get(record.entry)?.alt : undefined;
+      if (alt) alts.set(file, alt);
+    }
+  }
+  // The way back by subject, only when one file shows it: two would be a guess (T1877 review).
+  const fileOfSubject = (subject: string) => {
+    const found = [...subjects].filter(([, s]) => s.toLowerCase() === subject.toLowerCase());
+    return found.length === 1 ? found[0]?.[0] : undefined;
+  };
+  const back = (file: string | undefined) =>
+    file ? { file, ...(alts.has(file) ? { alt: alts.get(file) } : {}) } : {};
+  const doc = new YamlEditor(content);
+  const slots: LibrarySlot[] = [];
+  for (const { at, file } of mediaPlaces({ content })) {
+    // pages.<page>.<section>.image, or pages.<page>.<section>.items.<n>.image; never a film.
+    const item = at.length === 6 && at[3] === "items" ? Number(at[4]) : undefined;
+    const placed = at.length === 4 || (item !== undefined && Number.isInteger(item));
+    if (at[0] !== "pages" || at[at.length - 1] !== "image" || !placed) continue;
+    const where = {
+      page: at[1] as string,
+      section: at[2] as string,
+      ...(item !== undefined ? { item } : {}),
+    };
+    const own = file.startsWith("images/") ? file.slice("images/".length) : undefined;
+    const subject = own && subjects.get(own);
+    if (subject) {
+      slots.push({ ...where, ...back(own), subject, was: file });
+      continue;
+    }
+    const from = doc.get([...at, "library", "subject"]);
+    if (typeof from === "string" && from.trim() && doc.get([...at, "asset"]) === file) {
+      const before = fileOfSubject(from.trim());
+      const style = doc.get([...at, "library", "style"]);
+      slots.push({
+        ...where,
+        ...back(before),
+        subject: from.trim(),
+        ...(typeof style === "string" ? { style } : {}),
+        was: file,
+      });
+    }
+  }
+  return slots;
 }
 
 /** The styles an app can have: those with a picture for every library picture it holds. */

@@ -86,7 +86,7 @@ const setText: Operation<{ path: string[]; text: string; language?: string }> = 
     // the picture loses its mark, its kind and its widths, or wide screens would show the old
     // picture (and a kind left without the mark is an error, picture-kinds.md §2).
     if (path[path.length - 1] === "src" && before !== text)
-      for (const key of ["generated", "kind", "width", "widths"])
+      for (const key of ["generated", "kind", "library", "width", "widths"])
         if (content.has([...parent, key])) content.remove([...parent, key]);
     return [];
   },
@@ -529,6 +529,7 @@ const setSectionPicture: Operation<{
   src?: string;
   asset?: string;
   rendition?: { width: number; widths?: number[] };
+  library?: { provider: string; style: string; subject: string };
   alt?: string;
   item?: number;
   was?: string;
@@ -567,6 +568,19 @@ const setSectionPicture: Operation<{
         },
         "x-host": true,
       },
+      library: {
+        type: "object",
+        description:
+          "Where a stored photograph from the hosted service's picture library came from (picture-providers.md §4), from the service's answer: never a caller's.",
+        required: ["provider", "style", "subject"],
+        additionalProperties: false,
+        properties: {
+          provider: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,31}$" },
+          style: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,31}$" },
+          subject: { type: "string", minLength: 1 },
+        },
+        "x-host": true,
+      },
       alt: {
         type: "string",
         description: "What the picture shows; without it, the one it has.",
@@ -600,11 +614,13 @@ const setSectionPicture: Operation<{
   destructive: () => false,
   apply(
     { content, translations },
-    { page, section, src: file, asset, rendition, alt, item, was },
+    { page, section, src: file, asset, rendition, library, alt, item, was },
     ir,
   ) {
     if (file !== undefined && asset !== undefined)
       throw new OperationError("Give the picture's file or a stored file, not both.");
+    if (library && asset === undefined)
+      throw new OperationError("Only a stored file comes from the picture library.");
     // Either names the new picture; the checks below that ask whether one is given ask of both.
     const src = file ?? asset;
     const found = ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section);
@@ -690,6 +706,22 @@ const setSectionPicture: Operation<{
       : asset !== undefined
         ? { asset, alt: text, ...made }
         : { src: file as string, alt: text };
+    // A library photograph says so beside its kind, as the image library's pictures do; a later
+    // change of style replaces only these (picture-providers.md §4, §5).
+    // Its origin is the service's record: a photograph, so no AI mark or kept answer stays from before.
+    if (library && asset !== undefined) {
+      delete image.generated;
+      delete image.kept;
+    }
+    if (library && asset !== undefined)
+      Object.assign(image, {
+        kind: "photograph",
+        library: {
+          provider: library.provider,
+          style: library.style,
+          subject: library.subject.trim(),
+        },
+      });
     if (same && made && !made.widths) delete image.widths;
     if (append) {
       if (content.has(items)) content.appendItem(items, { image });

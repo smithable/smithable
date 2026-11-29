@@ -83,6 +83,7 @@ import { BATCH_STEPS, projectFiles, runOperation } from "./op.js";
 import { readOutbox } from "./outbox.js";
 import {
   type LibraryVersion,
+  librarySlots,
   libraryVersion,
   linkedRecordPath,
   placedRealistic,
@@ -96,6 +97,7 @@ import {
   tokenDigest,
   writePreviewConfig as writeConfig,
 } from "./preview-editor.js";
+import { previewProcess } from "./preview-process.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
 import { redo, redoTarget } from "./redo.js";
@@ -731,7 +733,6 @@ export async function studio(
     }
   };
 
-  let app: ChildProcess | undefined;
   /** The preview's failure to answer, recorded once until it answers (and its report sent once). */
   let stuck: { report?: "sent" | "offer" } | undefined;
   const previewAnswers = () =>
@@ -870,11 +871,7 @@ export async function studio(
       ),
     );
   writePreviewConfig();
-  // When the preview stops by itself (a crash), it starts again: at once for the first few
-  // stops in a minute, then with a growing pause up to two minutes, and never for good, so a
-  // burst of crashes after a broken change does not leave the preview dead until a restart.
-  let restarts: number[] = [];
-  const startApp = () => {
+  const previewServer = previewProcess(() => {
     const child = spawn(
       ...tool(dir, "vite", [
         "dev",
@@ -891,25 +888,16 @@ export async function studio(
         detached: true,
       },
     );
-    app = child;
     child.stdout?.on("data", (d) => log(String(d)));
     child.stderr?.on("data", (d) => log(String(d)));
-    child.on("exit", () => {
-      if (app !== child) return;
-      restarts = [...restarts.filter((t) => Date.now() - t < RESTART_WINDOW), Date.now()];
-      const delay = previewRestartDelay(restarts.length);
-      log(
-        delay > 1000
-          ? `The preview keeps stopping; trying again in ${Math.round(delay / 1000)} s.\n`
-          : "The preview stopped; starting it again.\n",
-      );
-      setTimeout(startApp, delay);
-    });
     // Once it answers, a preview that is stuck again later is a new failure to report.
-    void warmPreview(localPreview, log, undefined, previewHeaders).then(async () => {
-      if (await previewAnswers()) stuck = undefined;
+    const { closed } = previewServer;
+    void warmPreview(localPreview, log, undefined, previewHeaders, closed).then(async () => {
+      if (!closed.aborted && (await previewAnswers())) stuck = undefined;
     });
-  };
+    return child;
+  }, log);
+  const { start: startApp, stop: stopApp } = previewServer;
   /** What decides the install, to tell whether a change put other packages in place. */
   const installed = () => {
     const path = join(dir, "package.json");
@@ -941,15 +929,6 @@ export async function studio(
     }
     reopenDatabase(dir);
     return changed({}, timing);
-  };
-  const stopApp = () => {
-    const child = app;
-    app = undefined;
-    if (child?.pid) {
-      try {
-        process.kill(-child.pid);
-      } catch {}
-    }
   };
   startApp();
   // An old version a crash left open is removed before anything else (old-version-preview.md §3.6);
@@ -1469,7 +1448,7 @@ export async function studio(
           }
           try {
             const address = open.url;
-            await warmPreview(address, log);
+            await warmPreview(address, log, undefined, undefined, previewServer.closed);
             // Another was asked for, or it was closed, while it started: not what is waited for.
             const gone = open.child.exitCode !== null || open.child.signalCode !== null;
             if (openVersion(dir)?.commit !== open.commit || gone)
@@ -1592,8 +1571,11 @@ export async function studio(
         while (pictureOffers.size >= 20)
           pictureOffers.delete(pictureOffers.keys().next().value as string);
         pictureOffers.set(offer, { project, version, hashes, expires: Date.now() + 10 * 60_000 });
+        // The section pictures a licensed style would replace, each with its subject (T1877).
+        const content = readTreeText(join(dir, "smithable.content.yml"));
+        const slots = content ? librarySlots(dir, version, content) : [];
         // Whether switching the AI badge off asks first (picture-kinds.md §3).
-        return json({ ...cards, offer, project, realistic: placedRealistic(dir) });
+        return json({ ...cards, offer, project, slots, realistic: placedRealistic(dir) });
       }
       // A style card's preview, served by Studio from its offer's pinned version (T951).
       if (req.method === "GET" && url.pathname === "/api/picture-styles/preview") {
@@ -2435,20 +2417,8 @@ export async function studio(
   await new Promise<void>((resolve) => {
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => resolve());
   });
-  stopApp();
+  previewServer.close();
   inkWash.clear();
   server.close();
   return 0;
-}
-
-/** Stops within this long count towards the pause between restarts. */
-export const RESTART_WINDOW = 10 * 60_000;
-
-/**
- * How long to wait before starting the preview again after its n-th stop in the window: at
- * once (a second) for the first five, then 10 s, 20 s, 40 s, 80 s and two minutes from then on.
- */
-export function previewRestartDelay(stopsInWindow: number): number {
-  if (stopsInWindow <= 5) return 1000;
-  return Math.min(120_000, 10_000 * 2 ** (stopsInWindow - 6));
 }

@@ -687,10 +687,12 @@ if (typeof window !== "undefined" && window.parent !== window) {
   document.addEventListener(
     "click",
     (event) => {
-      if (event.target?.closest?.('[data-part="sign-out"]'))
-        try {
-          sessionStorage.setItem(SIGNED_OUT, "1");
-        } catch {}
+      if (!event.target?.closest?.('[data-part="sign-out"]')) return;
+      try {
+        sessionStorage.setItem(SIGNED_OUT, "1");
+      } catch {}
+      // Studio says whom the preview is signed in as: after this, nobody (T1705).
+      post({ type: "signed-out" });
     },
     true,
   );
@@ -699,6 +701,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (location.pathname !== "/sign-in") return clearInterval(signIn);
     if (document.body.dataset.hydrated !== "true") return;
     clearInterval(signIn);
+    // Studio's Follow asks for a sample user (?as=): the page signs in as them, never as admin (T1752).
+    if (new URLSearchParams(location.search).has("as")) return;
     try {
       if (sessionStorage.getItem(SIGNED_OUT)) return;
     } catch {

@@ -46,9 +46,17 @@ export interface MediaSource {
   fetch(asset: string, variant: string): Promise<{ bytes: Uint8Array; sha256: string } | undefined>;
   /**
    * A stored picture's sizes from its record, for setSectionPicture's rendition (§2): undefined
-   * when refused, not a picture, or not processed yet.
+   * when refused, not a picture, or not processed yet. A picture kept from the picture library
+   * also says where it came from (picture-providers.md §4); the user's own uploads never do.
    */
-  sizes?(asset: string): Promise<{ width: number; widths: number[] } | undefined>;
+  sizes?(asset: string): Promise<
+    | {
+        width: number;
+        widths: number[];
+        library?: { provider: string; style: string; subject: string };
+      }
+    | undefined
+  >;
   /**
    * A stored film's record (§7), for setSectionFilm's checks: undefined when refused, not a video,
    * or without the facts the checks need.
@@ -130,9 +138,11 @@ export function hostedMediaSource(
       const { kind, width, widths } = body;
       if (kind !== "image" || !isWidth(width)) return undefined;
       const others = Array.isArray(widths) ? widths.filter(isWidth) : [];
+      const library = libraryOf(body.library);
       return {
         width,
         widths: [...new Set(others)].filter((w) => w !== width).sort((a, b) => a - b),
+        ...(library ? { library } : {}),
       };
     },
     async record(asset) {
@@ -458,6 +468,20 @@ export function mediaFindings(dir: string): Diagnostic[] {
   });
 }
 
+const LIBRARY_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** A record's `library`, when it is two lower-case names and a subject; anything else is none. */
+function libraryOf(
+  value: unknown,
+): { provider: string; style: string; subject: string } | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { provider, style, subject } = value as Record<string, unknown>;
+  if (typeof provider !== "string" || !LIBRARY_NAME.test(provider)) return undefined;
+  if (typeof style !== "string" || !LIBRARY_NAME.test(style)) return undefined;
+  if (typeof subject !== "string" || !subject.trim()) return undefined;
+  return { provider, style, subject: subject.trim() };
+}
+
 /**
  * Fills what only the host gives an operation, from the service's record (§2, §7): a stored
  * picture's sizes for setSectionPicture, a stored film's record for setSectionFilm. Every argument
@@ -483,7 +507,12 @@ export async function hostRecord(
     if (typeof choice.asset !== "string" || !source?.sizes) return false;
     const sizes = await source.sizes(choice.asset);
     if (!sizes) return false;
-    choice.rendition = sizes.widths.length ? sizes : { width: sizes.width };
+    choice.rendition = sizes.widths.length
+      ? { width: sizes.width, widths: sizes.widths }
+      : { width: sizes.width };
+    // Only the service's record says a picture is a library photograph: that takes the AI badge's
+    // question away, so the caller's word never does (x-host, dropped above).
+    if (sizes.library) choice.library = sizes.library;
     return true;
   }
   if (name === "setSectionFilm") {

@@ -3,14 +3,16 @@ import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { extractImageContexts } from "./image-context.js";
+import { create } from "./new.js";
 import { siteBundleResult } from "./site-bundle.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { tempDir } from "./test-dir.js";
 import {
   consumeWebsiteInput,
   digest,
+  installedFullContent,
   installWebsiteInputCommand,
   parseWebsiteGenerationOptions,
   parseWebsiteInput,
@@ -451,4 +453,66 @@ test("reader follow-up exclusions survive the installed-input boundary", async (
   const consumed = consumeWebsiteInput(project, "job", { version: 1, sha256 });
   expect(consumed.model).toEqual(reading.model);
   expect(consumed.personalMap).toEqual(reading.personalMap);
+});
+
+test("a hand-written full permit over a sample input yields no more content (T1884)", async () => {
+  const dir = join(tempDir("website-forged-permit-"), "project");
+  mkdirSync(dir);
+  const raw = JSON.stringify(input()),
+    sha256 = digest(raw),
+    ref = { version: 1 as const, sha256 };
+  expect(await installWebsiteInputCommand(dir, "job", sha256, quiet, Readable.from([raw]))).toBe(0);
+  const permit = join(
+    dirname(dir),
+    ".smithable-site-inputs",
+    digest(dir),
+    "job",
+    `${sha256}.json.permit`,
+  );
+  const written = JSON.parse(readFileSync(permit, "utf8"));
+  writeFileSync(permit, JSON.stringify({ ...written, contentMode: "full" }), { mode: 0o600 });
+  // Asking for full: the sample bytes are still sample. Asking for sample: the permit disagrees.
+  expect(() => consumeWebsiteInput(dir, "job", ref, "full")).toThrow("mode");
+  expect(() => consumeWebsiteInput(dir, "job", ref)).toThrow("authority does not match");
+});
+
+test("the installer takes the job's mode and refuses one its input does not carry (T1884)", async () => {
+  const dir = join(tempDir("website-installer-mode-"), "project");
+  mkdirSync(dir);
+  const sample = JSON.stringify(input());
+  expect(
+    await installWebsiteInputCommand(dir, "job", digest(sample), quiet, Readable.from([sample]), {
+      contentMode: "full",
+    }),
+  ).toBe(1);
+});
+
+test("a hosted new takes full content only from an input read through its full permit (T1884)", async () => {
+  const dir = join(tempDir("website-hosted-full-"), "project");
+  mkdirSync(dir);
+  const raw = JSON.stringify({ ...input(), options: { contentMode: "full" } }),
+    sha256 = digest(raw);
+  expect(
+    await installWebsiteInputCommand(dir, "job", sha256, quiet, Readable.from([raw]), {
+      contentMode: "full",
+    }),
+  ).toBe(0);
+  const consumed = consumeWebsiteInput(dir, "job", { version: 1, sha256 }, "full");
+  expect(installedFullContent(consumed)).toBe(true);
+  const copy = parseWebsiteInput(JSON.parse(raw));
+  expect(installedFullContent(copy)).toBe(false);
+  expect(installedFullContent(structuredClone(consumed))).toBe(false);
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  try {
+    const errors: string[] = [];
+    const io = { out: () => {}, err: (t: string) => errors.push(t) };
+    const app = join(tempDir("website-hosted-full-app-"), "app");
+    expect(await create(app, io, "crm", { websiteInput: copy, yes: true, unattended: true })).toBe(
+      1,
+    );
+    expect(errors.join("")).toContain("recorded instruction");
+    expect(existsSync(app)).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
