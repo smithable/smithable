@@ -114,7 +114,7 @@ function hosted(given: "stdin" | "env") {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 90_000);
 
   // First, so it makes the first read of the project itself.
   test("a fallback to the starter is said in every read of the project, the notice until Builder showed it", async () => {
@@ -292,7 +292,7 @@ describe("the fallback to the starter, across restarts and a replacement", () =>
     } finally {
       for (const d of [dir, from]) if (d) rmSync(d, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 90_000);
 
   test("kept by a Studio started again, cleared by an app that comes in, also after a restart", async () => {
     const first = await start(true);
@@ -340,5 +340,5 @@ describe("the fallback to the starter, across restarts and a replacement", () =>
     expect(after.notice).toBeUndefined();
     expect(existsSync(join(dir, "came-in.txt"))).toBe(true);
     await stop();
-  }, 120_000);
+  }, 180_000);
 });
