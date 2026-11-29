@@ -466,6 +466,8 @@ export async function checkStudioSpeech(
         `  ✓ Smith speech ${support}: visible failure, saved sound/speed, introduction stays while reading`,
       );
     } finally {
+      // A routed request still in flight must not fail the run once the page is gone (T1867).
+      await page.unrouteAll({ behavior: "ignoreErrors" });
       await page.close();
     }
   }

@@ -330,6 +330,8 @@ export async function checkStudioQuestions(browser, base) {
       "  ✓ Optional Studio cards: voice, waiting badge, no repeated speech, unrelated requests, dictated choices, owner draft and silent X",
     );
   } finally {
+    // A routed request still in flight must not fail the run once the page is gone (T1867).
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await page.close();
   }
 }
