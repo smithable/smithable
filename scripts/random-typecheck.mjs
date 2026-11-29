@@ -66,17 +66,19 @@ function change(dir, next) {
 const run = (args, cwd) =>
   spawnSync(args[0], args.slice(1), { cwd, encoding: "utf8", timeout: 600_000 });
 /**
- * Whether every type error is the owner's to fix: in a custom file a change named as one that
- * may need updating, and about a name a change renamed or removed.
+ * Whether every type error is the owner's to fix: "'<name>' does not exist", in a custom file
+ * that the change which renamed or removed that name listed as one that may need updating.
+ * `gone` holds "file name" pairs.
  */
-function ownersToUpdate(output, named, gone) {
+function ownersToUpdate(output, gone) {
   const errors = output.split("\n").filter((l) => /(^|\): )error TS\d+/.test(l));
   return (
     errors.length > 0 &&
-    errors.every(
-      (l) =>
-        named.has(l.slice(0, l.indexOf("("))) && [...gone].some((name) => l.includes(`'${name}'`)),
-    )
+    errors.every((l) => {
+      const file = l.slice(0, l.indexOf("("));
+      const name = /'([^']+)' does not exist/.exec(l)?.[1];
+      return file.startsWith("src/custom/") && gone.has(`${file} ${name}`);
+    })
   );
 }
 
@@ -104,23 +106,22 @@ for (let i = 0; i < runs; i++) {
       throw new Error(`smithable new: ${(made.stdout + made.stderr).slice(-600)}`);
     const dir = join(root, "app");
     const done = [];
-    const named = new Set();
     const gone = new Set();
     for (let s = 0; s < steps; s++) {
       const op = change(dir, next);
       const r = run([process.execPath, cli, "op", ...op, "--yes", "--json"], dir);
       if (r.status !== 0) continue;
       done.push(op.join(" "));
-      if (op[0] === "renameField" || op[0] === "removeField") gone.add(op[2]);
+      if (op[0] !== "renameField" && op[0] !== "removeField") continue;
       for (const c of JSON.parse(r.stdout).verification?.consequences ?? [])
-        if (c.about === "custom-code") named.add(c.says.split(" ")[0]);
+        if (c.about === "custom-code") gone.add(`${c.says.split(" ")[0]} ${op[2]}`);
     }
     const checked = run(["pnpm", "typecheck"], dir);
     const line = `run ${i} (${starter}): ${done.length ? done.join("; ") : "no change taken"}`;
     const output = checked.stdout + checked.stderr;
     if (checked.status === 0) console.log(`✓ ${line}`);
-    else if (ownersToUpdate(output, named, gone))
-      console.log(`✓ ${line} (custom code to update: ${[...named].join(", ")})`);
+    else if (!checked.error && !checked.signal && ownersToUpdate(output, gone))
+      console.log(`✓ ${line} (custom code to update)`);
     else {
       failures.push(`${line}\n${output.slice(-2000)}`);
       console.log(`✗ ${line}`);
