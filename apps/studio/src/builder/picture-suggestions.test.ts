@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   backSteps,
+  covers,
   keepPictures,
   keepSuggestion,
   type LibrarySlot,
@@ -135,10 +136,12 @@ test("T1877 a licensed style is offered only with a picture for every slot, and 
     "/_smithable/picture-library/studio": () =>
       answer(200, {
         pictures: [
-          { id: "p1", subject: "a bakery" },
-          { id: "p2", subject: "Bakery", alt: "Bread" },
-          { id: "p3", subject: "harbour", alt: "Boats" },
-          { id: "p4", subject: "harbour", alt: "More boats" },
+          { id: "p1", subject: "a bakery", author: "Ana" },
+          // Credited per picture: one without its photographer is passed over.
+          { id: "p0", subject: "Bakery", alt: "Unsigned" },
+          { id: "p2", subject: "Bakery", alt: "Bread", author: "Ana" },
+          { id: "p3", subject: "harbour", alt: "Boats", author: "Bo" },
+          { id: "p4", subject: "harbour", alt: "More boats", author: "Bo" },
         ],
       }),
     "/_smithable/picture-library/half": () =>
@@ -156,7 +159,11 @@ test("T1877 a licensed style is offered only with a picture for every slot, and 
   const [studio] = styles;
   if (!studio) throw new Error("no style");
   expect(studio.credit.text).toBe("Photos from a provider");
-  const ids = Object.values(studio.picks).map((p) => p.id);
+  expect([...studio.picks.values()].map((p) => p.author)).toEqual(["Ana", "Bo"]);
+  // A subject named like an object's own property is not covered by accident.
+  expect(covers(studio, [{ ...(SLOTS[0] as LibrarySlot), subject: "constructor" }])).toBe(false);
+  expect(covers(studio, SLOTS)).toBe(true);
+  const ids = [...studio.picks.values()].map((p) => p.id);
   const kept = await keepPictures("studio", ids, fetcher);
   expect(asked.at(-1)).toBe(
     `POST /_smithable/picture-library/studio/keep {"pictures":["p2","p3"]}`,
@@ -187,7 +194,7 @@ test("T1877 a licensed style is offered only with a picture for every slot, and 
 
 test("T1877 the way back puts each licensed slot's file again; a slot with no file stays", () => {
   const licensed: LibrarySlot[] = [
-    { ...(SLOTS[0] as LibrarySlot), style: "studio", was: ASSET },
+    { ...(SLOTS[0] as LibrarySlot), alt: "The cafe", style: "studio", was: ASSET },
     { page: "home", section: "gallery", item: 1, subject: "harbour", style: "studio", was: ASSET },
   ];
   expect(slotsStyle(licensed)).toBe("studio");
@@ -195,7 +202,7 @@ test("T1877 the way back puts each licensed slot's file again; a slot with no fi
   expect(backSteps(licensed)).toEqual([
     {
       op: "setSectionPicture",
-      args: { page: "home", section: "hero", was: ASSET, src: "images/hero.webp" },
+      args: { page: "home", section: "hero", was: ASSET, src: "images/hero.webp", alt: "The cafe" },
     },
   ]);
 });

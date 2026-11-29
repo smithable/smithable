@@ -130,13 +130,13 @@ export async function keepPictures(
       return { why: (reason && REFUSED[reason]) || COULD_NOT };
     }
     const pictures = Array.isArray(body?.pictures) ? body.pictures : [];
-    const assets: Record<string, string> = {};
+    const assets: Record<string, string> = Object.create(null);
     for (const p of pictures as Record<string, unknown>[]) {
       if (typeof p?.id === "string" && typeof p.asset === "string" && ASSET_ID.test(p.asset))
         assets[p.id] = p.asset;
     }
     // Every picture asked for, or none placed.
-    return ids.every((id) => assets[id]) ? { assets } : { why: COULD_NOT };
+    return ids.every((id) => Object.hasOwn(assets, id)) ? { assets } : { why: COULD_NOT };
   } catch {
     return { why: COULD_NOT };
   }
@@ -148,6 +148,7 @@ export interface LibrarySlot {
   section: string;
   item?: number;
   file?: string;
+  alt?: string;
   subject: string;
   style?: string;
   was: string;
@@ -158,15 +159,21 @@ export interface LicensedStyle {
   id: string;
   name: string;
   credit: Credit;
-  picks: Record<string, { id: string; alt: string }>;
+  picks: Map<string, { id: string; alt: string; author?: string }>;
 }
+
+const subjectOf = (slot: LibrarySlot) => slot.subject.trim().toLowerCase();
+
+/** Whether the style has a picture for every slot, as they are now. */
+export const covers = (style: LicensedStyle, slots: LibrarySlot[]) =>
+  slots.length > 0 && slots.every((s) => style.picks.has(subjectOf(s)));
 
 /** The licensed styles that can dress every slot; none locally, with no slot, or on any failure. */
 export async function licensedStyles(
   slots: LibrarySlot[],
   fetcher: Fetch = fetch,
 ): Promise<LicensedStyle[]> {
-  const subjects = [...new Set(slots.map((s) => s.subject.trim().toLowerCase()))];
+  const subjects = [...new Set(slots.map(subjectOf))];
   if (!subjects.length) return [];
   try {
     const list = await json(fetcher, PICTURE_LIBRARY_PATH);
@@ -180,23 +187,31 @@ export async function licensedStyles(
         continue;
       if (!creditText) continue;
       const listing = await json(fetcher, `${PICTURE_LIBRARY_PATH}/${style.id}`);
-      const picks: LicensedStyle["picks"] = {};
+      const picks: LicensedStyle["picks"] = new Map();
+      const perPicture = credit?.perPicture === true;
       for (const item of Array.isArray(listing?.pictures) ? listing.pictures : []) {
         const p = item as Record<string, unknown>;
         const subject = text(p.subject)?.toLowerCase();
         if (typeof p.id !== "string" || !PICTURE.test(p.id) || !subject) continue;
-        if (subjects.includes(subject) && !picks[subject])
-          picks[subject] = { id: p.id, alt: text(p.alt) ?? subject };
+        const author = perPicture ? text(p.author) : undefined;
+        // A provider that credits each picture: one without its photographer is not offered.
+        if (perPicture && !author) continue;
+        if (subjects.includes(subject) && !picks.has(subject))
+          picks.set(subject, {
+            id: p.id,
+            alt: text(p.alt) ?? subject,
+            ...(author ? { author } : {}),
+          });
       }
       // A style is offered only when it has every subject: no app is left half dressed.
-      if (!subjects.every((s) => picks[s])) continue;
+      if (!subjects.every((s) => picks.has(s))) continue;
       found.push({
         id: style.id,
         name: text(style.name) ?? style.id,
         credit: {
           text: creditText,
           ...(link(credit?.url) ? { url: link(credit?.url) } : {}),
-          perPicture: credit?.perPicture === true,
+          perPicture,
         },
         picks,
       });
@@ -227,7 +242,7 @@ export function swapSteps(
   assets: Record<string, string>,
 ) {
   return slots.map((slot) => {
-    const pick = style.picks[slot.subject.trim().toLowerCase()] as { id: string; alt: string };
+    const pick = style.picks.get(subjectOf(slot)) as { id: string; alt: string };
     return {
       op: "setSectionPicture",
       args: { ...place(slot), asset: assets[pick.id], alt: pick.alt },
@@ -241,6 +256,6 @@ export function backSteps(slots: LibrarySlot[]) {
     .filter((slot) => slot.style && slot.file)
     .map((slot) => ({
       op: "setSectionPicture",
-      args: { ...place(slot), src: `images/${slot.file}` },
+      args: { ...place(slot), src: `images/${slot.file}`, ...(slot.alt ? { alt: slot.alt } : {}) },
     }));
 }

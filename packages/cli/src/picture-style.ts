@@ -320,6 +320,8 @@ export interface LibrarySlot {
   item?: number;
   /** The placed file the slot shows, or had before a licensed style: the way back puts it again. */
   file?: string;
+  /** What that file shows, as the library says: the way back's alt. */
+  alt?: string;
   subject: string;
   /** The licensed style the slot shows, when it shows one. */
   style?: string;
@@ -336,15 +338,25 @@ export function librarySlots(dir: string, version: LibraryVersion, content: stri
   const records = rebuildRecords(dir, version);
   const byId = new Map(version.entries.map((e) => [e.id, e]));
   const subjects = new Map<string, string>();
+  const alts = new Map<string, string>();
   for (const file of placedFiles(dir)) {
     const record = records[file];
     const subject = record?.entry ? byId.get(record.entry)?.subject : undefined;
     if (roleOf(file) === "logo" || !subject || !record?.sha256) continue;
     const bytes = readTreeOrNone(join(imagesDir(dir), file), OWN_PICTURE);
-    if (bytes && sha256(bytes) === record.sha256) subjects.set(file, subject);
+    if (bytes && sha256(bytes) === record.sha256) {
+      subjects.set(file, subject);
+      const alt = record.entry ? byId.get(record.entry)?.alt : undefined;
+      if (alt) alts.set(file, alt);
+    }
   }
-  const fileOfSubject = (subject: string) =>
-    [...subjects].find(([, s]) => s.toLowerCase() === subject.toLowerCase())?.[0];
+  // The way back by subject, only when one file shows it: two would be a guess (T1877 review).
+  const fileOfSubject = (subject: string) => {
+    const found = [...subjects].filter(([, s]) => s.toLowerCase() === subject.toLowerCase());
+    return found.length === 1 ? found[0]?.[0] : undefined;
+  };
+  const back = (file: string | undefined) =>
+    file ? { file, ...(alts.has(file) ? { alt: alts.get(file) } : {}) } : {};
   const doc = new YamlEditor(content);
   const slots: LibrarySlot[] = [];
   for (const { at, file } of mediaPlaces({ content })) {
@@ -360,16 +372,16 @@ export function librarySlots(dir: string, version: LibraryVersion, content: stri
     const own = file.startsWith("images/") ? file.slice("images/".length) : undefined;
     const subject = own && subjects.get(own);
     if (subject) {
-      slots.push({ ...where, file: own, subject, was: file });
+      slots.push({ ...where, ...back(own), subject, was: file });
       continue;
     }
     const from = doc.get([...at, "library", "subject"]);
     if (typeof from === "string" && from.trim() && doc.get([...at, "asset"]) === file) {
-      const back = fileOfSubject(from.trim());
+      const before = fileOfSubject(from.trim());
       const style = doc.get([...at, "library", "style"]);
       slots.push({
         ...where,
-        ...(back ? { file: back } : {}),
+        ...back(before),
         subject: from.trim(),
         ...(typeof style === "string" ? { style } : {}),
         was: file,

@@ -13,7 +13,9 @@ import { api, type PictureStyles, type Project } from "./api";
 import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
 import {
   backSteps,
+  covers,
   keepPictures,
+  type LibrarySlot,
   type LicensedStyle,
   licensedStyles,
   swapSteps,
@@ -102,13 +104,18 @@ export function LookPanel({
   // The hosted service's licensed styles that can dress every slot; none locally.
   const [licensed, setLicensed] = useState<LicensedStyle[]>([]);
   const slots = pictures?.slots;
+  // Read again only when the subjects change, not on every refresh of the answer.
+  const subjects = [...new Set((slots ?? []).map((s) => s.subject.trim().toLowerCase()))]
+    .sort()
+    .join("\n");
   useEffect(() => {
     let active = true;
-    void licensedStyles(slots ?? []).then((found) => active && setLicensed(found));
+    const wanted = subjects ? subjects.split("\n").map((subject) => ({ subject })) : [];
+    void licensedStyles(wanted as LibrarySlot[]).then((found) => active && setLicensed(found));
     return () => {
       active = false;
     };
-  }, [slots]);
+  }, [subjects]);
   const [pending, setPending] = useState(0);
   const [closing, setClosing] = useState(false);
   // A brand color still waiting out its pause when Look closes is dropped, not applied.
@@ -345,9 +352,12 @@ export function LookPanel({
               slots={slots}
               onChoose={(style) =>
                 void change("licensed", style.id, async (revision) => {
+                  // Checked against the slots as they are now, before anything is kept.
+                  if (!covers(style, slots))
+                    throw new Error("The pictures changed: choose the style again.");
                   // One Keep for every picture, then one batch: a section changed since refuses all.
                   const kept = await keepPictures(style.id, [
-                    ...new Set(Object.values(style.picks).map((p) => p.id)),
+                    ...new Set([...style.picks.values()].map((p) => p.id)),
                   ]);
                   if ("why" in kept) throw new Error(kept.why);
                   return api.lookChange(
@@ -396,10 +406,36 @@ export function LookPanel({
                 onChange={(event) => {
                   const style = event.target.value;
                   if (!style) return;
+                  // A library style over licensed pictures: those go back to the files first (§5.1).
+                  const back = backSteps(slots ?? []);
                   // A new object re-renders the select, so a refused style shows the kept one.
-                  void change("pictures", style, (revision) =>
-                    api.choosePictureStyle(style, revision, lookProject, pictures?.offer ?? ""),
-                  ).then(refreshPictures);
+                  void (
+                    back.length
+                      ? change("licensed", "", (revision) =>
+                          api.lookChange(
+                            "batch",
+                            { operations: back, label: "Back to the app's own pictures" },
+                            revision,
+                            lookProject,
+                            undefined,
+                            true,
+                          ),
+                        )
+                      : Promise.resolve(true)
+                  )
+                    .then(
+                      (ok) =>
+                        ok &&
+                        change("pictures", style, (revision) =>
+                          api.choosePictureStyle(
+                            style,
+                            revision,
+                            lookProject,
+                            pictures?.offer ?? "",
+                          ),
+                        ),
+                    )
+                    .then(refreshPictures);
                 }}
               />
             </Row>

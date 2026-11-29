@@ -137,12 +137,20 @@ test("T1877 the wizard's slots: placed section pictures by subject, and licensed
   // The owner changed the lamp: theirs, no slot.
   writeFileSync(join(dir, "public", "images", "samples", "1.webp"), bytes("my own lamp"));
   expect(librarySlots(dir, version, content)).toEqual([
-    { page: "home", section: "hero", file: "hero.webp", subject: "cafe", was: "images/hero.webp" },
+    {
+      page: "home",
+      section: "hero",
+      file: "hero.webp",
+      alt: "The cafe-hero",
+      subject: "cafe",
+      was: "images/hero.webp",
+    },
     {
       page: "home",
       section: "gallery",
       item: 0,
       file: "samples/0.webp",
+      alt: "The bicycle",
       subject: "bicycle",
       was: "images/samples/0.webp",
     },
@@ -152,6 +160,7 @@ test("T1877 the wizard's slots: placed section pictures by subject, and licensed
       section: "gallery",
       item: 1,
       file: "hero.webp",
+      alt: "The cafe-hero",
       subject: "Cafe",
       style: "studio",
       was: ASSET,
