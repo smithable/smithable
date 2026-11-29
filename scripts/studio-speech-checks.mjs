@@ -677,7 +677,9 @@ async function checkSmithCall(page) {
     window.speechFixture.detectorDownload = "fail";
   });
   await start.click();
-  await page.getByText(/The voice detector could not be downloaded.*You can type instead/).waitFor();
+  await page
+    .getByText(/The voice detector could not be downloaded.*You can type instead/)
+    .waitFor();
   await page.waitForFunction(() => window.speechFixture.released === 1);
   assert.equal(await start.isEnabled(), true);
   console.log(
