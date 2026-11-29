@@ -4,7 +4,9 @@
 // behind its files after back-to-back undos).
 //
 // Not in the gate. A heavy job, run by hand after `pnpm build`:
-//   node scripts/studio-burst.mjs [--rounds 30] [--seed N] [--load N] [--out DIR]
+//   node scripts/studio-burst.mjs [--rounds 30] [--seed N] [--load N] [--out DIR] [--undo-p90 MS]
+// --undo-p90 fails the run when undo's wait for the preview (its previewReady), at the 90th
+// percentile over every round, is above MS, or fewer than five undos were timed (T1870).
 // TEST_STUDIO_PORT is Studio's port (default 4400); the preview takes the next one.
 // No browser: only what the server renders is checked.
 import { execFileSync, spawn } from "node:child_process";
@@ -31,6 +33,7 @@ const { values } = parseArgs({
     seed: { type: "string", default: String(Date.now() % 100000) },
     load: { type: "string", default: String(Math.max(1, availableParallelism() - 2)) },
     out: { type: "string" },
+    "undo-p90": { type: "string" },
   },
 });
 const rounds = Number(values.rounds);
@@ -93,6 +96,11 @@ run("node", [cli, "op", "addLandingPage", "welcome", "/welcome", "--setup"]);
 
 let log = "";
 let timings = [];
+/** Each undo's previewReady in ms, over the whole run. */
+const undoWaits = [];
+const undoBound = values["undo-p90"] === undefined ? undefined : Number(values["undo-p90"]);
+if (undoBound !== undefined && !(undoBound > 0))
+  throw new Error("--undo-p90 takes a number of ms.");
 let server;
 const workers = [];
 /** Whether anything of Studio's group (the preview too) could still be signalled. */
@@ -356,7 +364,11 @@ try {
       log += chunk;
       appendFileSync(join(out, "studio.log"), chunk);
       for (const line of String(chunk).split("\n"))
-        if (line.includes("[time] change")) timings.push(line);
+        if (line.includes("[time] change")) {
+          timings.push(line);
+          const ready = line.match(/"operation":"undo".*"previewReady":(\d+)/)?.[1];
+          if (ready) undoWaits.push(Number(ready));
+        }
     });
   await until("Studio", async () => (await get(`${studio}/api/project`)).ok);
   await until("The preview", async () => (await get(`${preview}/sign-in`)).ok);
@@ -446,8 +458,25 @@ try {
   await stop();
   const failed = results.filter((r) => r.failures.length);
   const slowest = results.toSorted((a, b) => b.ms - a.ms)[0];
+  const waits = undoWaits.toSorted((a, b) => a - b);
+  const at = (q) => waits[Math.min(waits.length - 1, Math.ceil(q * waits.length) - 1)];
+  const undoP90 = waits.length ? at(0.9) : undefined;
+  const tooSlow =
+    undoBound !== undefined && (waits.length < 5 || (undoP90 ?? Infinity) > undoBound);
   const lines = [
     `Seed ${seed}, load ${load}: ${results.length}/${rounds} rounds, ${failed.length} failed.`,
+    ...(waits.length
+      ? [
+          `Undo's preview wait over ${waits.length} undos: median ${at(0.5)} ms, p90 ${undoP90} ms, max ${waits.at(-1)} ms.`,
+        ]
+      : []),
+    ...(tooSlow
+      ? [
+          waits.length < 5
+            ? `Too few undos timed (${waits.length}) to check the bound of ${undoBound} ms.`
+            : `Undo's p90 ${undoP90} ms is above the bound of ${undoBound} ms.`,
+        ]
+      : []),
     ...failed.flatMap((r) => [
       `Round ${r.round}: ${r.changes.join("; ")}`,
       ...r.failures.map((f) => `  ${f}`),
@@ -457,5 +486,5 @@ try {
   writeFileSync(join(out, "summary.txt"), `${lines.join("\n")}\n`);
   console.log(lines.join("\n"));
   rmSync(work, { recursive: true, force: true });
-  process.exitCode = failed.length || results.length < rounds ? 1 : 0;
+  process.exitCode = failed.length || results.length < rounds || tooSlow ? 1 : 0;
 }
