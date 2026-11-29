@@ -165,13 +165,16 @@ export function applyOperations(
   for (const [index, step] of steps.entries()) {
     const result = applyOperation(current, step.op, step.args);
     // Nothing of the list is applied; with more than one step, the one that failed is named.
-    if (!result.ok)
-      return steps.length > 1
-        ? {
-            ...result,
-            message: `Step ${index + 1} of ${steps.length} (${step.op}): ${result.message}`,
-          }
-        : result;
+    if (!result.ok) {
+      if (steps.length < 2) return result;
+      // The message and each diagnostic name the step, as /api/op shows either (T1861).
+      const at = (text: string) => `Step ${index + 1} of ${steps.length} (${step.op}): ${text}`;
+      return {
+        ...result,
+        message: at(result.message),
+        diagnostics: result.diagnostics.map((d) => ({ ...d, message: at(d.message) })),
+      };
+    }
     current = result.files;
     descriptions.push(result.description);
     added.push(...result.added);

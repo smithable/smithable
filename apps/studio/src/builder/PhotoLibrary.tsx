@@ -168,7 +168,10 @@ export function PhotoLibrary({
   /** Choosing for several places (a gallery's items), their names in order: one file per place. */
   slots?: string[];
   /** Hands the files picked for slots back, in slot order, each with what it shows. */
-  chooseSeveral?: (picked: (({ asset: string } | { src: string }) & { alt: string })[]) => void;
+  /** It answers why the places could not be filled, and the library stays open with its picks. */
+  chooseSeveral?: (
+    picked: (({ asset: string } | { src: string }) & { alt: string })[],
+  ) => Promise<string | undefined> | undefined;
   /** What the slot's picture shows, as recorded when it was placed: licensed suggestions of it. */
   subject?: string;
   /** Where focus goes on close when the opener cannot take it: the slot's Choose media (T1842). */
@@ -319,21 +322,32 @@ export function PhotoLibrary({
     if (picks.some((key) => !alts[key]?.trim()))
       return setSaid("Say first what each picture shows.");
     const files = picks.map((key) => library?.files.find((f) => keyOf(f) === key));
+    // A pick no longer listed (deleted meanwhile) is never sent as a stored file (T1861).
+    if (files.some((file) => !file))
+      return setSaid("A picked file is no longer in the library. Unpick it and choose again.");
+    // Held from the first grant to the answer, so no click slips in between (T1861).
+    setWorking("Placing the pictures…");
     for (const file of files) {
       if (!file || typeof file === "string" || file.here) continue;
       setWorking(`Bringing ${file.name} into this app…`);
       const granted = await grantFile(file.id);
       if (!open.current) return;
-      setWorking(undefined);
-      if (!granted) return setSaid(`${file.name} could not be used here. Try again in a moment.`);
+      if (!granted) {
+        setWorking(undefined);
+        return setSaid(`${file.name} could not be used here. Try again in a moment.`);
+      }
     }
-    chooseSeveral?.(
+    setWorking("Placing the pictures…");
+    const failed = await chooseSeveral?.(
       picks.map((key, index) => {
         const file = files[index];
         const alt = (alts[key] ?? "").trim();
         return typeof file === "string" ? { src: file, alt } : { asset: key, alt };
       }),
     );
+    if (!open.current) return;
+    setWorking(undefined);
+    if (failed) setSaid(failed);
   };
 
   const remove = async (file: StoredFile) => {

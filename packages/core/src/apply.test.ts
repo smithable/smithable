@@ -1814,6 +1814,16 @@ pages:
   ]);
   expect(refused.ok).toBe(false);
   if (!refused.ok) expect(refused.message).toMatch(/^Step 2 of 2 \(addPage\): /);
+  // Each diagnostic names the step too, as /api/op shows them (T1861).
+  const invalid = applyOperations({ spec }, [
+    { op: "addModel", args: { model: "Supplier", fields: { name: "string!" } } },
+    { op: "addField", args: { model: "Supplier", field: "owner", type: "Nowhere" } },
+  ]);
+  expect(invalid.ok).toBe(false);
+  if (!invalid.ok) {
+    expect(invalid.diagnostics.length).toBeGreaterThan(0);
+    for (const d of invalid.diagnostics) expect(d.message).toMatch(/^Step 2 of 2 \(addField\): /);
+  }
   expect(applyOperations({ spec }, []).ok).toBe(false);
 });
 
