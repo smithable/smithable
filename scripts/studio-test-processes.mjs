@@ -54,7 +54,9 @@ export async function stopStudioFixture(studio, directory) {
   await waitFor(stopped, 2000);
   const empty = () => fixturePids(directory).length === 0;
   if (await waitFor(() => stopped() && empty(), 15_000)) return graceful;
-  console.warn(`Left running after Studio stopped: PIDs ${fixturePids(directory).join(", ")}`);
+  console.warn(
+    `Not stopped: Studio ${stopped() ? "exited" : "running"}, PIDs ${fixturePids(directory).join(", ")}`,
+  );
 
   // Once Studio is stopped it cannot restart a preview. Signal only processes in this fixture.
   for (const signal of ["SIGTERM", "SIGKILL"]) {

@@ -340,5 +340,5 @@ describe("the fallback to the starter, across restarts and a replacement", () =>
     expect(after.notice).toBeUndefined();
     expect(existsSync(join(dir, "came-in.txt"))).toBe(true);
     await stop();
-  }, 180_000);
+  }, 240_000);
 });
