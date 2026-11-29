@@ -5,14 +5,14 @@ models:
     label: Card
     fields:
       summary: { label: About }
-      kind: { values: { general: In the binder, favorite: Favorite, archived: Traded away } }
+      kind: { values: { general: Kept, favorite: Favorite, archived: Traded away } }
       addedOn: { label: Added }
 
 pages:
   home:
     hero:
       title: The Skerry Beasts binder
-      subtitle: Sixty cards from a game nobody else has heard of. Here is every one we have, where we found it, and which corners are bent.
+      subtitle: A game of sixty cards that nobody else has heard of. Here is every one we have, where we found it, and which corners are bent.
       button: See every card
     items:
       title: In the binder

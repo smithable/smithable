@@ -804,7 +804,11 @@ export const QUESTIONS = {
   ],
 
   records: [
-    { q: "How many cards are in the binder?", kind: "number", expect: (d) => d.Item.length },
+    {
+      q: "How many cards are listed, traded-away ones included?",
+      kind: "number",
+      expect: (d) => d.Item.length,
+    },
     {
       q: "Which are our favorites?",
       kind: "names",
@@ -833,8 +837,12 @@ export const QUESTIONS = {
       kind: "names",
       expect: (d) => d.Item.filter((i) => i.link).map((i) => i.name),
     },
-    { q: "How many cards of each kind?", kind: "pairs", expect: (d) => count(d.Item, "kind") },
-    { q: "What do we know about the Clockwork Heron?", kind: "text", expect: () => ["47"] },
+    {
+      q: "How many cards of each kind? Name the kinds general, favorite and archived.",
+      kind: "pairs",
+      expect: (d) => count(d.Item, "kind"),
+    },
+    { q: "What is the Clockwork Heron's card number?", kind: "text", expect: () => ["47"] },
     {
       q: "Which card did we find in a café?",
       kind: "names",
