@@ -2,21 +2,22 @@ smithableContent: 0.1
 
 models:
   Item:
-    label: Item
+    label: Card
     fields:
       summary: { label: About }
-      kind: { values: { general: General, favorite: Favorite, archived: Archived } }
+      kind: { values: { general: In the binder, favorite: Favorite, archived: Traded away } }
       addedOn: { label: Added }
 
 pages:
   home:
     hero:
-      title: Our collection
-      subtitle: The things we keep, where each one came from, and what we know about it. Most of them are still in use.
-      button: See everything
+      title: The Skerry Beasts binder
+      subtitle: Sixty cards from a game nobody else has heard of. Here is every one we have, where we found it, and which corners are bent.
+      button: See every card
     items:
-      title: In the collection
+      title: In the binder
     footer:
-      text: Made with care, one object at a time.
+      text: Sleeved, sorted and counted twice.
   items:
-    subtitle: Everything we keep, newest first. Search by name or by what we wrote about it.
+    title: Cards
+    subtitle: Every card we have, newest first. Search by name or by what we wrote about it.
