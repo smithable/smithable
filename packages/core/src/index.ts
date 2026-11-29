@@ -105,6 +105,7 @@ export type {
   AssistantTexts,
   ContentFilm,
   ContentImage,
+  ContentLibrary,
   ContentIR,
   FieldContent,
   ModelContent,
