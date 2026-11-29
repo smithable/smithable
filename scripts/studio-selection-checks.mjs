@@ -44,8 +44,13 @@ export async function checkStudioSelection(browser, base) {
     // new page; a click lost on the same page, or on the new one, fails.
     const pickAfterChange = async (target, opened, options) => {
       await frame.locator("html[data-sm-selecting]").waitFor();
-      await frame.locator("html").evaluate((html) => html.setAttribute("data-sm-clicked", ""));
-      await target.click(options);
+      // The click is bound to the element of the document it marks: after a reload in between,
+      // the element is gone and the click fails, so the retry still goes to an unmarked page (T1778).
+      const element = await target.elementHandle();
+      await element.evaluate((node) =>
+        node.ownerDocument.documentElement.setAttribute("data-sm-clicked", ""),
+      );
+      await element.click(options).catch(() => {});
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
           () => true,
@@ -64,8 +69,14 @@ export async function checkStudioSelection(browser, base) {
         "nothing",
         `A click opened nothing, and the preview did not reload: ${opened}`,
       );
-      if (next === "opened" || (await opened.isVisible())) return;
-      await target.click(options);
+      if (next === "opened") return;
+      // The form can still come while the second click waits to act: it is not clicked over (T1778).
+      const again = await target.elementHandle();
+      // The wait for the element to be clickable is a trial; the form is looked for after it.
+      // A form over the target fails the trial; it is then found by the look below.
+      await again.click({ ...options, trial: true, timeout: 10000 }).catch(() => {});
+      if (await opened.isVisible()) return;
+      await again.click(options);
       await opened.waitFor({ timeout: 60000 }).catch(() => {
         throw new Error(`A click on the reloaded preview opened nothing either: ${opened}`);
       });
