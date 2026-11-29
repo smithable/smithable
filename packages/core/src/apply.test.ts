@@ -1825,12 +1825,11 @@ pages:
     for (const d of invalid.diagnostics) expect(d.message).toMatch(/^Step 2 of 2 \(addField\): /);
   }
   expect(applyOperations({ spec }, []).ok).toBe(false);
-  // One step alone: its message and diagnostics as the operation gave them, unprefixed.
+  // One step alone: its result as the operation gave it, unprefixed.
   const single = applyOperations({ spec }, [
     { op: "addField", args: { model: "Nobody", field: "owner", type: "string" } },
   ]);
   expect(single.ok).toBe(false);
-  // The same as the operation alone gives.
   expect(single).toEqual(
     applyOperation({ spec }, "addField", { model: "Nobody", field: "owner", type: "string" }),
   );
