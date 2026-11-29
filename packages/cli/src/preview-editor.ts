@@ -68,6 +68,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // service's proxy both are one origin), or the Studio origin the host names (STUDIO_ORIGIN, the
   // hosted service's s-<id> beside its p-<id> preview); never another site that frames it.
   const trusted = (origin) => /^https?:\\/\\/(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?$/.test(origin) || origin === location.origin || (globalThis.__smithableStudioOrigins || []).includes(origin);
+  let owedSignedOut = false;
   const post = (message) => {
     const target = studio ?? (message.type === "ready" || message.type === "errored" ? "*" : null);
     if (target) window.parent.postMessage({ source: "smithable-preview", ...message }, target);
@@ -77,6 +78,9 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (!trusted(event.origin) || !Number.isSafeInteger(event.data.context) || event.data.context < followContext) return;
     studio = event.origin;
     followContext = event.data.context;
+    // A sign-out seen before Studio first wrote (on the sign-in page it loaded) is told now.
+    if (owedSignedOut) post({ type: "signed-out" });
+    owedSignedOut = false;
   });
   // "Show AI badges here" (picture-kinds.md §3): the stylesheet hides the badge (BADGES_HIDDEN);
   // shown, the page keeps the published rule, so the maker sees what will be published.
@@ -683,16 +687,47 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // once its buttons work, the development "Sign in as admin" is pressed, also after a session
   // was lost (the server started again, a checkpoint's database put back). Only after the owner
   // pressed Sign out in it does the sign-in page stay, to try another role, for the browser session.
+  // The click only starts a sign-out: it counts once it worked, when the page no longer offers
+  // Sign out or the next page loaded is the sign-in page, within fifteen seconds (T1911). A
+  // sign-out that failed leaves the preview signed in, and Studio still says as whom.
   const SIGNED_OUT = "smithable:signed-out";
+  const SIGNING_OUT = "smithable:signing-out";
+  const signedOut = () => {
+    try {
+      sessionStorage.setItem(SIGNING_OUT, "");
+      sessionStorage.setItem(SIGNED_OUT, "1");
+    } catch {}
+    // Studio says whom the preview is signed in as: after this, nobody (T1705).
+    if (studio) post({ type: "signed-out" });
+    else owedSignedOut = true;
+  };
+  const signingOut = () => {
+    try {
+      return Date.now() - Number(sessionStorage.getItem(SIGNING_OUT) || 0) < 15000;
+    } catch {
+      return false;
+    }
+  };
+  if (location.pathname === "/sign-in" && signingOut()) signedOut();
   document.addEventListener(
     "click",
     (event) => {
       if (!event.target?.closest?.('[data-part="sign-out"]')) return;
       try {
-        sessionStorage.setItem(SIGNED_OUT, "1");
+        sessionStorage.setItem(SIGNING_OUT, String(Date.now()));
       } catch {}
-      // Studio says whom the preview is signed in as: after this, nobody (T1705).
-      post({ type: "signed-out" });
+      let done = false;
+      const watch = setInterval(() => {
+        if (done) return;
+        if (!signingOut()) {
+          done = true;
+          return clearInterval(watch);
+        }
+        if (document.querySelectorAll('[data-part="sign-out"]').length) return;
+        done = true;
+        clearInterval(watch);
+        signedOut();
+      }, 200);
     },
     true,
   );

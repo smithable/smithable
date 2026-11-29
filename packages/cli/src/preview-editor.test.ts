@@ -45,6 +45,7 @@ function page(
     { textContent: " Sign in as admin ", click: () => clicked.push("sign-in") },
   ];
   const ticks: (() => void)[] = [];
+  const signOutShown = { on: true };
   const clicks: ((event: unknown) => void)[] = [];
   const head: { id: string; textContent: string; href?: string; rel?: string }[] = [];
   const posted: {
@@ -109,13 +110,17 @@ function page(
           ? records.map((id) => ({ dataset: { recordId: id } }))
           : selector === "[data-dev-role]"
             ? buttons
-            : selector === "button"
-              ? signInButtons
-              : selector === "[data-kit=error]" && crashed
+            : selector === '[data-part="sign-out"]'
+              ? signOutShown.on
                 ? [{}]
-                : selector === "vite-error-overlay" && overlay.shown
+                : []
+              : selector === "button"
+                ? signInButtons
+                : selector === "[data-kit=error]" && crashed
                   ? [{}]
-                  : [],
+                  : selector === "vite-error-overlay" && overlay.shown
+                    ? [{}]
+                    : [],
     styleSheets: [{ cssRules: [darkRule] }],
     body: { dataset: { hydrated: "true" } as { hydrated?: string } },
     documentElement: {
@@ -218,6 +223,10 @@ function page(
           shiftKey: false,
         });
     },
+    /** Whether the page offers Sign out (it is gone once a sign-out worked). */
+    offersSignOut: (shown: boolean) => {
+      signOutShown.on = shown;
+    },
     /** The owner presses the app's Sign out. */
     signOut: () => {
       for (const c of clicks)
@@ -315,11 +324,41 @@ test("the preview signs in whenever it shows the sign-in page, until the owner s
   const out = page("/customers", storage);
   out.send({ type: "smithable:follow-context", context: 1 });
   out.signOut();
+  // Not at the click: only once the sign-out worked and Sign out is gone (T1911).
+  out.tick();
+  expect(out.posted.map((m) => m.type)).not.toContain("signed-out");
+  out.offersSignOut(false);
+  out.tick();
   // Studio is told, so it no longer says whom the preview is signed in as (T1705).
   expect(out.posted.map((m) => m.type)).toContain("signed-out");
   const after = page("/sign-in", storage);
   after.tick();
   expect(after.clicked).toEqual([]);
+});
+
+test("a sign-out that fails leaves the preview signed in; one that loads the sign-in page counts (T1911)", () => {
+  const storage: Record<string, string> = {};
+  const failed = page("/customers", storage);
+  failed.send({ type: "smithable:follow-context", context: 1 });
+  failed.signOut();
+  failed.tick();
+  expect(failed.posted.map((m) => m.type)).not.toContain("signed-out");
+  // Fifteen seconds on, a session still there is kept: the sign-in page signs in as before.
+  storage["smithable:signing-out"] = String(Date.now() - 16000);
+  failed.offersSignOut(false);
+  failed.tick();
+  expect(failed.posted.map((m) => m.type)).not.toContain("signed-out");
+  const lost = page("/sign-in", storage);
+  lost.tick();
+  expect(lost.clicked).toEqual(["sign-in"]);
+  // A sign-out that loads the sign-in page in its place is told there, and the page stays.
+  storage["smithable:signing-out"] = String(Date.now());
+  const landed = page("/sign-in", storage);
+  expect(landed.posted.map((m) => m.type)).not.toContain("signed-out");
+  landed.send({ type: "smithable:follow-context", context: 1 });
+  expect(landed.posted.map((m) => m.type)).toContain("signed-out");
+  landed.tick();
+  expect(landed.clicked).toEqual([]);
 });
 
 test("Follow's sign-in page (?as=) is left to sign in as the sample user, never as admin (T1752)", () => {
