@@ -62,7 +62,12 @@ import {
   websitePictures,
   websitePrivateProviders,
 } from "./website-generation.js";
-import { digest, parseWebsiteInput, type WebsiteGenerationInput } from "./website-input.js";
+import {
+  digest,
+  installedFullContent,
+  parseWebsiteInput,
+  type WebsiteGenerationInput,
+} from "./website-input.js";
 import { sourceFontTheme, sourceLayout, sourceSectionLooks } from "./website-layout.js";
 
 /**
@@ -158,9 +163,13 @@ export async function create(
     io.err(`Unknown time zone "${options.timezone}". Use a name like Europe/Mariehamn.\n`);
     return 1;
   }
+  // On the hosted service, full content comes only as the installed input of a full-content job
+  // (T1884); never from a flag or from a website input that did not pass its installer permit.
   if (
-    (options.contentMode === "full" || options.websiteInput?.options?.contentMode === "full") &&
-    hostedLevel()
+    hostedLevel() &&
+    (options.contentMode === "full" ||
+      (options.websiteInput?.options?.contentMode === "full" &&
+        !installedFullContent(options.websiteInput)))
   ) {
     io.err("Full website content requires the hosted owner's recorded instruction.\n");
     return 1;

@@ -27,9 +27,12 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "website-input",
-    usage: "website-input [dir] --generation <id> --sha256 <digest>",
-    text: ["Install a private, validated website input from stdin for one generation."],
-    options: ["generation", "sha256"],
+    usage: "website-input [dir] --generation <id> --sha256 <digest> [--content sample|full]",
+    text: [
+      "Install a private, validated website input from stdin for one generation.",
+      "--content is the job's mode as the hosted service set it; the input must carry the same mode.",
+    ],
+    options: ["generation", "sha256", "content"],
   },
   {
     name: "review-assets",

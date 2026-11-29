@@ -351,7 +351,25 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         values.bundle === true,
       );
     case "website-input":
-      return installWebsiteInputCommand(dir, values.generation ?? "", values.sha256 ?? "", io);
+      // The service passes the job's mode, which it set after its admission checks (T1884).
+      if (
+        values.content !== undefined &&
+        values.content !== "sample" &&
+        values.content !== "full"
+      ) {
+        io.err('--content must be "sample" or "full".\n');
+        return 1;
+      }
+      return installWebsiteInputCommand(
+        dir,
+        values.generation ?? "",
+        values.sha256 ?? "",
+        io,
+        process.stdin,
+        {
+          contentMode: (values.content as "sample" | "full" | undefined) ?? "sample",
+        },
+      );
     case "review-assets":
       return values.approve
         ? approveAssetReviewCommand(dir, values.approve, io)
