@@ -34,16 +34,19 @@ export function previewProcess(
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let restarts: number[] = [];
   const closing = new AbortController();
-  const stop = () => {
-    clearTimeout(waiting);
+  // Its own process group, so what it started goes with it, also when it has itself ended.
+  const end = () => {
     const child = current;
     current = undefined;
-    // Its own process group, so what it started goes with it.
     if (child?.pid) {
       try {
         process.kill(-child.pid);
       } catch {}
     }
+  };
+  const stop = () => {
+    clearTimeout(waiting);
+    end();
   };
   const start = () => {
     if (closing.signal.aborted) return;
@@ -52,6 +55,7 @@ export function previewProcess(
     current = child;
     child.on("exit", () => {
       if (current !== child) return;
+      end();
       restarts = [...restarts.filter((t) => Date.now() - t < RESTART_WINDOW), Date.now()];
       const delay = previewRestartDelay(restarts.length);
       log(

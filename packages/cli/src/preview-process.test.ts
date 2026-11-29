@@ -20,11 +20,12 @@ test("a stop right after a crash starts nothing", () => {
     children[0]?.emit("exit");
     vi.advanceTimersByTime(1000);
     expect(children).toHaveLength(2);
-    // Stopped and started by hand while a restart waits: one start, not two.
+    // A stop while a restart waits: nothing starts until asked.
     children[1]?.emit("exit");
     preview.stop();
-    preview.start();
     vi.advanceTimersByTime(120_000);
+    expect(children).toHaveLength(2);
+    preview.start();
     expect(children).toHaveLength(3);
     children[2]?.emit("exit");
     preview.close();
