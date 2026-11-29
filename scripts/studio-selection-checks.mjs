@@ -300,6 +300,19 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     await frame.locator('[data-hero] img[src*="hero"]').first().waitFor();
+    // The top bar's library says where a file is used, and a use opens its section (T1818).
+    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    const managing = page.getByRole("dialog", { name: "Media library", exact: true });
+    await managing.getByRole("button", { name: "Picture: hero.webp", exact: true }).click();
+    const uses = managing.locator("[data-library-uses]");
+    await uses.getByText("Used in this project", { exact: true }).waitFor();
+    const use = uses.getByRole("button", { name: /^the picture of hero on / });
+    assert.equal(await use.count(), 1, "hero.webp should be used once, in the hero");
+    await use.click();
+    await managing.waitFor({ state: "detached" });
+    await sectionForm.waitFor();
+    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await sectionForm.waitFor({ state: "hidden" });
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is
     // tried on, and Cancel takes it away again.
     await selectOn();

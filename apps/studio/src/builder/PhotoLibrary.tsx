@@ -4,6 +4,7 @@
 // Choosing hands the file back to the section's form, which runs setSectionPicture, or for a
 // hero's video (kind video) setSectionFilm; a video is only ever stored (§7), so locally none is
 // listed. Cancel or Escape leaves the form as it was and gives focus back to the opening control.
+import { type MediaPlace, slotName } from "@smithable/core";
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   deleteFile,
@@ -45,6 +46,8 @@ export function PhotoLibrary({
   busy = false,
   wordsFirst,
   kind = "image",
+  places,
+  show,
 }: {
   /** The dialog's title: where a choice goes (page, section, slot), or the library itself. */
   title?: string;
@@ -58,7 +61,13 @@ export function PhotoLibrary({
   wordsFirst?: string;
   /** What may be placed: a picture (the default), or a video for a hero's film. */
   kind?: "image" | "video";
+  /** Managing, where the active revision shows each file (core's mediaPlaces), every use counted. */
+  places?: MediaPlace[];
+  /** Opens a use's section; given with places. */
+  show?: (at: string[]) => void;
 }) {
+  // Managing, the tile picked to see what it is and where it is used.
+  const [picked, setPicked] = useState<string>();
   const [library, setLibrary] = useState<Library>();
   const [said, setSaid] = useState<string>();
   const [working, setWorking] = useState<string>();
@@ -289,17 +298,17 @@ export function PhotoLibrary({
                       {face}
                     </button>
                   ) : (
-                    <div
-                      // biome-ignore lint/a11y/noNoninteractiveTabindex: a tile is reached by the arrow keys
-                      tabIndex={0}
+                    <button
+                      type="button"
                       data-library-tile
-                      role="img"
+                      aria-pressed={key === picked}
                       aria-label={`${word}: ${name}${why ? `. ${why}` : ""}`}
                       title={why}
-                      className="block w-full rounded border border-line focus:ring-2 focus:ring-accent"
+                      className="block w-full rounded border border-line hover:ring-2 hover:ring-accent focus:ring-2 focus:ring-accent aria-pressed:ring-2 aria-pressed:ring-accent"
+                      onClick={() => setPicked(key === picked ? undefined : key)}
                     >
                       {face}
-                    </div>
+                    </button>
                   )}
                   <p className="truncate text-xs" title={name}>
                     {key === current ? `${name} (here now)` : name}
@@ -318,6 +327,14 @@ export function PhotoLibrary({
               );
             })}
           </ul>
+        )}
+        {!choose && picked && library && (
+          <Uses
+            file={library.files.find((f) => (typeof f === "string" ? f : f.id) === picked)}
+            places={(places ?? []).filter((p) => p.file === picked)}
+            hosted={library.hosted}
+            show={show}
+          />
         )}
         {library?.hosted && library.more && (
           <p className="text-xs text-quiet">Only your newest 500 files are shown.</p>
@@ -355,5 +372,62 @@ export function PhotoLibrary({
         )}
       </div>
     </div>
+  );
+}
+
+/** A use in words, with video for the stored film (the design's vocabulary). */
+export const placeName = (at: string[]) =>
+  slotName({ at, asset: "" }).replace(/^the film of /, "the video of ");
+
+/**
+ * A picked file managing: its kind, its state and every place the active revision shows it, each
+ * a link to its section (media-library.md, step 2). Published use is the service's to say; until
+ * it does, it is "not known here", never none.
+ */
+function Uses({
+  file,
+  places,
+  hosted,
+  show,
+}: {
+  file: StoredFile | string | undefined;
+  places: MediaPlace[];
+  hosted: boolean;
+  show: ((at: string[]) => void) | undefined;
+}) {
+  if (file === undefined) return null;
+  const name = typeof file === "string" ? file.slice("images/".length) : file.name;
+  const word = typeof file !== "string" && file.kind === "video" ? "Video" : "Picture";
+  const state =
+    typeof file === "string" || file.state === "ready"
+      ? "ready"
+      : file.state === "failed"
+        ? "could not be used"
+        : "being made ready";
+  return (
+    <section aria-label={`About ${name}`} className="space-y-1 text-sm" data-library-uses>
+      <p>
+        {word}, {state}: {name}
+      </p>
+      <h4 className="text-xs font-medium">Used in this project</h4>
+      {places.length === 0 ? (
+        <p className="text-xs text-quiet">Not on any page of this version.</p>
+      ) : (
+        <ul className="space-y-0.5">
+          {places.map((place) => (
+            <li key={place.at.join(".")}>
+              <button
+                type="button"
+                className="text-xs text-accent underline"
+                onClick={() => show?.(place.at)}
+              >
+                {placeName(place.at)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {hosted && <p className="text-xs text-quiet">On published sites: not known here yet.</p>}
+    </section>
   );
 }

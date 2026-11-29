@@ -1,4 +1,4 @@
-import { humanize } from "@smithable/core";
+import { humanize, mediaPlaces } from "@smithable/core";
 import { describeChange, present, summarize } from "@smithable/index";
 import {
   lazy,
@@ -1753,7 +1753,26 @@ export function App() {
   );
   return (
     <div className={cx("h-full", motion && "motion")}>
-      {mediaOpen && <PhotoLibrary close={() => setMediaOpen(false)} />}
+      {mediaOpen && (
+        <PhotoLibrary
+          close={() => setMediaOpen(false)}
+          places={mediaPlaces({ content: project?.files.content })}
+          // A use opens its section's form, as a click on the section in the preview does (T1818).
+          show={([, page, name, ...rest]) => {
+            const concept = `section:${page}.${name}`;
+            setMediaOpen(false);
+            setSelectedPart({
+              type: "select",
+              concept,
+              part: rest.at(-1) === "film" ? null : "picture",
+              page: page ?? null,
+              columns: null,
+            });
+            reselectInPreview(concept);
+            reveal("selection");
+          }}
+        />
+      )}
       {/* Behind the overlay Studio loads as ever, taking no click or key (smith-first.md §12.1). */}
       <div
         inert={overlaid || undefined}
