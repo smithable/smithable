@@ -1764,12 +1764,16 @@ export function App() {
             setSelectedPart({
               type: "select",
               concept,
-              part: rest.at(-1) === "film" ? null : "picture",
+              // The section's own picture opens at its picture; an item's or a video's at the form.
+              part: rest.length === 1 ? "picture" : null,
               page: page ?? null,
               columns: null,
             });
-            reselectInPreview(concept);
-            reveal("selection");
+            // After the library is gone and Studio behind it no longer inert.
+            setTimeout(() => {
+              reselectInPreview(concept);
+              reveal("selection");
+            }, 0);
           }}
         />
       )}

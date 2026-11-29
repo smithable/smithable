@@ -240,6 +240,17 @@ export function PhotoLibrary({
                 : "No pictures in public/images/ yet. Use Replace to add one."}
           </p>
         )}
+        {/* Above the tiles and announced, so a picked file's uses are near and heard. */}
+        <div aria-live="polite">
+          {!choose && picked && library && (
+            <Uses
+              file={library.files.find((f) => (typeof f === "string" ? f : f.id) === picked)}
+              places={(places ?? []).filter((p) => p.file === picked)}
+              hosted={library.hosted}
+              show={show}
+            />
+          )}
+        </div>
         {library && library.files.length > 0 && (library.hosted || kind === "image") && (
           <ul className="grid grid-cols-3 gap-2">
             {library.files.map((file) => {
@@ -328,14 +339,6 @@ export function PhotoLibrary({
             })}
           </ul>
         )}
-        {!choose && picked && library && (
-          <Uses
-            file={library.files.find((f) => (typeof f === "string" ? f : f.id) === picked)}
-            places={(places ?? []).filter((p) => p.file === picked)}
-            hosted={library.hosted}
-            show={show}
-          />
-        )}
         {library?.hosted && library.more && (
           <p className="text-xs text-quiet">Only your newest 500 files are shown.</p>
         )}
@@ -415,14 +418,19 @@ function Uses({
       ) : (
         <ul className="space-y-0.5">
           {places.map((place) => (
-            <li key={place.at.join(".")}>
-              <button
-                type="button"
-                className="text-xs text-accent underline"
-                onClick={() => show?.(place.at)}
-              >
-                {placeName(place.at)}
-              </button>
+            <li key={place.at.join(".")} className="text-xs">
+              {/* Only a page's section has a form to open; the logo and the like are named. */}
+              {place.at[0] === "pages" && place.at.length > 3 && show ? (
+                <button
+                  type="button"
+                  className="text-accent underline"
+                  onClick={() => show(place.at)}
+                >
+                  {placeName(place.at)}
+                </button>
+              ) : (
+                placeName(place.at)
+              )}
             </li>
           ))}
         </ul>
