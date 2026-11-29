@@ -73,7 +73,8 @@ export async function checkStudioSelection(browser, base) {
       // The form can still come while the second click waits to act: it is not clicked over (T1778).
       const again = await target.elementHandle();
       // The wait for the element to be clickable is a trial; the form is looked for after it.
-      await again.click({ ...options, trial: true });
+      // A form over the target fails the trial; it is then found by the look below.
+      await again.click({ ...options, trial: true, timeout: 10000 }).catch(() => {});
       if (await opened.isVisible()) return;
       await again.click(options);
       await opened.waitFor({ timeout: 60000 }).catch(() => {
