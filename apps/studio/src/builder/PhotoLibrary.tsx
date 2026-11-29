@@ -4,20 +4,50 @@
 // Choosing hands the file back to the section's form, which runs setSectionPicture, or for a
 // hero's video (kind video) setSectionFilm; a video is only ever stored (§7), so locally none is
 // listed. Cancel or Escape leaves the form as it was and gives focus back to the opening control.
+// Bulk import (step 3, T1890): several files dropped or picked at once, each with its own state;
+// importing only adds to the library, and placing stays a choice in the grid.
 import { type MediaPlace, slotName } from "@smithable/core";
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type DragEvent,
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { createImports, type ImportEntry, type Imports } from "./bulk-import";
 import {
   deleteFile,
   failedBecause,
   grantFile,
   type Library,
   readLibrary,
+  readStates,
   type StoredFile,
   thumbnail,
   untilReady,
   uploadFile,
 } from "./photo-library";
 import { SuggestedRow } from "./SuggestedRow";
+
+// One batch for the whole Studio tab: the panel closing stops no upload and loses no finished file.
+let batch: Imports | undefined;
+const imports = () => {
+  batch ??= createImports({
+    upload: (file, importId) => uploadFile(file, file, fetch, importId),
+    ready: (id) => untilReady(id),
+    states: (ids) => readStates(ids),
+  });
+  return batch;
+};
+const STATE_WORDS: Record<ImportEntry["state"], string> = {
+  queued: "Waiting",
+  uploading: "Sending",
+  processing: "Making ready",
+  ready: "Ready",
+  failed: "Failed",
+};
 
 /** The play badge's mark, over a video's still (T1814). */
 const play = (
@@ -94,6 +124,42 @@ export function PhotoLibrary({
   useEffect(() => {
     void load();
   }, [load]);
+  // Older files, a page at a time (the service's cursor), after the ones shown.
+  const older = async () => {
+    if (!library?.hosted || !library.next) return;
+    const cursor = library.next;
+    const read = await readLibrary(fetch, cursor);
+    if ("why" in read) return setSaid(read.why);
+    if (!read.hosted) return;
+    setLibrary((now) =>
+      // A page asked for a list that was read again meanwhile is dropped.
+      now?.hosted && now.next === cursor
+        ? {
+            ...read,
+            files: [
+              ...now.files,
+              ...read.files.filter((f) => !now.files.some((n) => n.id === f.id)),
+            ],
+          }
+        : now,
+    );
+  };
+  const batchNow = useSyncExternalStore(imports().subscribe, imports().entries);
+  // A reopened panel asks where the files of its batch are now.
+  useEffect(() => {
+    void imports().refresh();
+  }, []);
+  // Each file made ready shows in the grid.
+  const readyCount = batchNow.filter((e) => e.state === "ready").length;
+  useEffect(() => {
+    if (readyCount) void load();
+  }, [readyCount, load]);
+  const [over, setOver] = useState(false);
+  const dropped = (event: DragEvent) => {
+    event.preventDefault();
+    setOver(false);
+    if (library?.hosted && event.dataTransfer.files.length) imports().add(event.dataTransfer.files);
+  };
   const held = busy || !!working;
   const dialog = useRef<HTMLDivElement>(null);
   // Focus goes in on open and back to the opening control on close.
@@ -142,28 +208,6 @@ export function PhotoLibrary({
       open.current = false;
     };
   }, []);
-
-  const upload = async (file: File | undefined) => {
-    setSaid(undefined);
-    setDeleting(undefined);
-    if (!file) return;
-    if (wordsFirst) return setSaid(wordsFirst);
-    setWorking(`Sending ${file.name}…`);
-    const sent = await uploadFile(file, file);
-    if ("why" in sent) {
-      setWorking(undefined);
-      return setSaid(sent.why);
-    }
-    setWorking(`Making ${file.name} ready…`);
-    void load();
-    const ready = await untilReady(sent.id);
-    if (!open.current) return;
-    setWorking(undefined);
-    void load();
-    if ("why" in ready) return setSaid(ready.why);
-    // Managing, an upload only adds to the library; placing is the section's choice.
-    if (choose) await place(ready);
-  };
 
   // A file of the owner's library is granted to this project before it is placed here.
   const place = async (file: StoredFile) => {
@@ -232,7 +276,15 @@ export function PhotoLibrary({
         className="max-h-full w-full max-w-lg space-y-2 overflow-y-auto rounded border border-line bg-panel p-3 shadow-lg"
         data-photo-library
         data-library-mode={picking ? "choose" : "manage"}
+        data-library-drop={over ? "over" : undefined}
         onKeyDown={keys}
+        onDragOver={(event) => {
+          if (!library?.hosted) return;
+          event.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={dropped}
       >
         <div className="flex items-center gap-2">
           <h3 id="media-library-title" className="text-sm font-medium">
@@ -243,6 +295,7 @@ export function PhotoLibrary({
               Upload
               <input
                 type="file"
+                multiple
                 accept={
                   !picking
                     ? "image/*,.mp4,video/mp4"
@@ -253,7 +306,8 @@ export function PhotoLibrary({
                 className="sr-only"
                 disabled={held}
                 onChange={(event) => {
-                  void upload(event.target.files?.[0]);
+                  setSaid(undefined);
+                  if (event.target.files) imports().add(event.target.files);
                   event.target.value = "";
                 }}
               />
@@ -269,6 +323,12 @@ export function PhotoLibrary({
           </button>
         </div>
         {!library && !said && <p className="text-sm text-quiet">Reading the library…</p>}
+        {library?.hosted && over && (
+          <p className="rounded border border-dashed border-accent p-2 text-center text-sm">
+            Drop the files to add them to your library.
+          </p>
+        )}
+        {batchNow.length > 0 && <ImportList entries={batchNow} />}
         {kind === "video" && library?.hosted && (
           <p className="text-xs text-quiet">
             A video plays without its sound, at most 1080 high, 3 to 12 seconds long.
@@ -425,9 +485,19 @@ export function PhotoLibrary({
             })}
           </ul>
         )}
-        {library?.hosted && library.more && (
-          <p className="text-xs text-quiet">Only your newest 500 files are shown.</p>
-        )}
+        {library?.hosted &&
+          library.more &&
+          (library.next ? (
+            <button
+              type="button"
+              className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
+              onClick={() => void older()}
+            >
+              Show older files
+            </button>
+          ) : (
+            <p className="text-xs text-quiet">Only your newest 500 files are shown.</p>
+          ))}
         {deleting && (
           <div role="alertdialog" aria-label="Delete this file" className="space-y-1 text-sm">
             <p>
@@ -465,6 +535,54 @@ export function PhotoLibrary({
 }
 
 /** A use in words, with video for the stored film (the design's vocabulary). */
+/** The batch being imported: each file's name and state, and why one failed. */
+function ImportList({ entries }: { entries: ImportEntry[] }) {
+  const failed = entries.filter((e) => e.state === "failed").length;
+  const going = entries.some((e) => e.state !== "ready" && e.state !== "failed");
+  return (
+    <section aria-label="Files being added" className="space-y-1 rounded border border-line p-2">
+      <ul className="space-y-0.5 text-sm" data-library-imports>
+        {entries.map((e) => (
+          <li key={e.key} data-import-state={e.state} className="flex gap-2">
+            <span className="min-w-0 flex-1 truncate">{e.name}</span>
+            <span className={e.state === "failed" ? "text-red-700" : "text-quiet"}>
+              {STATE_WORDS[e.state]}
+            </span>
+            {e.why && <span className="sr-only">: {e.why}</span>}
+          </li>
+        ))}
+      </ul>
+      {entries
+        .filter((e) => e.why)
+        .map((e) => (
+          <p key={e.key} role="alert" className="text-xs text-red-700">
+            {e.name}: {e.why}
+          </p>
+        ))}
+      <div className="flex gap-2">
+        {failed > 0 && (
+          <button
+            type="button"
+            className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
+            onClick={() => imports().retry()}
+          >
+            Try the failed {failed === 1 ? "file" : `${failed} files`} again
+          </button>
+        )}
+        {!going && (
+          <button
+            type="button"
+            className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
+            onClick={() => imports().clear()}
+          >
+            Clear this list
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export const placeName = (at: string[]) =>
   slotName({ at, asset: "" }).replace(/^the film of /, "the video of ");
 
