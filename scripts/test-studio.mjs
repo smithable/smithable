@@ -797,12 +797,48 @@ try {
         .waitFor({ timeout: 10000 * P });
       await panel.getByRole("button", { name: "Close" }).click();
       await panel.waitFor({ state: "detached" });
-      await op("removeSampleUser", { name: "Maja" });
-      // Gone from the sample users, the preview no longer says it is signed in as them.
-      await page
-        .getByRole("status")
-        .filter({ hasText: "Previewing as" })
-        .waitFor({ state: "detached", timeout: 10000 * P });
+      // Studio says so on the click; the preview itself is signed in as her: her name and role
+      // beside its Sign out (T1752), in the menu a narrow preview folds away.
+      // Opened again until it shows her: a click during the sign-in's redirect is lost with its page.
+      const drawer = preview.getByRole("dialog", { name: "Menu", exact: true });
+      const her = drawer
+        .locator("div", { has: preview.locator('[data-part="sign-out"]') })
+        .filter({ hasText: "Maja" })
+        .filter({ hasText: "sales" })
+        .last();
+      for (let tries = 0; ; tries++) {
+        try {
+          if (!(await drawer.isVisible()))
+            await preview
+              .getByRole("button", { name: "Open menu", exact: true })
+              .first()
+              .click({ timeout: 5000 * P });
+          await her.waitFor({ timeout: 5000 * P });
+          break;
+        } catch (error) {
+          if (tries >= 5) throw error;
+        }
+      }
+      await drawer.press("Escape");
+      await drawer.waitFor({ state: "hidden" });
+      // The first read after the removal fails; Studio reads again, and the badge still goes (T1752).
+      let failed = 0;
+      await page.route("**/api/people", (route) =>
+        failed++ ? route.continue() : route.fulfill({ status: 503, body: "" }),
+      );
+      try {
+        await op("removeSampleUser", { name: "Maja" });
+        // Gone from the sample users, the preview no longer says it is signed in as them.
+        await page
+          .getByRole("status")
+          .filter({ hasText: "Previewing as" })
+          .waitFor({ state: "detached", timeout: 15000 * P });
+        // The failed read and at least one read after it: the badge went by Studio reading again.
+        if (failed < 2)
+          throw new Error(`${failed} people reads after the removal; the retry was not seen`);
+      } finally {
+        await page.unroute("**/api/people");
+      }
     },
   );
   await step(
