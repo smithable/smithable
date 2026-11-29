@@ -1,0 +1,70 @@
+import type { ChildProcess } from "node:child_process";
+
+/** Stops within this long count towards the pause between restarts. */
+export const RESTART_WINDOW = 10 * 60_000;
+
+/**
+ * How long to wait before starting the preview again after its n-th stop in the window: at
+ * once (a second) for the first five, then 10 s, 20 s, 40 s, 80 s and two minutes from then on.
+ */
+export function previewRestartDelay(stopsInWindow: number): number {
+  if (stopsInWindow <= 5) return 1000;
+  return Math.min(120_000, 10_000 * 2 ** (stopsInWindow - 6));
+}
+
+export interface PreviewProcess {
+  start: () => void;
+  stop: () => void;
+  close: () => void;
+  /** Aborts on `close`: what waits for the preview stops waiting. */
+  closed: AbortSignal;
+}
+
+/**
+ * The preview's server process. When it stops by itself (a crash), it starts again: at once for
+ * the first few stops in a minute, then with a growing pause up to two minutes, and never for
+ * good, so a burst of crashes after a broken change does not leave the preview dead until a
+ * restart. `stop` ends it and any restart that was waiting; after `close` nothing starts again.
+ */
+export function previewProcess(
+  spawn: () => ChildProcess,
+  log: (text: string) => void,
+): PreviewProcess {
+  let current: ChildProcess | undefined;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  let restarts: number[] = [];
+  const closing = new AbortController();
+  const stop = () => {
+    clearTimeout(waiting);
+    const child = current;
+    current = undefined;
+    // Its own process group, so what it started goes with it.
+    if (child?.pid) {
+      try {
+        process.kill(-child.pid);
+      } catch {}
+    }
+  };
+  const start = () => {
+    if (closing.signal.aborted) return;
+    clearTimeout(waiting);
+    const child = spawn();
+    current = child;
+    child.on("exit", () => {
+      if (current !== child) return;
+      restarts = [...restarts.filter((t) => Date.now() - t < RESTART_WINDOW), Date.now()];
+      const delay = previewRestartDelay(restarts.length);
+      log(
+        delay > 1000
+          ? `The preview keeps stopping; trying again in ${Math.round(delay / 1000)} s.\n`
+          : "The preview stopped; starting it again.\n",
+      );
+      waiting = setTimeout(start, delay);
+    });
+  };
+  const close = () => {
+    closing.abort();
+    stop();
+  };
+  return { start, stop, close, closed: closing.signal };
+}

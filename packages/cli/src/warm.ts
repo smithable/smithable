@@ -1,3 +1,4 @@
+import { setTimeout as pause } from "node:timers/promises";
 import { timed } from "./io.js";
 
 /**
@@ -5,7 +6,7 @@ import { timed } from "./io.js";
  * routes it loads lazily. The dev server then discovers and optimizes every dependency before
  * the first real visit; when that happens during a visit instead, the page reloads, and a
  * module being loaded at that moment can fail (seen in the sandboxed hosted previews).
- * Returns how many modules were loaded.
+ * Returns how many modules were loaded. `signal` ends the waiting: it returns 0 and says nothing.
  */
 export async function warmPreview(
   base: string,
@@ -13,12 +14,19 @@ export async function warmPreview(
   attempts = 240,
   /** Studio's token, when the preview takes one (behind a proxy). */
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<number> {
+  // This warm-up's own signal: what each request leaves listening on it goes with it.
+  const stopped = signal && AbortSignal.any([signal]);
   const started = Date.now();
   const seconds = () => Math.round((Date.now() - started) / 100) / 10;
   const get = async (path: string) => {
     try {
-      const answer = await fetch(`${base}${path}`, { headers, redirect: "manual" });
+      const answer = await fetch(`${base}${path}`, {
+        headers,
+        redirect: "manual",
+        ...(stopped ? { signal: stopped } : {}),
+      });
       return {
         status: answer.status,
         location: answer.headers.get("location"),
@@ -29,10 +37,12 @@ export async function warmPreview(
     }
   };
   let answers = false;
-  for (let i = 0; i < attempts && !answers; i++) {
+  for (let i = 0; i < attempts && !answers && !stopped?.aborted; i++) {
     answers = (await get("/health")).status === 200;
-    if (!answers) await new Promise((r) => setTimeout(r, 500));
+    // The pause ends early, by a rejection, when the signal aborts.
+    if (!answers) await pause(500, undefined, stopped ? { signal: stopped } : {}).catch(() => {});
   }
+  if (stopped?.aborted) return 0;
   // How long a person waits for the preview is the first thing to know when it seems stuck;
   // and when it never answered, the log must not say it did.
   if (!answers) {
@@ -48,13 +58,14 @@ export async function warmPreview(
     page = await get(new URL(page.location, base).pathname);
   const seen = new Set<string>();
   let queue = imports(page.body);
-  while (queue.length && seen.size < 500) {
+  while (queue.length && seen.size < 500 && !stopped?.aborted) {
     const batch = queue.filter((p) => !seen.has(p)).slice(0, 8);
     if (!batch.length) break;
     for (const path of batch) seen.add(path);
     const bodies = await Promise.all(batch.map(async (path) => (await get(path)).body));
     queue = [...queue.filter((p) => !seen.has(p)), ...bodies.flatMap(imports)];
   }
+  if (stopped?.aborted) return 0;
   log(`The preview is warmed up (${seen.size} modules, ${seconds()} s after it was started).`);
   timed("preview warmed up", started);
   return seen.size;
