@@ -161,6 +161,11 @@ const SHOTS = {
     ["enquiries", "list", "admin"],
   ],
   // The pictured jobs, a project with two pictures and an enquiry, then the landing portfolio.
+  business: [
+    ["home", "list", "visitor", true],
+    ["people", "list", "visitor"],
+    ["messages", "list", "admin"],
+  ],
   painter: [
     ["jobs", "list", "visitor"],
     ["jobs", 6, "visitor", true],
