@@ -160,6 +160,12 @@ const SHOTS = {
     ["projects", 1, "visitor", true],
     ["enquiries", "list", "admin"],
   ],
+  // The front page, the public people, then the team's messages.
+  business: [
+    ["home", "list", "visitor", true],
+    ["people", "list", "visitor"],
+    ["messages", "list", "admin"],
+  ],
   // The pictured jobs, a project with two pictures and an enquiry, then the landing portfolio.
   painter: [
     ["jobs", "list", "visitor"],
