@@ -36,3 +36,29 @@ test("a stop right after a crash starts nothing", () => {
     vi.useRealTimers();
   }
 });
+
+test("a spawn that fails counts as a stop and starts again", () => {
+  vi.useFakeTimers();
+  try {
+    const children: EventEmitter[] = [];
+    const preview = previewProcess(
+      () => {
+        const child = new EventEmitter();
+        children.push(child);
+        return child;
+      },
+      () => {},
+    );
+    preview.start();
+    children[0]?.emit("error", new Error("spawn EAGAIN"));
+    vi.advanceTimersByTime(1000);
+    expect(children).toHaveLength(2);
+    // An "exit" may follow the "error": no second restart.
+    children[0]?.emit("exit");
+    vi.advanceTimersByTime(120_000);
+    expect(children).toHaveLength(2);
+    preview.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});

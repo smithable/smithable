@@ -13,7 +13,7 @@ export function previewRestartDelay(stopsInWindow: number): number {
 /** What is used of the started process: studio.ts starts it. */
 export interface PreviewChild {
   pid?: number | undefined;
-  on: (event: "exit", listener: () => void) => unknown;
+  on: (event: "exit" | "error", listener: () => void) => unknown;
 }
 
 export interface PreviewProcess {
@@ -57,7 +57,8 @@ export function previewProcess(
     clearTimeout(waiting);
     const child = spawn();
     current = child;
-    child.on("exit", () => {
+    // A spawn that failed says "error" and no "exit"; unheard, it would end Studio itself.
+    const stopped = () => {
       if (current !== child) return;
       end();
       restarts = [...restarts.filter((t) => Date.now() - t < RESTART_WINDOW), Date.now()];
@@ -68,6 +69,11 @@ export function previewProcess(
           : "The preview stopped; starting it again.\n",
       );
       waiting = setTimeout(start, delay);
+    };
+    child.on("exit", stopped);
+    // With a pid it did start (a kill that failed, say), and its "exit" tells when it ends.
+    child.on("error", () => {
+      if (!child.pid) stopped();
     });
   };
   const close = () => {
