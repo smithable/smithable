@@ -142,7 +142,7 @@ const SHOTS = {
       "visitor",
       false,
       async (page) => {
-        await page.getByRole("link", { name: "Book a table" }).waitFor();
+        await page.getByRole("link", { name: "Book a table" }).first().waitFor();
       },
     ],
     [
