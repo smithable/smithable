@@ -312,7 +312,11 @@ test("the preview signs in whenever it shows the sign-in page, until the owner s
   again.tick();
   expect(again.clicked).toEqual(["sign-in"]);
   // The owner signs out: the sign-in page stays, to try another role.
-  page("/customers", storage).signOut();
+  const out = page("/customers", storage);
+  out.send({ type: "smithable:follow-context", context: 1 });
+  out.signOut();
+  // Studio is told, so it no longer says whom the preview is signed in as (T1705).
+  expect(out.posted.map((m) => m.type)).toContain("signed-out");
   const after = page("/sign-in", storage);
   after.tick();
   expect(after.clicked).toEqual([]);

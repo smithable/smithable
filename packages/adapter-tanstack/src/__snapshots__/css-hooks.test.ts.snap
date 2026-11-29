@@ -118,6 +118,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="wordmark"",
     "data-kit="landing"",
     "data-part="header"",
+    "data-part="sign-out"",
     "data-part="footer"",
     "data-kit="section"",
     "data-section=texts?.split(".").at(-1)",

@@ -332,7 +332,10 @@ export function App() {
   useEffect(() => {
     if (!followed) return;
     const onMessage = (e: MessageEvent) => {
-      if (!isPreviewMessage(e) || e.data.type !== "navigated") return;
+      if (!isPreviewMessage(e)) return;
+      // Signed out on a public page stays on it: the preview says so itself (T1705).
+      if (e.data.type === "signed-out") return setFollowed(undefined);
+      if (e.data.type !== "navigated") return;
       const at = new URL(e.data.path, "http://preview");
       if (["/sign-in", "/sign-up"].includes(at.pathname) && !at.searchParams.has("as"))
         setFollowed(undefined);
