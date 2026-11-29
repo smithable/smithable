@@ -127,11 +127,13 @@ export function PhotoLibrary({
   // Older files, a page at a time (the service's cursor), after the ones shown.
   const older = async () => {
     if (!library?.hosted || !library.next) return;
-    const read = await readLibrary(fetch, library.next);
+    const cursor = library.next;
+    const read = await readLibrary(fetch, cursor);
     if ("why" in read) return setSaid(read.why);
     if (!read.hosted) return;
     setLibrary((now) =>
-      now?.hosted
+      // A page asked for a list that was read again meanwhile is dropped.
+      now?.hosted && now.next === cursor
         ? {
             ...read,
             files: [
@@ -139,7 +141,7 @@ export function PhotoLibrary({
               ...read.files.filter((f) => !now.files.some((n) => n.id === f.id)),
             ],
           }
-        : read,
+        : now,
     );
   };
   const batchNow = useSyncExternalStore(imports().subscribe, imports().entries);

@@ -28,6 +28,7 @@ const KEPT = 50;
 const STORE = "smithable.media-import";
 const STOPPED = "The upload stopped when Studio was reloaded. Add the file again.";
 const GONE = "This file is no longer in your library. Add it again.";
+const GONE_WAIT = "Making the file ready stopped. Try again.";
 
 export function createImports(
   service: ImportService,
@@ -41,10 +42,14 @@ export function createImports(
   const listeners = new Set<() => void>();
   let entries: ImportEntry[] = restore(storage);
   let running = 0;
+  const watched = new Set<string>();
 
   const changed = () => {
     try {
-      storage?.setItem(STORE, JSON.stringify(entries.slice(-KEPT)));
+      // Every unfinished entry is kept, and the last finished ones beside them.
+      const done = entries.filter((e) => e.state === "ready" || e.state === "failed");
+      const old = new Set(done.slice(0, -KEPT));
+      storage?.setItem(STORE, JSON.stringify(entries.filter((e) => !old.has(e))));
     } catch {}
     for (const listener of listeners) listener();
   };
@@ -54,14 +59,18 @@ export function createImports(
   };
   const fail = (key: string, why: string) => set(key, { state: "failed", why });
 
+  // Waits for the service to make a file ready; this holds none of the three sending places.
+  const finish = async (key: string, id: string) => {
+    const ready = await service.ready(id).catch(() => ({ why: GONE_WAIT }));
+    if ("why" in ready) return fail(key, ready.why);
+    files.delete(key);
+    set(key, { state: "ready" });
+  };
   const one = async (entry: ImportEntry, file: File) => {
     const sent = await service.upload(file, entry.importId);
     if ("why" in sent) return fail(entry.key, sent.why);
     set(entry.key, { state: "processing", id: sent.id });
-    const ready = await service.ready(sent.id);
-    if ("why" in ready) return fail(entry.key, ready.why);
-    files.delete(entry.key);
-    set(entry.key, { state: "ready" });
+    void finish(entry.key, sent.id);
   };
   const pump = () => {
     while (running < AT_ONCE) {
@@ -86,7 +95,20 @@ export function createImports(
       return () => listeners.delete(listener);
     },
     add(list: Iterable<File>) {
-      const added = [...list].map((file) => {
+      const added: ImportEntry[] = [];
+      for (const file of list) {
+        // A file added again after a reload stopped it keeps its import id: the service may have
+        // taken it just before, and then answers with the same item instead of a second one.
+        const stopped = entries.find(
+          (e) => e.state === "failed" && e.name === file.name && !files.has(e.key) && !e.id,
+        );
+        if (stopped) {
+          files.set(stopped.key, file);
+          entries = entries.map((e) =>
+            e.key === stopped.key ? { ...e, state: "queued", why: undefined } : e,
+          );
+          continue;
+        }
         const entry: ImportEntry = {
           key: newId(),
           importId: newId(),
@@ -94,9 +116,8 @@ export function createImports(
           state: "queued",
         };
         files.set(entry.key, file);
-        return entry;
-      });
-      if (!added.length) return;
+        added.push(entry);
+      }
       entries = [...entries, ...added];
       changed();
       pump();
@@ -114,20 +135,22 @@ export function createImports(
       for (const key of files.keys()) if (!entries.some((e) => e.key === key)) files.delete(key);
       changed();
     },
-    /** After a reload: asks the service where the files it took are now. */
+    /**
+     * After a reload: asks the service where the files it took are now, and waits on the ones
+     * still being made ready. Asked once per store; a failed ask leaves them waiting.
+     */
     async refresh() {
-      const waiting = entries.filter((e) => e.state === "processing" && e.id && !files.has(e.key));
+      const waiting = entries.filter(
+        (e) => e.state === "processing" && e.id && !files.has(e.key) && !watched.has(e.key),
+      );
       if (!waiting.length) return;
+      for (const e of waiting) watched.add(e.key);
       const states = await service.states(waiting.map((e) => e.id as string));
-      if (!states) return;
       for (const e of waiting) {
-        const file = states.get(e.id as string);
-        if (!file) fail(e.key, GONE);
-        else if (file.state === "ready") set(e.key, { state: "ready" });
-        else if (file.state === "failed") {
-          const ready = await service.ready(e.id as string);
-          fail(e.key, "why" in ready ? ready.why : GONE);
-        }
+        const file = states?.get(e.id as string);
+        if (states && !file) fail(e.key, GONE);
+        else if (file?.state === "ready") set(e.key, { state: "ready" });
+        else void finish(e.key, e.id as string);
       }
     },
   };

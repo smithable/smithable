@@ -170,3 +170,45 @@ test("after a reload a file still being sent fails, and one the service no longe
   imports.clear();
   expect(imports.entries()).toEqual([]);
 });
+
+test("a file added again after a reload stopped it is sent under its old import id", async () => {
+  const storage = memory();
+  storage.setItem(
+    "smithable.media-import",
+    JSON.stringify([{ key: "k1", importId: "x1", name: "half.jpg", state: "uploading" }]),
+  );
+  const sent: string[] = [];
+  const imports = createImports(
+    {
+      upload: async (f, importId) => {
+        sent.push(`${f.name}:${importId}`);
+        return { id: "m_half" };
+      },
+      ready: async (id) => stored(id, "ready"),
+      states: async () => new Map(),
+    },
+    { storage, newId: ids() },
+  );
+  imports.add([file("half.jpg")]);
+  await until(() => imports.entries()[0]?.state === "ready");
+  expect(sent).toEqual(["half.jpg:x1"]);
+  expect(imports.entries()).toHaveLength(1);
+});
+
+test("files waiting to be made ready leave room for the next uploads", async () => {
+  const sent: string[] = [];
+  const imports = createImports(
+    {
+      upload: async (f) => {
+        sent.push(f.name);
+        return { id: `m_${f.name.replace(/\W/g, "")}` };
+      },
+      ready: () => new Promise(() => {}),
+      states: async () => new Map(),
+    },
+    { storage: memory(), newId: ids() },
+  );
+  imports.add(["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"].map(file));
+  await until(() => sent.length === 5);
+  expect(imports.entries().every((e) => e.state === "processing")).toBe(true);
+});
