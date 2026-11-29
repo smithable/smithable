@@ -12,11 +12,13 @@ import {
   parseDocument,
   stringify,
 } from "yaml";
+import type { AuthIR } from "./auth.js";
 import { type ContentIR, PICTURE_KINDS, type PictureKind } from "./content.js";
 import { ParseContext } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { type FieldIR, type ModelIR, PICTURES_MAX, type SpecIR } from "./ir.js";
+import { type FieldIR, type ModelIR, PICTURES_MAX, type SpecIR, USER_MODEL } from "./ir.js";
 import { humanize } from "./naming.js";
+import type { PersonIR } from "./people.js";
 import { didYouMean } from "./suggest.js";
 import { convertValue } from "./values.js";
 
@@ -35,6 +37,12 @@ export interface SamplePicture {
  */
 export type SampleRecordValue = string | number | boolean | null | SamplePicture | SamplePicture[];
 export type SamplesIR = Record<string, Record<string, SampleRecordValue>[]>;
+
+/**
+ * Where a sample record keeps the sample user it names as its owner (`owner: Maja` in the
+ * file): the person's name, which the seed turns into the owner column's value. Not a field.
+ */
+export const SAMPLE_OWNER = "@owner";
 
 /** The one file in samples/ that is not a model's records: the sample users, which people.ts reads. */
 export const PEOPLE_FILE = "people";
@@ -71,6 +79,8 @@ export function validateSamples(
   files: readonly { path: string; text: string }[],
   ir: SpecIR,
   content?: ContentIR,
+  /** The sample users a record may name as its owner, and the auth file that signs them in. */
+  owners?: { people: readonly PersonIR[]; auth?: Pick<AuthIR, "signIn"> },
 ): { samples: SamplesIR; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
   const parsed: { model: ModelIR; ctx: ParseContext; items: ParsedNode[] }[] = [];
@@ -98,8 +108,21 @@ export function validateSamples(
       );
     else if (!doc.errors.length && !isSeq(doc.contents))
       ctx.error(doc.contents, "expected-list", `samples/${name}.yml must be a list of records.`);
-    else if (model && isSeq(doc.contents))
+    else if (model && isSeq(doc.contents)) {
+      // The seed leaves out a model that must refer to a person who signs in (a sample record
+      // cannot name one, owner: or not), so its records are said to be left out, not seeded.
+      const person = model.fields.find(
+        (f) => f.required && f.type.kind === "relation" && f.type.model === USER_MODEL,
+      );
+      if (person && doc.contents.items.length)
+        ctx.warning(
+          doc.contents,
+          "samples-left-out",
+          `The records of samples/${name}.yml are left out of the sample data: "${person.name}" of ${model.name} is a required person who signs in, whom a sample record cannot name.`,
+          `Make "${person.name}" optional to seed them.`,
+        );
       parsed.push({ model, ctx, items: doc.contents.items as ParsedNode[] });
+    }
     diagnostics.push(...ctx.diagnostics);
   }
   // Titles first, so a record may name one in a file read later.
@@ -115,6 +138,8 @@ export function validateSamples(
     );
   }
   const samples: SamplesIR = {};
+  // Where each record was written, for what is said of it once all are read.
+  const at = new WeakMap<object, ParsedNode>();
   for (const { model, ctx, items } of parsed) {
     const fields = model.fields.filter(
       (f) => !f.formula && !(f.type.kind === "relation" && f.type.many),
@@ -134,6 +159,20 @@ export function validateSamples(
       for (const pair of item.items) {
         const keyNode = pair.key as ParsedNode;
         const key = isScalar(keyNode) ? String(keyNode.value) : "";
+        // `owner` names the sample user whose record it is, unless the model has a field of that
+        // name that is not its owner.
+        if (
+          key === "owner" &&
+          fields.every((f) => f.name !== "owner" || f.name === model.ownedBy)
+        ) {
+          const name = sampleOwner(ctx, model, pair.value as ParsedNode, i, owners);
+          if (name !== undefined) {
+            row[SAMPLE_OWNER] = name;
+            // The seed fills the owner's field (an address, or a person), so it is not missing.
+            if (model.ownedBy) given.add(model.ownedBy);
+          }
+          continue;
+        }
         const field = fields.find((f) => f.name === key);
         if (!field) {
           ctx.warning(
@@ -166,11 +205,112 @@ export function validateSamples(
             "missing-field",
             `Record ${i + 1} of ${model.name} needs "${field.name}".`,
           );
+      at.set(row, item);
       return [row];
     });
     diagnostics.push(...ctx.diagnostics.filter((d) => !diagnostics.includes(d)));
   }
+  for (const { model, ctx } of parsed) {
+    const before = ctx.diagnostics.length;
+    if (model.capacity) withinCapacity(ctx, model, ir, samples, at);
+    diagnostics.push(...ctx.diagnostics.slice(before));
+  }
   return { samples, diagnostics };
+}
+
+/**
+ * A model with a capacity (a session's places) is seeded from its file alone, so the samples
+ * never hold more records for one parent than it takes: the maximum a number, or the parent
+ * sample's field (its default where the sample leaves it out). A maximum the samples cannot
+ * know (a generated parent) refuses every record, as does any record past it. A record counts
+ * as the app counts it: only one that meets the capacity's `where`.
+ */
+function withinCapacity(
+  ctx: ParseContext,
+  model: ModelIR,
+  ir: SpecIR,
+  samples: SamplesIR,
+  at: WeakMap<object, ParsedNode>,
+): void {
+  const capacity = model.capacity;
+  const per = model.fields.find((f) => f.name === capacity?.per);
+  if (!capacity || per?.type.kind !== "relation") return;
+  const parent = ir.models.find((m) => m.name === (per.type as { model: string }).model);
+  const parentRows = parent ? samples[parent.name] : undefined;
+  const maxOf = (n: number): number | undefined => {
+    if (typeof capacity.max === "number") return capacity.max;
+    const name = capacity.max.split(".")[1];
+    const field = parent?.fields.find((f) => f.name === name);
+    // A generated parent's number is made up by the seed, so only a sample parent's is known.
+    const row = parentRows?.[n - 1];
+    const value = row ? (row[name ?? ""] ?? field?.default) : undefined;
+    return typeof value === "number" ? value : undefined;
+  };
+  const counts = (row: Record<string, unknown>) =>
+    Object.entries(capacity.where ?? {}).every(([name, want]) => {
+      const value = row[name] ?? model.fields.find((f) => f.name === name)?.default;
+      return Array.isArray(want) ? want.includes(value as string) : value === want;
+    });
+  const counted = new Map<number, number>();
+  (samples[model.name] ?? []).forEach((row, i) => {
+    const n = row[per.name];
+    if (typeof n !== "number" || !counts(row)) return;
+    const max = maxOf(n);
+    const taken = (counted.get(n) ?? 0) + 1;
+    counted.set(n, taken);
+    const node = at.get(row) ?? null;
+    if (max === undefined)
+      ctx.error(
+        node,
+        "over-capacity",
+        `Record ${i + 1} of ${model.name}: how many ${humanize(model.name).toLowerCase()}s ${per.name} ${n} takes is not in the samples; give ${parent?.name ?? "it"} a samples file with ${String(capacity.max).split(".")[1] ?? "its maximum"}.`,
+      );
+    else if (taken > max)
+      ctx.error(
+        node,
+        "over-capacity",
+        `Record ${i + 1} of ${model.name} is one more than the ${max} ${per.name} ${n} takes.`,
+      );
+  });
+}
+
+/**
+ * The sample user a record names as its owner: one of samples/people.yml who signs in, in an
+ * app where people do, and a model whose records someone owns.
+ */
+function sampleOwner(
+  ctx: ParseContext,
+  model: ModelIR,
+  node: ParsedNode,
+  i: number,
+  owners: { people: readonly PersonIR[]; auth?: Pick<AuthIR, "signIn"> } | undefined,
+): string | undefined {
+  const record = `Record ${i + 1} of ${model.name}`;
+  const value = isScalar(node) ? node.value : undefined;
+  if (!owners?.auth || owners.auth.signIn === "none") {
+    ctx.error(node, "invalid-owner", `${record} names an owner, but nobody signs in to this app.`);
+    return undefined;
+  }
+  // A record owned by an address is the address's; one owned by a user or its creator, theirs.
+  const people = owners.people.filter((p) => p.role !== "visitor");
+  if (typeof value !== "string" || !people.some((p) => p.name === value)) {
+    const visitor = owners.people.some((p) => p.name === value && p.role === "visitor");
+    ctx.error(
+      node,
+      "invalid-owner",
+      visitor
+        ? `${record} is owned by ${value}, a visitor, who has no account.`
+        : `${record} is owned by "${String(value)}", who is not a sample user of samples/people.yml.`,
+      typeof value === "string"
+        ? didYouMean(
+            value,
+            people.map((p) => p.name),
+          )
+        : undefined,
+    );
+    return undefined;
+  }
+  return value;
 }
 
 function sampleValue(
@@ -284,12 +424,19 @@ function samplePicture(
  * kept, each record with only the fields the draft's model has, and without the records that
  * no longer fit (a choice value that went, a required field the starter never had, a reference
  * to a record that is gone). What is left passes validateSamples with nothing to say, so the
- * first preview shows real records wherever the draft kept the starter's shape.
+ * first preview shows real records wherever the draft kept the starter's shape. A record's
+ * owner (`owner: Maja`) stays where the draft signs people in and has that sample user; else
+ * the key goes, and with it the whole record of a model with a capacity or that occupies time
+ * (a place or a time that is nobody's would be taken in every build).
  */
 export function fitSamples(
   files: readonly { path: string; text: string }[],
   ir: SpecIR,
+  owners?: { people: readonly PersonIR[]; auth?: Pick<AuthIR, "signIn"> },
 ): { path: string; text: string }[] {
+  const signsIn = Boolean(owners?.auth && owners.auth.signIn !== "none");
+  const vouched = (name: unknown) =>
+    signsIn && Boolean(owners?.people.some((p) => p.name === name && p.role !== "visitor"));
   let kept = files.flatMap((file) => {
     const name = file.path.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "");
     if (name === PEOPLE_FILE || name === ASK_FILE) return [];
@@ -301,11 +448,18 @@ export function fitSamples(
         .filter((f) => !f.formula && !(f.type.kind === "relation" && f.type.many))
         .map((f) => f.name),
     );
-    const records = (doc.toJS() as unknown[]).flatMap((record) =>
-      record && typeof record === "object" && !Array.isArray(record)
-        ? [Object.fromEntries(Object.entries(record).filter(([key]) => settable.has(key)))]
-        : [],
-    );
+    // `owner` is the record's sample user unless the model has a field of that name that is not
+    // its owner (as validateSamples reads it).
+    const ownerKey = model.fields.every((f) => f.name !== "owner" || f.name === model.ownedBy);
+    const records = (doc.toJS() as unknown[]).flatMap((record) => {
+      if (!record || typeof record !== "object" || Array.isArray(record)) return [];
+      const entries = Object.entries(record);
+      const owner = ownerKey ? entries.find(([key]) => key === "owner") : undefined;
+      if (owner && !vouched(owner[1]) && (model.capacity || model.occupies)) return [];
+      const keep = (key: string) =>
+        key === "owner" && ownerKey ? owner !== undefined && vouched(owner[1]) : settable.has(key);
+      return [Object.fromEntries(entries.filter(([key]) => keep(key)))];
+    });
     return [{ path: file.path, records }];
   });
   const render = (set: typeof kept) =>
@@ -318,7 +472,7 @@ export function fitSamples(
       records: file.records.filter((record) => {
         const others = render(kept.filter((f) => f.path !== file.path));
         const alone = { path: file.path, text: stringify([record], { lineWidth: 0 }) };
-        return validateSamples([...others, alone], ir).diagnostics.every(
+        return validateSamples([...others, alone], ir, undefined, owners).diagnostics.every(
           (d) => d.file !== file.path,
         );
       }),
