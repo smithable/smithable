@@ -46,6 +46,7 @@ function page(
   ];
   const ticks: (() => void)[] = [];
   const signOutShown = { on: true };
+  const session: { value: unknown } = { value: { user: { id: "admin" } } };
   const clicks: ((event: unknown) => void)[] = [];
   const head: { id: string; textContent: string; href?: string; rel?: string }[] = [];
   const posted: {
@@ -71,7 +72,14 @@ function page(
   const window = {
     parent,
     // The app's server renders the page cleanly; a crashed page asks before loading itself again.
-    fetch: () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("<html>") }),
+    fetch: (url: string) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve("<html>"),
+        // The app's session answer: nobody once a sign-out worked.
+        json: () => Promise.resolve(url === "/api/auth/get-session" ? session.value : null),
+      }),
     innerHeight: 800,
     scrollTo: (_x: number, y: number) => scrolled.push(y),
     scrollBy: ({ top }: { top: number }) => scrolledBy.push(top),
@@ -227,6 +235,10 @@ function page(
     offersSignOut: (shown: boolean) => {
       signOutShown.on = shown;
     },
+    /** The app's session: someone, or nobody (null). */
+    session: (value: unknown) => {
+      session.value = value;
+    },
     /** The owner presses the app's Sign out. */
     signOut: () => {
       for (const c of clicks)
@@ -311,7 +323,9 @@ test("the dev server's overlay that stays has the page loaded again, three times
   expect(storage["smithable:overlays"]).toBe("1");
 });
 
-test("the preview signs in whenever it shows the sign-in page, until the owner signs out", () => {
+const flush = () => new Promise((done) => setTimeout(done, 0));
+
+test("the preview signs in whenever it shows the sign-in page, until the owner signs out", async () => {
   const storage: Record<string, string> = {};
   const first = page("/sign-in", storage);
   first.tick();
@@ -327,8 +341,14 @@ test("the preview signs in whenever it shows the sign-in page, until the owner s
   // Not at the click: only once the sign-out worked and Sign out is gone (T1911).
   out.tick();
   expect(out.posted.map((m) => m.type)).not.toContain("signed-out");
+  // Sign out gone while the session is still there (a menu closed): not yet.
   out.offersSignOut(false);
   out.tick();
+  await flush();
+  expect(out.posted.map((m) => m.type)).not.toContain("signed-out");
+  out.session(null);
+  out.tick();
+  await flush();
   // Studio is told, so it no longer says whom the preview is signed in as (T1705).
   expect(out.posted.map((m) => m.type)).toContain("signed-out");
   const after = page("/sign-in", storage);
@@ -336,7 +356,7 @@ test("the preview signs in whenever it shows the sign-in page, until the owner s
   expect(after.clicked).toEqual([]);
 });
 
-test("a sign-out that fails leaves the preview signed in; one that loads the sign-in page counts (T1911)", () => {
+test("a sign-out that fails leaves the preview signed in; one that loads the sign-in page counts (T1911)", async () => {
   const storage: Record<string, string> = {};
   const failed = page("/customers", storage);
   failed.send({ type: "smithable:follow-context", context: 1 });
@@ -346,13 +366,23 @@ test("a sign-out that fails leaves the preview signed in; one that loads the sig
   // Fifteen seconds on, a session still there is kept: the sign-in page signs in as before.
   storage["smithable:signing-out"] = String(Date.now() - 16000);
   failed.offersSignOut(false);
+  failed.session(null);
   failed.tick();
+  await flush();
   expect(failed.posted.map((m) => m.type)).not.toContain("signed-out");
   const lost = page("/sign-in", storage);
   lost.tick();
   expect(lost.clicked).toEqual(["sign-in"]);
-  // A sign-out that loads the sign-in page in its place is told there, and the page stays.
+  // A mark left by a failed sign-out is used up by the next page, whatever comes after.
   storage["smithable:signing-out"] = String(Date.now());
+  page("/customers", storage);
+  const later = page("/sign-in", storage);
+  later.tick();
+  expect(later.clicked).toEqual(["sign-in"]);
+  // A sign-out that loads the sign-in page in its place is told there, and the page stays,
+  // also when that page loads again before Studio first writes.
+  storage["smithable:signing-out"] = String(Date.now());
+  page("/sign-in", storage);
   const landed = page("/sign-in", storage);
   expect(landed.posted.map((m) => m.type)).not.toContain("signed-out");
   landed.send({ type: "smithable:follow-context", context: 1 });

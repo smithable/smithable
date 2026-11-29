@@ -68,7 +68,6 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // service's proxy both are one origin), or the Studio origin the host names (STUDIO_ORIGIN, the
   // hosted service's s-<id> beside its p-<id> preview); never another site that frames it.
   const trusted = (origin) => /^https?:\\/\\/(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?$/.test(origin) || origin === location.origin || (globalThis.__smithableStudioOrigins || []).includes(origin);
-  let owedSignedOut = false;
   const post = (message) => {
     const target = studio ?? (message.type === "ready" || message.type === "errored" ? "*" : null);
     if (target) window.parent.postMessage({ source: "smithable-preview", ...message }, target);
@@ -79,8 +78,12 @@ if (typeof window !== "undefined" && window.parent !== window) {
     studio = event.origin;
     followContext = event.data.context;
     // A sign-out seen before Studio first wrote (on the sign-in page it loaded) is told now.
-    if (owedSignedOut) post({ type: "signed-out" });
-    owedSignedOut = false;
+    try {
+      if (sessionStorage.getItem("smithable:signed-out-owed")) {
+        sessionStorage.setItem("smithable:signed-out-owed", "");
+        post({ type: "signed-out" });
+      }
+    } catch {}
   });
   // "Show AI badges here" (picture-kinds.md §3): the stylesheet hides the badge (BADGES_HIDDEN);
   // shown, the page keeps the published rule, so the maker sees what will be published.
@@ -687,19 +690,21 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // once its buttons work, the development "Sign in as admin" is pressed, also after a session
   // was lost (the server started again, a checkpoint's database put back). Only after the owner
   // pressed Sign out in it does the sign-in page stay, to try another role, for the browser session.
-  // The click only starts a sign-out: it counts once it worked, when the page no longer offers
-  // Sign out or the next page loaded is the sign-in page, within fifteen seconds (T1911). A
-  // sign-out that failed leaves the preview signed in, and Studio still says as whom.
+  // The click only starts a sign-out: it counts once it worked, within fifteen seconds (T1911):
+  // the page no longer offers Sign out and the app's own session answer is nobody, or the very
+  // next page loaded is the sign-in page. A sign-out that failed leaves the preview signed in,
+  // and Studio still says as whom.
   const SIGNED_OUT = "smithable:signed-out";
   const SIGNING_OUT = "smithable:signing-out";
   const signedOut = () => {
     try {
       sessionStorage.setItem(SIGNING_OUT, "");
       sessionStorage.setItem(SIGNED_OUT, "1");
+      // Kept across a page load until Studio, once it writes, has been told.
+      if (!studio) sessionStorage.setItem("smithable:signed-out-owed", "1");
     } catch {}
     // Studio says whom the preview is signed in as: after this, nobody (T1705).
     if (studio) post({ type: "signed-out" });
-    else owedSignedOut = true;
   };
   const signingOut = () => {
     try {
@@ -708,7 +713,12 @@ if (typeof window !== "undefined" && window.parent !== window) {
       return false;
     }
   };
+  // Only the first page loaded after the click may count it; any other page uses the mark up.
   if (location.pathname === "/sign-in" && signingOut()) signedOut();
+  else
+    try {
+      sessionStorage.setItem(SIGNING_OUT, "");
+    } catch {}
   document.addEventListener(
     "click",
     (event) => {
@@ -717,16 +727,29 @@ if (typeof window !== "undefined" && window.parent !== window) {
         sessionStorage.setItem(SIGNING_OUT, String(Date.now()));
       } catch {}
       let done = false;
+      let asking = false;
       const watch = setInterval(() => {
-        if (done) return;
+        if (done || asking) return;
         if (!signingOut()) {
           done = true;
           return clearInterval(watch);
         }
         if (document.querySelectorAll('[data-part="sign-out"]').length) return;
-        done = true;
-        clearInterval(watch);
-        signedOut();
+        // Sign out gone is not proof (a menu may have closed): the app's session must be gone.
+        asking = true;
+        window
+          .fetch("/api/auth/get-session", { cache: "no-store", credentials: "same-origin" })
+          .then((answer) => (answer.ok ? answer.json() : { failed: true }))
+          .then((session) => {
+            if (session !== null || done) return;
+            done = true;
+            clearInterval(watch);
+            signedOut();
+          })
+          .catch(() => {})
+          .finally(() => {
+            asking = false;
+          });
       }, 200);
     },
     true,
