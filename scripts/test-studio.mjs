@@ -3157,6 +3157,38 @@ try {
   );
 
   await step(
+    "Sign out on a public page (the landing page) ends Previewing as, though the preview stays on the page (T1705, T1714)",
+    async () => {
+      await op("addSampleUser", { name: "Maja", role: "sales" });
+      await (await toolbarAction(page, "Sample users")).click();
+      const panel = page.getByRole("dialog", { name: "Sample users" });
+      const follow = panel.getByRole("button", { name: "Follow", exact: true });
+      await follow.waitFor({ timeout: 10000 * P });
+      await follow.click();
+      const status = page.getByRole("status").filter({ hasText: "Previewing as" });
+      await status.waitFor({ timeout: 10000 * P });
+      await panel.getByRole("button", { name: "Close", exact: true }).click();
+      await panel.waitFor({ state: "detached" });
+      await openPreview("/home");
+      await preview
+        .getByRole("heading", { name: "Acme CRM", level: 1 })
+        .waitFor({ timeout: 60000 * P });
+      // Still said on the public page, so only the sign-out can take it away.
+      await status.waitFor({ timeout: 10000 * P });
+      await preview.locator('[data-part="sign-out"]').first().click();
+      await status.waitFor({ state: "detached", timeout: 10000 * P });
+      // Signed out, the preview stays on the landing page: no /sign-in cleared it.
+      await preview.getByRole("heading", { name: "Acme CRM", level: 1 }).waitFor();
+      await op("removeSampleUser", { name: "Maja" });
+      // The later steps want the preview signed in as before: the owner's sign-out is forgotten.
+      await preview
+        .locator("body")
+        .evaluate(() => sessionStorage.removeItem("smithable:signed-out"));
+      await openPreview("/");
+    },
+  );
+
+  await step(
     "a click on a section's picture opens its form at the picture, whose thumbnail asks again when it was not there yet; Select stays on after the form closes, and Show me opens where a change shows (T1686, T1691, T1684, T1682)",
     async () => {
       mkdirSync(join(dir, "public/images"), { recursive: true });
