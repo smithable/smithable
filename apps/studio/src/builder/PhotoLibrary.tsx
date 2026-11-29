@@ -10,6 +10,7 @@ import { type MediaPlace, slotName } from "@smithable/core";
 import {
   type DragEvent,
   type KeyboardEvent,
+  type RefObject,
   useCallback,
   useEffect,
   useRef,
@@ -69,6 +70,55 @@ export function tileStep(key: string, at: number, count: number, columns: number
 
 const COLUMNS = 3;
 
+type Focusable = { focus?: () => void; isConnected?: boolean; disabled?: boolean };
+
+/**
+ * Everything outside the dialog is made inert while it is open (aria-modal alone leaves the page
+ * behind it reachable): the siblings of each of its ancestors up to the body, except those inert
+ * already. Returns the undo (T1842).
+ */
+export function inertAround(node: Element | null): () => void {
+  const made: Element[] = [];
+  for (let at = node; at?.parentElement; at = at.parentElement) {
+    for (const other of at.parentElement.children)
+      if (other !== at && !(other as HTMLElement).inert) {
+        (other as HTMLElement).inert = true;
+        made.push(other);
+      }
+    if (at.parentElement === at.ownerDocument?.body) break;
+  }
+  return () => {
+    for (const other of made) (other as HTMLElement).inert = false;
+  };
+}
+
+/** A control focus can go back to: still in the page, enabled, and not the page itself. */
+export function canTakeFocus(element: Focusable | null | undefined, body?: unknown): boolean {
+  return !!element?.focus && element !== body && element.isConnected !== false && !element.disabled;
+}
+
+/**
+ * Focus back to the opener, or, when it was never focused (the body) or is gone or disabled, to
+ * the fallback (the slot's Choose media), tried again while it is still disabled by the change
+ * the choice made (T1842).
+ */
+export function returnFocus(
+  opener: Focusable | null | undefined,
+  fallback: () => Focusable | null | undefined,
+  body?: unknown,
+  later: (again: () => void) => void = (again) => setTimeout(again, 100),
+  tries = 30,
+): void {
+  if (canTakeFocus(opener, body)) {
+    opener?.focus?.();
+    return;
+  }
+  const target = fallback();
+  if (canTakeFocus(target, body)) target?.focus?.();
+  else if (target && tries > 0)
+    later(() => returnFocus(undefined, fallback, body, later, tries - 1));
+}
+
 export function PhotoLibrary({
   title = "Media library",
   current,
@@ -82,6 +132,7 @@ export function PhotoLibrary({
   slots,
   chooseSeveral,
   subject,
+  returnTo,
 }: {
   /** The dialog's title: where a choice goes (page, section, slot), or the library itself. */
   title?: string;
@@ -105,6 +156,8 @@ export function PhotoLibrary({
   chooseSeveral?: (picked: (({ asset: string } | { src: string }) & { alt: string })[]) => void;
   /** What the slot's picture shows, as recorded when it was placed: licensed suggestions of it. */
   subject?: string;
+  /** Where focus goes on close when the opener cannot take it: the slot's Choose media (T1842). */
+  returnTo?: RefObject<HTMLElement | null>;
 }) {
   const picking = Boolean(choose || slots);
   // Choosing for several places: the files in the order picked, and what each shows.
@@ -162,12 +215,16 @@ export function PhotoLibrary({
   };
   const held = busy || !!working;
   const dialog = useRef<HTMLDivElement>(null);
-  // Focus goes in on open and back to the opening control on close.
+  // Focus goes in on open and back to the opening control on close; the page behind is inert.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
+    const undo = inertAround(dialog.current?.parentElement ?? null);
     dialog.current?.querySelector<HTMLElement>("[data-library-close]")?.focus();
-    return () => opener?.focus?.();
-  }, []);
+    return () => {
+      undo();
+      returnFocus(opener, () => returnTo?.current, document.body);
+    };
+  }, [returnTo]);
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.stopPropagation();

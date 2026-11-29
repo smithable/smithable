@@ -4,7 +4,7 @@
 // Hosted, Choose media opens the media library for a stored video (media-storage.md §7), whose record the
 // host gives the operation.
 import type { ContentImage } from "@smithable/core";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PhotoLibrary } from "./PhotoLibrary";
 import { pictureName } from "./SectionPicture";
 
@@ -43,6 +43,7 @@ export function SectionFilm({
   const [refused, setRefused] = useState<string>();
   const [reading, setReading] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const chooser = useRef<HTMLButtonElement>(null);
   const held = busy || reading;
   const replace = (file: File | undefined) => {
     setRefused(undefined);
@@ -92,6 +93,7 @@ export function SectionFilm({
           disabled={held}
           aria-haspopup="dialog"
           className="shrink-0 rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
+          ref={chooser}
           onClick={() => setChoosing(true)}
         >
           Choose media
@@ -117,6 +119,7 @@ export function SectionFilm({
             change(picked);
           }}
           close={() => setChoosing(false)}
+          returnTo={chooser}
           busy={held}
         />
       )}

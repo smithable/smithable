@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { placeName, tileStep } from "./PhotoLibrary";
+import { canTakeFocus, inertAround, placeName, returnFocus, tileStep } from "./PhotoLibrary";
 
 test("the arrow keys move between the library's tiles and stop at its edges", () => {
   // Seven tiles in rows of three.
@@ -18,4 +18,73 @@ test("a use is named by page, section and slot, a film as the video", () => {
   expect(placeName(["pages", "home", "gallery", "items", "1", "image"])).toBe(
     "picture 2 of gallery on home",
   );
+});
+
+test("the page behind the library is inert while it is open, and only what it made inert is freed (T1842)", () => {
+  type Node = {
+    inert: boolean;
+    parentElement: Node | null;
+    children: Node[];
+    ownerDocument?: unknown;
+  };
+  const node = (parent: Node | null, inert = false): Node => {
+    const made: Node = { inert, parentElement: parent, children: [] };
+    parent?.children.push(made);
+    return made;
+  };
+  const html = node(null);
+  const body = node(html);
+  const doc = { body };
+  const studio = node(body);
+  const toolbar = node(studio);
+  const holder = node(studio);
+  const overlay = node(holder);
+  const beside = node(holder);
+  const already = node(body, true);
+  for (const n of [html, body, studio, toolbar, holder, overlay, beside, already])
+    n.ownerDocument = doc;
+  const undo = inertAround(overlay as unknown as Element);
+  expect([toolbar.inert, beside.inert, already.inert, overlay.inert, studio.inert]).toEqual([
+    true,
+    true,
+    true,
+    false,
+    false,
+  ]);
+  undo();
+  expect([toolbar.inert, beside.inert, already.inert]).toEqual([false, false, true]);
+});
+
+test("focus goes back to the opener, else to Choose media once it is enabled again (T1842)", () => {
+  const body = { focus: () => {} };
+  const focused: string[] = [];
+  const control = (name: string, disabled = false) => ({
+    disabled,
+    isConnected: true,
+    focus: () => focused.push(name),
+  });
+  expect(canTakeFocus(body, body)).toBe(false);
+  returnFocus(control("opener"), () => control("choose"), body);
+  expect(focused).toEqual(["opener"]);
+  // Opened from a pointer click that focused nothing, and the button still disabled by the change.
+  const choose = control("choose", true);
+  const waits: (() => void)[] = [];
+  returnFocus(
+    body,
+    () => choose,
+    body,
+    (again) => waits.push(again),
+  );
+  expect(focused).toEqual(["opener"]);
+  choose.disabled = false;
+  waits.shift()?.();
+  expect(focused).toEqual(["opener", "choose"]);
+  // A disabled opener counts as gone too; no fallback, nothing is tried again.
+  returnFocus(
+    control("opener", true),
+    () => undefined,
+    body,
+    (again) => waits.push(again),
+  );
+  expect(waits).toHaveLength(0);
 });
