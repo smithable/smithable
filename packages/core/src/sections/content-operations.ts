@@ -711,7 +711,11 @@ const setSectionPicture: Operation<{
     if (library && asset !== undefined)
       Object.assign(image, {
         kind: "photograph",
-        library: { provider: library.provider, style: library.style, subject: library.subject.trim() },
+        library: {
+          provider: library.provider,
+          style: library.style,
+          subject: library.subject.trim(),
+        },
       });
     if (same && made && !made.widths) delete image.widths;
     if (append) {

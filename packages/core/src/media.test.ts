@@ -304,13 +304,31 @@ test("a library photograph says where it came from beside its kind, and only as 
     subject: "harbour",
   });
   for (const [hero, says] of [
-    [`{ src: images/a.webp, alt: A, kind: photograph, library: ${LIB} }`, 'needs "asset" and "kind: photograph"'],
-    [`{ asset: ${ID}, alt: A, width: 1600, library: ${LIB} }`, 'needs "asset" and "kind: photograph"'],
-    [`{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: A_Source, style: s, subject: x } }`, "lower-case names"],
-    [`{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: a, style: s } }`, '"subject"'],
-    [`{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: a, style: s, subject: x, url: y } }`, ""],
+    [
+      `{ src: images/a.webp, alt: A, kind: photograph, library: ${LIB} }`,
+      'needs "asset" and "kind: photograph"',
+    ],
+    [
+      `{ asset: ${ID}, alt: A, width: 1600, library: ${LIB} }`,
+      'needs "asset" and "kind: photograph"',
+    ],
+    [
+      `{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: A_Source, style: s, subject: x } }`,
+      "lower-case names",
+    ],
+    [
+      `{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: a, style: s } }`,
+      '"subject"',
+    ],
+    [
+      `{ asset: ${ID}, alt: A, width: 1600, kind: photograph, library: { provider: a, style: s, subject: x, url: y } }`,
+      "",
+    ],
   ] as [string, string][])
-    expect(errors(content(hero)).map((d) => d.message), hero).toEqual([expect.stringContaining(says)]);
+    expect(
+      errors(content(hero)).map((d) => d.message),
+      hero,
+    ).toEqual([expect.stringContaining(says)]);
 });
 
 test("setSectionPicture writes a library photograph's kind and origin from the host, and a new file drops them", () => {
