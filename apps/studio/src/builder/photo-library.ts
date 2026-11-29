@@ -4,10 +4,11 @@
 // reads from the record. Locally the panel lists the project's own pictures under public/images/.
 // Every answer is checked here: a name or id that is not one is never shown or sent.
 import { ASSET_ID } from "@smithable/core";
+import type { LibraryFields } from "./library-filters";
 
 export const LIBRARY_PATH = "/_smithable/media";
 
-export type StoredFile = {
+export type StoredFile = LibraryFields & {
   id: string;
   name: string;
   kind: "image" | "video";
@@ -20,6 +21,7 @@ export type Library =
   | { hosted: true; files: StoredFile[]; more: boolean; next?: string }
   | { hosted: false; files: string[] };
 
+export type CatalogImage = LibraryFields & { id: string; thumbnail: string };
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const COULD_NOT = "The photo library could not be reached. Try again in a moment.";
@@ -32,6 +34,52 @@ async function json(response: Response): Promise<Record<string, unknown> | undef
   return body && typeof body === "object" && !Array.isArray(body)
     ? (body as Record<string, unknown>)
     : undefined;
+}
+
+function metadata(row: Record<string, unknown>): LibraryFields {
+  const fields: LibraryFields = {};
+  for (const key of ["alt", "subject", "role", "style"] as const) {
+    const value = row[key];
+    if (typeof value === "string" && value.trim()) fields[key] = value.trim();
+  }
+  for (const key of ["width", "height"] as const) {
+    const value = row[key];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) fields[key] = value;
+  }
+  if (Array.isArray(row.tags)) {
+    fields.tags = row.tags.filter((tag): tag is string => typeof tag === "string");
+  }
+  return fields;
+}
+
+const CATALOG_PREVIEW = /^\/api\/image-catalog\/preview\/[a-f0-9]{64}\.webp$/;
+
+export async function readCatalog(
+  fetcher: Fetch = fetch,
+): Promise<CatalogImage[] | { why: string }> {
+  const unavailable = { why: "The public image catalog could not be reached." };
+  try {
+    const response = await fetcher("/api/image-catalog", {
+      headers: { accept: "application/json" },
+    });
+    if (!response.ok) return unavailable;
+    const catalog = await json(response);
+    if (!Array.isArray(catalog?.images)) return unavailable;
+    return catalog.images.flatMap((value: unknown) => {
+      if (!value || typeof value !== "object") return [];
+      const row = value as Record<string, unknown>;
+      if (
+        typeof row.id !== "string" ||
+        !row.id ||
+        typeof row.thumbnail !== "string" ||
+        !CATALOG_PREVIEW.test(row.thumbnail)
+      )
+        return [];
+      return [{ id: row.id, thumbnail: row.thumbnail, ...metadata(row) }];
+    });
+  } catch {
+    return unavailable;
+  }
 }
 
 /** One stored file from the service's answer, or undefined when it is not one. */
@@ -50,6 +98,7 @@ export function storedFile(value: unknown): StoredFile | undefined {
     state: o.state,
     ...(error ? { error } : {}),
     here: o.here === true,
+    ...metadata(o),
   };
 }
 
@@ -67,7 +116,7 @@ export async function readLibrary(
     const response = await fetcher(page, { headers: { accept: "application/json" } });
     const hosted = await json(response);
     if (!response.ok && response.status !== 404) return { why: COULD_NOT };
-    if (hosted && Array.isArray(hosted.assets))
+    if (response.ok && hosted && Array.isArray(hosted.assets))
       return {
         hosted: true,
         files: hosted.assets.map(storedFile).filter((f): f is StoredFile => !!f),

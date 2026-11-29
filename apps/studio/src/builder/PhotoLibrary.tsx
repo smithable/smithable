@@ -19,10 +19,19 @@ import {
 } from "react";
 import { createImports, type ImportEntry, type Imports } from "./bulk-import";
 import {
+  emptyLibraryFilters,
+  filterLibrary,
+  type LibraryFilters,
+  libraryFacets,
+  libraryResultText,
+} from "./library-filters";
+import {
+  type CatalogImage,
   deleteFile,
   failedBecause,
   grantFile,
   type Library,
+  readCatalog,
   readLibrary,
   readStates,
   type StoredFile,
@@ -166,6 +175,13 @@ export function PhotoLibrary({
   returnTo?: RefObject<HTMLElement | null>;
 }) {
   const picking = Boolean(choose || slots);
+  const [publicView, setPublicView] = useState(false);
+  const [catalog, setCatalog] = useState<CatalogImage[] | { why: string }>();
+  const [filters, setFilters] = useState(emptyLibraryFilters);
+  const loadCatalog = async () => {
+    setCatalog(undefined);
+    setCatalog(await readCatalog());
+  };
   // Choosing for several places: the files in the order picked, and what each shows.
   const [picks, setPicks] = useState<string[]>([]);
   const [alts, setAlts] = useState<Record<string, string>>({});
@@ -217,7 +233,8 @@ export function PhotoLibrary({
   const dropped = (event: DragEvent) => {
     event.preventDefault();
     setOver(false);
-    if (library?.hosted && event.dataTransfer.files.length) imports().add(event.dataTransfer.files);
+    if (!publicView && library?.hosted && event.dataTransfer.files.length)
+      imports().add(event.dataTransfer.files);
   };
   const held = busy || !!working;
   const dialog = useRef<HTMLDivElement>(null);
@@ -241,7 +258,7 @@ export function PhotoLibrary({
     if (event.key === "Tab") {
       const all = [
         ...(dialog.current?.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), input:not(:disabled)",
+          "button:not(:disabled), input:not(:disabled), select:not(:disabled)",
         ) ?? []),
       ];
       const edge = event.shiftKey ? all[0] : all[all.length - 1];
@@ -329,6 +346,18 @@ export function PhotoLibrary({
     void load();
   };
 
+  const ownFiles = library && (library.hosted || kind === "image") ? library.files : [];
+  const files = ownFiles.map((file) => ({
+    ...(typeof file === "string" ? { name: file.slice("images/".length) } : file),
+    file,
+  }));
+  const publicImages = Array.isArray(catalog) ? catalog : [];
+  const visibleCatalog = publicView ? filterLibrary(publicImages, filters) : [];
+  const visibleFiles = publicView ? [] : filterLibrary(files, filters);
+  const source = publicView ? publicImages : files;
+  const count = publicView ? visibleCatalog.length : visibleFiles.length;
+  const partial = !publicView && library?.hosted === true && library.more;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
@@ -344,7 +373,7 @@ export function PhotoLibrary({
         onDragOver={(event) => {
           if (!library?.hosted) return;
           event.preventDefault();
-          setOver(true);
+          if (!publicView) setOver(true);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={dropped}
@@ -353,7 +382,7 @@ export function PhotoLibrary({
           <h3 id="media-library-title" className="text-sm font-medium">
             {title}
           </h3>
-          {library?.hosted && (
+          {!publicView && library?.hosted && (
             <label className="ml-auto cursor-pointer rounded border border-line px-2 py-1 text-sm hover:bg-subtle focus-within:ring-2 focus-within:ring-accent has-[:disabled]:opacity-60">
               Upload
               <input
@@ -379,19 +408,119 @@ export function PhotoLibrary({
           <button
             type="button"
             data-library-close
-            className={`${library?.hosted ? "" : "ml-auto "}rounded border border-line px-2 py-1 text-sm hover:bg-subtle`}
+            className={`${!publicView && library?.hosted ? "" : "ml-auto "}rounded border border-line px-2 py-1 text-sm hover:bg-subtle`}
             onClick={close}
           >
             {picking ? "Cancel" : "Close"}
           </button>
         </div>
-        {!library && !said && <p className="text-sm text-quiet">Reading the library…</p>}
-        {library?.hosted && over && (
+        {!picking && kind === "image" && (
+          <fieldset className="flex flex-wrap gap-2">
+            <legend className="sr-only">Image source</legend>
+            <button
+              type="button"
+              aria-pressed={!publicView}
+              className="rounded border border-line px-2 py-1 text-sm aria-pressed:bg-subtle aria-pressed:font-medium"
+              onClick={() => {
+                if (!publicView) return;
+                setFilters(emptyLibraryFilters);
+                setPublicView(false);
+              }}
+            >
+              {library?.hosted ? "Your library" : "Project files"}
+            </button>
+            <button
+              type="button"
+              disabled={held}
+              aria-pressed={publicView}
+              className="rounded border border-line px-2 py-1 text-sm aria-pressed:bg-subtle aria-pressed:font-medium"
+              onClick={() => {
+                if (publicView) return;
+                setFilters(emptyLibraryFilters);
+                setDeleting(undefined);
+                setOver(false);
+                setPublicView(true);
+                if (!catalog) void loadCatalog();
+              }}
+            >
+              Public catalog
+            </button>
+          </fieldset>
+        )}
+        {source.length > 0 && (
+          <LibraryFilterControls
+            filters={filters}
+            setFilters={setFilters}
+            facets={libraryFacets(source)}
+          />
+        )}
+        {(source.length > 0 || partial) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p aria-live="polite" className="text-xs text-quiet">
+              {libraryResultText(count, source.length, partial)}
+            </p>
+            {partial &&
+              (library.next ? (
+                <button
+                  type="button"
+                  className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
+                  onClick={() => void older()}
+                >
+                  Show older files
+                </button>
+              ) : (
+                <p className="text-xs text-quiet">Only your newest 500 files are shown.</p>
+              ))}
+          </div>
+        )}
+        {publicView && (
+          <div>
+            {!catalog ? (
+              <p role="status" className="text-sm text-quiet">
+                Reading the public catalog…
+              </p>
+            ) : "why" in catalog ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p role="alert" className="text-sm text-red-700">
+                  {catalog.why}
+                </p>
+                <button
+                  type="button"
+                  className="text-sm underline"
+                  onClick={() => void loadCatalog()}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : catalog.length === 0 ? (
+              <p className="text-sm text-quiet">The public catalog has no images yet.</p>
+            ) : (
+              <ul className="grid grid-cols-3 gap-2">
+                {visibleCatalog.map((image) => (
+                  <li key={image.id}>
+                    <img
+                      src={image.thumbnail}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className="h-20 w-full rounded border border-line object-cover"
+                    />
+                    <p className="text-xs">{image.alt || image.subject || image.id}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {!publicView && !library && !said && (
+          <p className="text-sm text-quiet">Reading the library…</p>
+        )}
+        {!publicView && library?.hosted && over && (
           <p className="rounded border border-dashed border-accent p-2 text-center text-sm">
             Drop the files to add them to your library.
           </p>
         )}
-        {batchNow.length > 0 && <ImportList entries={batchNow} />}
+        {!publicView && batchNow.length > 0 && <ImportList entries={batchNow} />}
         {kind === "video" && library?.hosted && (
           <p className="text-xs text-quiet">
             A video plays without its sound, at most 1080 high, 3 to 12 seconds long.
@@ -400,17 +529,19 @@ export function PhotoLibrary({
         {choose && kind === "image" && subject && library?.hosted && (
           <SuggestedRow subject={subject} choose={choose} held={held} />
         )}
-        {library && (library.files.length === 0 || (!library.hosted && kind === "video")) && (
-          <p className="text-sm text-quiet">
-            {!library.hosted && kind === "video"
-              ? "Videos are kept by the hosted service. Here, use Add a video."
-              : library.hosted
-                ? choose
-                  ? `No ${kind === "video" ? "videos" : "pictures"} yet. Upload one to use it here.`
-                  : "No pictures or videos yet. Upload one to keep it here."
-                : "No pictures in public/images/ yet. Use Replace to add one."}
-          </p>
-        )}
+        {!publicView &&
+          library &&
+          (library.files.length === 0 || (!library.hosted && kind === "video")) && (
+            <p className="text-sm text-quiet">
+              {!library.hosted && kind === "video"
+                ? "Videos are kept by the hosted service. Here, use Add a video."
+                : library.hosted
+                  ? choose
+                    ? `No ${kind === "video" ? "videos" : "pictures"} yet. Upload one to use it here.`
+                    : "No pictures or videos yet. Upload one to keep it here."
+                  : "No pictures in public/images/ yet. Use Replace to add one."}
+            </p>
+          )}
         {slots && (
           <Several
             slots={slots}
@@ -429,20 +560,23 @@ export function PhotoLibrary({
         )}
         {/* Above the tiles and announced, so a picked file's uses are near and heard. */}
         <div aria-live="polite">
-          {!picking && picked && library && (
-            <Uses
-              file={library.files.find((f) => (typeof f === "string" ? f : f.id) === picked)}
-              places={(places ?? []).filter((p) => p.file === picked)}
-              hosted={library.hosted}
-              show={show}
-            />
-          )}
+          {!publicView &&
+            !picking &&
+            picked &&
+            library &&
+            visibleFiles.some(({ file }) => keyOf(file) === picked) && (
+              <Uses
+                file={library.files.find((f) => (typeof f === "string" ? f : f.id) === picked)}
+                places={(places ?? []).filter((p) => p.file === picked)}
+                hosted={library.hosted}
+                show={show}
+              />
+            )}
         </div>
-        {library && library.files.length > 0 && (library.hosted || kind === "image") && (
+        {library && visibleFiles.length > 0 && (library.hosted || kind === "image") && (
           <ul className="grid grid-cols-3 gap-2">
-            {library.files.map((file) => {
+            {visibleFiles.map(({ file, name }) => {
               const key = typeof file === "string" ? file : file.id;
-              const name = typeof file === "string" ? file.slice("images/".length) : file.name;
               const video = typeof file !== "string" && file.kind === "video";
               const failed = typeof file !== "string" && file.state === "failed";
               const made = typeof file === "string" || file.state === "ready";
@@ -548,19 +682,6 @@ export function PhotoLibrary({
             })}
           </ul>
         )}
-        {library?.hosted &&
-          library.more &&
-          (library.next ? (
-            <button
-              type="button"
-              className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
-              onClick={() => void older()}
-            >
-              Show older files
-            </button>
-          ) : (
-            <p className="text-xs text-quiet">Only your newest 500 files are shown.</p>
-          ))}
         {deleting && (
           <div role="alertdialog" aria-label="Delete this file" className="space-y-1 text-sm">
             <p>
@@ -586,13 +707,75 @@ export function PhotoLibrary({
             </div>
           </div>
         )}
-        {working && <p className="text-sm text-quiet">{working}</p>}
-        {said && (
+        {!publicView && working && <p className="text-sm text-quiet">{working}</p>}
+        {!publicView && said && (
           <p role="alert" className="text-sm text-red-700">
             {said}
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+function LibraryFilterControls({
+  filters,
+  setFilters,
+  facets,
+}: {
+  filters: LibraryFilters;
+  setFilters: (filters: LibraryFilters) => void;
+  facets: ReturnType<typeof libraryFacets>;
+}) {
+  const fields = [
+    ["role", "Role", facets.roles],
+    ["style", "Style", facets.styles],
+    ["orientation", "Orientation", facets.orientations],
+  ] as const;
+  const inputClass = "rounded border border-line bg-panel px-2 py-1 text-sm";
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="flex grow flex-col text-xs">
+        Search
+        <input
+          type="search"
+          value={filters.query}
+          onChange={(event) => setFilters({ ...filters, query: event.target.value })}
+          className={inputClass}
+        />
+      </label>
+      {fields.map(([field, label, options]) => {
+        if (!options.length && !filters[field]) return null;
+        return (
+          <label key={field} className="flex flex-col text-xs">
+            {label}
+            <select
+              value={filters[field]}
+              onChange={(event) => setFilters({ ...filters, [field]: event.target.value })}
+              className={inputClass}
+            >
+              <option value="">Any</option>
+              {options.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+              {filters[field] && !options.some((option) => option === filters[field]) && (
+                <option value={filters[field]}>{filters[field]}</option>
+              )}
+            </select>
+          </label>
+        );
+      })}
+      {Object.values(filters).some(Boolean) && (
+        <button
+          type="button"
+          className="px-1 py-1 text-sm underline"
+          onClick={() => setFilters(emptyLibraryFilters)}
+        >
+          Reset filters
+        </button>
+      )}
     </div>
   );
 }

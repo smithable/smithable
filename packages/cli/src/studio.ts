@@ -127,12 +127,14 @@ import { projectIndex } from "./rules.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { sampleRunner } from "./sample-run.js";
 import { childOptions, readOwn, readTreeOrNone, readTreeText, studioToken } from "./secrets.js";
+import { catalogPictureUrl, publicCatalog } from "./studio-image-catalog.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import {
   pictureHashes,
   pictureStyleCards,
   pinnedPictureVersion,
   stylePreview,
+  verifiedLibraryPreview,
 } from "./studio-picture-styles.js";
 import { translate } from "./translate.js";
 import { changeTree } from "./tree-files.js";
@@ -674,6 +676,7 @@ export async function studio(
   const previewId = randomUUID();
   let lookProject = randomUUID();
   const inkWash = new StudioInkWash();
+  let catalogPreviews = new Set<string>();
   const pictureOffers = new Map<
     string,
     { project: string; version: LibraryVersion; hashes: string; expires: number }
@@ -1309,6 +1312,18 @@ export async function studio(
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
     };
+    const picturePreview = (preview: Awaited<ReturnType<typeof verifiedLibraryPreview>>) => {
+      if ("error" in preview) return json({ error: preview.error }, preview.status);
+      res.writeHead(200, {
+        "Content-Type": "image/webp",
+        "Content-Length": preview.bytes.length,
+        // The address names the picture's hash, so it never changes under it.
+        "Cache-Control": "private, max-age=31536000, immutable",
+        ETag: `"${preview.sha256}"`,
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(preview.bytes);
+    };
     const body = () => readJson(req, req.headers["content-length"]);
     try {
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
@@ -1515,6 +1530,23 @@ export async function studio(
         });
         return res.end(file.bytes);
       }
+      if (req.method === "GET" && url.pathname === "/api/image-catalog") {
+        const version = await libraryVersion(fetch);
+        if (typeof version === "string")
+          return json({ error: "The image catalog is unavailable." }, 502);
+        const catalog = publicCatalog(version);
+        catalogPreviews = new Set(catalog.images.map((image) => image.thumbnail));
+        return json(catalog);
+      }
+      const catalogHash = /^\/api\/image-catalog\/preview\/([a-f0-9]{64})\.webp$/.exec(
+        url.pathname,
+      )?.[1];
+      if (req.method === "GET" && catalogHash) {
+        if (!catalogPreviews.has(url.pathname))
+          return json({ error: "No such catalog image." }, 404);
+        const preview = await verifiedLibraryPreview(catalogPictureUrl(catalogHash), catalogHash);
+        return picturePreview(preview);
+      }
       if (req.method === "GET" && url.pathname === "/api/picture-styles") {
         const project = lookProject;
         if (url.searchParams.get("project") !== project)
@@ -1551,17 +1583,7 @@ export async function studio(
         if (!held || held.expires < Date.now() || held.project !== lookProject)
           return json({ error: "This offer has ended. Reopen Look." }, 404);
         const preview = await stylePreview(held.version, url.searchParams.get("entry") ?? "");
-        if ("error" in preview) return json({ error: preview.error }, preview.status);
-        res.writeHead(200, {
-          "Content-Type": "image/webp",
-          "Content-Length": preview.bytes.length,
-          // The address names the picture's hash, so it never changes under it.
-          "Cache-Control": "private, max-age=31536000, immutable",
-          ETag: `"${preview.sha256}"`,
-          "X-Content-Type-Options": "nosniff",
-        });
-        res.end(preview.bytes);
-        return;
+        return picturePreview(preview);
       }
       // A picture of the project's (the Look tab shows its logo); an SVG may not run anything.
       const image =

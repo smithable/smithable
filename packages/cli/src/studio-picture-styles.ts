@@ -125,13 +125,21 @@ export async function stylePreview(
   const entry = version.entries.find((candidate) => candidate.id === entryId);
   if (!entry || typeof entry.url !== "string" || typeof entry.sha256 !== "string")
     return { status: 404, error: "No such picture in this offer." };
-  const bytes = await libraryBytes(entry.url, fetchFn);
+  return verifiedLibraryPreview(entry.url, entry.sha256, fetchFn);
+}
+
+export async function verifiedLibraryPreview(
+  url: string,
+  hash: string,
+  fetchFn: typeof fetch = fetch,
+): ReturnType<typeof stylePreview> {
+  const bytes = await libraryBytes(url, fetchFn);
   if (!bytes) return { status: 502, error: "The picture could not be read from the library." };
   const webp =
     bytes.length > 12 &&
     String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" &&
     String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
-  if (sha256(bytes) !== entry.sha256 || !webp)
+  if (sha256(bytes) !== hash || !webp)
     return { status: 502, error: "The library sent a different picture." };
-  return { bytes, sha256: entry.sha256 };
+  return { bytes, sha256: hash };
 }
