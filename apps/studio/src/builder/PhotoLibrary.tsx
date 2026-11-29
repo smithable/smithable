@@ -48,6 +48,8 @@ export function PhotoLibrary({
   kind = "image",
   places,
   show,
+  slots,
+  chooseSeveral,
 }: {
   /** The dialog's title: where a choice goes (page, section, slot), or the library itself. */
   title?: string;
@@ -65,7 +67,15 @@ export function PhotoLibrary({
   places?: MediaPlace[];
   /** Opens a use's section; given with places. */
   show?: (at: string[]) => void;
+  /** Choosing for several places (a gallery's items), their names in order: one file per place. */
+  slots?: string[];
+  /** Hands the files picked for slots back, in slot order, each with what it shows. */
+  chooseSeveral?: (picked: (({ asset: string } | { src: string }) & { alt: string })[]) => void;
 }) {
+  const picking = Boolean(choose || slots);
+  // Choosing for several places: the files in the order picked, and what each shows.
+  const [picks, setPicks] = useState<string[]>([]);
+  const [alts, setAlts] = useState<Record<string, string>>({});
   // Managing, the tile picked to see what it is and where it is used.
   const [picked, setPicked] = useState<string>();
   const [library, setLibrary] = useState<Library>();
@@ -166,6 +176,38 @@ export function PhotoLibrary({
     choose?.({ asset: file.id });
   };
 
+  // A file picked again is unpicked; one more than the places is refused, said, never dropped.
+  const toggle = (key: string, room: number) => {
+    setSaid(undefined);
+    if (picks.includes(key)) return setPicks(picks.filter((k) => k !== key));
+    if (picks.length >= room)
+      return setSaid(`All ${room} places have a picture. Unpick one to choose another.`);
+    setPicks([...picks, key]);
+  };
+
+  // The picked files, each granted to this project first, handed back in the order picked.
+  const placeSeveral = async () => {
+    setSaid(undefined);
+    if (picks.some((key) => !alts[key]?.trim()))
+      return setSaid("Say first what each picture shows.");
+    const files = picks.map((key) => library?.files.find((f) => keyOf(f) === key));
+    for (const file of files) {
+      if (!file || typeof file === "string" || file.here) continue;
+      setWorking(`Bringing ${file.name} into this app…`);
+      const granted = await grantFile(file.id);
+      if (!open.current) return;
+      setWorking(undefined);
+      if (!granted) return setSaid(`${file.name} could not be used here. Try again in a moment.`);
+    }
+    chooseSeveral?.(
+      picks.map((key, index) => {
+        const file = files[index];
+        const alt = (alts[key] ?? "").trim();
+        return typeof file === "string" ? { src: file, alt } : { asset: key, alt };
+      }),
+    );
+  };
+
   const remove = async (file: StoredFile) => {
     setDeleting(undefined);
     setWorking(`Deleting ${file.name}…`);
@@ -185,7 +227,7 @@ export function PhotoLibrary({
         aria-labelledby="media-library-title"
         className="max-h-full w-full max-w-lg space-y-2 overflow-y-auto rounded border border-line bg-panel p-3 shadow-lg"
         data-photo-library
-        data-library-mode={choose ? "choose" : "manage"}
+        data-library-mode={picking ? "choose" : "manage"}
         onKeyDown={keys}
       >
         <div className="flex items-center gap-2">
@@ -198,7 +240,7 @@ export function PhotoLibrary({
               <input
                 type="file"
                 accept={
-                  !choose
+                  !picking
                     ? "image/*,.mp4,video/mp4"
                     : kind === "video"
                       ? ".mp4,video/mp4"
@@ -219,7 +261,7 @@ export function PhotoLibrary({
             className={`${library?.hosted ? "" : "ml-auto "}rounded border border-line px-2 py-1 text-sm hover:bg-subtle`}
             onClick={close}
           >
-            {choose ? "Cancel" : "Close"}
+            {picking ? "Cancel" : "Close"}
           </button>
         </div>
         {!library && !said && <p className="text-sm text-quiet">Reading the library…</p>}
@@ -240,9 +282,25 @@ export function PhotoLibrary({
                 : "No pictures in public/images/ yet. Use Replace to add one."}
           </p>
         )}
+        {slots && (
+          <Several
+            slots={slots}
+            picks={picks}
+            alts={alts}
+            nameOf={(key) =>
+              nameOf(
+                library?.files.find((f) => keyOf(f) === key),
+                key,
+              )
+            }
+            setAlt={(key, alt) => setAlts({ ...alts, [key]: alt })}
+            held={held}
+            place={() => void placeSeveral()}
+          />
+        )}
         {/* Above the tiles and announced, so a picked file's uses are near and heard. */}
         <div aria-live="polite">
-          {!choose && picked && library && (
+          {!picking && picked && library && (
             <Uses
               file={library.files.find((f) => (typeof f === "string" ? f : f.id) === picked)}
               places={(places ?? []).filter((p) => p.file === picked)}
@@ -261,13 +319,13 @@ export function PhotoLibrary({
               const made = typeof file === "string" || file.state === "ready";
               // Choosing, only a ready file of the slot's kind fills it; managing, every file shows.
               const fits = typeof file === "string" || file.kind === kind;
-              const usable = made && (!choose || fits);
+              const usable = made && (!picking || fits);
               const word = video ? "Video" : "Picture";
               const why = failed
                 ? failedBecause((file as StoredFile).error)
                 : !made
                   ? "Being made ready"
-                  : choose && !fits
+                  : picking && !fits
                     ? kind === "video"
                       ? "A picture cannot fill a video's place"
                       : "A video cannot fill a picture's place"
@@ -287,7 +345,29 @@ export function PhotoLibrary({
               );
               return (
                 <li key={key} className="space-y-1">
-                  {choose ? (
+                  {slots ? (
+                    <button
+                      type="button"
+                      data-library-tile
+                      disabled={held || !made}
+                      aria-pressed={picks.includes(key)}
+                      aria-disabled={!usable || undefined}
+                      aria-label={`${word}: ${name}${picks.includes(key) ? `, number ${picks.indexOf(key) + 1}` : ""}${why ? `. ${why}` : ""}`}
+                      title={why}
+                      className="relative block w-full rounded border border-line hover:ring-2 hover:ring-accent focus:ring-2 focus:ring-accent aria-pressed:ring-2 aria-pressed:ring-accent disabled:opacity-60 aria-disabled:opacity-60"
+                      onClick={() => {
+                        if (!usable) return setSaid(`${name}: ${why}.`);
+                        toggle(key, slots.length);
+                      }}
+                    >
+                      {face}
+                      {picks.includes(key) && (
+                        <span className="absolute top-1 left-1 rounded bg-accent px-1 text-xs text-white">
+                          {picks.indexOf(key) + 1}
+                        </span>
+                      )}
+                    </button>
+                  ) : choose ? (
                     <button
                       type="button"
                       data-library-tile
@@ -436,6 +516,66 @@ function Uses({
         </ul>
       )}
       {hosted && <p className="text-xs text-quiet">On published sites: not known here yet.</p>}
+    </section>
+  );
+}
+
+const keyOf = (file: string | StoredFile) => (typeof file === "string" ? file : file.id);
+const nameOf = (file: string | StoredFile | undefined, key: string) =>
+  file === undefined ? key : typeof file === "string" ? file.slice("images/".length) : file.name;
+
+/** Choosing for several places: what goes where, in order, each with its words, before placing. */
+function Several({
+  slots,
+  picks,
+  alts,
+  nameOf,
+  setAlt,
+  held,
+  place,
+}: {
+  slots: string[];
+  picks: string[];
+  alts: Record<string, string>;
+  nameOf: (key: string) => string;
+  setAlt: (key: string, alt: string) => void;
+  held: boolean;
+  place: () => void;
+}) {
+  const count = picks.length;
+  return (
+    <section data-library-several aria-label="Pictures to place" className="space-y-2">
+      <p aria-live="polite" className="text-xs text-muted">
+        {count
+          ? `${count} of ${slots.length} places picked, in this order:`
+          : `Pick up to ${slots.length} pictures, in the order they go.`}
+      </p>
+      {count > 0 && (
+        <ol className="space-y-1">
+          {picks.map((key, index) => (
+            <li key={key} className="text-xs">
+              <span>
+                {index + 1}. {nameOf(key)} → {slots[index]}
+              </span>
+              <input
+                aria-label={`What ${nameOf(key)} shows`}
+                placeholder="What it shows"
+                value={alts[key] ?? ""}
+                onChange={(event) => setAlt(key, event.target.value)}
+                className="mt-0.5 block w-full rounded border border-line px-1 py-0.5"
+              />
+            </li>
+          ))}
+        </ol>
+      )}
+      <button
+        type="button"
+        disabled={held || count === 0}
+        onClick={place}
+        className="rounded bg-accent px-2 py-1 text-xs text-white disabled:opacity-60"
+      >
+        {count === 1 ? "Place 1 picture" : `Place ${count} pictures`}
+      </button>
     </section>
   );
 }

@@ -5,6 +5,7 @@ import type { Spec } from "../engine";
 import { LookSession } from "../first-look";
 import type { Selection } from "../preview";
 import { Button, useMedia } from "../ui";
+import { PhotoLibrary } from "./PhotoLibrary";
 import { type FilmChoice, SectionFilm } from "./SectionFilm";
 import { SectionPicture } from "./SectionPicture";
 import { SectionSketch } from "./SectionSketch";
@@ -97,14 +98,17 @@ export function selectedSection(selection: Selection | undefined, spec: Spec) {
   });
   const content = spec.content?.pages[page]?.sections?.[sectionName];
   const collage = section.kind === "mediaText" && layout === "collage";
-  const entries = section.kind === "features" || collage ? (content?.items ?? []) : [];
+  const gallery = section.kind === "gallery";
+  const entries = section.kind === "features" || gallery || collage ? (content?.items ?? []) : [];
   const itemPictures = entries.map((item, index) => ({
     index,
     label: collage
       ? `Extra picture ${index + 1}`
-      : typeof item.title === "string"
-        ? `${item.title} picture`
-        : `Feature ${index + 1} picture`,
+      : gallery
+        ? `Picture ${index + 1}`
+        : typeof item.title === "string"
+          ? `${item.title} picture`
+          : `Feature ${index + 1} picture`,
     image: typeof item.image === "object" && !Array.isArray(item.image) ? item.image : undefined,
   }));
   if (collage && entries.length < 3)
@@ -197,6 +201,8 @@ export function SelectedSection({
       ),
   );
   const [busy, setBusy] = useState(false);
+  // The library open to fill several of the section's item pictures in one change.
+  const [several, setSeveral] = useState(false);
   // The choice clicked shows as chosen at once, with a working sign, while it is applied (T1692).
   const [pending, setPending] = useState<{ key: string; value: string }>();
   const [changed, setChanged] = useState(false);
@@ -281,6 +287,27 @@ export function SelectedSection({
           true,
         ),
     );
+  // Several item pictures at once: one change (a batch), so one Cancel or undo takes all back.
+  const chooseSeveral = (picked: { src?: string; asset?: string; alt: string }[]) => {
+    setSeveral(false);
+    const slots = section.itemPictures.slice(0, picked.length);
+    return attempt("pictures", JSON.stringify(picked), (revision) =>
+      api.lookChange(
+        "batch",
+        {
+          operations: picked.map((args, at) => ({
+            op: "setSectionPicture",
+            args: { page: section.page, section: section.section, ...args, item: slots[at]?.index },
+          })),
+          label: `Place ${picked.length} pictures in ${section.label}`,
+        },
+        revision,
+        lookProject,
+        undefined,
+        true,
+      ),
+    );
+  };
   // A hero's film, tried on the same way: its file goes in with the change and leaves with its undo.
   const chooseFilm = (picked?: FilmChoice, file?: { path: string; data: string }) =>
     attempt("film", filmValue(picked), (revision) =>
@@ -451,6 +478,20 @@ export function SelectedSection({
             busy={busy}
           />
         ))}
+        {section.itemPictures.length > 1 && (
+          <Button variant="ghost" disabled={busy} onClick={() => setSeveral(true)}>
+            Place several pictures
+          </Button>
+        )}
+        {several && (
+          <PhotoLibrary
+            title={`Pictures for ${section.label}`}
+            slots={section.itemPictures.map(({ label }) => label)}
+            chooseSeveral={(picked) => void chooseSeveral(picked)}
+            close={() => setSeveral(false)}
+            busy={busy}
+          />
+        )}
         {error && (
           <p role="alert" className="text-sm text-red-700">
             {error}
