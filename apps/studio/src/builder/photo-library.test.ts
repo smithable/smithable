@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
+import { emptyLibraryFilters, filterLibrary, libraryFacets } from "./library-filters";
 import {
   deleteFile,
   failedBecause,
   grantFile,
+  readCatalog,
   readLibrary,
   storedFile,
   thumbnail,
@@ -158,4 +160,53 @@ test("a stored video shows its poster, a picture its smallest copy, a project pi
   expect(thumbnail({ ...file, kind: "video" })).toBe(`/_smithable/media/${ID}/poster.webp`);
   expect(thumbnail({ ...file, kind: "image" })).toBe(`/_smithable/media/${ID}/w480.webp`);
   expect(thumbnail("images/a.webp")).toBe("/api/images/a.webp");
+});
+
+test("the same filters apply to catalog entries and the owner's authorized rows", async () => {
+  const fields = {
+    alt: "A café garden",
+    subject: "Outdoor table",
+    tags: ["coffee"],
+    role: "hero",
+    style: "lifelike",
+    width: 1200,
+    height: 800,
+  };
+  const preview = `/api/image-catalog/preview/${"a".repeat(64)}.webp`;
+  const requests: string[] = [];
+  const catalog = await readCatalog(async (path) => {
+    requests.push(path);
+    return reply(200, {
+      images: [
+        { id: "cafe", thumbnail: preview, ...fields },
+        { id: "elsewhere", thumbnail: "https://elsewhere.invalid/a.webp", ...fields },
+      ],
+    });
+  });
+  const own = await readLibrary(async (path) => {
+    requests.push(path);
+    return reply(200, {
+      assets: [{ id: ID, kind: "image", state: "ready", ...fields, thumbnail: preview }],
+      otherAccount: [{ id: "m_01az8k3q4r5s6t7v8w9x0y1z2a", ...fields, role: "sample" }],
+      total: 2,
+    });
+  });
+  expect(requests).toEqual(["/api/image-catalog", "/_smithable/media"]);
+  if (!Array.isArray(catalog) || !("hosted" in own) || !own.hosted) {
+    throw new Error("Expected public and scoped hosted libraries");
+  }
+  const filters = {
+    ...emptyLibraryFilters,
+    query: "cafe outdoor coffee",
+    role: "hero",
+    style: "lifelike",
+    orientation: "landscape" as const,
+  };
+  expect(filterLibrary(catalog, filters).map((row) => row.thumbnail)).toEqual([preview]);
+  expect(filterLibrary(own.files, filters).map(thumbnail)).toEqual([
+    `/_smithable/media/${ID}/w480.webp`,
+  ]);
+  expect(libraryFacets(own.files)).toEqual(libraryFacets(catalog));
+  expect(await readCatalog(async () => reply(503, { images: [fields] }))).toHaveProperty("why");
+  expect(await readCatalog(async () => reply(200, { images: [] }))).toEqual([]);
 });
