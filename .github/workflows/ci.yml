@@ -57,6 +57,7 @@ jobs:
       engine: ${{ steps.scope.outputs.engine }}
       basics: ${{ steps.scope.outputs.basics }}
       studio: ${{ steps.scope.outputs.studio }}
+      speech: ${{ steps.scope.outputs.speech }}
       changed: ${{ steps.scope.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,6 +90,7 @@ jobs:
             fi
           fi
           studio=false
+          speech=false
           if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             full=true; why="$GITHUB_EVENT_NAME"
           elif ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
@@ -120,6 +122,9 @@ jobs:
                   break ;;
               esac
             done <<< "$changed"
+            # Speech and calls: their checks run here, in the smoke job (scripts/speech-paths.mjs).
+            speech=$(node scripts/speech-paths.mjs <<< "$changed")
+            if [ "$speech" = true ]; then studio=true; fi
           fi
           engine=$full   # whether the engine changed, before FULL_CI's say: check reads it for a fork
           if [ "$full" = true ] && [ "$FULL_CI" != true ] && [ "$LABELLED" != true ] && [ "$why" != "$GITHUB_EVENT_NAME" ]; then
@@ -128,7 +133,7 @@ jobs:
           # The label alone is enough, whatever the paths (plain documents start no run at all).
           if [ "$LABELLED" = true ] && [ "$full" != true ]; then full=true; why="labelled full-ci or all-apps"; fi
           basics=true
-          { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; } >> "$GITHUB_OUTPUT"
+          { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; } >> "$GITHUB_OUTPUT"
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
 
   lint-build-units:
@@ -197,6 +202,13 @@ jobs:
       - run: pnpm build
       - run: pnpm test:studio:smoke
         timeout-minutes: 4
+        env:
+          npm_config_frozen_lockfile: "false"
+          pnpm_config_frozen_lockfile: "false"
+      - name: Speech checks
+        if: needs.scope.outputs.speech == 'true'
+        run: node scripts/first-look-browser.mjs --speech
+        timeout-minutes: 6
         env:
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
