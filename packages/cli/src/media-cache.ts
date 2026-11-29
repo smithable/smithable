@@ -6,9 +6,13 @@
 // nothing is fetched.
 import { createHash, randomBytes } from "node:crypto";
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -16,10 +20,11 @@ import {
   statSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ASSET_ID, type Diagnostic, mediaInUse } from "@smithable/core";
+import { ASSET_ID, type Diagnostic, findOperation, mediaInUse } from "@smithable/core";
 import { asProject } from "./as-project.js";
 import type { Io } from "./io.js";
 import { treeText } from "./secrets.js";
@@ -41,9 +46,31 @@ export interface MediaSource {
   fetch(asset: string, variant: string): Promise<{ bytes: Uint8Array; sha256: string } | undefined>;
   /**
    * A stored picture's sizes from its record, for setSectionPicture's rendition (§2): undefined
-   * when refused, not a picture, or not processed yet.
+   * when refused, not a picture, or not processed yet. A picture kept from the picture library
+   * also says where it came from (picture-providers.md §4); the user's own uploads never do.
    */
-  sizes?(asset: string): Promise<{ width: number; widths: number[] } | undefined>;
+  sizes?(asset: string): Promise<
+    | {
+        width: number;
+        widths: number[];
+        library?: { provider: string; style: string; subject: string };
+      }
+    | undefined
+  >;
+  /**
+   * A stored film's record (§7), for setSectionFilm's checks: undefined when refused, not a video,
+   * or without the facts the checks need.
+   */
+  film?(asset: string): Promise<FilmRecord | undefined>;
+}
+
+/** What the service recorded of a stored film when it made its renditions (§7). */
+export interface FilmRecord {
+  width: number;
+  height: number;
+  heights: number[];
+  duration: number;
+  sound: boolean;
 }
 
 // The content file's own range (100 to 4000 pixels), so a picture placed with them reads back.
@@ -74,19 +101,48 @@ export function hostedMediaSource(
     if (!answer.ok) throw new Error(`The service answered ${answer.status} for ${path}.`);
     return answer;
   };
+  // A file's record, or undefined when refused, not a record, or not ready yet (§9a: a row is
+  // `processing` until its renditions are written, `failed` after).
+  const recorded = async (asset: string) => {
+    if (!ASSET_ID.test(asset)) return undefined;
+    const answer = await ask(`/media/${asset}`);
+    if (!answer) return undefined;
+    const body: unknown = await answer.json().catch(() => undefined);
+    if (!body || typeof body !== "object") return undefined;
+    const record = body as Record<string, unknown>;
+    return record.state === undefined || record.state === "ready" ? record : undefined;
+  };
   return {
+    async film(asset) {
+      const body = await recorded(asset);
+      if (body?.kind !== "video") return undefined;
+      const { width, height, heights, duration, sound } = body;
+      const number = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+      if (!number(width) || !number(height) || !number(duration) || typeof sound !== "boolean")
+        return undefined;
+      // A rendition counts only when the record holds its file, and none without the poster.
+      const files = body.variants && typeof body.variants === "object" ? body.variants : {};
+      const has = (name: string) => {
+        const file = (files as Record<string, unknown>)[name];
+        return typeof file === "string" && file !== "";
+      };
+      const made =
+        Array.isArray(heights) && has("poster.webp")
+          ? heights.filter((h) => Number.isInteger(h) && has(`${h}.mp4`))
+          : [];
+      return { width, height, heights: made, duration, sound };
+    },
     async sizes(asset) {
-      if (!ASSET_ID.test(asset)) return undefined;
-      const answer = await ask(`/media/${asset}`);
-      if (!answer) return undefined;
-      const body: unknown = await answer.json().catch(() => undefined);
-      if (!body || typeof body !== "object") return undefined;
-      const { kind, width, widths } = body as Record<string, unknown>;
+      const body = await recorded(asset);
+      if (!body) return undefined;
+      const { kind, width, widths } = body;
       if (kind !== "image" || !isWidth(width)) return undefined;
       const others = Array.isArray(widths) ? widths.filter(isWidth) : [];
+      const library = libraryOf(body.library);
       return {
         width,
         widths: [...new Set(others)].filter((w) => w !== width).sort((a, b) => a - b),
+        ...(library ? { library } : {}),
       };
     },
     async record(asset) {
@@ -205,6 +261,45 @@ function dropMediaHere(dir: string, asset: string, variant?: string): void {
   else if (existsSync(join(folder, variant))) unlinkSync(join(folder, variant));
 }
 
+/**
+ * Keeps the cache out of the project's history (T1697): the starters' .gitignore names
+ * public/media only since 2026-11-24, and .gitignore is written once, so in an older project the
+ * fetched files were changes no operation made, and every change after them was refused. The
+ * repository's own exclude file says it without touching a project file; through no link.
+ */
+function keepMediaOutOfGitHere(dir: string): void {
+  const repository = join(dir, ".git");
+  if (!existsSync(repository) || !lstatSync(repository).isDirectory()) return;
+  const info = join(repository, "info");
+  folder(info);
+  // One descriptor for the check, the read and the append: a link or a pipe put there is never
+  // followed or waited on; the pictures are fetched all the same.
+  let fd: number;
+  try {
+    fd = openSync(
+      join(info, "exclude"),
+      constants.O_RDWR |
+        constants.O_CREAT |
+        constants.O_APPEND |
+        constants.O_NOFOLLOW |
+        constants.O_NONBLOCK,
+      0o644,
+    );
+  } catch {
+    return;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return;
+    const text = readFileSync(fd, "utf8");
+    if (text.split("\n").some((line) => line.trim() === MEDIA_EXCLUDE)) return;
+    writeSync(fd, `${text && !text.endsWith("\n") ? "\n" : ""}${MEDIA_EXCLUDE}\n`);
+  } finally {
+    closeSync(fd);
+  }
+}
+const MEDIA_EXCLUDE = "/public/media/";
+
+export const keepMediaOutOfGit = asProject("keepMediaOutOfGit", keepMediaOutOfGitHere);
 export const cachedMedia = asProject("cachedMedia", cachedMediaHere);
 export const placeMedia = asProject("placeMedia", placeMediaHere);
 export const dropMedia = asProject("dropMedia", dropMediaHere);
@@ -238,6 +333,7 @@ export async function syncMedia(
   { recheck = false }: { recheck?: boolean } = {},
 ): Promise<MediaSync> {
   const done: MediaSync = { written: [], removed: [], missing: [], faults: [] };
+  keepMediaOutOfGit(dir);
   const cached = cachedMedia(dir, recheck);
   const records = new Map<string, Promise<Record<string, string> | undefined>>();
   const record = (asset: string) => {
@@ -294,30 +390,32 @@ export async function syncMedia(
  * A failure is said and the preview goes on; the files are asked for again at the next change.
  */
 export function mediaSyncer(dir: string, source: MediaSource, say: (line: string) => void) {
-  let tail: Promise<void> = Promise.resolve();
-  let queued: { recheck: boolean; done: Promise<void> } | undefined;
+  let tail: Promise<unknown> = Promise.resolve();
+  let queued: { recheck: boolean; done: Promise<number> } | undefined;
   // A recheck that failed is owed: the next sync is one, whatever it was asked as.
   let owed = false;
-  const run = async (asked: boolean): Promise<void> => {
+  const run = async (asked: boolean): Promise<number> => {
     const recheck = asked || owed;
     try {
-      const { missing, faults } = await syncMedia(dir, source, { recheck });
+      const { written, missing, faults } = await syncMedia(dir, source, { recheck });
       for (const fault of faults) say(`A stored picture was not placed: ${fault}.\n`);
       owed = false;
       if (missing.length) say(`Stored pictures not available: ${missing.join(", ")}.\n`);
+      return written.length;
     } catch (error) {
       owed = recheck;
       say(`Stored pictures could not be fetched: ${(error as Error).message}\n`);
+      return 0;
     }
   };
   // A change asked for while one is waiting joins it, so each caller's promise ends after a sync
-  // that started after its change.
-  const sync = (recheck = false): Promise<void> => {
+  // that started after its change. It answers how many files that sync fetched.
+  const sync = (recheck = false): Promise<number> => {
     if (queued) {
       queued.recheck ||= recheck;
       return queued.done;
     }
-    const next: { recheck: boolean; done: Promise<void> } = { recheck, done: tail };
+    const next = { recheck, done: Promise.resolve(0) };
     next.done = tail.then(() => {
       queued = undefined;
       return run(next.recheck);
@@ -368,4 +466,61 @@ export function mediaFindings(dir: string): Diagnostic[] {
         ]
       : [];
   });
+}
+
+const LIBRARY_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** A record's `library`, when it is two lower-case names and a subject; anything else is none. */
+function libraryOf(
+  value: unknown,
+): { provider: string; style: string; subject: string } | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { provider, style, subject } = value as Record<string, unknown>;
+  if (typeof provider !== "string" || !LIBRARY_NAME.test(provider)) return undefined;
+  if (typeof style !== "string" || !LIBRARY_NAME.test(style)) return undefined;
+  if (typeof subject !== "string" || !subject.trim()) return undefined;
+  return { provider, style, subject: subject.trim() };
+}
+
+/**
+ * Fills what only the host gives an operation, from the service's record (§2, §7): a stored
+ * picture's sizes for setSectionPicture, a stored film's record for setSectionFilm. Every argument
+ * only the host gives (x-host) is dropped from the caller's first, so the host's origin the change
+ * then runs with lifts nothing but what was filled here. True when it filled one, so the call runs as the host's; locally there
+ * is no record, and the operation refuses a new stored file without it. Throws when the service
+ * cannot answer just now.
+ */
+export async function hostRecord(
+  name: string,
+  args: unknown,
+  source?: MediaSource,
+): Promise<boolean> {
+  if (!args || typeof args !== "object") return false;
+  const choice = args as Record<string, unknown>;
+  const properties = (findOperation(name)?.schema.properties ?? {}) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  for (const key of Object.keys(choice))
+    if (properties[key]?.["x-host"] === true) delete choice[key];
+  if (name === "setSectionPicture") {
+    if (typeof choice.asset !== "string" || !source?.sizes) return false;
+    const sizes = await source.sizes(choice.asset);
+    if (!sizes) return false;
+    choice.rendition = sizes.widths.length
+      ? { width: sizes.width, widths: sizes.widths }
+      : { width: sizes.width };
+    // Only the service's record says a picture is a library photograph: that takes the AI badge's
+    // question away, so the caller's word never does (x-host, dropped above).
+    if (sizes.library) choice.library = sizes.library;
+    return true;
+  }
+  if (name === "setSectionFilm") {
+    if (typeof choice.asset !== "string" || !source?.film) return false;
+    const record = await source.film(choice.asset);
+    if (!record) return false;
+    choice.record = record;
+    return true;
+  }
+  return false;
 }

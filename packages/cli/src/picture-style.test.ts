@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import {
   badgeExplained,
   type LibraryVersion,
+  librarySlots,
   offeredStyles,
   placedRealistic,
   placeStyle,
@@ -115,6 +116,62 @@ test("an older app's record is rebuilt by the files' hashes, not their names", (
   expect(records["logo.webp"]).toMatchObject({ entry: "mark", role: "logo" });
   expect(records["samples/0.webp"]).toMatchObject({ entry: "bicycle", role: "sample" });
   expect(records["samples/1.webp"]).toEqual({ generated: true });
+});
+
+test("T1877 the wizard's slots: placed section pictures by subject, and licensed ones with the way back", () => {
+  const dir = oldApp();
+  const ASSET = "m_01hz8k3q4r5s6t7v8w9x0y1z2a";
+  const content = [
+    "smithableContent: 0.1",
+    "pages:",
+    "  home:",
+    "    hero:",
+    "      image: { src: images/hero.webp, alt: A cafe }",
+    "    gallery:",
+    "      items:",
+    "        - image: { src: images/samples/0.webp, alt: A bicycle }",
+    `        - image: { asset: ${ASSET}, alt: A cafe, kind: photograph, library: { provider: a-source, style: studio, subject: Cafe } }`,
+    "        - image: { src: images/samples/1.webp, alt: My own lamp }",
+    "",
+  ].join("\n");
+  // The owner changed the lamp: theirs, no slot.
+  writeFileSync(join(dir, "public", "images", "samples", "1.webp"), bytes("my own lamp"));
+  expect(librarySlots(dir, version, content)).toEqual([
+    {
+      page: "home",
+      section: "hero",
+      file: "hero.webp",
+      alt: "The cafe-hero",
+      subject: "cafe",
+      was: "images/hero.webp",
+    },
+    {
+      page: "home",
+      section: "gallery",
+      item: 0,
+      file: "samples/0.webp",
+      alt: "The bicycle",
+      subject: "bicycle",
+      was: "images/samples/0.webp",
+    },
+    // A licensed picture stays a slot; its way back is the file of its subject.
+    {
+      page: "home",
+      section: "gallery",
+      item: 1,
+      file: "hero.webp",
+      alt: "The cafe-hero",
+      subject: "Cafe",
+      style: "studio",
+      was: ASSET,
+    },
+  ]);
+  // With the hero file edited too, the licensed slot has no way back, and the hero is the owner's.
+  writeFileSync(join(dir, "public", "images", "hero.webp"), bytes("my own cafe"));
+  expect(librarySlots(dir, version, content).map((s) => [s.section, s.item, s.file])).toEqual([
+    ["gallery", 0, "samples/0.webp"],
+    ["gallery", 1, undefined],
+  ]);
 });
 
 test("a style is offered only when it has a picture for every library picture the app holds", () => {
@@ -251,6 +308,25 @@ test("an incomplete style, an unknown one, no network or a wrong hash refuses", 
       ? new Response(bytes("not the picture"))
       : library()(url)) as Fetch;
   expect(await placeStyle(dir, "pastel", tampered)).toMatch(/does not match the library's hash/);
+  // A body larger than the cap is refused while it is read, not after: the stream is given up
+  // at the first chunk past 2 MB, and the rest is never asked for (T947).
+  const pulled: number[] = [];
+  const endless: Fetch = (async (url: string | URL | Request) => {
+    if (!String(url).includes("/files/")) return library()(url);
+    const at = pulled.push(0) - 1;
+    return new Response(
+      new ReadableStream({
+        pull: (c) => {
+          pulled[at] = (pulled[at] ?? 0) + 1;
+          c.enqueue(new Uint8Array(1_000_000));
+        },
+      }),
+    );
+  }) as Fetch;
+  expect(await placeStyle(dir, "pastel", endless)).toMatch(/larger than the library allows/);
+  expect(pulled.length).toBeGreaterThan(0);
+  // Each picture: the three chunks that pass the cap, and at most one the stream read ahead.
+  for (const count of pulled) expect(count).toBeLessThanOrEqual(4);
   // Nothing was written by any of them.
   expect(readFileSync(join(dir, "public", "images", "hero.webp"))).toEqual(
     Buffer.from(fileOf("cafe-hero")),

@@ -1,18 +1,25 @@
 // A focused real-daemon check, also included in test-studio.mjs. No model is configured.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
+import { startFakeModel } from "./fake-model.mjs";
 import { checkFirstLook } from "./first-look-checks.mjs";
 import { checkPorts } from "./ports.mjs";
+import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
+import { checkStudioQuestions } from "./studio-question-checks.mjs";
 import { checkStudioSelection } from "./studio-selection-checks.mjs";
 import { checkStudioSmoke } from "./studio-smoke-checks.mjs";
+import { checkStudioSpeech } from "./studio-speech-checks.mjs";
+import { checkStoredMediaRoute, startFakeMedia } from "./studio-stored-media-checks.mjs";
 import { stopStudioFixture } from "./studio-test-processes.mjs";
 
 const repo = resolve(import.meta.dirname, "..");
 const smoke = process.argv.includes("--smoke");
 const selection = process.argv.includes("--selection");
+// test-studio's speech checks alone, for a pull request that changes speech (speech-paths.mjs).
+const speech = process.argv.includes("--speech");
 const root = mkdtempSync(
   join(tmpdir(), smoke ? "smithable-studio-smoke-" : "smithable-first-look-"),
 );
@@ -25,6 +32,19 @@ const env = { ...process.env, XDG_CONFIG_HOME: join(root, "config") };
 for (const key of Object.keys(env))
   if (/^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key))
     delete env[key];
+// Smith is on only with a model: a stand-in, as test-studio has.
+const model = speech ? await startFakeModel() : undefined;
+if (model)
+  Object.assign(env, { SMITHABLE_LOCAL_MODEL: "fake-model", SMITHABLE_LOCAL_URL: model.url });
+// The selection run's Studio reads stored files from a stand-in service (T1567), under a HOME of
+// its own; git's identity, pnpm's store and caches stay the real ones.
+const media = selection ? await startFakeMedia(root) : undefined;
+if (media)
+  Object.assign(env, media.env, {
+    GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL ?? join(homedir(), ".gitconfig"),
+    XDG_DATA_HOME: process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"),
+    XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
+  });
 let server,
   browser,
   log = "";
@@ -74,8 +94,35 @@ try {
     execFileSync("git", ["-C", dir, "clean", "-fdq"]);
   };
   if (smoke) await checkStudioSmoke(browser, base, root, asMade);
-  else if (selection) await checkStudioSelection(browser, base);
-  else await checkFirstLook(browser, base);
+  else if (selection) {
+    await checkStudioSelection(browser, base);
+    await checkStoredMediaRoute(base, dir);
+  } else if (speech) {
+    // As test-studio gives them: the first-look picker counted as seen, except for the guide's
+    // check, which passes it itself.
+    const seen = async (options) => {
+      const context = await browser.newContext(options);
+      await context.addInitScript(() => {
+        const get = Storage.prototype.getItem;
+        Storage.prototype.getItem = function (key) {
+          return String(key).startsWith("lookPickerSeen:") ? "1" : get.call(this, key);
+        };
+      });
+      return context;
+    };
+    const returning = {
+      newContext: seen,
+      newPage: async (options) => {
+        const context = await seen(options);
+        const page = await context.newPage();
+        page.on("close", () => context.close().catch(() => {}));
+        return page;
+      },
+    };
+    await checkStudioSpeech(returning, base);
+    await checkStudioGuideSpeech(browser, base);
+    await checkStudioQuestions(returning, base);
+  } else await checkFirstLook(browser, base);
 } catch (error) {
   if (smoke) {
     writeFileSync(join(root, "server.log"), log);
@@ -111,6 +158,8 @@ try {
     await browser?.close();
   } finally {
     if (server) await stopStudioFixture(server, root);
+    await model?.close();
+    media?.close();
   }
   if (process.env.FIRST_LOOK_EVIDENCE) {
     mkdirSync(process.env.FIRST_LOOK_EVIDENCE, { recursive: true });

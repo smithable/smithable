@@ -16,8 +16,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { ensureRepository, uncommittedRefusal } from "./git.js";
 import {
   hostedMediaSource,
+  hostRecord,
   type MediaSource,
   mediaFindings,
   mediaSyncer,
@@ -336,4 +338,172 @@ pages:
   expect(done.missing).toEqual([`${ID}/w480.webp`]);
   expect(done.written).toEqual([`${OTHER}/w480.webp`]);
   expect(readdirSync(outside)).toEqual([]);
+});
+
+test("§7 the service's film record: only a video's, a height only with its file, none without the poster", async () => {
+  const records: Record<string, unknown> = {
+    [ID]: {
+      kind: "video",
+      width: 3840,
+      height: 2160,
+      heights: [720, 1080, 480, "x"],
+      duration: 6.5,
+      sound: true,
+      variants: { "720.mp4": hash("a"), "poster.webp": hash("p") },
+    },
+    [OTHER]: {
+      kind: "video",
+      width: 1920,
+      height: 1080,
+      heights: [720],
+      duration: 4,
+      sound: false,
+      variants: { "720.mp4": hash("a") },
+    },
+    // Still being made, and an empty file name: neither is a rendition (Astra's read of #1413).
+    m_01hz8k3q4r5s6t7v8w9x0y1z2f: {
+      kind: "video",
+      state: "processing",
+      width: 1920,
+      height: 1080,
+      heights: [720],
+      duration: 4,
+      sound: false,
+      variants: { "720.mp4": hash("a"), "poster.webp": hash("p") },
+    },
+    m_01hz8k3q4r5s6t7v8w9x0y1z2g: {
+      kind: "video",
+      state: "ready",
+      width: 1920,
+      height: 1080,
+      heights: [720, 1080],
+      duration: 4,
+      sound: false,
+      variants: { "720.mp4": "", "1080.mp4": hash("b"), "poster.webp": hash("p") },
+    },
+    m_01hz8k3q4r5s6t7v8w9x0y1z2c: { kind: "image", width: 1600, widths: [480] },
+    m_01hz8k3q4r5s6t7v8w9x0y1z2d: { kind: "video", width: 1920, heights: [720] },
+    m_01hz8k3q4r5s6t7v8w9x0y1z2h: {
+      kind: "image",
+      width: 1600,
+      widths: [],
+      library: { provider: "a-provider", style: "studio", subject: " a bakery " },
+    },
+    m_01hz8k3q4r5s6t7v8w9x0y1z2j: {
+      kind: "image",
+      width: 1600,
+      widths: [],
+      library: { provider: "A Provider", style: "studio", subject: "a bakery" },
+    },
+  };
+  const server = createServer((req, res) => {
+    const record = records[(req.url ?? "").slice("/media/".length)];
+    if (!record) return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(record));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const token = join(folder("smithable-media-home-"), "media-token");
+    writeFileSync(token, "t");
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const s = hostedMediaSource({ SMITHABLE_MEDIA_URL: url }, token);
+    if (!s?.film) throw new Error("no source");
+    expect(await s.film(ID)).toEqual({
+      width: 3840,
+      height: 2160,
+      heights: [720],
+      duration: 6.5,
+      sound: true,
+    });
+    expect((await s.film(OTHER))?.heights).toEqual([]);
+    expect(await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2c")).toBeUndefined();
+    expect(await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2d")).toBeUndefined();
+    expect(await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2e")).toBeUndefined();
+    // A Keep copy's record says where it came from; a malformed one counts as none (T1850).
+    expect(await s.sizes?.("m_01hz8k3q4r5s6t7v8w9x0y1z2h")).toEqual({
+      width: 1600,
+      widths: [],
+      library: { provider: "a-provider", style: "studio", subject: "a bakery" },
+    });
+    expect(await s.sizes?.("m_01hz8k3q4r5s6t7v8w9x0y1z2j")).toEqual({ width: 1600, widths: [] });
+    expect(await s.sizes?.("m_01hz8k3q4r5s6t7v8w9x0y1z2c")).toEqual({ width: 1600, widths: [480] });
+    expect(await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2f")).toBeUndefined();
+    expect((await s.film("m_01hz8k3q4r5s6t7v8w9x0y1z2g"))?.heights).toEqual([1080]);
+    expect(await s.film("../x")).toBeUndefined();
+  } finally {
+    server.close();
+  }
+});
+
+test("§7 the host fills a stored choice's record from the service, never the caller's", async () => {
+  const film = { width: 1920, height: 1080, heights: [720, 1080], duration: 5, sound: false };
+  const { source: s } = source(
+    {},
+    {
+      sizes: async (asset) => (asset === ID ? { width: 1600, widths: [480] } : undefined),
+      film: async (asset) => (asset === ID ? film : undefined),
+    },
+  );
+  const picture: Record<string, unknown> = { asset: ID, rendition: { width: 9999 } };
+  expect(await hostRecord("setSectionPicture", picture, s)).toBe(true);
+  expect(picture.rendition).toEqual({ width: 1600, widths: [480] });
+  // The caller's own library is dropped; only the record's is filled (T1850).
+  const claimed: Record<string, unknown> = {
+    asset: ID,
+    library: { provider: "x", style: "y", subject: "z" },
+  };
+  expect(await hostRecord("setSectionPicture", claimed, s)).toBe(true);
+  expect(claimed).not.toHaveProperty("library");
+  const LIB = { provider: "a-provider", style: "studio", subject: "a bakery" };
+  const { source: kept } = source(
+    {},
+    { sizes: async () => ({ width: 1600, widths: [], library: LIB }) },
+  );
+  const library: Record<string, unknown> = { asset: ID };
+  expect(await hostRecord("setSectionPicture", library, kept)).toBe(true);
+  expect(library).toEqual({ asset: ID, rendition: { width: 1600 }, library: LIB });
+  const stranger: Record<string, unknown> = { asset: OTHER, rendition: { width: 9999 } };
+  expect(await hostRecord("setSectionPicture", stranger, s)).toBe(false);
+  expect(stranger).not.toHaveProperty("rendition");
+  const chosen: Record<string, unknown> = { asset: ID, record: { duration: 1 } };
+  expect(await hostRecord("setSectionFilm", chosen, s)).toBe(true);
+  expect(chosen.record).toEqual(film);
+  // A caller's record with a file of its own, or with no source, is dropped and nothing is filled.
+  const own: Record<string, unknown> = { src: "images/a.mp4", record: film };
+  expect(await hostRecord("setSectionFilm", own, s)).toBe(false);
+  expect(own).not.toHaveProperty("record");
+  const none: Record<string, unknown> = { asset: ID, record: film };
+  expect(await hostRecord("setSectionFilm", none, undefined)).toBe(false);
+  expect(none).not.toHaveProperty("record");
+  expect(await hostRecord("setText", { asset: ID }, s)).toBe(false);
+});
+
+test("§3 in a project whose .gitignore predates the cache, its files are no change of the project's: Undo is not refused (T1697)", async () => {
+  const dir = project(hero(ID));
+  // A project made before 2026-11-24: its .gitignore says nothing of public/media.
+  writeFileSync(join(dir, ".gitignore"), "node_modules\n");
+  ensureRepository(dir);
+  const { source: s } = source({ [`${ID}/w480.webp`]: "small", [`${ID}/w1600.webp`]: "large" });
+  await syncMedia(dir, s);
+  expect(readFileSync(join(dir, "public/media", ID, "w480.webp"), "utf8")).toBe("small");
+  expect(uncommittedRefusal(dir)).toBeUndefined();
+  // Said once, however often it syncs; the project's own files are left as they were.
+  await syncMedia(dir, s);
+  const exclude = readFileSync(join(dir, ".git/info/exclude"), "utf8");
+  expect(exclude.split("\n").filter((line) => line === "/public/media/")).toHaveLength(1);
+  expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe("node_modules\n");
+});
+
+test("§3 a link in place of the exclude file is never followed (T1697)", async () => {
+  const dir = project(hero(ID));
+  ensureRepository(dir);
+  const elsewhere = join(folder("smithable-media-elsewhere-"), "target");
+  writeFileSync(elsewhere, "mine\n");
+  rmSync(join(dir, ".git/info/exclude"), { force: true });
+  symlinkSync(elsewhere, join(dir, ".git/info/exclude"));
+  const { source: s } = source({ [`${ID}/w480.webp`]: "small", [`${ID}/w1600.webp`]: "large" });
+  const done = await syncMedia(dir, s);
+  expect(done.written).toHaveLength(2);
+  expect(readFileSync(elsewhere, "utf8")).toBe("mine\n");
 });

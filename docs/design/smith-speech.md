@@ -24,8 +24,9 @@ playing, the speaker icon pulses until pressed.
 
 - **Mic** starts or ends dictation. The first press explains where the voice goes and asks for
   microphone permission. When listening, the mic icon fills.
-- **Phone** starts a call. Smith speaks a greeting, then listens while he is silent. During a
-  call the phone icon fills. Press it again to end the call.
+- **Phone** asks for the microphone while the voice detector downloads. The controls say that
+  the call has not started yet and offer to cancel. Once both are ready, Smith greets the person,
+  then listens while he is silent. During the call the phone icon fills. Press it again to end the call.
 - **Speaker** turns Smith's voice on or off. It needs no microphone.
 - **Voice settings** opens a small panel for the voice and speed.
 
@@ -105,9 +106,9 @@ the same files itself beside its bundle, and Studio fetches them only when a cal
 first from its own host, then from the docs site, each checked against the hash its build carries
 (subresource integrity). Both are our own hosts in the EU, so nothing third-party is fetched and
 the AI policy has nothing to decide. The runtime's small loader (about 75 KB) is in Studio's
-bundle, loaded at the same moment. When neither host answers (offline, a blocked host), a simple
-detector runs instead, loudness over the room's level weighted by a voice's zero-crossing rate,
-and the line under the controls says a simpler voice detector is in use.
+bundle, loaded at the same moment. A failed download ends the call start with a message and
+releases the microphone. The speech diagnostic can still use a simple detector, based on
+loudness over the room's level weighted by a voice's zero-crossing rate.
 In a call only these segments go to a provider. With `browser`, recognition starts at
 the onset and stops at the end (step 2 measures whether the first syllable survives); where it is
 on the device it may run the whole time. Noise is the browser's suppression plus the VAD's

@@ -140,6 +140,9 @@ export function operationsSetting(
   return operationsFor(plugins).filter((op) => op.sets?.some((p) => setsKey(p, file, path)));
 }
 
+/** The most steps one batch change takes (the CLI refuses more; Studio offers no more at once). */
+export const BATCH_STEPS = 50;
+
 /**
  * Applies an operation to the project's files. Pure: returns the edited texts, or why the
  * operation cannot be applied. The result is always a valid spec and content file.
@@ -162,9 +165,19 @@ export function applyOperations(
   const removed: string[] = [];
   const effects: Effect[] = [];
   let own = false;
-  for (const step of steps) {
+  for (const [index, step] of steps.entries()) {
     const result = applyOperation(current, step.op, step.args);
-    if (!result.ok) return result;
+    // Nothing of the list is applied; with more than one step, the one that failed is named.
+    if (!result.ok) {
+      if (steps.length < 2) return result;
+      // The message and each diagnostic name the step, as /api/op shows either (T1861).
+      const at = (text: string) => `Step ${index + 1} of ${steps.length} (${step.op}): ${text}`;
+      return {
+        ...result,
+        message: at(result.message),
+        diagnostics: result.diagnostics.map((d) => ({ ...d, message: at(d.message) })),
+      };
+    }
     current = result.files;
     descriptions.push(result.description);
     added.push(...result.added);
@@ -523,18 +536,20 @@ export function parseOperationArgs(op: AnyOperation, words: string[]): Operation
 }
 
 /** A JSON value given on the command line for an object argument; bad JSON is refused naming the option. */
-function jsonOf(key: string, text: string): unknown {
+function jsonOf(key: string, text: string, list = false): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
     const flag = `--${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
-    throw new OperationError(`${flag} is not JSON: ${(error as Error).message}.`);
+    // A list flag takes two forms; the message names both (T1216).
+    const forms = list ? ` Give a JSON list, or one JSON object per ${flag}.` : "";
+    throw new OperationError(`${flag} is not JSON: ${(error as Error).message}.${forms}`);
   }
 }
 
 /** A list flag's JSON: a list as it is, one object as a list of one. */
 function listOf(key: string, text: string): unknown[] {
-  const value = jsonOf(key, text);
+  const value = jsonOf(key, text, true);
   return Array.isArray(value) ? value : [value];
 }
 

@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const verify = readFileSync(fileURLToPath(new URL("./verify.sh", import.meta.url)), "utf8");
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
+// verify.sh in a repository of its own, with pnpm, the gate and the marker standing in.
+function run(
+  changed,
+  { gate = 0, build = 0, vitest = 0, commit = false, main = true, step, held = true } = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
+  try {
+    const write = (file, text, mode = 0o644) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text, { mode });
+    };
+    const git = (...args) =>
+      assert.equal(
+        spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { env })
+          .status,
+        0,
+        args.join(" "),
+      );
+    write("scripts/verify.sh", verify, 0o755);
+    write("scripts/gate.sh", `#!/bin/sh\nexit ${gate}\n`, 0o755);
+    write(
+      "scripts/mark-verified.sh",
+      '#!/bin/sh\n[ "$1" != --lint ] || echo marked >> calls\necho tree\n',
+      0o755,
+    );
+    write("scripts/embed.mjs", "");
+    // The gate's own folder, so that what runs on this machine does not reach the test.
+    write("gate-home/.gate-lock", "");
+    if (step) write("gate-home/.gate-lock.step", `${step}\n`);
+    write(
+      "bin/pnpm",
+      `#!/bin/sh\necho "$*" >> calls\necho "$1 $(nice) \${BIOME_THREADS:-all}" >> priority\n[ "$1" != build ] || exit ${build}\n[ "$1" != exec ] || exit ${vitest}\n`,
+      0o755,
+    );
+    write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
+    write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
+    write(".gitignore", "calls\npriority\ngate-home\n");
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "main");
+    if (main) git("update-ref", "refs/remotes/origin/main", "HEAD");
+    write(changed, "x\n");
+    if (commit) {
+      git("add", changed);
+      git("commit", "-qm", "branch");
+    }
+    const command = ["bash", "scripts/verify.sh", "--lint"];
+    if (step && held) command.unshift("flock", "gate-home/.gate-lock");
+    const r = spawnSync(command[0], command.slice(1), {
+      cwd: dir,
+      env: { ...env, PATH: `${join(dir, "bin")}:${env.PATH}`, GATE_HOME: join(dir, "gate-home") },
+      encoding: "utf8",
+    });
+    const priority = join(dir, "priority");
+    const calls = join(dir, "calls");
+    return {
+      status: r.status,
+      priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
+      calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [],
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("--lint builds for a Studio change and runs the starter tests for an example change", () => {
+  assert.deepEqual(run("docs/a.md").calls, ["lint", "marked"]);
+  assert.deepEqual(run("apps/studio/src/a.ts").calls, ["lint", "build", "marked"]);
+  assert.deepEqual(run("examples/barbers/smithable.yml").calls, [
+    "lint",
+    "build",
+    "exec vitest run packages/cli/src/from.test.ts",
+    "marked",
+  ]);
+});
+
+test("--lint gives no marker when the build fails, and leaves both to CI beside a gate", () => {
+  const failed = run("apps/studio/src/a.ts", { build: 2 });
+  assert.notEqual(failed.status, 0);
+  assert.deepEqual(failed.calls, ["lint", "build"]);
+  assert.deepEqual(run("examples/a.yml", { gate: 1 }).calls, ["lint", "marked"]);
+});
+
+test("--lint sees committed changes, and runs both checks with no origin/main", () => {
+  assert.deepEqual(run("apps/studio/src/a.ts", { commit: true }).calls, [
+    "lint",
+    "build",
+    "marked",
+  ]);
+  assert.equal(run("docs/a.md", { main: false }).calls[1], "build");
+});
+
+test("--lint gives no marker when a starter test or the idle check fails", () => {
+  for (const opts of [{ vitest: 1 }, { gate: 2 }]) {
+    const failed = run("examples/a.yml", opts);
+    assert.notEqual(failed.status, 0);
+    assert.ok(!failed.calls.includes("marked"), failed.calls.join());
+  }
+});
+
+test("lint and build give way only while a gate is in a browser step", () => {
+  const of = (opts) => run("apps/studio/src/a.ts", opts).priority;
+  const usual = of({});
+  assert.deepEqual(of({ step: "studio" }), ["lint 19 2", "build 19 2"]);
+  // Another step, and a name a stopped gate left with no lock held, change nothing.
+  assert.deepEqual(of({ step: "units" }), usual);
+  assert.deepEqual(of({ step: "studio", held: false }), usual);
+});

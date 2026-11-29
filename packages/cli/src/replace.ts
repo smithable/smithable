@@ -4,18 +4,18 @@
 // stays. Studio allows it once, and only when it was started as replaceable.
 
 import {
-  copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
 import { asProject } from "./as-project.js";
@@ -30,8 +30,8 @@ import {
   withoutSampleDomains,
   withTimeZone,
 } from "./new.js";
-import { treeText } from "./secrets.js";
-import { removeTree, writeTreeFile } from "./tree-files.js";
+import { ownFolder, readTree, treeText } from "./secrets.js";
+import { markChanged, removeTree, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
 export interface Replacement {
@@ -71,6 +71,14 @@ export type Progress = (
   /** The draft's choices where the description left the shape open (smith-first.md §4). */
   assumptions?: Assumption[],
 ) => void;
+
+/**
+ * Where a description's own making stopped, as one fixed line the hosted service can name: what
+ * the engine printed before it can quote the description, so the service keeps only kinds (T1759).
+ */
+export function stoppedLine(stage: "starting" | "preparing" | "drafting" | "building"): string {
+  return `The description's draft stopped while ${stage}.\n`;
+}
 
 /** What decides the install: the same in both means the packages installed here fit. */
 function installed(dir: string): string {
@@ -181,8 +189,7 @@ function syncHere(from: string, dir: string): void {
  * until the preview's process ends: one, for a replacement.
  */
 export function reopenDatabase(dir: string): void {
-  const module = join(dir, "src", "db", "index.ts");
-  if (existsSync(module)) utimesSync(module, new Date(), new Date());
+  markChanged(join(dir, "src", "db", "index.ts"));
 }
 
 /**
@@ -273,8 +280,8 @@ export async function replaceProject(
     io.err('Say what comes in: "from" (a finished project) or "describe".\n');
     return 2;
   }
-  // From a description: made beside the project, on the packages that are installed there (a
-  // link to them), then brought in like a finished one, under the running preview. So the
+  // From a description: made in a folder of Studio's own, on the packages that are installed in
+  // the project (a link to them), then brought in like a finished one, under the running preview. So the
   // preview is not started again for it either, and a description the model could not make an
   // app from never leaves the project empty: the starter is made instead, and the reason said.
   const options = {
@@ -284,15 +291,23 @@ export async function replaceProject(
     yes: true,
     installed: true,
   };
-  const beside = `${resolve(dir)}.incoming`;
+  // Studio's own folder until sync, new each time, never beside the project: where the project
+  // runs as its own user (the workspace) that user owns the project's parent and could make or
+  // move a name there first. Its files are read as Studio's, not the project user's (T1614).
+  let beside = "";
+  let unmark = () => {};
   const fresh = () => {
-    rmSync(beside, { recursive: true, force: true });
-    mkdirSync(beside, { recursive: true });
+    unmark();
+    if (beside) rmSync(beside, { recursive: true, force: true });
+    beside = mkdtempSync(join(tmpdir(), "smithable-staged-"));
+    unmark = ownFolder(beside);
     symlinkSync(join(resolve(dir), "node_modules"), join(beside, "node_modules"));
-    const lock = join(dir, "pnpm-lock.yaml");
-    if (existsSync(lock)) copyFileSync(lock, join(beside, "pnpm-lock.yaml"));
+    // The project's lock is the project's file: read as one, never through a link it put there.
+    const lock = readTree(join(dir, "pnpm-lock.yaml"));
+    if (lock) writeFileSync(join(beside, "pnpm-lock.yaml"), lock);
   };
   let said = "";
+  let stage: Parameters<typeof stoppedLine>[0] = "starting";
   // What the build said, for the line it gives when no model is set up (T778).
   let told = "";
   const kept: Io = {
@@ -322,12 +337,19 @@ export async function replaceProject(
             sampleData: false,
             pictureData: Boolean(control.websiteInput),
             maxTokens: control.maxTokens ?? 150_000,
-            onStage: control.stage,
+            onStage: (now: "preparing" | "drafting" | "building") => {
+              stage = now;
+              control.stage?.(now);
+            },
             onAssumptions: control.assumptions,
             onUsage: control.usage,
             onDiagnostic: control.diagnostic,
           }
-        : {}),
+        : {
+            onStage: (now: "preparing" | "drafting" | "building") => {
+              stage = now;
+            },
+          }),
       onDraft: (files, assumptions) => {
         if (!control) progress("building", files, assumptions);
       },
@@ -337,26 +359,48 @@ export async function replaceProject(
       return made;
     }
     if (made !== 0) {
-      io.err(said);
-      fresh();
-      progress("building");
+      const stopped = stage;
+      // The draft's own failure right before the line that says so, not before the starter's
+      // build: the service reads only the lines just above it (T1759). Said also when the
+      // starter fails or throws.
+      // Whether the starter's last error output ended its line: the marker, on the same stream,
+      // is a line of its own.
+      let ended = true;
+      const starterIo: Io = {
+        out: io.out,
+        err: (text) => {
+          if (text) ended = text.endsWith("\n");
+          io.err(text);
+        },
+      };
+      const tell = () => {
+        if (!ended) io.err("\n");
+        if (said) io.err(said.endsWith("\n") ? said : `${said}\n`);
+        io.err(stoppedLine(stopped));
+      };
       const starter = to.starter ?? "crm";
       const why = /allowance/i.test(said)
         ? "the AI allowance is used up"
         : said.includes("No model is available")
           ? "no AI model is available"
           : "the AI model did not produce a working app from it";
-      // The starter as it is, kept as private as the description asks (T778), never plain.
-      made = await create(beside, io, starter, {
-        ...options,
-        ...(to.describe
-          ? {
-              describe: to.describe,
-              yes: true,
-              starterOnly: why.replace(/^./, (c) => c.toUpperCase()),
-            }
-          : {}),
-      });
+      try {
+        fresh();
+        progress("building");
+        // The starter as it is, kept as private as the description asks (T778), never plain.
+        made = await create(beside, starterIo, starter, {
+          ...options,
+          ...(to.describe
+            ? {
+                describe: to.describe,
+                yes: true,
+                starterOnly: why.replace(/^./, (c) => c.toUpperCase()),
+              }
+            : {}),
+        });
+      } finally {
+        tell();
+      }
       if (made !== 0) return made;
       io.err(`Could not make the app from the description (${why}); starting from ${starter}.\n`);
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
@@ -375,12 +419,14 @@ export async function replaceProject(
     }
     control?.beforeArrival();
     progress("arriving");
+    unmark();
     sync(beside, dir);
     if (!control) removeTree(join(dir, ".git"));
     reopenDatabase(dir);
     return 0;
   } finally {
-    rmSync(beside, { recursive: true, force: true });
+    unmark();
+    if (beside) rmSync(beside, { recursive: true, force: true });
   }
 }
 

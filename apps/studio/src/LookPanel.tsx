@@ -11,8 +11,20 @@ import {
 } from "./AiBadge";
 import { api, type PictureStyles, type Project } from "./api";
 import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
+import {
+  backSteps,
+  covers,
+  keepPictures,
+  type LibrarySlot,
+  type LicensedStyle,
+  licensedStyles,
+  pickedIds,
+  slotsStyle,
+  swapSteps,
+} from "./builder/picture-suggestions";
 import type { Spec } from "./engine";
 import { LookSession, triedThemeCss } from "./first-look";
+import { LicensedLook } from "./LicensedLook";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
 import { Button, cx, Select } from "./ui";
@@ -91,6 +103,21 @@ export function LookPanel({
       active = false;
     };
   }, [lookProject, session]);
+  // The hosted service's licensed styles that can dress every slot; none locally.
+  const [licensed, setLicensed] = useState<LicensedStyle[]>([]);
+  const slots = pictures?.slots;
+  // Read again only when the subjects change, not on every refresh of the answer.
+  const subjects = [...new Set((slots ?? []).map((s) => s.subject.trim().toLowerCase()))]
+    .sort()
+    .join("\n");
+  useEffect(() => {
+    let active = true;
+    const wanted = subjects ? subjects.split("\n").map((subject) => ({ subject })) : [];
+    void licensedStyles(wanted as LibrarySlot[]).then((found) => active && setLicensed(found));
+    return () => {
+      active = false;
+    };
+  }, [subjects]);
   const [pending, setPending] = useState(0);
   const [closing, setClosing] = useState(false);
   // A brand color still waiting out its pause when Look closes is dropped, not applied.
@@ -234,9 +261,17 @@ export function LookPanel({
   // The kind of pictures comes before their style (picture-kinds.md §1): the kind shown is the
   // one chosen here, else the current style's.
   const [chosenKind, setKind] = useState<PictureKind>();
-  const kind = chosenKind ?? startingKind(styles, pictures?.current);
+  // A licensed style in use is a photograph's, whatever library style is recorded (T1883).
+  const kind =
+    chosenKind ??
+    (slots && slotsStyle(slots) ? "photograph" : startingKind(styles, pictures?.current));
   const ofKind = kindChoices(styles).find((c) => c.kind === kind)?.styles ?? [];
   const busy = closing || session.refused;
+  const refreshPictures = () =>
+    api.pictureStyles(lookProject).then(
+      (result) => setPictures({ ...result }),
+      () => undefined,
+    );
   // The theme in use first, then the rest in the gallery's order (T1195): the list scrolls.
   const themes = [
     ...project.themes.filter((t) => t.name === preset),
@@ -316,7 +351,46 @@ export function LookPanel({
             </Row>
           )}
           {styles.length > 0 && kind === "ai-realistic" && <BadgeNote />}
-          {styles.length > 0 && !ofKind.length && (
+          {kind === "photograph" && slots && (
+            <LicensedLook
+              styles={licensed}
+              slots={slots}
+              onChoose={(style) =>
+                void change("licensed", style.id, async (revision) => {
+                  // Checked against the slots as they are now, before anything is kept.
+                  if (!covers(style, slots))
+                    throw new Error("The pictures changed: choose the style again.");
+                  // One Keep for every picture, then one batch: a section changed since refuses all.
+                  const kept = await keepPictures(style.id, pickedIds(style, slots));
+                  if ("why" in kept) throw new Error(kept.why);
+                  return api.lookChange(
+                    "batch",
+                    {
+                      operations: swapSteps(slots, style, kept.assets),
+                      label: `Use ${style.name} pictures`,
+                    },
+                    revision,
+                    lookProject,
+                    undefined,
+                    true,
+                  );
+                }).then(refreshPictures)
+              }
+              onBack={() =>
+                void change("licensed", "", (revision) =>
+                  api.lookChange(
+                    "batch",
+                    { operations: backSteps(slots), label: "Back to the app's own pictures" },
+                    revision,
+                    lookProject,
+                    undefined,
+                    true,
+                  ),
+                ).then(refreshPictures)
+              }
+            />
+          )}
+          {styles.length > 0 && !ofKind.length && !(kind === "photograph" && licensed.length) && (
             <p className="text-sm text-muted" data-kind-not-yet>
               {KIND_WORDS[kind]}: {BADGE_WORDS.notYet}.
             </p>
@@ -335,15 +409,36 @@ export function LookPanel({
                 onChange={(event) => {
                   const style = event.target.value;
                   if (!style) return;
+                  // A library style over licensed pictures: those go back to the files first (§5.1).
+                  const back = backSteps(slots ?? []);
                   // A new object re-renders the select, so a refused style shows the kept one.
-                  void change("pictures", style, (revision) =>
-                    api.choosePictureStyle(style, revision, lookProject, pictures?.offer ?? ""),
-                  ).then(() =>
-                    api.pictureStyles(lookProject).then(
-                      (result) => setPictures({ ...result }),
-                      () => undefined,
-                    ),
-                  );
+                  void (
+                    back.length
+                      ? change("licensed", "", (revision) =>
+                          api.lookChange(
+                            "batch",
+                            { operations: back, label: "Back to the app's own pictures" },
+                            revision,
+                            lookProject,
+                            undefined,
+                            true,
+                          ),
+                        )
+                      : Promise.resolve(true)
+                  )
+                    .then(
+                      (ok) =>
+                        ok &&
+                        change("pictures", style, (revision) =>
+                          api.choosePictureStyle(
+                            style,
+                            revision,
+                            lookProject,
+                            pictures?.offer ?? "",
+                          ),
+                        ),
+                    )
+                    .then(refreshPictures);
                 }}
               />
             </Row>

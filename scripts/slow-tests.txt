@@ -1,0 +1,3 @@
+# Tests scripts/verify.sh leaves out, one per line: the file, two spaces, why. Each takes minutes alone
+# and fails on time under load, which makes a push hook wait or fail for nothing. CI's units job and the
+# gate still run every test.

@@ -43,12 +43,20 @@ export async function stopStudioFixture(studio, directory) {
   let graceful = true;
   if (!stopped()) {
     studio.kill("SIGTERM");
-    graceful = await waitFor(stopped, 5000);
-    if (!graceful) studio.kill("SIGKILL");
+    // Wide, for a machine under load (T1561): the wait ends as soon as Studio has, so only a
+    // failure costs it. A caller's timeout must cover about 60 s.
+    graceful = await waitFor(stopped, 30_000);
+    if (!graceful) {
+      console.warn("Studio was still running 30 s after SIGTERM");
+      studio.kill("SIGKILL");
+    }
   }
   await waitFor(stopped, 2000);
   const empty = () => fixturePids(directory).length === 0;
-  if (await waitFor(() => stopped() && empty(), 2000)) return graceful;
+  if (await waitFor(() => stopped() && empty(), 15_000)) return graceful;
+  console.warn(
+    `Not stopped: Studio ${stopped() ? "exited" : "running"}, PIDs ${fixturePids(directory).join(", ")}`,
+  );
 
   // Once Studio is stopped it cannot restart a preview. Signal only processes in this fixture.
   for (const signal of ["SIGTERM", "SIGKILL"]) {

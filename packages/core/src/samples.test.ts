@@ -221,3 +221,263 @@ pages:
   expect(fitted[1]?.text).toBe("- title: Website down\n  status: resolved\n  service: Website\n");
   expect(validateSamples(fitted, draft).diagnostics).toEqual([]);
 });
+
+test("a record may name a sample user as its owner, where people sign in (T1704)", () => {
+  const people = [
+    { name: "Maja", role: "member", persona: "Books a class.", pace: 1 },
+    { name: "Ola", role: "visitor", persona: "Looks.", pace: 1 },
+  ];
+  const signedIn = { signIn: { providers: ["email"] } } as unknown as { signIn: "none" };
+  const owned = (text: string, auth: { signIn: "none" } = signedIn) =>
+    validateSamples([{ path: "samples/Instructor.yml", text }], ir, content, { people, auth });
+  const ok = owned("- { name: Emma, owner: Maja }\n");
+  expect(ok.diagnostics).toEqual([]);
+  expect(ok.samples.Instructor?.[0]).toEqual({ name: "Emma", "@owner": "Maja" });
+  const said = (text: string, auth?: { signIn: "none" }) =>
+    owned(text, auth).diagnostics.map((d) => d.message);
+  expect(said("- { name: Emma, owner: Maia }\n")[0]).toBe(
+    'Record 1 of Instructor is owned by "Maia", who is not a sample user of samples/people.yml.',
+  );
+  expect(said("- { name: Emma, owner: Ola }\n")[0]).toContain("a visitor, who has no account");
+  expect(said("- { name: Emma, owner: Maja }\n", { signIn: "none" })[0]).toContain(
+    "nobody signs in to this app",
+  );
+  // An address-owned model: the owner's address fills its required field.
+  const byAddress = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Studio }\nmodels:\n  Request:\n    fields: { title: string!, email: email! }\n    ownedBy: email\npages:\n  requests: { crud: Request }\n",
+  }).ir;
+  if (!byAddress) throw new Error("the spec is invalid");
+  expect(
+    validateSamples(
+      [{ path: "samples/Request.yml", text: "- { title: Mats, owner: Maja }\n" }],
+      byAddress,
+      undefined,
+      {
+        people,
+        auth: signedIn,
+      },
+    ).diagnostics,
+  ).toEqual([]);
+  // Without the sample users given, an owner is said, never dropped in silence.
+  expect(
+    check({ "samples/Instructor.yml": "- { name: Emma, owner: Maja }\n" }).diagnostics,
+  ).toHaveLength(1);
+});
+
+test("a model with places is seeded within them: the maximum known, never past it (T1704)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session:
+    fields: { title: string!, capacity: int! = 1 }
+  Booking:
+    fields: { session: Session!, note: text }
+    capacity: { per: session, max: session.capacity }
+  Seat:
+    fields: { session: Session! }
+    capacity: { per: session, max: 1 }
+pages:
+  bookings: { crud: Booking }
+`,
+  }).ir;
+  if (!spec) throw new Error("the spec is invalid");
+  const said = (files: Record<string, string>) =>
+    validateSamples(
+      Object.entries(files).map(([path, text]) => ({ path, text })),
+      spec,
+    ).diagnostics.map((d) => d.message);
+  const sessions = "- { title: Yoga, capacity: 2 }\n- { title: Pilates }\n";
+  expect(
+    said({
+      "samples/Session.yml": sessions,
+      "samples/Booking.yml": "- { session: Yoga }\n- { session: Yoga }\n- { session: Pilates }\n",
+    }),
+  ).toEqual([]);
+  expect(
+    said({
+      "samples/Session.yml": sessions,
+      "samples/Booking.yml": "- { session: Pilates }\n- { session: Pilates }\n",
+    }),
+  ).toEqual(["Record 2 of Booking is one more than the 1 session 2 takes."]);
+  expect(said({ "samples/Seat.yml": "- { session: 1 }\n- { session: 1 }\n" })).toEqual([
+    "Record 2 of Seat is one more than the 1 session 1 takes.",
+  ]);
+  // A record the capacity's `where` leaves out takes no place.
+  const counted = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session:
+    fields: { title: string! }
+  Seat:
+    fields: { session: Session!, status: active | cancelled }
+    capacity: { per: session, max: 1, where: { status: active } }
+pages:
+  seats: { crud: Seat }
+`,
+  }).ir;
+  if (!counted) throw new Error("the spec is invalid");
+  const seats = (text: string) =>
+    validateSamples(
+      [
+        { path: "samples/Session.yml", text: "- { title: Yoga }\n" },
+        { path: "samples/Seat.yml", text },
+      ],
+      counted,
+    ).diagnostics.map((d) => d.message);
+  expect(
+    seats("- { session: Yoga, status: cancelled }\n- { session: Yoga, status: active }\n"),
+  ).toEqual([]);
+  expect(
+    seats("- { session: Yoga, status: active }\n- { session: Yoga, status: active }\n"),
+  ).toHaveLength(1);
+  // A generated session: how many it takes is not known, so no booking is.
+  expect(said({ "samples/Booking.yml": "- { session: 1 }\n" })[0]).toContain(
+    "Record 1 of Booking: how many bookings session 1 takes is not in the samples",
+  );
+});
+
+test("a starter's sample owners are fitted: kept where the draft has the person, else dropped (T1704)", () => {
+  const draft = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session:
+    fields: { title: string! }
+  Seat:
+    fields: { session: Session!, note: text }
+    capacity: { per: session, max: 3 }
+  Note:
+    fields: { title: string! }
+pages:
+  seats: { crud: Seat }
+`,
+  }).ir as SpecIR;
+  const files = [
+    { path: "samples/Session.yml", text: "- title: Yoga\n" },
+    {
+      path: "samples/Seat.yml",
+      text: "- { session: Yoga, owner: Maja }\n- { session: Yoga, owner: Ola }\n- { session: Yoga, note: Free }\n",
+    },
+    {
+      path: "samples/Note.yml",
+      text: "- { title: Mine, owner: Maja }\n- { title: Ours, owner: Ola }\n",
+    },
+  ];
+  const text = (fitted: { path: string; text: string }[], path: string) =>
+    fitted.find((f) => f.path === path)?.text;
+  // No sample users in the draft: an owned place would be nobody's, so it goes; elsewhere only
+  // the key goes.
+  const alone = fitSamples(files, draft);
+  expect(text(alone, "samples/Seat.yml")).toBe("- session: Yoga\n  note: Free\n");
+  expect(text(alone, "samples/Note.yml")).toBe("- title: Mine\n- title: Ours\n");
+  // With the sample users and sign-in: Maja's records stay hers; Ola, a visitor, owns nothing.
+  const owners = {
+    people: [
+      { name: "Maja", role: "member", persona: "Books a class.", pace: 1 },
+      { name: "Ola", role: "visitor", persona: "Looks.", pace: 1 },
+    ],
+    auth: { signIn: { providers: ["email"] } } as unknown as { signIn: "none" },
+  };
+  const kept = fitSamples(files, draft, owners);
+  expect(text(kept, "samples/Seat.yml")).toBe(
+    "- session: Yoga\n  owner: Maja\n- session: Yoga\n  note: Free\n",
+  );
+  expect(text(kept, "samples/Note.yml")).toBe("- title: Mine\n  owner: Maja\n- title: Ours\n");
+  expect(validateSamples(kept, draft, undefined, owners).diagnostics).toEqual([]);
+});
+
+test("records of a model that requires a person who signs in are said to be left out (T1704)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Visit:
+    fields: { title: string!, guest: User! }
+    ownedBy: guest
+pages:
+  visits: { crud: Visit }
+`,
+  }).ir as SpecIR;
+  const { diagnostics } = validateSamples(
+    [{ path: "samples/Visit.yml", text: "- { title: Tea, owner: Maja }\n" }],
+    spec,
+    undefined,
+    {
+      people: [{ name: "Maja", role: "member", persona: "Visits.", pace: 1 }],
+      auth: { signIn: { providers: ["email"] } } as unknown as { signIn: "none" },
+    },
+  );
+  // The owner fills "guest" for validate, yet the seed cannot: said once, as a warning.
+  expect(diagnostics.map((d) => [d.severity, d.code, d.message])).toEqual([
+    [
+      "warning",
+      "samples-left-out",
+      'The records of samples/Visit.yml are left out of the sample data: "guest" of Visit is a required person who signs in, whom a sample record cannot name.',
+    ],
+  ]);
+});
+
+test("sample records of an occupies model never take one resource's time twice (T1712)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Barber:
+    fields: { name: string! }
+    schedule: { hours: { mon-sat: "09:00-17:00" }, gap: 10 }
+  Service:
+    fields: { name: string!, minutes: int! = 30 }
+  Appointment:
+    fields:
+      service: Service!
+      barber: Barber!
+      startsAt: datetime!
+      status: { type: requested | confirmed | cancelled, default: requested }
+    occupies:
+      resource: barber
+      starts: startsAt
+      duration: service.minutes
+      while: { status: [requested, confirmed] }
+pages:
+  appointments: { crud: Appointment }
+`,
+  }).ir;
+  if (!spec) throw new Error("the spec is invalid");
+  const said = (appointments: string) =>
+    validateSamples(
+      Object.entries({
+        "samples/Barber.yml": "- { name: Ana }\n- { name: Bo }\n",
+        "samples/Service.yml": "- { name: Cut, minutes: 45 }\n- { name: Trim }\n",
+        "samples/Appointment.yml": appointments,
+      }).map(([path, text]) => ({ path, text })),
+      spec,
+    ).diagnostics.map((d) => d.message);
+  const at = (barber: string, time: string, more = "") =>
+    `- { service: Cut, barber: ${barber}, startsAt: "2026-12-01 ${time}"${more} }\n`;
+  // Apart by the length and the gap, another barber, or cancelled: all fit.
+  expect(
+    said(
+      at("Ana", "09:00") +
+        at("Ana", "09:55") +
+        at("Bo", "09:10") +
+        at("Ana", "09:20", ", status: cancelled"),
+    ),
+  ).toEqual([]);
+  // Inside the 45 minutes, or inside the gap after them, takes the first's time.
+  expect(said(at("Ana", "09:00") + at("Ana", "09:30") + at("Ana", "09:50"))).toEqual([
+    "Record 2 of Appointment takes the time of record 1: one barber cannot be in both (with 10 minutes between).",
+    "Record 3 of Appointment takes the time of record 1: one barber cannot be in both (with 10 minutes between).",
+  ]);
+  // A length read from the service's default (30), not past it.
+  expect(
+    said('- { service: Trim, barber: Ana, startsAt: "2026-12-01 09:00" }\n' + at("Ana", "09:40")),
+  ).toEqual([]);
+});

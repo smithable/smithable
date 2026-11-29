@@ -147,6 +147,12 @@ export interface ContentImage {
   /** What the picture is, as the image library said when it was placed (picture-kinds.md §2). */
   kind?: PictureKind;
   /**
+   * A stored photograph from the hosted service's picture library (picture-providers.md §4): which
+   * provider, style and subject it came from, so a later change of style replaces it and leaves the
+   * owner's own pictures. Written by the host beside `kind`, only with `asset`.
+   */
+  library?: ContentLibrary;
+  /**
    * The owner kept a picture an AI made where it presents their work (picture-kinds.md §6): the
    * release review does not ask again. Gone as soon as the picture changes (forgetKept).
    */
@@ -163,9 +169,23 @@ export interface ContentImage {
   film?: ContentFilm;
 }
 
-/** A film over a picture: its file under public/images/ and its own origin, as a picture's. */
+/** Where a stored library photograph came from: lower-case names, and the subject it shows. */
+export interface ContentLibrary {
+  provider: string;
+  style: string;
+  subject: string;
+}
+
+/**
+ * A film over a picture: its file under public/images/, or a stored file (media-storage.md §7)
+ * with the heights of its renditions, and its own origin, as a picture's. Exactly one of `src` and
+ * `asset`.
+ */
 export interface ContentFilm {
-  src: string;
+  src?: string;
+  asset?: string;
+  /** A stored film's renditions, by height, lowest first: `<h>.mp4` each, from the record. */
+  heights?: number[];
   generated?: true;
   kind?: PictureKind;
 }
@@ -178,6 +198,12 @@ export const LOGO_SRC = /^images\/([\w-][\w.-]*\/)*[\w-][\w.-]*\.(webp|avif|jpe?
 export const ASSET_ID = /^m_[0-9a-hjkmnp-tv-z]{26}$/;
 /** A film's file: an MP4 under public/images/; its bytes are the host's to check (section-film.md §2). */
 export const FILM_SRC = /^images\/([\w-][\w.-]*\/)*[\w-][\w.-]*\.mp4$/;
+/** The heights a stored film's renditions may have (media-storage.md §7). */
+export const FILM_HEIGHTS = [720, 1080] as const;
+/** A hero film's rules (section-film.md §2): its length in seconds, and its largest shown size. */
+export const FILM_SECONDS = [3, 12] as const;
+export const FILM_LONG_SIDE = 1920;
+export const FILM_SHORT_SIDE = 1080;
 
 /** Whether a kind of section shows one picture of its own (a hero, a media-and-text section). */
 export const sectionTakesPicture = (kind: string) => SECTION_TEXTS[kind]?.image === true;
@@ -990,6 +1016,7 @@ function readPicture(
   generated?: true;
   kept?: true;
   kind?: PictureKind;
+  library?: ContentLibrary;
   width?: number;
   widths?: number[];
 } {
@@ -999,7 +1026,7 @@ function readPicture(
       "src",
       "alt",
       "generated",
-      ...(sized ? ["asset", "kind", "kept", "width", "widths"] : []),
+      ...(sized ? ["asset", "kind", "library", "kept", "width", "widths"] : []),
       ...(film ? ["film"] : []),
     ],
   });
@@ -1008,6 +1035,8 @@ function readPicture(
   const keep = entries.find((e) => e.key === "kept");
   const sort = entries.find((e) => e.key === "kind");
   const kind = sort && readPictureKind(ctx, sort.value, where);
+  const from = entries.find((e) => e.key === "library");
+  const library = from && readLibrary(ctx, from.value, where);
   const own = entries.find((e) => e.key === "width");
   const copies = entries.find((e) => e.key === "widths");
   const texts = readTexts(
@@ -1016,7 +1045,14 @@ function readPicture(
     where,
     ["src", "alt", "asset"],
     entries.filter(
-      (e) => e !== flag && e !== keep && e !== sort && e !== own && e !== copies && e !== reel,
+      (e) =>
+        e !== flag &&
+        e !== keep &&
+        e !== sort &&
+        e !== from &&
+        e !== own &&
+        e !== copies &&
+        e !== reel,
     ),
   );
   const width = own && readWidths(ctx, own.value, where, false)?.[0];
@@ -1050,15 +1086,52 @@ function readPicture(
       "invalid-value",
       `"kept" of ${where} says the owner kept a picture an AI made: it needs "generated: true" beside it.`,
     );
+  // The library's pictures are photographs it stores: a file of the project's own has no library.
+  if (library && (kind !== "photograph" || texts.asset === undefined))
+    ctx.error(
+      from?.value ?? null,
+      "invalid-value",
+      `"library" of ${where} says which library photograph it is: it needs "asset" and "kind: photograph" beside it.`,
+    );
   return {
     ...texts,
     ...(reel ? { film: reel.value } : {}),
     ...(generated ? { generated: true as const } : {}),
     ...(kept && generated ? { kept: true as const } : {}),
     ...(kind ? { kind } : {}),
+    ...(library && kind === "photograph" && texts.asset !== undefined ? { library } : {}),
     ...(width ? { width } : {}),
     ...(widths && !misfit ? { widths } : {}),
   };
+}
+
+const LIBRARY_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** A picture's `library`: `{ provider, style, subject }`, two lower-case names and a text. */
+function readLibrary(
+  ctx: ParseContext,
+  node: ParsedNode | null,
+  where: string,
+): ContentLibrary | undefined {
+  const at = `"library" of ${where}`;
+  const entries = checkKeys(ctx, mapEntries(ctx, node, at) ?? [], at, {
+    allowed: ["provider", "style", "subject"],
+  });
+  const value = (key: string) => {
+    const n = entries.find((e) => e.key === key)?.value;
+    return isScalar(n) && typeof n.value === "string" ? n.value.trim() : "";
+  };
+  const provider = value("provider");
+  const style = value("style");
+  const subject = value("subject");
+  if (LIBRARY_NAME.test(provider) && LIBRARY_NAME.test(style) && subject)
+    return { provider, style, subject };
+  ctx.error(
+    node,
+    "invalid-value",
+    `${capitalize(at)} needs "provider" and "style" (lower-case names, e.g. a-provider) and "subject" (what it shows).`,
+  );
+  return undefined;
 }
 
 /** A picture's `kind`: one of PICTURE_KINDS. */
@@ -1116,7 +1189,7 @@ function readImage(
   where: string,
   filmed = false,
 ): ContentImage | undefined {
-  const { src, asset, alt, generated, kept, kind, width, widths, film } = readPicture(
+  const { src, asset, alt, generated, kept, kind, library, width, widths, film } = readPicture(
     ctx,
     node,
     where,
@@ -1157,6 +1230,7 @@ function readImage(
     ...(generated ? { generated } : {}),
     ...(kept ? { kept } : {}),
     ...(kind ? { kind } : {}),
+    ...(library ? { library } : {}),
     ...(width ? { width } : {}),
     ...(widths ? { widths } : {}),
     ...(film !== undefined ? optional("film", readFilm(ctx, film, `the film of ${where}`)) : {}),
@@ -1200,29 +1274,63 @@ const optional = <K extends string, V>(key: K, value: V | undefined) =>
   (value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
 
 /**
- * A film over a picture: `{ src: images/<file>.mp4, generated?, kind? }`. Only its name is checked
- * here; the host reads its bytes (section-film.md §2).
+ * A film over a picture: `{ src: images/<file>.mp4, generated?, kind? }`, or a stored film's
+ * `{ asset, heights }` (media-storage.md §7). Only its name is checked here; the host reads a
+ * file's bytes (section-film.md §2), and the operation checks a stored film's record.
  */
 function readFilm(ctx: ParseContext, node: ParsedNode | null, where: string) {
   const entries = checkKeys(ctx, mapEntries(ctx, node, where) ?? [], where, {
-    allowed: ["src", "generated", "kind"],
+    allowed: ["src", "asset", "heights", "generated", "kind"],
   });
+  const stored = entries.find((e) => e.key === "asset");
+  const rungs = entries.find((e) => e.key === "heights");
   const flag = entries.find((e) => e.key === "generated");
   const sort = entries.find((e) => e.key === "kind");
   const kind = sort && readPictureKind(ctx, sort.value, where);
   const generated = flag && readBoolean(ctx, flag.value, `"generated" of ${where}`) === true;
-  const { src } = readTexts(
+  const { src, asset } = readTexts(
     ctx,
     node,
     where,
-    ["src"],
-    entries.filter((e) => e !== flag && e !== sort),
+    ["src", "asset"],
+    entries.filter((e) => e !== flag && e !== sort && e !== rungs),
   );
   if (kind && (kind === "photograph") === Boolean(generated))
     ctx.error(
       sort?.value ?? null,
       "invalid-value",
       `"kind" of ${where} must agree with "generated": a photograph is not made by an AI, and an AI's film says "generated: true".`,
+    );
+  if (stored) {
+    const node = rungs?.value ?? null;
+    const heights = (isSeq(node) ? node.items : []).map((i) => (isScalar(i) ? i.value : undefined));
+    const fault =
+      src !== undefined
+        ? `${capitalize(where)} names its file twice: "asset" (a stored file) or "src" (a file in public/images/), not both.`
+        : !asset || !ASSET_ID.test(asset)
+          ? `"asset" of ${where} must be a stored file's id: m_ and 26 letters and digits, as the photo library gives it.`
+          : !heights.length ||
+              heights.some(
+                (h, i) =>
+                  !(FILM_HEIGHTS as readonly unknown[]).includes(h) ||
+                  (i > 0 && (h as number) <= (heights[i - 1] as number)),
+              )
+            ? `"heights" of ${where} must list its renditions' heights, lowest first, from ${FILM_HEIGHTS.join(" and ")}, e.g. [720, 1080].`
+            : undefined;
+    if (fault) {
+      ctx.error(node, "invalid-value", fault);
+      return undefined;
+    }
+    const film: ContentFilm = { asset, heights: heights as number[] };
+    if (generated) film.generated = true;
+    if (kind) film.kind = kind;
+    return film;
+  }
+  if (rungs)
+    ctx.error(
+      rungs.value,
+      "invalid-value",
+      `"heights" of ${where} belong to a stored film only, beside its "asset".`,
     );
   if (!src || !FILM_SRC.test(src)) {
     ctx.error(
@@ -1260,6 +1368,17 @@ export const pictureAt = (image: Pick<ContentImage, "src" | "asset">, width: num
   image.asset !== undefined
     ? `media/${image.asset}/w${width}.webp`
     : imageAt(image.src ?? "", width);
+
+/**
+ * A film's files under the app's public/ folder: its own, or a stored film's tallest rendition,
+ * with its lowest beside it for a small screen when there are two (media-storage.md §7).
+ */
+export function filmFiles(film: ContentFilm): { src: string; smaller?: string } {
+  if (film.asset === undefined) return { src: film.src ?? "" };
+  const [low, high] = film.heights ?? [];
+  const at = (h: number | undefined) => `media/${film.asset}/${h}.mp4`;
+  return high === undefined ? { src: at(low) } : { src: at(high), smaller: at(low) };
+}
 
 /** A list of items, each a mapping of texts; a pricing plan's features are a list of texts. */
 function readItems(

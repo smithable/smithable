@@ -21,6 +21,10 @@ pages:
     barbers:
       eyebrow: Meet the team
       title: The barbers
+    contact:
+      title: Contact the shop
+      email: hello@harbourcuts.example
+      address: Mariehamn, Åland
   appointments:
     title: Appointments
   day:

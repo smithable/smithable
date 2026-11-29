@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -67,13 +75,50 @@ test("while its checks run, the log gets the load and the busiest processes", ()
       encoding: "utf8",
     });
     assert.equal(r.status, 0, r.stderr);
-    assert.match(
-      r.stdout,
-      /gate\.sh: \d\d:\d\d load [\d.]+ [\d.]+ [\d.]+; busiest:\n {2}\d+ [\d.]+% \S+ \S+ in /,
-    );
+    assert.match(r.stdout, /gate\.sh: \d\d:\d\d load [\d.]+ [\d.]+ [\d.]+; busiest:\n/);
+    // Under heavy load top may not finish before the gate ends, or a process may exit between top and
+    // ps, so rows are optional (T1553); each row that is there has its pid, its share and a folder.
+    for (const row of r.stdout.split("\n").filter((l) => l.startsWith("  "))) {
+      assert.match(row, /^ {2}\d+ [\d.]+% .* in /);
+    }
     assert.doesNotMatch(r.stdout, / in \//, "no full path");
     assert.equal(idle(home), 0, "the lock is free again");
   } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a process the sampler leaves behind does not keep the lock (T1836)", () => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-left-"));
+  const left = join(home, "left");
+  const pid = () => Number(readFileSync(left, "utf8"));
+  try {
+    // A top that leaves a process of its own, as a sampler's grandchild outlives the gate under load.
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "top"),
+      '#!/bin/sh\nsleep 20 >/dev/null 2>&1 &\necho $! > "$GATE_HOME/left"\n',
+      { mode: 0o755 },
+    );
+    const r = spawnSync("bash", [gate], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        GATE_HOME: home,
+        SESSION: "t",
+        // The job ends only once the sampler has left its process behind.
+        GATE_RUN: 'until [ -s "$GATE_HOME/left" ]; do sleep 0.2; done',
+        GATE_LOAD_EVERY: "1",
+      },
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(idle(home), 0, "the lock is free again");
+    assert.ok(process.kill(pid(), 0), "the process left behind is still running");
+  } finally {
+    if (existsSync(left)) spawnSync("kill", [String(pid())]);
     rmSync(home, { recursive: true, force: true });
   }
 });
@@ -94,8 +139,160 @@ test("the gate's own status comes back, and the sampler ends with it at once", (
       timeout: 30000,
     });
     assert.equal(r.status, 37, r.stderr);
+    assert.match(r.stdout, /^gate\.sh: times: queued \d+s, job \d+s; \d+s run, exit 37\.$/m);
     assert.ok(Date.now() - started < 20000, "no sampler kept the output open");
   } finally {
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("while a step runs, a file beside the lock names it, and it goes with the step", () => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-step-"));
+  try {
+    const r = spawnSync("bash", [gate], {
+      env: {
+        ...process.env,
+        GATE_HOME: home,
+        SESSION: "t",
+        GATE_RUN: 'cat "$GATE_HOME/.gate-lock.step"',
+      },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^job$/m);
+    assert.ok(!existsSync(join(home, ".gate-lock.step")));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a gate waits while the boot's clean-up of /tmp runs, and no longer than its limit", () => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-sweep-"));
+  try {
+    // A systemctl that says "activating" until it has been asked as often as there are lines in left.
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "systemctl"),
+      '#!/bin/sh\necho x >> "$ASKED"\n[ "$(wc -l < "$ASKED")" -le "$SWEEPING" ] && echo activating || echo active\n',
+      { mode: 0o755 },
+    );
+    const run = (sweeping, env = {}) => {
+      rmSync(join(home, "asked"), { force: true });
+      return spawnSync("bash", [gate], {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          ASKED: join(home, "asked"),
+          SWEEPING: String(sweeping),
+          GATE_SWEEP_EVERY: "1",
+          GATE_HOME: home,
+          SESSION: "t",
+          GATE_RUN: 'echo "ran after $(wc -l < "$ASKED")"',
+          ...env,
+        },
+        encoding: "utf8",
+        timeout: 30000,
+      });
+    };
+    const waited = run(2);
+    assert.equal(waited.status, 0, waited.stderr);
+    assert.match(waited.stdout, /waiting for the boot's clean-up[\s\S]*ran after 3\n/);
+    const none = run(0);
+    assert.doesNotMatch(none.stdout, /clean-up/);
+    assert.match(none.stdout, /ran after 1\n/);
+    const limited = run(1000, { GATE_SWEEP_MAX: "2" });
+    assert.equal(limited.status, 0, limited.stderr);
+    assert.match(limited.stdout, /ran after [2-4]\n/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// The change is GATE_CHANGED alone: HEAD against HEAD, so no output differs and nothing is stale.
+const plan = (changed, env = {}) =>
+  spawnSync("bash", [gate, "--plan"], {
+    env: {
+      ...process.env,
+      SESSION: "t",
+      GATE_BASICS_DONE: "",
+      GATE_CHANGED: changed,
+      GATE_BASE: "HEAD",
+      GATE_HEAD: "HEAD",
+      GATE_ALL_APPS: "",
+      GATE_BRANCH: "no-such-branch",
+      ...env,
+    },
+    encoding: "utf8",
+  }).stdout;
+
+test("a change to the example apps' check alone runs no Studio check", () => {
+  assert.match(
+    plan("scripts/test-apps.mjs\nscripts/test-apps-parallel.mjs"),
+    /^apps=all studio=no /,
+  );
+  assert.match(plan("scripts/test-apps.mjs\npackages/core/src/a.ts"), /^apps=all studio=yes /);
+});
+
+test("only CI's gate skips lint and the units, and only when told", () => {
+  const changed = "packages/core/src/a.ts";
+  assert.match(plan(changed, { SESSION: "ci", GATE_BASICS_DONE: "1" }), /units are skipped/);
+  assert.doesNotMatch(plan(changed, { GATE_BASICS_DONE: "1" }), /skipped/);
+  assert.doesNotMatch(plan(changed, { SESSION: "ci" }), /skipped/);
+});
+
+test("a format error in a changed file stops a heavy run before it queues (T1780)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-gate-lint-"));
+  try {
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+    );
+    const repo = join(dir, "repo");
+    const home = join(dir, "home");
+    mkdirSync(join(repo, "node_modules/.bin"), { recursive: true });
+    symlinkSync(
+      fileURLToPath(new URL("../node_modules/.bin/biome", import.meta.url)),
+      join(repo, "node_modules/.bin/biome"),
+    );
+    const git = (...args) =>
+      assert.equal(
+        spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          env,
+        }).status,
+        0,
+        args.join(" "),
+      );
+    const bad = "export const a    =  1\n";
+    writeFileSync(join(repo, "biome.json"), "{}\n");
+    writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+    writeFileSync(join(repo, "old.js"), bad);
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "main");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    const run = (session = "t") =>
+      spawnSync("bash", [gate], {
+        cwd: repo,
+        env: { ...env, GATE_HOME: home, SESSION: session, GATE_RUN: "echo ran-the-job" },
+        encoding: "utf8",
+      });
+    writeFileSync(join(repo, "notes.md"), "notes\n");
+    assert.match(run().stdout, /^ran-the-job$/m, "an old error and a file biome does not read");
+    writeFileSync(join(repo, "new file.js"), bad);
+    for (const commit of [false, true]) {
+      if (commit) {
+        git("add", "-A");
+        git("commit", "-qm", "change");
+      }
+      const r = run();
+      assert.equal(r.status, 77, r.stderr);
+      assert.match(r.stderr, /new file\.js[\s\S]*run pnpm fix/);
+      assert.doesNotMatch(r.stdout, /ran-the-job/);
+    }
+    assert.equal(idle(home), 0, "no ticket was left in the queue");
+    assert.match(run("ci").stdout, /^ran-the-job$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

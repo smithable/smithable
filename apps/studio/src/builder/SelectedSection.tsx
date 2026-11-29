@@ -5,7 +5,9 @@ import type { Spec } from "../engine";
 import { LookSession } from "../first-look";
 import type { Selection } from "../preview";
 import { Button, useMedia } from "../ui";
-import { SectionFilm } from "./SectionFilm";
+import { PhotoLibrary } from "./PhotoLibrary";
+import { MOST_AT_ONCE } from "./photo-library";
+import { type FilmChoice, SectionFilm } from "./SectionFilm";
 import { SectionPicture } from "./SectionPicture";
 import { SectionSketch } from "./SectionSketch";
 
@@ -97,14 +99,17 @@ export function selectedSection(selection: Selection | undefined, spec: Spec) {
   });
   const content = spec.content?.pages[page]?.sections?.[sectionName];
   const collage = section.kind === "mediaText" && layout === "collage";
-  const entries = section.kind === "features" || collage ? (content?.items ?? []) : [];
+  const gallery = section.kind === "gallery";
+  const entries = section.kind === "features" || gallery || collage ? (content?.items ?? []) : [];
   const itemPictures = entries.map((item, index) => ({
     index,
     label: collage
       ? `Extra picture ${index + 1}`
-      : typeof item.title === "string"
-        ? `${item.title} picture`
-        : `Feature ${index + 1} picture`,
+      : gallery
+        ? `Picture ${index + 1}`
+        : typeof item.title === "string"
+          ? `${item.title} picture`
+          : `Feature ${index + 1} picture`,
     image: typeof item.image === "object" && !Array.isArray(item.image) ? item.image : undefined,
   }));
   if (collage && entries.length < 3)
@@ -135,6 +140,10 @@ const named = (kind: string, key: string, value: string) =>
   (key === "height" ? HEIGHTS[value] : undefined) ??
   humanize(value);
 
+/** One place as it was when the library opened: which item and what it is called (not its picture,
+ * which a failed try may reread differently). */
+const placeKey = (place: { index: number; label: string }) => `${place.index}\u0000${place.label}`;
+
 /** The form's width on the desk, as its class says (lg:w-[26rem]): its drawings, four to a row. */
 export const SECTION_FORM_WIDTH = 416;
 
@@ -151,6 +160,7 @@ export function SelectedSection({
   project,
   refresh,
   close,
+  atPicture,
   ask,
   position,
   measured,
@@ -162,6 +172,8 @@ export function SelectedSection({
   /** Reads the project again after a change, so the form and the preview show it. */
   refresh: () => Promise<void>;
   close: () => void;
+  /** Opened by a click on the section's picture: the form starts at it (T1686). */
+  atPicture?: boolean;
   ask: () => void;
   position?: CSSProperties;
   /** Its height as drawn, each time it changes, so the screen places it by that, not a guess. */
@@ -169,6 +181,8 @@ export function SelectedSection({
   reveal: (sheetTop: number) => void;
 }) {
   const lookProject = project.lookProject ?? "";
+  // A click on the picture: the form shows its picture and its first control has the focus.
+  const pictureAt = useRef<HTMLDivElement>(null);
   const [session] = useState(
     () =>
       new LookSession(
@@ -178,7 +192,7 @@ export function SelectedSection({
             picture: pictureValue(section.picture?.image),
             // The film opens with its value too: a film tried on and then removed is undone, not
             // sent again as a removal of a film the section never had.
-            film: section.picture?.image?.film?.src ?? "",
+            film: filmValue(section.picture?.image?.film),
             ...Object.fromEntries(
               section.itemPictures.map(({ index, image }) => [
                 `picture:${index}`,
@@ -192,6 +206,18 @@ export function SelectedSection({
       ),
   );
   const [busy, setBusy] = useState(false);
+  // The library open to fill several of the section's item pictures in one change, for the
+  // section it was opened on: a selection moved elsewhere closes it (T1861).
+  const where = `${section.page}/${section.section}`;
+  const [severalFor, setSeveralFor] = useState<{ where: string; places: string[] }>();
+  // Cleared, not only hidden, so coming back to the section does not reopen it.
+  if (severalFor && severalFor.where !== where) setSeveralFor(undefined);
+  const several = severalFor?.where === where;
+  // The section as it is now, for a choice made while files were being brought in.
+  const now = useRef(section);
+  now.current = section;
+  // The choice clicked shows as chosen at once, with a working sign, while it is applied (T1692).
+  const [pending, setPending] = useState<{ key: string; value: string }>();
   const [changed, setChanged] = useState(false);
   const [error, setError] = useState<string>();
   const running = useRef(false);
@@ -210,7 +236,17 @@ export function SelectedSection({
   const panel = useRef<HTMLDivElement>(null);
   const narrow = useMedia("(max-width: 1023px)");
   // The click that picked the section left focus in the preview: the form takes it, so Escape closes.
-  useEffect(() => panel.current?.focus({ preventScroll: true }), []);
+  // The form takes the focus as it opens; opened by a click on the picture, its picture does (T1686).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on opening only
+  useEffect(() => {
+    const control = atPicture
+      ? pictureAt.current?.querySelector<HTMLElement>("input, button, select")
+      : undefined;
+    if (control) {
+      pictureAt.current?.scrollIntoView({ block: "nearest" });
+      control.focus({ preventScroll: true });
+    } else panel.current?.focus({ preventScroll: true });
+  }, []);
   useLayoutEffect(() => {
     const sheet = panel.current;
     if (!narrow || !sheet) return;
@@ -231,8 +267,10 @@ export function SelectedSection({
     observer.observe(form);
     return () => observer.disconnect();
   }, [narrow, measured]);
-  const choose = (key: string, value: string) =>
-    attempt(key, value, (revision) =>
+  const choose = (key: string, value: string) => {
+    if (running.current || !mounted.current) return;
+    setPending({ key, value });
+    return attempt(key, value, (revision) =>
       api.lookChange(
         "setSectionLook",
         { page: section.page, section: section.section, key, value },
@@ -240,6 +278,7 @@ export function SelectedSection({
         lookProject,
       ),
     );
+  };
   // A picture replaced, removed or described is tried on like a layout: Cancel puts it back, and
   // an uploaded file leaves with the change that brought it. The click on the picture shown is the
   // confirmation a stored file's place asks for (media-storage.md §2): the photo library keeps it.
@@ -261,12 +300,53 @@ export function SelectedSection({
           true,
         ),
     );
+  // Several item pictures at once: one change (a batch), so one Cancel or undo takes all back.
+  // The library stays open, with its picks and words, until the change is made (T1861).
+  const chooseSeveral = async (picked: { src?: string; asset?: string; alt: string }[]) => {
+    const section = now.current;
+    const slots = section.itemPictures.slice(0, picked.length);
+    // A place gone or moved while the library was open: nothing is placed, not even the rest.
+    if (
+      section.page + "/" + section.section !== severalFor?.where ||
+      slots.some((slot, at) => placeKey(slot) !== severalFor.places[at]) ||
+      slots.length < picked.length
+    )
+      return "The section changed while you were choosing. Choose again.";
+    const failed = await attempt(
+      "pictures",
+      JSON.stringify(picked),
+      (revision) =>
+        api.lookChange(
+          "batch",
+          {
+            operations: picked.map((args, at) => ({
+              op: "setSectionPicture",
+              args: {
+                page: section.page,
+                section: section.section,
+                ...args,
+                item: slots[at].index,
+              },
+            })),
+            label: `Place ${picked.length} pictures in ${section.label}`,
+          },
+          revision,
+          lookProject,
+          undefined,
+          true,
+        ),
+      // Said in the library, which stays open; not again behind it.
+      false,
+    );
+    if (!failed) setSeveralFor(undefined);
+    return failed;
+  };
   // A hero's film, tried on the same way: its file goes in with the change and leaves with its undo.
-  const chooseFilm = (src?: string, file?: { path: string; data: string }) =>
-    attempt("film", src ?? "", (revision) =>
+  const chooseFilm = (picked?: FilmChoice, file?: { path: string; data: string }) =>
+    attempt("film", filmValue(picked), (revision) =>
       api.lookChange(
         "setSectionFilm",
-        { page: section.page, section: section.section, ...(src ? { src } : {}) },
+        { page: section.page, section: section.section, ...picked },
         revision,
         lookProject,
         file,
@@ -276,22 +356,31 @@ export function SelectedSection({
     key: string,
     value: string,
     apply: (revision: string) => ReturnType<typeof api.lookChange>,
-  ) => {
+    show = true,
+  ): Promise<string | undefined> => {
     // A file read after the form was closed is not sent: what was kept or undone stays so.
-    if (running.current || !mounted.current) return;
+    if (!mounted.current) return "The form was closed before the change was made.";
+    if (running.current) return "Another change is being made. Try again in a moment.";
+    let failed: string | undefined;
     running.current = true;
     setBusy(true);
     setError(undefined);
     try {
       await session.set(key, value, apply);
     } catch (reason) {
-      setError((reason as Error).message);
+      // Never empty: an empty reason would read as done.
+      failed = (reason as Error)?.message || "The change could not be made. Try again.";
+      if (show) setError(failed);
     } finally {
       setChanged(session.changed);
       await reread();
       running.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setPending(undefined);
+      }
     }
+    return failed;
   };
   const cancel = async () => {
     if (running.current) return;
@@ -361,48 +450,59 @@ export function SelectedSection({
             This section has no arrangement to choose. Describe the change to Smith instead.
           </p>
         )}
-        {section.choices.map(({ key, values, current }) => (
-          <fieldset key={key} className="space-y-1">
-            <legend className="text-xs text-muted">{KEYS[key]}</legend>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {values.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={value === current}
-                  disabled={busy}
-                  className="rounded-md border border-line p-1 text-left text-xs leading-tight hover:bg-subtle disabled:opacity-60 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:ring-2 aria-pressed:ring-accent/40"
-                  onClick={() => value !== current && void choose(key, value)}
-                >
-                  <SectionSketch kind={section.kind} choice={key} value={value} />
-                  <span className="mt-1 block">{named(section.kind, key, value)}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        ))}
+        {section.choices.map(({ key, values, current }) => {
+          const shown = pending?.key === key ? pending.value : current;
+          return (
+            <fieldset key={key} className="space-y-1">
+              <legend className="text-xs text-muted">{KEYS[key]}</legend>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {values.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={value === shown}
+                    aria-busy={pending?.key === key && pending.value === value}
+                    disabled={busy}
+                    className="rounded-md border border-line p-1 text-left text-xs leading-tight hover:bg-subtle disabled:opacity-60 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:ring-2 aria-pressed:ring-accent/40"
+                    onClick={() => value !== current && void choose(key, value)}
+                  >
+                    <SectionSketch kind={section.kind} choice={key} value={value} />
+                    <span className="mt-1 block">{named(section.kind, key, value)}</span>
+                    {pending?.key === key && pending.value === value && (
+                      <span role="status" className="mt-0.5 block text-quiet">
+                        Changing…
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          );
+        })}
         {section.picture && (
-          <SectionPicture
-            key={pictureValue(section.picture.image)}
-            page={section.page}
-            section={section.section}
-            image={section.picture.image}
-            label={
-              ["text", "callToAction", "features"].includes(section.kind)
-                ? "Background picture"
-                : undefined
-            }
-            change={(args, file) => void choosePicture(args, file)}
-            busy={busy}
-          />
+          <div ref={pictureAt}>
+            <SectionPicture
+              key={pictureValue(section.picture.image)}
+              page={section.page}
+              section={section.section}
+              image={section.picture.image}
+              label={
+                ["text", "callToAction", "features"].includes(section.kind)
+                  ? "Background picture"
+                  : undefined
+              }
+              change={(args, file) => void choosePicture(args, file)}
+              busy={busy}
+            />
+          </div>
         )}
         {section.kind === "hero" && section.picture?.image && (
           <SectionFilm
-            key={section.picture.image.film?.src ?? ""}
+            key={filmValue(section.picture.image.film)}
             page={section.page}
             section={section.section}
             film={section.picture.image.film}
-            change={(src, file) => void chooseFilm(src, file)}
+            change={(picked, file) => void chooseFilm(picked, file)}
             busy={busy}
           />
         )}
@@ -417,6 +517,29 @@ export function SelectedSection({
             busy={busy}
           />
         ))}
+        {section.itemPictures.length > 1 && (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() =>
+              setSeveralFor({
+                where,
+                places: section.itemPictures.slice(0, MOST_AT_ONCE).map(placeKey),
+              })
+            }
+          >
+            Place several pictures
+          </Button>
+        )}
+        {several && (
+          <PhotoLibrary
+            title={`Pictures for ${section.label}${section.itemPictures.length > MOST_AT_ONCE ? ` (the first ${MOST_AT_ONCE} places; one change places at most ${MOST_AT_ONCE})` : ""}`}
+            slots={section.itemPictures.slice(0, MOST_AT_ONCE).map(({ label }) => label)}
+            chooseSeveral={chooseSeveral}
+            close={() => setSeveralFor(undefined)}
+            busy={busy}
+          />
+        )}
         {error && (
           <p role="alert" className="text-sm text-red-700">
             {error}
@@ -449,6 +572,10 @@ export function SelectedSection({
 /** A section picture as one value of the form's session: its file and what it shows. */
 const pictureValue = (image: { src?: string; asset?: string; alt?: string } | undefined) =>
   image ? `${image.asset ?? image.src}\n${image.alt ?? ""}` : "";
+
+/** A hero film as one value of the form's session: its file or stored video, or none. */
+const filmValue = (film: { src?: string; asset?: string } | undefined) =>
+  film?.asset ?? film?.src ?? "";
 
 type Box = { left: number; right: number; top: number; bottom: number };
 /**

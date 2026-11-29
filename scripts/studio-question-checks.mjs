@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 
 import { openSmith } from "./studio-form-checks.mjs";
-import { feedSpeechFrames } from "./studio-speech-checks.mjs";
+import { fakeDetector, feedSpeechFrames } from "./studio-speech-checks.mjs";
 
 export async function checkStudioQuestions(browser, base) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
-  const project = await (await page.request.get(`${base}/api/project`)).json();
+  const project = await (await page.request.get(`${base}/api/project`, { maxRetries: 1 })).json();
   let asks = 0;
   const admins = [];
   try {
@@ -128,9 +128,11 @@ export async function checkStudioQuestions(browser, base) {
       },
       { name: project.name },
     );
-    await page.route("**/vad/**", (route) => route.abort());
+    await fakeDetector(page);
     await page.route("**/api/project", async (route) => {
-      const response = await route.fetch();
+      const response = await route.fetch({
+        maxRetries: route.request().method() === "GET" ? 1 : 0,
+      });
       const body = await response.json();
       body.speech = [{ name: "browser" }];
       body.home = "https://example.invalid/projects/fixture";
@@ -255,6 +257,18 @@ export async function checkStudioQuestions(browser, base) {
       else await page.getByRole("button", { name: "Send", exact: true }).click();
     };
     await dictate(keep.trim());
+    // Keeping the zone closes with Smith's word back, not in silence (T1670).
+    if (keep.startsWith("Keep "))
+      assert.equal(
+        await page.locator('[data-part="question-acknowledged"] p').textContent(),
+        `Times stay in ${keep.trim().slice(5)}.`,
+      );
+    // …and heard, with sound on (a second reviewer's point on #1439).
+    if (keep.startsWith("Keep "))
+      await page.waitForFunction(
+        (said) => window.questionFixture.spoken.some((s) => s.text === said),
+        `Times stay in ${keep.trim().slice(5)}.`,
+      );
     const owner = page.locator('[data-part="owner-check"]');
     await owner.waitFor();
     assert.equal(asks, 1, "a recognized optional answer called a model");
@@ -309,13 +323,15 @@ export async function checkStudioQuestions(browser, base) {
     await openSmith(page);
     await page.getByRole("textbox", { name: "Describe a change, or ask a question" }).waitFor();
     assert.equal(await card.count(), 0, "dismissed questions returned after reload");
-    const after = await (await page.request.get(`${base}/api/project`)).json();
+    const after = await (await page.request.get(`${base}/api/project`, { maxRetries: 1 })).json();
     assert.equal(after.files.spec, project.files.spec);
     assert.equal(after.files.auth, project.files.auth, "closing a question changed its assumption");
     console.log(
       "  ✓ Optional Studio cards: voice, waiting badge, no repeated speech, unrelated requests, dictated choices, owner draft and silent X",
     );
   } finally {
+    // A routed request still in flight must not fail the run once the page is gone (T1867).
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await page.close();
   }
 }

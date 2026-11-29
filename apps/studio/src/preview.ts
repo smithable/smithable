@@ -3,6 +3,8 @@ import type { EditableFile, SpecIR } from "@smithable/core";
 // Messages from the preview editor in the app's page (packages/cli/src/preview-editor.ts).
 export type PreviewMessage =
   | { type: "ready" }
+  /** The owner pressed the app's Sign out in the preview: it is signed in as nobody now. */
+  | { type: "signed-out" }
   /** The page has flashed what a change touched; `key` is the one Studio sent with it. */
   | { type: "flashed"; key: string | null }
   /** The page the preview is on now, e.g. "/customers/12". */
@@ -17,13 +19,17 @@ export type PreviewMessage =
       type: "select";
       concept: string;
       /** A value is a record's or a formula's: it opens its field, never as text to change. */
-      part: "field" | "column" | "value" | "menu-item" | null;
+      /** A picture: a section's, clicked on its picture. */
+      part: "field" | "column" | "value" | "menu-item" | "picture" | null;
       page: string | null;
+      /** Where the preview was: a part that belongs to no page (the app's menu) is placed by it. */
+      path?: string;
       columns: string[] | null;
       label?: string;
       anchor?: { left: number; right: number; top: number; bottom: number };
     }
-  | { type: "selection-cleared" }
+  /** Escape there, or the part gone; only Escape with nothing selected ends Select. */
+  | { type: "selection-cleared"; escape?: boolean }
   | { type: "shift"; on: boolean }
   /** The selected part moved on the screen (the page scrolled or changed size). */
   | {
@@ -135,6 +141,20 @@ export function advancePreviewContext() {
     previewTarget(),
   );
   return followContext;
+}
+
+/**
+ * The operation a change made in the preview runs: columns moved, or a text changed in place.
+ * Studio runs it whichever windows are open (a text changed with No code closed was lost).
+ */
+export function previewEdit(
+  message: PreviewMessage,
+): { op: "setColumns" | "setText"; args: Record<string, unknown> } | undefined {
+  if (message.type === "columns")
+    return { op: "setColumns", args: { page: message.page, columns: message.columns } };
+  if (message.type === "text")
+    return { op: "setText", args: { path: message.path.split("."), text: message.text } };
+  return undefined;
 }
 
 /** A message from the preview's own frame and origin, not from any other window. */

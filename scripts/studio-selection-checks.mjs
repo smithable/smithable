@@ -2,16 +2,20 @@ import assert from "node:assert/strict";
 import { openSmith } from "./studio-form-checks.mjs";
 
 export async function checkStudioSelection(browser, base) {
+  // The first open waits long: on a loaded runner the preview's first build takes minutes (T1491).
+  let opened = false;
   const open = async (phone = false) => {
+    const wait = opened ? 60000 : 240000;
+    opened = true;
     const context = await browser.newContext({
       viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       hasTouch: phone,
     });
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
-    await page.goto(`${base}/?guide=off`);
+    await page.goto(`${base}/?guide=off`, { timeout: wait });
     const frame = page.frameLocator('iframe[title="App preview"]');
-    await frame.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 });
+    await frame.locator("body[data-hydrated=true]").waitFor({ timeout: wait });
     const hero = frame.locator("[data-hero]");
     const link = hero.getByRole("link", { name: "See the schedule", exact: true });
     const select = page
@@ -30,7 +34,54 @@ export async function checkStudioSelection(browser, base) {
     const originalHref = await link.getAttribute("href");
     assert.equal(originalHref, "/schedule");
     if ((await smith.getAttribute("aria-pressed")) === "true") await smith.click();
-    await select.click();
+    // Select stays on after a part's form closes (only Escape or Select again end it, T1684):
+    // turned on only where it is off.
+    const selectOn = async () => {
+      if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
+    };
+    // After a change the preview reloads, and the outgoing page can still show Select on (T1767):
+    // a click on it opens nothing. The clicked page is marked, so a second click goes only to a
+    // new page; a click lost on the same page, or on the new one, fails.
+    const pickAfterChange = async (target, opened, options) => {
+      await frame.locator("html[data-sm-selecting]").waitFor();
+      // The click is bound to the element of the document it marks: after a reload in between,
+      // the element is gone and the click fails, so the retry still goes to an unmarked page (T1778).
+      const element = await target.elementHandle();
+      await element.evaluate((node) =>
+        node.ownerDocument.documentElement.setAttribute("data-sm-clicked", ""),
+      );
+      await element.click(options).catch(() => {});
+      const shown = () =>
+        opened.waitFor({ timeout: 5000 }).then(
+          () => true,
+          () => false,
+        );
+      if (await shown()) return;
+      const fresh = frame.locator("html[data-sm-selecting]:not([data-sm-clicked])");
+      // Whichever comes first: the form, late, or a new page to click again on.
+      const next = await Promise.any([
+        // The preview has opened before, so a reload takes the shorter wait.
+        opened.waitFor({ timeout: 60000 }).then(() => "opened"),
+        fresh.waitFor({ timeout: 60000 }).then(() => "reloaded"),
+      ]).catch(() => "nothing");
+      assert.notEqual(
+        next,
+        "nothing",
+        `A click opened nothing, and the preview did not reload: ${opened}`,
+      );
+      if (next === "opened") return;
+      // The form can still come while the second click waits to act: it is not clicked over (T1778).
+      const again = await target.elementHandle();
+      // The wait for the element to be clickable is a trial; the form is looked for after it.
+      // A form over the target fails the trial; it is then found by the look below.
+      await again.click({ ...options, trial: true, timeout: 10000 }).catch(() => {});
+      if (await opened.isVisible()) return;
+      await again.click(options);
+      await opened.waitFor({ timeout: 60000 }).catch(() => {
+        throw new Error(`A click on the reloaded preview opened nothing either: ${opened}`);
+      });
+    };
+    await selectOn();
     await frame.locator("html[data-sm-selecting]").waitFor();
     await link.click();
     await form.waitFor();
@@ -43,8 +94,8 @@ export async function checkStudioSelection(browser, base) {
     assert.ok((await overlay.boundingBox()).x <= 16);
     await form.getByRole("button", { name: "Close selection", exact: true }).click();
     await form.waitFor({ state: "hidden" });
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
+    // Closing the form leaves Select on: only Escape or Select again end it (T1684).
+    assert.equal(await select.getAttribute("aria-pressed"), "true");
     await frame.locator("html[data-sm-selecting]").waitFor();
     await link.click();
     await form.waitFor();
@@ -85,6 +136,13 @@ export async function checkStudioSelection(browser, base) {
     await form.waitFor({ state: "hidden" });
     assert.equal(await link.getAttribute("href"), originalHref);
     await hero.locator("[data-sm-selected]").waitFor({ state: "hidden" });
+    // Cancel left Select on: Select again ends it, for the Shift-click without it.
+    assert.equal(await select.getAttribute("aria-pressed"), "true");
+    await select.click();
+    await frame.locator("html[data-sm-selecting]").waitFor({ state: "hidden" });
+    assert.equal(await select.getAttribute("aria-pressed"), "false");
+    // The hidden wait can pass while the preview reloads: the Shift-click's link is there first.
+    await link.waitFor();
 
     await page.locator('iframe[title="App preview"]').focus();
     await page.keyboard.down("Shift");
@@ -99,10 +157,8 @@ export async function checkStudioSelection(browser, base) {
     await applyOperation("setSectionLook");
     await frame.locator('[data-hero][data-layout="plain"]').waitFor();
 
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
-    await frame.locator("html[data-sm-selecting]").waitFor();
-    await link.click();
+    await selectOn();
+    await pickAfterChange(link, form);
     await behavior.click();
     await form.getByRole("combobox", { name: "Opens", exact: true }).selectOption("blog");
     await applyOperation("setHeroButtons");
@@ -111,10 +167,8 @@ export async function checkStudioSelection(browser, base) {
       .and(hero.locator('a[href="/blog"]'))
       .waitFor();
 
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
-    await frame.locator("html[data-sm-selecting]").waitFor();
-    await link.click();
+    await selectOn();
+    await pickAfterChange(link, form);
     await text.click();
     await form.getByRole("textbox", { name: "Button text", exact: true }).fill("Browse classes");
     await applyOperation("setText");
@@ -124,11 +178,9 @@ export async function checkStudioSelection(browser, base) {
 
     // A whole section, picked where none of its parts is marked (T1145): its box inside its own
     // edges, so all four sides show; its form beside it on the screen; a choice is one setSectionLook.
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
-    await frame.locator("html[data-sm-selecting]").waitFor();
-    await hero.click({ position: { x: 4, y: 4 } });
+    await selectOn();
     const sectionForm = page.getByRole("dialog").and(overlay);
+    await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
     await sectionForm.waitFor();
     await frame.locator("[data-hero][data-sm-selected]").waitFor();
     const outline = await frame
@@ -167,11 +219,8 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.waitFor({ state: "hidden" });
     await frame.locator('[data-hero][data-layout="centered"]').waitFor({ state: "hidden" });
     await frame.locator("[data-hero]").first().waitFor();
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
-    await frame.locator("html[data-sm-selecting]").waitFor();
-    await hero.click({ position: { x: 4, y: 4 } });
-    await sectionForm.waitFor();
+    await selectOn();
+    await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
     await choose("Full width photo");
     await frame.locator('[data-hero][data-layout="photo"]').waitFor();
     await sectionForm
@@ -191,11 +240,8 @@ export async function checkStudioSelection(browser, base) {
     // Its picture (T1183): shown in the kept photo layout, Remove is tried on like a layout, and Cancel brings the picture back.
     const heroPicture = frame.locator("[data-hero] img").first();
     await heroPicture.waitFor();
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
-    await frame.locator("html[data-sm-selecting]").waitFor();
-    await hero.click({ position: { x: 4, y: 4 } });
-    await sectionForm.waitFor();
+    await selectOn();
+    await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
     const removed = page.waitForResponse(
       (response) =>
         response.url() === `${base}/api/op` &&
@@ -210,22 +256,53 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     await frame.locator("[data-hero] img").first().waitFor();
-    // The Photos and videos panel (T1458): locally it lists the project's pictures, marks the one
-    // in use, and choosing another is tried on like any change; Cancel puts the first back.
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
-    await frame.locator("html[data-sm-selecting]").waitFor();
-    await hero.click({ position: { x: 4, y: 4 } });
+    // The media library (T1458, T1814): a dialog named for the slot it fills. Locally it lists the
+    // project's pictures and marks the one in use. Escape changes nothing and gives focus back to
+    // Choose media; choosing another is tried on like any change, and Cancel puts the first back.
+    await selectOn();
+    await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
+    const chooseMedia = sectionForm
+      .locator("[data-section-picture]")
+      .first()
+      .getByRole("button", { name: "Choose media", exact: true });
+    await chooseMedia.click();
+    const library = page.getByRole("dialog", { name: /^Choose a picture for / });
+    await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
+    // The arrow keys move between the tiles, the one here now included, once the form is no
+    // longer busy (its tiles are disabled then).
+    await library
+      .getByRole("button", { name: "Use picture: logo.webp", exact: true })
+      .and(page.locator(":enabled"))
+      .waitFor();
+    await library.locator("[data-library-tile]").first().focus();
+    const tileFocused = () =>
+      page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    const firstTile = await tileFocused();
+    await page.keyboard.press("ArrowRight");
+    const tiles = await library
+      .locator("[data-library-tile]")
+      .evaluateAll((all) => all.map((tile) => tile.getAttribute("aria-label")));
+    assert.notEqual(
+      await tileFocused(),
+      firstTile,
+      `ArrowRight did not move to the next tile: from ${firstTile} among ${JSON.stringify(tiles)}`,
+    );
+    await page.keyboard.press("Escape");
+    await library.waitFor({ state: "detached" });
+    assert.equal(
+      await chooseMedia.evaluate((button) => button === document.activeElement),
+      true,
+      "Escape did not give focus back to Choose media",
+    );
     await sectionForm.waitFor();
-    await sectionForm.getByRole("button", { name: "Photos and videos", exact: true }).click();
-    const library = sectionForm.locator("[data-photo-library]");
+    await chooseMedia.click();
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
     const chosen = page.waitForResponse(
       (response) =>
         response.url() === `${base}/api/op` &&
         response.request().postDataJSON()?.name === "setSectionPicture",
     );
-    await library.getByRole("button", { name: "Use logo.webp", exact: true }).click();
+    await library.getByRole("button", { name: "Use picture: logo.webp", exact: true }).click();
     const op = await chosen;
     assert.equal(op.request().postDataJSON()?.args?.src, "images/logo.webp");
     assert.equal((await op.json()).ok, true);
@@ -234,13 +311,138 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     await frame.locator('[data-hero] img[src*="hero"]').first().waitFor();
+    // The top bar's library says where a file is used, and a use opens its section (T1818).
+    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    const managing = page.getByRole("dialog", { name: "Media library", exact: true });
+    await managing.getByRole("button", { name: "Picture: hero.webp", exact: true }).click();
+    const uses = managing.locator("[data-library-uses]");
+    await uses.getByText("Used in this project", { exact: true }).waitFor();
+    const use = uses.getByRole("button", { name: /^the picture of hero on / });
+    assert.equal(await use.count(), 1, "hero.webp should be used once, in the hero");
+    await use.click();
+    await managing.waitFor({ state: "detached" });
+    await sectionForm.waitFor();
+    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await sectionForm.waitFor({ state: "hidden" });
+    // Bulk import (T1890), against a stand-in for the hosted library: three files at once, one
+    // refused while the others are made ready; a retry sends only that one, under the import id it
+    // kept; the list is still there when the panel is opened again, and nothing was placed.
+    const stored = new Map();
+    const importIds = [];
+    let refuse = true;
+    await page.route(/\/_smithable\/media(\/|\?|$)/, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const json = (status, body) =>
+        route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (request.method() === "POST" && url.pathname === "/_smithable/media") {
+        const name = decodeURIComponent(request.headers()["x-file-name"] ?? "");
+        const importId = request.headers()["x-import-id"];
+        importIds.push(`${name}:${importId}`);
+        if (name === "big.jpg" && refuse) return json(413, { error: "This file is too large." });
+        const id = `m_01hz8k3q4r5s6t7v8w9x0y1z${String(stored.size).padStart(2, "0")}`;
+        if (![...stored.values()].some((f) => f.importId === importId))
+          stored.set(id, { id, name, kind: "image", state: "ready", here: false, importId });
+        return json(202, { id: [...stored.values()].find((f) => f.importId === importId).id });
+      }
+      const one = url.pathname.match(/^\/_smithable\/media\/(m_\w+)$/)?.[1];
+      if (one && stored.has(one)) return json(200, stored.get(one));
+      if (url.pathname === "/_smithable/media/status")
+        return json(200, { files: [...stored.values()] });
+      if (url.pathname === "/_smithable/media") return json(200, { assets: [...stored.values()] });
+      return route.fulfill({ status: 404, body: "" });
+    });
+    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    const hosted = page.getByRole("dialog", { name: "Media library", exact: true });
+    const jpeg = (name) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from("x") });
+    await hosted
+      .locator('input[type="file"]')
+      .setInputFiles([jpeg("one.jpg"), jpeg("big.jpg"), jpeg("two.jpg")]);
+    const row = (name) => hosted.locator("[data-library-imports] li").filter({ hasText: name });
+    await row("one.jpg").and(hosted.locator('[data-import-state="ready"]')).waitFor();
+    await row("two.jpg").and(hosted.locator('[data-import-state="ready"]')).waitFor();
+    await row("big.jpg").and(hosted.locator('[data-import-state="failed"]')).waitFor();
+    await hosted
+      .getByRole("alert")
+      .filter({ hasText: "big.jpg: This file is too large." })
+      .waitFor();
+    refuse = false;
+    await hosted.getByRole("button", { name: "Try the failed file again", exact: true }).click();
+    await row("big.jpg").and(hosted.locator('[data-import-state="ready"]')).waitFor();
+    const sentBig = importIds.filter((i) => i.startsWith("big.jpg:"));
+    assert.equal(sentBig.length, 2, "big.jpg should be sent twice");
+    assert.equal(sentBig[0], sentBig[1], "a retry should keep its import id");
+    assert.equal(importIds.length, 4, "only the failed file should be sent again");
+    assert.equal(stored.size, 3);
+    await hosted.getByRole("button", { name: "Close", exact: true }).click();
+    await hosted.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    assert.equal(await row(".jpg").count(), 3, "the batch should still be listed when reopened");
+    await hosted.getByRole("button", { name: "Clear this list", exact: true }).click();
+    await hosted.locator("[data-library-imports]").waitFor({ state: "detached" });
+    await hosted.getByRole("button", { name: "Close", exact: true }).click();
+    await hosted.waitFor({ state: "detached" });
+    await page.unroute(/\/_smithable\/media(\/|\?|$)/);
+    assert.equal(
+      await frame.locator('img[src*="m_01hz8k3q"]').count(),
+      0,
+      "importing places nothing",
+    );
+    // A gallery's pictures, several at once (T1818): picks in order (an unpick moves a file
+    // to the end), at most one per place, what each shows required, one batch for all, and Cancel takes them all back.
+    const gallery = frame.locator('[data-kit=section][data-section="gallery"]');
+    await selectOn();
+    await pickAfterChange(gallery, sectionForm, { position: { x: 4, y: 4 } });
+    await sectionForm.getByRole("button", { name: "Place several pictures", exact: true }).click();
+    const several = page.getByRole("dialog", { name: /^Pictures for / });
+    const tile = (name) =>
+      several.getByRole("button", {
+        name: new RegExp(`^Picture: ${name.replaceAll(".", "\\.")}(, number \\d+)?$`),
+      });
+    // The app's own pictures, a starter's gallery folder too. A pick past the places is refused,
+    // and an unpick makes room.
+    await tile("gallery/studio.webp").click();
+    await tile("gallery/coast.webp").click();
+    await tile("gallery/studio.webp").click();
+    await tile("gallery/studio.webp").click();
+    await tile("gallery/class.webp").click();
+    await tile("hero.webp").click();
+    await several.getByText(/^All 3 places have a picture\./).waitFor();
+    await tile("gallery/class.webp").click();
+    const order = several.locator("[data-library-several] li");
+    assert.equal(await order.count(), 2);
+    assert.match(await order.first().innerText(), /^1\. gallery\/coast\.webp → Picture 1/);
+    assert.match(await order.nth(1).innerText(), /^2\. gallery\/studio\.webp → Picture 2/);
+    await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
+    await several.getByText("Say first what each picture shows.", { exact: true }).waitFor();
+    for (const name of ["gallery/coast.webp", "gallery/studio.webp"])
+      await several.getByLabel(`What ${name} shows`, { exact: true }).fill(`The ${name}`);
+    const placed = page.waitForResponse(
+      (response) =>
+        response.url() === `${base}/api/op` && response.request().postDataJSON()?.name === "batch",
+    );
+    await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
+    const batch = await placed;
+    const sent = batch.request().postDataJSON().args;
+    assert.equal((await batch.json()).ok, true, "the batch should apply");
+    assert.deepEqual(
+      sent.operations.map((step) => [step.op, step.args.item, step.args.src]),
+      [
+        ["setSectionPicture", 0, "images/gallery/coast.webp"],
+        ["setSectionPicture", 1, "images/gallery/studio.webp"],
+      ],
+    );
+    await several.waitFor({ state: "detached" });
+    // Placed: the class picture (place 2) gave way to the studio's; Cancel brings it back.
+    const classPicture = frame.locator('[data-section="gallery"] img[src*="class"]');
+    await classPicture.first().waitFor({ state: "detached" });
+    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await sectionForm.waitFor({ state: "hidden" });
+    await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is
     // tried on, and Cancel takes it away again.
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
-    await frame.locator("html[data-sm-selecting]").waitFor();
-    await hero.click({ position: { x: 4, y: 4 } });
-    await sectionForm.waitFor();
+    await selectOn();
+    await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
     const filmRow = sectionForm.locator("[data-section-film]");
     const sendFilm = async (buffer) => {
       // The form is busy until the last change is read back: a file chosen then is not taken.
@@ -272,7 +474,9 @@ export async function checkStudioSelection(browser, base) {
     // Its file is in the app while it is tried on, and Cancel takes it out again with its change.
     const preview = await page.locator('iframe[title="App preview"]').getAttribute("src");
     const filmServed = async (src) => {
-      const response = await page.request.get(new URL(`/${src}`, new URL(preview, base)).href);
+      const response = await page.request.get(new URL(`/${src}`, new URL(preview, base)).href, {
+        maxRetries: 1,
+      });
       return response.ok() && (response.headers()["content-type"] ?? "").startsWith("video/mp4");
     };
     assert.equal(await filmServed(tried.src), true, "the film tried on is not in the app");
@@ -291,19 +495,19 @@ export async function checkStudioSelection(browser, base) {
       true,
       `Remove was refused: ${JSON.stringify(filmAnswer).slice(0, 600)}`,
     );
-    await filmRow.getByText("No film: the picture stands still.", { exact: true }).waitFor();
+    await filmRow.getByText("No video: the picture stands still.", { exact: true }).waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     for (const { src } of [tried, again])
       assert.equal(await filmServed(src), false, `Cancel left ${src} in the app`);
-    await select.click();
-    // After a change the preview reloads: a click before it is selecting again opens nothing.
-    await frame.locator("html[data-sm-selecting]").waitFor();
-    await hero.click({ position: { x: 4, y: 4 } });
-    await sectionForm.waitFor();
-    await filmRow.getByText("No film: the picture stands still.", { exact: true }).waitFor();
+    await selectOn();
+    await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
+    await filmRow.getByText("No video: the picture stands still.", { exact: true }).waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
+    // Select stays on after a form closes (T1684): with it on, the link is selected, not followed.
+    if ((await select.getAttribute("aria-pressed")) === "true") await select.click();
+    await frame.locator("html[data-sm-selecting]").waitFor({ state: "hidden" });
     await renamed.click();
     await hero.waitFor({ state: "hidden" });
   } finally {

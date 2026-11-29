@@ -8,11 +8,13 @@ import {
   actionAccess,
   analyticsOf,
   type ContentIR,
+  cardCover,
   type Diagnostic,
   DUE_WITHIN,
   formatDiagnostic,
   formatsOf,
   hasErrors,
+  importOffer,
   initialsOf,
   LANGUAGES,
   modelAccess,
@@ -26,6 +28,7 @@ import {
   recordPicture,
   recordSummary,
   resolveLook,
+  SAMPLE_OWNER,
   type SamplesIR,
   type SpecIR,
   type SpecPlugin,
@@ -185,20 +188,7 @@ export function loadSpec(
     if (!result.ux) return failed(uxPath, result.diagnostics);
     ux = result.ux;
   }
-  // The project's sample records, seeded instead of generated ones.
   const sampleFiles = projectFiles(dirname(path), "samples");
-  let samples: SamplesIR | undefined;
-  if (sampleFiles.length) {
-    const result = validateSamples(
-      sampleFiles.map((file) => ({ path: file, text: readText(file) })),
-      ir,
-      content,
-    );
-    print(result.diagnostics);
-    const bad = result.diagnostics.find((d) => d.severity === "error");
-    if (bad) return failed(join(dirname(path), "samples"), result.diagnostics);
-    samples = result.samples;
-  }
   // The sample users, people of the sample data who act in a development build.
   let people: PersonIR[] | undefined;
   const peopleFile = sampleFiles.find(
@@ -210,6 +200,21 @@ export function loadSpec(
     if (result.diagnostics.some((d) => d.severity === "error"))
       return failed(peopleFile, result.diagnostics);
     people = result.people;
+  }
+  // The project's sample records, seeded instead of generated ones.
+  let samples: SamplesIR | undefined;
+  if (sampleFiles.length) {
+    const result = validateSamples(
+      sampleFiles.map((file) => ({ path: file, text: readText(file) })),
+      ir,
+      content,
+      // A record may name a sample user as its owner.
+      { people: people ?? [], auth },
+    );
+    print(result.diagnostics);
+    const bad = result.diagnostics.find((d) => d.severity === "error");
+    if (bad) return failed(join(dirname(path), "samples"), result.diagnostics);
+    samples = result.samples;
   }
   // The Ask check's questions (docs/design/ask-words.md §4): stale names are warnings, said here.
   let asks: AskIR[] | undefined;
@@ -324,7 +329,12 @@ export function validate(
     return valid ? 0 : 1;
   }
   const found: Diagnostic[] = [];
-  const { ir, path, auth, ux, themes, content } = loadSpec(target, io, extraPlugins, found);
+  const { ir, path, auth, ux, themes, content, samples } = loadSpec(
+    target,
+    io,
+    extraPlugins,
+    found,
+  );
   if (!ir) return 1;
   // Warnings after loading, from validate alone: the privacy page's completeness and review.
   for (const d of privacyFindings(path, ir, auth, content, ux)) io.err(`${formatDiagnostic(d)}\n`);
@@ -356,6 +366,7 @@ export function validate(
       `\n${explainSpec(shown.ir, shown.auth, shown.ux, content?.language, content?.initials)}`,
     );
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
+    for (const line of sampleOwnersExplained(shown.ir, samples)) io.out(`${line}\n`);
     io.out(
       `${badgeExplained(isDirectory(target) ? target : dirname(target), shown.ux?.aiBadge)}\n`,
     );
@@ -490,6 +501,24 @@ function count(n: number, noun: string): string {
 }
 
 /**
+ * Whose the sample records are (`owner:` in samples/<Model>.yml): one line per model whose
+ * file names an owner, the records by number and title; a record without one is nobody's.
+ */
+export function sampleOwnersExplained(ir: SpecIR, samples: SamplesIR | undefined): string[] {
+  return Object.entries(samples ?? {}).flatMap(([name, rows]) => {
+    const model = ir.models.find((m) => m.name === name);
+    if (!model || !rows.some((r) => r[SAMPLE_OWNER] !== undefined)) return [];
+    const title = titleField(model);
+    const said = rows.map((r, i) => {
+      const what = typeof r[title] === "string" ? ` (${r[title]})` : "";
+      const owner = r[SAMPLE_OWNER];
+      return `${i + 1}${what} ${typeof owner === "string" ? `is ${owner}'s` : "is nobody's"}`;
+    });
+    return [`sample ${name} records: ${said.join(", ")}`];
+  });
+}
+
+/**
  * What the spec leaves to the rules, said in words (`validate --explain`): each model's title
  * field, where its unique values are unique, what a conversation reads from it, and who may run
  * each action. The same functions the generated app is built from, so this is what it does.
@@ -600,6 +629,20 @@ export function explainSpec(
       `${page.id} hero: button ${opens}; ${hero.secondButton ? `second button opens ${hero.secondButton}` : "no second button (secondButton)"}`,
     );
   }
+  // Each page's frame (page-sections.md §4; T1695): the ux file's frame, else its kind's.
+  for (const page of ir.pages) {
+    const kind = page.pattern.kind;
+    const set = ux?.pages[page.id]?.frame;
+    lines.push(
+      kind === "onboarding"
+        ? `${page.id} frame: its own (an onboarding page's)`
+        : kind === "landing" || (kind === "articles" && auth.public.pages.includes(page.id))
+          ? `${page.id} frame: site, a public page with the top menu and footer (by rule: landing pages and articles visitors open have it)`
+          : set
+            ? `${page.id} frame: ${set} (frame in smithable.ux.yml)`
+            : `${page.id} frame: app, a workspace page with the app's menu (by rule: landing pages and public articles are public pages, the rest workspace pages; say it with frame)`,
+    );
+  }
   // Which pictures the release review asks about (picture-kinds.md §6): the hero's always, a
   // gallery's or mediaText's only when the spec says they are the owner's work, never by name.
   for (const page of ir.pages) {
@@ -616,6 +659,26 @@ export function explainSpec(
   // How a list page's filter on a reference is picked (A 208): the ux file's word, else the count.
   for (const page of ir.pages) {
     const model = ir.models.find((m) => m.name === pageModel(page));
+    // Who the list offers Import from a file to (T1688): the import key, else the rule.
+    if (model && page.pattern.kind === "crud") {
+      const offer = importOffer(page, model, auth);
+      const who =
+        "all" in offer
+          ? "everyone who may add one"
+          : offer.roles.length
+            ? offer.roles.join(", ")
+            : "nobody";
+      lines.push(
+        `${page.id} import: offered to ${who} (${offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
+      );
+    }
+    // The cards' cover: the ux file's, else the model's first picture field.
+    const look = ux?.pages[page.id];
+    const cover = look?.view === "cards" && model ? cardCover(model, look) : undefined;
+    if (cover)
+      lines.push(
+        `${page.id} cards: cover ${cover.field.name} (${cover.byRule ? "by rule: the model's first picture field; say it with cover" : "cover"})${look?.open === "picture" ? "; a card's picture opens whole (open: picture)" : ""}`,
+      );
     for (const name of page.filters ?? []) {
       const field = model?.fields.find((x) => x.name === name);
       if (field?.type.kind !== "relation" || field.type.many || field.type.model === "User")

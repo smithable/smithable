@@ -2,6 +2,7 @@ export type { Allowed, ModelAllowed } from "./access.js";
 export {
   actionAccess,
   adminOnly,
+  importOffer,
   modelAccess,
   pageAccess,
   reviewRoles,
@@ -13,6 +14,7 @@ export type { OperationResult, ProjectFiles } from "./apply.js";
 export {
   applyOperation,
   applyOperations,
+  BATCH_STEPS,
   findOperation,
   OPERATIONS,
   operationsFor,
@@ -102,8 +104,10 @@ export { conceptsWithRules, ruleId } from "./concepts.js";
 export { conditionArgs, conditionText, readCondition } from "./condition.js";
 export type {
   AssistantTexts,
+  ContentFilm,
   ContentImage,
   ContentIR,
+  ContentLibrary,
   FieldContent,
   ModelContent,
   PageContent,
@@ -116,6 +120,11 @@ export {
   badgedByDefault,
   CONTENT_VERSION,
   emptyContent,
+  FILM_HEIGHTS,
+  FILM_LONG_SIDE,
+  FILM_SECONDS,
+  FILM_SHORT_SIDE,
+  filmFiles,
   IMAGE_SRC,
   imageAt,
   LANGUAGES,
@@ -221,9 +230,11 @@ export * from "./look-protocol.js";
 export {
   broughtMedia,
   lostMedia,
+  type MediaPlace,
   type MediaSlot,
   type MediaUse,
   mediaInUse,
+  mediaPlaces,
   mediaSlots,
   slotName,
 } from "./media.js";
@@ -310,6 +321,7 @@ export {
   ASK_FILE,
   fitSamples,
   PEOPLE_FILE,
+  SAMPLE_OWNER,
   type SamplePicture,
   type SampleRecordValue,
   type SamplesIR,
@@ -398,6 +410,7 @@ export {
   ACTIVES,
   BANDS,
   CONTROLS,
+  cardCover,
   controlUnfit,
   emptyUx,
   FONTS,

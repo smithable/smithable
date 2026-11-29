@@ -70,7 +70,7 @@ test("on the network, Studio does not start without a token unless told to run o
 });
 
 test("a crashed preview restarts at once a few times, then with a growing pause, never giving up", async () => {
-  const { previewRestartDelay } = await import("./studio.js");
+  const { previewRestartDelay } = await import("./preview-process.js");
   expect([1, 2, 5].map(previewRestartDelay)).toEqual([1000, 1000, 1000]);
   expect([6, 7, 8, 9].map(previewRestartDelay)).toEqual([10_000, 20_000, 40_000, 80_000]);
   expect([10, 11, 50].map(previewRestartDelay)).toEqual([120_000, 120_000, 120_000]);
@@ -120,6 +120,8 @@ test("the trace has each change's id, the person's files it changed and a model'
     expect(added?.files).toEqual(["smithable.yml", "src/custom/actions/merge.ts"]);
     expect(added?.rewritten).toEqual(["src/generated/schema.ts"]);
     expect(added?.request).toBeUndefined();
+    // In UTC, not git's local offset: Studio's thread sorts these beside its own UTC times.
+    expect(added?.at).toBe(new Date(added?.at ?? "").toISOString());
     const detail = changeDetail(dir, added?.id ?? "");
     expect(detail?.patch).toContain("+models: {}");
     expect(detail?.patch).not.toContain("src/generated");
@@ -246,5 +248,15 @@ test("the Photos panel's local list: plain pictures directly under public/images
   for (const name of ["b.webp", "a.JPG", ".hidden.png", "notes.txt", "c.svg"])
     writeFileSync(join(dir, "public", "images", name), "x");
   symlinkSync("/etc/hostname", join(dir, "public", "images", "link.png"));
-  expect(projectPhotos(dir)).toEqual(["images/a.JPG", "images/b.webp"]);
+  writeFileSync(join(dir, "public", "images", "deep", "d.png"), "x");
+  mkdirSync(join(dir, "public", "images", "a", "b", "c"), { recursive: true });
+  writeFileSync(join(dir, "public", "images", "a", "b", "three.png"), "x");
+  writeFileSync(join(dir, "public", "images", "a", "b", "c", "four.png"), "x");
+  symlinkSync(join(dir, "public", "images", "deep"), join(dir, "public", "images", "linked"));
+  expect(projectPhotos(dir)).toEqual([
+    "images/a.JPG",
+    "images/a/b/three.png",
+    "images/b.webp",
+    "images/deep/d.png",
+  ]);
 });

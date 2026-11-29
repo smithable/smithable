@@ -12,6 +12,7 @@ import {
   controlOf,
   finiteAlternatives,
   isRuleList,
+  kindLabel,
   labelOf,
   numberLimits,
   operationFor,
@@ -436,6 +437,10 @@ test("a page's lists, filters and choices each go through their own operation", 
   expect(operationFor("smithable.yml", page("export"), false)).toEqual([
     "setExport",
     { page: "orders", offered: "off" },
+  ]);
+  expect(operationFor("smithable.yml", page("import"), undefined)).toEqual([
+    "setImport",
+    { page: "orders", offered: "rule" },
   ]);
   expect(operationFor("smithable.yml", page("favorites"), "only")?.[1]).toEqual({
     page: "orders",
@@ -871,4 +876,38 @@ models:
   expect(result.ok).toBe(true);
   if (!result.ok) throw Error(result.message);
   expect(parse(result.files.spec).models.Room.schedule).toEqual({ hours: { mon: "09:00-17:00" } });
+});
+
+test("a film's two forms show as one group of keys, with no kind to choose (T1557)", () => {
+  const find = (node: unknown): Record<string, unknown> | undefined => {
+    if (!node || typeof node !== "object") return undefined;
+    const film = (node as { properties?: Record<string, unknown> }).properties?.film;
+    if (film) return film as Record<string, unknown>;
+    for (const child of Object.values(node)) {
+      const found = find(child);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const film = find(COMPANION_SCHEMAS["smithable.content.yml"]);
+  expect(film).toBeDefined();
+  const control = controlOf(film as Parameters<typeof controlOf>[0]);
+  expect(control?.kind).toBe("group");
+  expect(control && "kinds" in control ? control.kinds : undefined).toBeUndefined();
+  expect(control && "keys" in control ? control.keys.map(([key]) => key) : []).toEqual([
+    "src",
+    "asset",
+    "heights",
+    "generated",
+    "kind",
+  ]);
+});
+
+test("a page's kind key reads in Studio's words, not the spec's (T1669)", () => {
+  // The No code page form showed "crud" and "A model to list, view, create, edit and delete".
+  expect(kindLabel(["pages", "orders", "crud"])).toBe("A list of records");
+  expect(kindLabel(["pages", "visits", "calendar"])).toBe("A calendar of");
+  // A key below the kind, or a kind's name elsewhere, keeps its own label.
+  expect(kindLabel(["pages", "visits", "calendar", "model"])).toBeUndefined();
+  expect(kindLabel(["models", "Order", "crud"])).toBeUndefined();
 });
