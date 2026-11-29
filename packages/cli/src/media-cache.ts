@@ -49,9 +49,7 @@ export interface MediaSource {
    * when refused, not a picture, or not processed yet. A picture kept from the picture library
    * also says where it came from (picture-providers.md §4); the user's own uploads never do.
    */
-  sizes?(
-    asset: string,
-  ): Promise<
+  sizes?(asset: string): Promise<
     | {
         width: number;
         widths: number[];
