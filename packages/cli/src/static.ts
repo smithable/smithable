@@ -274,7 +274,7 @@ export async function savePages(
       await localize(
         html,
         // A stored picture's address carries its content's tag after the extension (?v=).
-        /(?:src|href)="(\/files\/[^"]+|[^"?#]+\.(?:webp|png|jpe?g|svg|avif|gif|ico)(?:[?#][^"]*)?)"/g,
+        /(?:src|href)="(\/files\/[^"]+|[^"?#]+\.(?:webp|png|jpe?g|svg|avif|gif|ico)(?:\?[^"#]*)?)"/g,
       )
     )
       .replace(/\ssrcset="[^"]*"/g, "")

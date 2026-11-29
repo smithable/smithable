@@ -59,6 +59,11 @@ test("a picture is saved beside the page, with or without a tag after its name",
     expect(saved).not.toMatch(/src="\//);
     expect(saved.match(/src="assets\/[0-9a-f]{12}\.webp"/g)).toHaveLength(2);
     expect(saved).toContain('<a href="/about">');
+    // The file the logo now names is there, holding what its tagged address answered.
+    const logo = /src="(assets\/[^"]+)"/.exec(saved)?.[1] ?? "";
+    expect(readFileSync(join(out, "frames", logo), "utf8")).toBe(
+      "http://app.test/images/logo.webp?v=44414b46",
+    );
     expect(asked).toContain("http://app.test/images/logo.webp?v=44414b46");
   } finally {
     rmSync(out, { recursive: true, force: true });
