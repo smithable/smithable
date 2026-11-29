@@ -1,5 +1,3 @@
-import type { ChildProcess } from "node:child_process";
-
 /** Stops within this long count towards the pause between restarts. */
 export const RESTART_WINDOW = 10 * 60_000;
 
@@ -10,6 +8,12 @@ export const RESTART_WINDOW = 10 * 60_000;
 export function previewRestartDelay(stopsInWindow: number): number {
   if (stopsInWindow <= 5) return 1000;
   return Math.min(120_000, 10_000 * 2 ** (stopsInWindow - 6));
+}
+
+/** What is used of the started process: studio.ts starts it. */
+export interface PreviewChild {
+  pid?: number | undefined;
+  on: (event: "exit", listener: () => void) => unknown;
 }
 
 export interface PreviewProcess {
@@ -27,10 +31,10 @@ export interface PreviewProcess {
  * restart. `stop` ends it and any restart that was waiting; after `close` nothing starts again.
  */
 export function previewProcess(
-  spawn: () => ChildProcess,
+  spawn: () => PreviewChild,
   log: (text: string) => void,
 ): PreviewProcess {
-  let current: ChildProcess | undefined;
+  let current: PreviewChild | undefined;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let restarts: number[] = [];
   const closing = new AbortController();

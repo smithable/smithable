@@ -1,4 +1,3 @@
-import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { expect, test, vi } from "vitest";
 import { previewProcess } from "./preview-process.js";
@@ -11,7 +10,7 @@ test("a stop right after a crash starts nothing", () => {
       () => {
         const child = new EventEmitter();
         children.push(child);
-        return child as ChildProcess;
+        return child;
       },
       () => {},
     );
