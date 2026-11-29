@@ -64,6 +64,7 @@ pages:
       gallery: { pictures: work }
       testimonials:                     # what clients said, as text: no photos needed
       faq:
+      contact:
       footer:
   jobs:                                 # public: each job with "Ask for a quote"
     crud: Job

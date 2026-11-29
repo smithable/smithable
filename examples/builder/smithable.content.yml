@@ -76,6 +76,9 @@ pages:
       items:
         - { label: Projects, link: /projects }
         - { label: Email us, link: "mailto:hello@northshore.example" }
+    contact:
+      address: Åland
+      title: Our service area
   projects:
     title: Projects
     subtitle: Work we have finished on the islands. Open one to ask for an estimate on something like it.

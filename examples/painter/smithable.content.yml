@@ -105,6 +105,9 @@ pages:
       items:
         - { label: Our work, link: /jobs }
         - { label: Email us, link: "mailto:hello@fairweather.example" }
+    contact:
+      address: Åland
+      title: Our service area
   jobs:
     title: Our work
     subtitle: Jobs we have finished on the islands, by surface, indoors and out. Open one to ask for a quote on something like it.

@@ -20630,7 +20630,7 @@ import { pageAccess, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
 import { authClient } from "#/lib/auth-client";
 import { rememberPerson } from "#/kit/time-text";
-import { LandingLayout, Hero, RecordCards } from "#/kit/Landing";
+import { LandingLayout, Hero, RecordCards, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
 import { listServices, serviceUi } from "#/generated/service";
@@ -20690,6 +20690,9 @@ function HomePage() {
             picture: row.portrait ? { src: \`/files/barber/\${row.id}/portrait?v=\${row.portrait.file.slice(-29, -5)}\`, alt: row.portrait.alt, width: row.portrait.width, height: row.portrait.height, generated: row.portrait.generated, kind: row.portrait.kind } : undefined,
             text: row.bio ?? undefined,
           }))}
+        />
+      <Contact
+          texts="pages.home.contact"
         />
     </LandingLayout>
   );
@@ -22055,7 +22058,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "0a5077c9 generated",
+  "src/routes/index.tsx": "6d5bab36 generated",
   "src/routes/privacy/index.tsx": "9fcb262e generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
   "src/routes/services/$id.tsx": "bddd0cd6 generated",
@@ -43539,7 +43542,7 @@ import { pageAccess, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
 import { authClient } from "#/lib/auth-client";
 import { rememberPerson } from "#/kit/time-text";
-import { LandingLayout, Hero, RecordCards } from "#/kit/Landing";
+import { LandingLayout, Hero, RecordCards, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
 import { listServices, serviceUi } from "#/generated/service";
@@ -43598,6 +43601,9 @@ function HomePage() {
             picture: row.photos?.[0] ? { src: \`/files/project/\${row.id}/photos/0?v=\${row.photos[0].file.slice(-29, -5)}\`, alt: row.photos[0].alt, width: row.photos[0].width, height: row.photos[0].height, generated: row.photos[0].generated, kind: row.photos[0].kind } : undefined,
             text: row.summary ?? undefined,
           }))}
+        />
+      <Contact
+          texts="pages.home.contact"
         />
     </LandingLayout>
   );
@@ -45393,7 +45399,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "14cf364f generated",
+  "src/routes/index.tsx": "16096104 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "b413344a generated",
   "src/routes/projects/index.tsx": "8e19c5ac generated",
@@ -87870,7 +87876,7 @@ import { pageAccess, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
 import { authClient } from "#/lib/auth-client";
 import { rememberPerson } from "#/kit/time-text";
-import { LandingLayout, Hero, RecordCards } from "#/kit/Landing";
+import { LandingLayout, Hero, RecordCards, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
 import { listJobs, jobUi } from "#/generated/job";
@@ -87940,6 +87946,9 @@ function HomePage() {
             text: row.summary ?? undefined,
             badge: jobUi.fields.find((f) => f.name === "surface")?.choices?.find((c) => c.value === row.surface)?.label,
           }))}
+        />
+      <Contact
+          texts="pages.home.contact"
         />
     </LandingLayout>
   );
@@ -89432,7 +89441,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "8cc9e0b7 generated",
+  "src/routes/index.tsx": "6d135f0c generated",
   "src/routes/jobs/$id.tsx": "0e5a54dd generated",
   "src/routes/jobs/index.tsx": "44a3b1b0 generated",
   "src/routes/jobs/new.tsx": "65893714 generated",
