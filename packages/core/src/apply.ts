@@ -140,6 +140,9 @@ export function operationsSetting(
   return operationsFor(plugins).filter((op) => op.sets?.some((p) => setsKey(p, file, path)));
 }
 
+/** The most steps one batch change takes (the CLI refuses more; Studio offers no more at once). */
+export const BATCH_STEPS = 50;
+
 /**
  * Applies an operation to the project's files. Pure: returns the edited texts, or why the
  * operation cannot be applied. The result is always a valid spec and content file.
@@ -150,9 +153,6 @@ export function operationsSetting(
  * descriptions joined, the effects and the files added or removed gathered, destructive when
  * any is.
  */
-/** The most steps one batch change takes (the CLI refuses more; Studio offers no more at once). */
-export const BATCH_STEPS = 50;
-
 export function applyOperations(
   files: ProjectFiles,
   steps: { op: string; args: OperationArgs }[],

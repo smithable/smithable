@@ -1830,10 +1830,10 @@ pages:
     { op: "addField", args: { model: "Nobody", field: "owner", type: "string" } },
   ]);
   expect(single.ok).toBe(false);
-  if (!single.ok) {
-    expect(single.message).not.toMatch(/^Step /);
-    for (const d of single.diagnostics) expect(d.message).not.toMatch(/^Step /);
-  }
+  // The same as the operation alone gives.
+  expect(single).toEqual(
+    applyOperation({ spec }, "addField", { model: "Nobody", field: "owner", type: "string" }),
+  );
 });
 
 test("setHeroButtons sets the pages a hero's buttons open, a second one beside the first; none takes one away", () => {
