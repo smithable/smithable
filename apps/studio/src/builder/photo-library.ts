@@ -3,13 +3,13 @@
 // and the same-origin rule cover it), and a chosen file goes in as an asset whose sizes the host
 // reads from the record. Locally the panel lists the project's own pictures under public/images/.
 // Every answer is checked here: a name or id that is not one is never shown or sent.
-import { ASSET_ID } from "@smithable/core";
+import { ASSET_ID, BATCH_STEPS } from "@smithable/core";
 import type { LibraryFields } from "./library-filters";
 
 export const LIBRARY_PATH = "/_smithable/media";
 
-/** The most steps one change takes (the CLI's BATCH_STEPS): the most places filled at once. */
-export const MOST_AT_ONCE = 50;
+/** The most steps one change takes (core's BATCH_STEPS): the most places filled at once. */
+export const MOST_AT_ONCE = BATCH_STEPS;
 
 export type StoredFile = LibraryFields & {
   id: string;

@@ -14,6 +14,7 @@ export type { OperationResult, ProjectFiles } from "./apply.js";
 export {
   applyOperation,
   applyOperations,
+  BATCH_STEPS,
   findOperation,
   OPERATIONS,
   operationsFor,
