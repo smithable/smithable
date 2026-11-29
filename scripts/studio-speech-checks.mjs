@@ -622,19 +622,21 @@ async function checkSmithCall(page) {
     true,
   );
 
-  // End call is also reachable while the permission prompt is outstanding.
+  // The start can be cancelled while the permission prompt is outstanding, with Smith hidden too.
   await page.evaluate(() => {
     window.speechFixture.micPermission = "hold";
   });
   await start.click();
   await page.waitForFunction(() => Boolean(window.speechFixture.releasePermission));
   await face.click();
-  await endHidden.waitFor();
+  const cancel = header.getByRole("button", { name: "Cancel call start", exact: true });
+  await cancel.waitFor();
   assert.equal(await hint.isVisible(), false, "the first-hide hint was repeated");
-  await endHidden.click();
+  await cancel.click();
   await page.evaluate(() => window.speechFixture.releasePermission());
   await page.waitForFunction(() => window.speechFixture.released === 2);
-  await endHidden.waitFor({ state: "hidden" });
+  await cancel.waitFor({ state: "hidden" });
+  assert.equal(await endHidden.count(), 0);
   assert.equal(await page.evaluate(() => window.speechSynthesis.speaking), false);
 
   await page.setViewportSize({ width: 1600, height: 1000 });
