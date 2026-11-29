@@ -1,6 +1,6 @@
 smithableAuth: 0.1
-signIn: { providers: [email], selfSignUp: false }
+signIn: { providers: [email], allowedDomains: [example.test] }
 defaultAccess: shared
 roles:
-  admin: { pages: all }
+  admin: {}
   member: { pages: all }
