@@ -290,12 +290,12 @@ jobs:
           GATE_RUN: TEST_STUDIO_PORT=8620 pnpm test:studio:selection
           TMPDIR: ${{ runner.temp }}
       # Undo's wait for the preview under a burst of changes (T1870): main's scheduled and
-      # hand-started runs only, never a pull request. After T1830 the p90 was about 6 s; the
-      # bound fails the old ~9 s wait coming back without flaking on a slow round.
+      # hand-started runs only, never a pull request. Against the other changes of the same run, so
+      # a loaded runner does not fail it; the old 8 s reload on undo alone does.
       - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: SESSION=ci GATE_AHEAD_MAX=99 scripts/gate.sh
         env:
-          GATE_RUN: TEST_STUDIO_PORT=8640 node scripts/studio-burst.mjs --rounds 10 --undo-p90 8500 --out ${{ runner.temp }}/studio-burst
+          GATE_RUN: TEST_STUDIO_PORT=8640 node scripts/studio-burst.mjs --rounds 10 --undo-slack 3000 --out ${{ runner.temp }}/studio-burst
           TMPDIR: ${{ runner.temp }}
       # The picture Studio's test takes of a failed step.
       - if: failure()
