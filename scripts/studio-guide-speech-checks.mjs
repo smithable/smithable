@@ -206,6 +206,8 @@ export async function checkStudioGuideSpeech(browser, base) {
       "  ✓ Guide: selected voice, input lock, edit/error pause, same-stop resume, silent dismissal",
     );
   } finally {
+    // A routed request still in flight must not fail the run once the page is gone (T1867).
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await page.close();
   }
 }
