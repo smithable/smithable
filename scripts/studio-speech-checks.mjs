@@ -497,10 +497,13 @@ export const InferenceSession = {
 export async function fakeDetector(page) {
   await page.addInitScript(() => {
     const fetch = window.fetch.bind(window);
-    window.fetch = (url, init) =>
-      String(url).includes("/vad/")
-        ? Promise.resolve(new Response(new Uint8Array(1)))
-        : fetch(url, init);
+    window.fetch = (url, init) => {
+      if (!String(url).includes("/vad/")) return fetch(url, init);
+      // A check sets this for a download that fails.
+      return window.speechFixture?.detectorDownload === "fail"
+        ? Promise.reject(new TypeError("Fixture: no download"))
+        : Promise.resolve(new Response(new Uint8Array(1)));
+    };
   });
   await page.route("**/assets/ort.wasm.min-*.js", (route) =>
     route.fulfill({ contentType: "text/javascript", body: FAKE_ORT }),
@@ -667,8 +670,18 @@ async function checkSmithCall(page) {
   assert.equal(await page.evaluate(() => window.speechFixture.released), 1);
   await face.click();
   await page.getByRole("button", { name: "Turn Smith's voice off", exact: true }).waitFor();
+  // A detector that cannot be downloaded ends the start with its own words and lets the mic go.
+  await page.goto(new URL("?guide=off", page.url()).href);
+  await openSmith(page);
+  await page.evaluate(() => {
+    window.speechFixture.detectorDownload = "fail";
+  });
+  await start.click();
+  await page.getByText(/The voice detector could not be downloaded.*You can type instead/).waitFor();
+  await page.waitForFunction(() => window.speechFixture.released === 1);
+  assert.equal(await start.isEnabled(), true);
   console.log(
-    "  ✓ Smith call: one press, hidden conversation and End call, mic-only stop, denied and cancelled capture, reduced motion",
+    "  ✓ Smith call: one press, hidden conversation and End call, mic-only stop, denied and cancelled capture, failed detector, reduced motion",
   );
 }
 
