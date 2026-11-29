@@ -23,7 +23,7 @@ export type Library =
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const COULD_NOT = "The photo library could not be reached. Try again in a moment.";
-// The app's own, in its folders too up to three deep, as /api/photos lists them (T1818).
+// The app's own, in up to two folders below images/ too, as /api/photos lists them (T1818).
 const LOCAL_PICTURE = /^images\/(?:[\w-][\w.-]*\/){0,2}[\w-][\w.-]*\.(webp|avif|jpe?g|png)$/i;
 
 async function json(response: Response): Promise<Record<string, unknown> | undefined> {

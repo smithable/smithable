@@ -559,7 +559,7 @@ export const projectMedia = (dir: string, path: string): Buffer | undefined =>
 
 /**
  * The project's own pictures for the Photos panel (media-storage.md §6): plain files of a picture
- * type under public/images/, in its folders too (a starter's gallery, T1818) up to three deep,
+ * type under public/images/, in up to two folders below it too (a starter's gallery, T1818),
  * through no link; sorted.
  */
 export function projectPhotos(dir: string): string[] {
