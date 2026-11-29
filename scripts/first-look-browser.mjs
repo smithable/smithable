@@ -41,7 +41,7 @@ if (model)
 const media = selection ? await startFakeMedia(root) : undefined;
 if (media)
   Object.assign(env, media.env, {
-    GIT_CONFIG_GLOBAL: join(homedir(), ".gitconfig"),
+    GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL ?? join(homedir(), ".gitconfig"),
     XDG_DATA_HOME: process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"),
     XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
   });
