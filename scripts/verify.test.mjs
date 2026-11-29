@@ -10,7 +10,10 @@ const verify = readFileSync(fileURLToPath(new URL("./verify.sh", import.meta.url
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 
 // verify.sh in a repository of its own, with pnpm, the gate and the marker standing in.
-function run(changed, { gate = 0, build = 0, vitest = 0, commit = false, main = true } = {}) {
+function run(
+  changed,
+  { gate = 0, build = 0, vitest = 0, commit = false, main = true, step, held = true } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
   try {
     const write = (file, text, mode = 0o644) => {
@@ -32,14 +35,17 @@ function run(changed, { gate = 0, build = 0, vitest = 0, commit = false, main = 
       0o755,
     );
     write("scripts/embed.mjs", "");
+    // The gate's own folder, so that what runs on this machine does not reach the test.
+    write("gate-home/.gate-lock", "");
+    if (step) write("gate-home/.gate-lock.step", `${step}\n`);
     write(
       "bin/pnpm",
-      `#!/bin/sh\necho "$*" >> calls\n[ "$1" != build ] || exit ${build}\n[ "$1" != exec ] || exit ${vitest}\n`,
+      `#!/bin/sh\necho "$*" >> calls\necho "$1 $(nice) \${BIOME_THREADS:-all}" >> priority\n[ "$1" != build ] || exit ${build}\n[ "$1" != exec ] || exit ${vitest}\n`,
       0o755,
     );
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
-    write(".gitignore", "calls\n");
+    write(".gitignore", "calls\npriority\ngate-home\n");
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "main");
@@ -49,14 +55,18 @@ function run(changed, { gate = 0, build = 0, vitest = 0, commit = false, main = 
       git("add", changed);
       git("commit", "-qm", "branch");
     }
-    const r = spawnSync("bash", ["scripts/verify.sh", "--lint"], {
+    const command = ["bash", "scripts/verify.sh", "--lint"];
+    if (step && held) command.unshift("flock", "gate-home/.gate-lock");
+    const r = spawnSync(command[0], command.slice(1), {
       cwd: dir,
-      env: { ...env, PATH: `${join(dir, "bin")}:${env.PATH}` },
+      env: { ...env, PATH: `${join(dir, "bin")}:${env.PATH}`, GATE_HOME: join(dir, "gate-home") },
       encoding: "utf8",
     });
+    const priority = join(dir, "priority");
     const calls = join(dir, "calls");
     return {
       status: r.status,
+      priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
       calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [],
     };
   } finally {
@@ -97,4 +107,13 @@ test("--lint gives no marker when a starter test or the idle check fails", () =>
     assert.notEqual(failed.status, 0);
     assert.ok(!failed.calls.includes("marked"), failed.calls.join());
   }
+});
+
+test("lint and build give way only while a gate is in a browser step", () => {
+  const of = (opts) => run("apps/studio/src/a.ts", opts).priority;
+  const usual = of({});
+  assert.deepEqual(of({ step: "studio" }), ["lint 19 2", "build 19 2"]);
+  // Another step, and a name a stopped gate left with no lock held, change nothing.
+  assert.deepEqual(of({ step: "units" }), usual);
+  assert.deepEqual(of({ step: "studio", held: false }), usual);
 });
