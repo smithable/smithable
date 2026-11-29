@@ -29,12 +29,13 @@
 # check itself changed. With nothing changed (CI's run on main) everything runs.
 # From those rules scripts/gate-plan.mjs narrows by what the generated code says (the example
 # apps whose output changed, a sample when most did); its rows and GATE_* inputs are there.
-# CI's full job on a pull request sets GATE_BASICS_DONE=1: the hosted job of the same run has
+# CI's full job sets GATE_BASICS_DONE=1 when the hosted job of the same run passed: it has
 # linted and run the units on the same commit, so the gate builds and goes on (the site only for
 # Studio's check, which reads it). Read only with SESSION=ci; no session's gate skips them.
 # "scripts/gate.sh --plan" prints the plan without a ticket or the lock. The exit status is the
 # check's, or 75 (too many ahead) or 76 (one of its ports is taken, scripts/gate-ports.mjs). The
-# lock is released when the gate ends, however it ends.
+# lock is released when the gate ends, however it ends. Just after a boot it first waits for the
+# clean-up of /tmp to end.
 set -u
 # Everything below is one block, so bash has read the whole file before it runs any of it: a
 # copy that is replaced while gates run from it (it happened, and six gates died of a syntax
@@ -104,8 +105,8 @@ waiting() {
 # Whether a gate holds the lock now. The note of who runs is not proof: a gate that was stopped
 # from outside leaves it behind, and it then counted as one ahead for everyone.
 running() {
-  if (exec 8>>"$lock"; flock -n 8); then
-    rm -f "$lock.who"
+  # The notes go while the probe still holds the lock: a gate that starts now keeps its own.
+  if (exec 8>>"$lock"; flock -n 8 && rm -f "$lock.who" "$lock.step"); then
     return 1
   fi
 }
@@ -227,6 +228,7 @@ if [ "$session" != ci ] && ! found=$(lint_changed); then
   exit 77
 fi
 
+arrived=$(date +%s)
 ticket="$queue/$(date +%s%N).$$"
 printf '%s\t%s\n' "$session" "$(pwd)" > "$ticket"
 trap 'rm -f "$ticket"' EXIT
@@ -254,6 +256,7 @@ until [ "$(waiting | head -1 | cut -f1)" = "${ticket##*/}" ] && flock -n 9; do
   sleep 2
 done
 rm -f "$ticket"
+started=$(date +%s)
 # Its ports first, in its turn (T1317): a Studio or vite left by a check that crashed holds one,
 # and the gate would fail on it twenty minutes in. Exit 76, naming the process holding each. When
 # the ports cannot be read at all, it says so and runs unchecked.
@@ -267,6 +270,16 @@ fi
 echo "$session" >> "$turns"
 echo "$session in $(pwd) since $(date +%H:%M)" > "$lock.who"
 umask "$umask_was"
+
+# Right after a boot, systemd's clean-up of /tmp runs for some minutes and takes folders a check is
+# using (T1812): a gate whose turn has come waits it out, half an hour at most (GATE_SWEEP_MAX).
+boot_wait=$SECONDS
+swept=
+while [ "$(timeout 10 systemctl is-active systemd-tmpfiles-setup.service 2>/dev/null)" = activating ] && [ $((SECONDS - boot_wait)) -lt "${GATE_SWEEP_MAX:-1800}" ]; do
+  [ -n "$swept" ] || echo "gate.sh: waiting for the boot's clean-up of /tmp (systemd-tmpfiles-setup) to end."
+  swept=1
+  sleep "${GATE_SWEEP_EVERY:-10}"
+done
 
 # How patient the checks are: their waits (a minute for a page in Studio's check, the apps'
 # health) are multiplied by TEST_PATIENCE, set here unless given: 2 as a rule, since the gate's
@@ -310,12 +323,31 @@ pressure() {
   done ) 2>/dev/null &
 sampler=$!
 
+# Where the time went, one line at the end of the log (T1801): the wait for a turn, each step that
+# ran (a failed one too) and the plan.
+times="queued $((started - arrived))s"
+timed() {
+  local name=$1 from status
+  shift
+  from=$(date +%s)
+  # The step that runs now, beside the lock, for who may not start work beside some of them (T1817).
+  # Removed first: another user's file is not writable, the folder is.
+  rm -f "$lock.step"
+  (umask 002; echo "$name" > "$lock.step")
+  "$@"
+  status=$?
+  rm -f "$lock.step"
+  times="$times, $name $(($(date +%s) - from))s"
+  return $status
+}
+p=
+
 # The plan, then the run. GATE_RUN runs another command in the gate's turn instead (the weekly long run of the properties, ci.md).
 # A gate that passes marks its tree for the pre-push hook (scripts/mark-verified.sh); GATE_RUN does not.
 [ -n "${GATE_RUN:-}" ] || before=$(scripts/mark-verified.sh --tree)
 if [ -n "${GATE_RUN:-}" ]; then
   echo "gate.sh: running $GATE_RUN in the gate's turn."
-  bash -c "$GATE_RUN"
+  timed job bash -c "$GATE_RUN"
 else
   planned() {
     p=$(plan) || return 1
@@ -328,25 +360,31 @@ else
   # With CI's hosted job standing for them, the committed snapshot has already passed there.
   basics() {
     if [ "$basics_done" = no ]; then
-      pnpm lint && pnpm build && pnpm test && pnpm site && planned
+      timed lint pnpm lint && timed build pnpm build && timed units pnpm test && timed site pnpm site && planned
     else
       echo "gate.sh: $skipped"
       planned &&
-      pnpm build && { [ "$studio" = no ] || pnpm site; }
+      timed build pnpm build && { [ "$studio" = no ] || timed site pnpm site; }
     fi
   }
   basics &&
     case $apps in
-      all) pnpm test:apps ;;
+      all) timed apps pnpm test:apps ;;
       none) true ;;
-      *) node scripts/test-apps-parallel.mjs $apps ;;
+      *) timed apps node scripts/test-apps-parallel.mjs $apps ;;
     esac &&
-    { [ "$studio" = no ] || { pnpm test:studio && pnpm test:release-review; }; } &&
-    { [ "$visual" = no ] || pnpm test:visual; }
+    { [ "$studio" = no ] || { timed studio pnpm test:studio && timed release-review pnpm test:release-review; }; } &&
+    { [ "$visual" = no ] || timed visual pnpm test:visual; }
 fi
 status=$?
 pkill -P "$sampler" 2>/dev/null; kill "$sampler" 2>/dev/null; wait "$sampler" 2>/dev/null
 if [ $status -eq 0 ] && [ -z "${GATE_RUN:-}" ]; then scripts/mark-verified.sh --gate "$before" || true; fi
-rm -f "$lock.who"
+if [ -n "$p" ]; then
+  row=${p#*why=}
+  case $row in row\ *) row="${row%%:*}: " ;; *) row= ;; esac
+  times="$times; plan: $row${p%% why=*}"
+fi
+echo "gate.sh: times: $times; $(($(date +%s) - started))s run, exit $status."
+rm -f "$lock.who" "$lock.step"
 exit $status
 }

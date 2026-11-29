@@ -216,7 +216,7 @@ jobs:
   # lint, build, units, the site, every example in parallel, Studio in a real browser. Never for a
   # pull request from a fork: that would run a stranger's code on the machine.
   full:
-    # After the hosted job: on a pull request its lint and units are not run again here. Not
+    # After the hosted job: its lint and units are not run again here when it passed. Not
     # skipped when that job failed (`check` counts a skipped job as fine): its first step fails.
     needs: [scope, lint-build-units]
     if: ${{ !cancelled() && needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -256,9 +256,10 @@ jobs:
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
           # What the pull request changes (empty on main's runs, which check everything), and
-          # whether the hosted job's lint and units stand for this run's (scripts/gate.sh).
+          # whether the hosted job's lint and units stand for this run's (scripts/gate.sh): they
+          # do when it passed on this commit, main's runs included.
           GATE_CHANGED: ${{ needs.scope.outputs.changed }}
-          GATE_BASICS_DONE: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          GATE_BASICS_DONE: ${{ needs.lint-build-units.result == 'success' && '1' || '' }}
           # What the plan compares and names (scripts/gate-plan.mjs): the pull request's own
           # commits, not their merge with main, so it draws the sample a local gate drew.
           # Every app on a scheduled or hand-started run, and on the label all-apps.

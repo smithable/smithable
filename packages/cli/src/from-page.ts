@@ -15,6 +15,7 @@ import { parseSiteReadBundle, siteBundleResult } from "./site-bundle.js";
 import { siteFactsResult } from "./site-facts.js";
 import {
   createSiteFetch,
+  decodeSiteText,
   isBlocked as isPrivate,
   SiteFetchError,
   allowedByRobots as siteRobots,
@@ -176,7 +177,7 @@ export async function fetchPage(
       limits: { pages: 1, milliseconds: TIMEOUT },
     });
     const page = await session.page(address);
-    return { html: Buffer.from(page.bytes).toString("utf8"), url: page.url };
+    return { html: page.html ?? decodeSiteText(page.bytes, page.type, true, false), url: page.url };
   } catch (error) {
     if (!local) {
       try {

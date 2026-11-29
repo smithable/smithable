@@ -6,7 +6,12 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { describePage, readPage, readPageCommand } from "./from-page.js";
 import { type SiteBundleResult, siteBundleResult } from "./site-bundle.js";
 import { readSite } from "./site-fetch.js";
-import { allowedByRobots, createSiteFetch } from "./site-fetch-policy.js";
+import {
+  allowedByRobots,
+  createSiteFetch,
+  decodeSiteText,
+  robotsUtf8,
+} from "./site-fetch-policy.js";
 
 let server: Server;
 let base: string;
@@ -22,11 +27,19 @@ beforeEach(async () => {
   onServicesRequest = undefined;
   server = createServer((req, res) => {
     requests.push(req.url ?? "");
-    if (req.url === "/robots.txt") return res.end("User-agent: *\nDisallow: /secret\n");
+    // A mislabeled header: robots.txt is still read as UTF-8 (RFC 9309).
+    if (req.url === "/robots.txt")
+      return res
+        .writeHead(200, { "content-type": "text/plain; charset=utf-16le" })
+        .end("User-agent: *\nDisallow: /secret\n");
     if (req.url === "/image.png")
       return res
         .writeHead(200, { "content-type": "image/png" })
         .end(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]));
+    if (req.url === "/latin")
+      return res
+        .writeHead(200, { "content-type": "text/html; charset=windows-1252" })
+        .end(Buffer.from(html("<p>Caf\u00e9 \u00d6land</p>"), "latin1"));
     if (req.url === "/one" && onServicesRequest) return onServicesRequest();
     if (req.url === "/one")
       return res
@@ -166,4 +179,73 @@ test("local outer traversal honors caller-lowered page, depth and byte limits wi
   expect(result.bundle.crawl.diagnostics.some((message) => message.includes("At most"))).toBe(
     false,
   );
+});
+
+test("site text is decoded by its charset, and strict decoding refuses what it cannot read exactly", async () => {
+  const session = createSiteFetch(`${base}/latin`, options());
+  const page = await session.page(`${base}/latin`);
+  expect(page.html).toContain("Café Öland");
+  const meta = Buffer.from('<meta charset="iso-8859-1"><p>\u00e5</p>', "latin1");
+  expect(decodeSiteText(meta, "text/html", true)).toContain("å");
+  expect(decodeSiteText(Buffer.from([0xef, 0xbb, 0xbf, 0x68, 0x69]))).toBe("hi");
+  expect(() => decodeSiteText(Buffer.from([0xc3, 0x28]), "text/plain; charset=utf-8")).toThrow(
+    "could not be decoded",
+  );
+  expect(decodeSiteText(Buffer.from([0xc3, 0x28]), "text/plain; charset=utf-8", false, false)).toBe(
+    "\ufffd(",
+  );
+});
+
+test("the session's time limit and elapsed time follow the injected clock", async () => {
+  let at = 1_000;
+  const session = createSiteFetch(base, { ...options(), now: () => at });
+  await session.page(base);
+  at += 250;
+  expect(session.snapshot().elapsedMs).toBe(250);
+  at += 120_000;
+  await expect(session.page(`${base}/one`, base)).rejects.toMatchObject({ code: "site-timeout" });
+});
+
+test("robots.txt is read as UTF-8 whatever charset its header names, and the charset is read as a MIME parameter", async () => {
+  const session = createSiteFetch(`${base}/secret`, options());
+  expect(decodeSiteText(Buffer.from("é"), "text/plain; xcharset=windows-1252")).toBe("é");
+  expect(
+    decodeSiteText(Buffer.from("é"), 'text/plain; note="a; charset=windows-1252"; charset=utf-8'),
+  ).toBe("é");
+  expect(decodeSiteText(Buffer.from([0xe9]), 'text/plain; charset="windows-1252"')).toBe("é");
+  expect(decodeSiteText(Buffer.from([0xe9]), "text/plain;; charset=windows-1252")).toBe("é");
+  expect(decodeSiteText(Buffer.from([0xe9]), "text/plain; flag; charset=windows-1252")).toBe("é");
+  await expect(session.page(`${base}/secret`)).rejects.toMatchObject({ code: "robots-denied" });
+});
+
+test("a robots.txt that is not UTF-8 text stops the read instead of counting as no rules", async () => {
+  expect(robotsUtf8(Buffer.from("\ufeffUser-agent: *\nDisallow: /x\n"))).toBe(
+    "User-agent: *\nDisallow: /x\n",
+  );
+  expect(
+    robotsUtf8(Buffer.from([0xff, 0xfe, ...Buffer.from("Disallow: /", "utf16le")])),
+  ).toBeUndefined();
+  expect(robotsUtf8(Buffer.from("Disallow: /", "utf16le"))).toBeUndefined();
+  expect(robotsUtf8(Uint8Array.of(0x44, 0xe9, 0x0a))).toBeUndefined();
+  const other = createServer((req, res) => {
+    if (req.url === "/robots.txt")
+      return res.end(
+        Buffer.concat([
+          Buffer.from([0xff, 0xfe]),
+          Buffer.from("User-agent: *\nDisallow: /\n", "utf16le"),
+        ]),
+      );
+    res.writeHead(200, { "content-type": "text/html" }).end(html("<p>open</p>"));
+  });
+  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+  const at = `http://127.0.0.1:${(other.address() as { port: number }).port}`;
+  try {
+    const session = createSiteFetch(at, {
+      refuse: () => false,
+      ports: [80, 443, Number(new URL(at).port)],
+    });
+    await expect(session.page(at)).rejects.toMatchObject({ code: "robots-unavailable" });
+  } finally {
+    await new Promise<void>((resolve) => other.close(() => resolve()));
+  }
 });
