@@ -245,19 +245,53 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     await frame.locator("[data-hero] img").first().waitFor();
-    // The Photos and videos panel (T1458): locally it lists the project's pictures, marks the one
-    // in use, and choosing another is tried on like any change; Cancel puts the first back.
+    // The media library (T1458, T1814): a dialog named for the slot it fills. Locally it lists the
+    // project's pictures and marks the one in use. Escape changes nothing and gives focus back to
+    // Choose media; choosing another is tried on like any change, and Cancel puts the first back.
     await selectOn();
     await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
-    await sectionForm.getByRole("button", { name: "Photos and videos", exact: true }).click();
-    const library = sectionForm.locator("[data-photo-library]");
+    const chooseMedia = sectionForm
+      .locator("[data-section-picture]")
+      .first()
+      .getByRole("button", { name: "Choose media", exact: true });
+    await chooseMedia.click();
+    const library = page.getByRole("dialog", { name: /^Choose a picture for / });
+    await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
+    // The arrow keys move between the tiles, the one here now included, once the form is no
+    // longer busy (its tiles are disabled then).
+    await library
+      .getByRole("button", { name: "Use picture: logo.webp", exact: true })
+      .and(page.locator(":enabled"))
+      .waitFor();
+    await library.locator("[data-library-tile]").first().focus();
+    const tileFocused = () =>
+      page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    const firstTile = await tileFocused();
+    await page.keyboard.press("ArrowRight");
+    const tiles = await library
+      .locator("[data-library-tile]")
+      .evaluateAll((all) => all.map((tile) => tile.getAttribute("aria-label")));
+    assert.notEqual(
+      await tileFocused(),
+      firstTile,
+      `ArrowRight did not move to the next tile: from ${firstTile} among ${JSON.stringify(tiles)}`,
+    );
+    await page.keyboard.press("Escape");
+    await library.waitFor({ state: "detached" });
+    assert.equal(
+      await chooseMedia.evaluate((button) => button === document.activeElement),
+      true,
+      "Escape did not give focus back to Choose media",
+    );
+    await sectionForm.waitFor();
+    await chooseMedia.click();
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
     const chosen = page.waitForResponse(
       (response) =>
         response.url() === `${base}/api/op` &&
         response.request().postDataJSON()?.name === "setSectionPicture",
     );
-    await library.getByRole("button", { name: "Use logo.webp", exact: true }).click();
+    await library.getByRole("button", { name: "Use picture: logo.webp", exact: true }).click();
     const op = await chosen;
     assert.equal(op.request().postDataJSON()?.args?.src, "images/logo.webp");
     assert.equal((await op.json()).ok, true);
@@ -322,14 +356,14 @@ export async function checkStudioSelection(browser, base) {
       true,
       `Remove was refused: ${JSON.stringify(filmAnswer).slice(0, 600)}`,
     );
-    await filmRow.getByText("No film: the picture stands still.", { exact: true }).waitFor();
+    await filmRow.getByText("No video: the picture stands still.", { exact: true }).waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     for (const { src } of [tried, again])
       assert.equal(await filmServed(src), false, `Cancel left ${src} in the app`);
     await selectOn();
     await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
-    await filmRow.getByText("No film: the picture stands still.", { exact: true }).waitFor();
+    await filmRow.getByText("No video: the picture stands still.", { exact: true }).waitFor();
     await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
     await sectionForm.waitFor({ state: "hidden" });
     // Select stays on after a form closes (T1684): with it on, the link is selected, not followed.

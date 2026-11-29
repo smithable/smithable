@@ -135,11 +135,11 @@ export function SectionPicture({
         <button
           type="button"
           disabled={held}
-          aria-expanded={choosing}
+          aria-haspopup="dialog"
           className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
-          onClick={() => setChoosing(!choosing)}
+          onClick={() => setChoosing(true)}
         >
-          Photos and videos
+          Choose media
         </button>
         {image && (
           <button
@@ -182,6 +182,7 @@ export function SectionPicture({
       </div>
       {choosing && (
         <PhotoLibrary
+          title={`Choose a picture for ${page} › ${section} › ${label ?? "Picture"}`}
           current={image?.asset ?? image?.src}
           choose={chosen}
           close={() => setChoosing(false)}
