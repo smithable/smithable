@@ -151,6 +151,10 @@ export const SECTION_FORM_WIDTH = 416;
  * (fact decisions.studio-try-then-apply). Placed next to the selection by Studio when it fits
  * there; a sheet at the foot on a phone.
  */
+/** One place as it was when the library opened: where it is, what it is called, what it shows. */
+const placeKey = (place: { index: number; label: string; image?: unknown }) =>
+  JSON.stringify([place.index, place.label, place.image ?? null]);
+
 export function SelectedSection({
   section,
   project,
@@ -205,8 +209,13 @@ export function SelectedSection({
   // The library open to fill several of the section's item pictures in one change, for the
   // section it was opened on: a selection moved elsewhere closes it (T1861).
   const where = `${section.page}/${section.section}`;
-  const [severalFor, setSeveralFor] = useState<string>();
-  const several = severalFor === where;
+  const [severalFor, setSeveralFor] = useState<{ where: string; places: string[] }>();
+  // Cleared, not only hidden, so coming back to the section does not reopen it.
+  if (severalFor && severalFor.where !== where) setSeveralFor(undefined);
+  const several = severalFor?.where === where;
+  // The section as it is now, for a choice made while files were being brought in.
+  const now = useRef(section);
+  now.current = section;
   // The choice clicked shows as chosen at once, with a working sign, while it is applied (T1692).
   const [pending, setPending] = useState<{ key: string; value: string }>();
   const [changed, setChanged] = useState(false);
@@ -294,25 +303,40 @@ export function SelectedSection({
   // Several item pictures at once: one change (a batch), so one Cancel or undo takes all back.
   // The library stays open, with its picks and words, until the change is made (T1861).
   const chooseSeveral = async (picked: { src?: string; asset?: string; alt: string }[]) => {
+    const section = now.current;
     const slots = section.itemPictures.slice(0, picked.length);
-    // A place gone while the library was open: nothing is placed, not even the rest.
-    if (slots.length < picked.length)
+    // A place gone or moved while the library was open: nothing is placed, not even the rest.
+    if (
+      section.page + "/" + section.section !== severalFor?.where ||
+      slots.some((slot, at) => placeKey(slot) !== severalFor.places[at]) ||
+      slots.length < picked.length
+    )
       return "The section changed while you were choosing. Choose again.";
-    const failed = await attempt("pictures", JSON.stringify(picked), (revision) =>
-      api.lookChange(
-        "batch",
-        {
-          operations: picked.map((args, at) => ({
-            op: "setSectionPicture",
-            args: { page: section.page, section: section.section, ...args, item: slots[at].index },
-          })),
-          label: `Place ${picked.length} pictures in ${section.label}`,
-        },
-        revision,
-        lookProject,
-        undefined,
-        true,
-      ),
+    const failed = await attempt(
+      "pictures",
+      JSON.stringify(picked),
+      (revision) =>
+        api.lookChange(
+          "batch",
+          {
+            operations: picked.map((args, at) => ({
+              op: "setSectionPicture",
+              args: {
+                page: section.page,
+                section: section.section,
+                ...args,
+                item: slots[at].index,
+              },
+            })),
+            label: `Place ${picked.length} pictures in ${section.label}`,
+          },
+          revision,
+          lookProject,
+          undefined,
+          true,
+        ),
+      // Said in the library, which stays open; not again behind it.
+      false,
     );
     if (!failed) setSeveralFor(undefined);
     return failed;
@@ -332,6 +356,7 @@ export function SelectedSection({
     key: string,
     value: string,
     apply: (revision: string) => ReturnType<typeof api.lookChange>,
+    show = true,
   ): Promise<string | undefined> => {
     // A file read after the form was closed is not sent: what was kept or undone stays so.
     if (running.current || !mounted.current)
@@ -343,8 +368,9 @@ export function SelectedSection({
     try {
       await session.set(key, value, apply);
     } catch (reason) {
-      failed = (reason as Error).message;
-      setError(failed);
+      // Never empty: an empty reason would read as done.
+      failed = (reason as Error)?.message || "The change could not be made. Try again.";
+      if (show) setError(failed);
     } finally {
       setChanged(session.changed);
       await reread();
@@ -492,7 +518,16 @@ export function SelectedSection({
           />
         ))}
         {section.itemPictures.length > 1 && (
-          <Button variant="ghost" disabled={busy} onClick={() => setSeveralFor(where)}>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() =>
+              setSeveralFor({
+                where,
+                places: section.itemPictures.slice(0, MOST_AT_ONCE).map(placeKey),
+              })
+            }
+          >
             Place several pictures
           </Button>
         )}

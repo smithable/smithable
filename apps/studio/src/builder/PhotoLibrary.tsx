@@ -325,29 +325,30 @@ export function PhotoLibrary({
     // A pick no longer listed (deleted meanwhile) is never sent as a stored file (T1861).
     if (files.some((file) => !file))
       return setSaid("A picked file is no longer in the library. Unpick it and choose again.");
-    // Held from the first grant to the answer, so no click slips in between (T1861).
+    // Held from the first grant to the answer, so no click slips in between (T1861); always let go.
     setWorking("Placing the pictures…");
-    for (const file of files) {
-      if (!file || typeof file === "string" || file.here) continue;
-      setWorking(`Bringing ${file.name} into this app…`);
-      const granted = await grantFile(file.id);
-      if (!open.current) return;
-      if (!granted) {
-        setWorking(undefined);
-        return setSaid(`${file.name} could not be used here. Try again in a moment.`);
+    try {
+      for (const file of files) {
+        if (!file || typeof file === "string" || file.here) continue;
+        setWorking(`Bringing ${file.name} into this app…`);
+        const granted = await grantFile(file.id);
+        if (!open.current) return;
+        if (!granted) return setSaid(`${file.name} could not be used here. Try again in a moment.`);
       }
+      setWorking("Placing the pictures…");
+      const failed = await chooseSeveral?.(
+        picks.map((key, index) => {
+          const file = files[index];
+          const alt = (alts[key] ?? "").trim();
+          return typeof file === "string" ? { src: file, alt } : { asset: key, alt };
+        }),
+      );
+      if (failed && open.current) setSaid(failed);
+    } catch {
+      if (open.current) setSaid("The pictures could not be placed. Try again in a moment.");
+    } finally {
+      if (open.current) setWorking(undefined);
     }
-    setWorking("Placing the pictures…");
-    const failed = await chooseSeveral?.(
-      picks.map((key, index) => {
-        const file = files[index];
-        const alt = (alts[key] ?? "").trim();
-        return typeof file === "string" ? { src: file, alt } : { asset: key, alt };
-      }),
-    );
-    if (!open.current) return;
-    setWorking(undefined);
-    if (failed) setSaid(failed);
   };
 
   const remove = async (file: StoredFile) => {
