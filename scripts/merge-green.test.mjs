@@ -17,7 +17,13 @@ case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
-  "pr update-branch"*) touch "$d/updated" ;;
+  # The lock is held here: the refresher's touch has to start before it is released (T1841).
+  "pr update-branch"*)
+    if [ -n "$WAIT_TOUCH" ]; then
+      for _ in $(seq 1000); do [ -e "$d/started" ] && break; /bin/sleep 0.01; done
+      [ -e "$d/started" ] || { echo "the refresher's touch did not start" >&2; exit 1; }
+    fi
+    touch "$d/updated" ;;
   "api repos/o/r/commits/new/check-runs -q .total_count")
     n=$(cat "$d/asked" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/asked"
     [ "$n" = 0 ] || [ -n "$STATUS_ONLY" ] && echo 0 || echo 1 ;;
@@ -38,9 +44,7 @@ case "$a" in
   *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   "pr list"*) ;;
-  *"--auto"*)
-    [ -z "$WAIT_TOUCH" ] || for _ in $(seq 1000); do [ -e "$d/started" ] && break; /bin/sleep 0.01; done
-    touch "$d/armed" ;;
+  *"--auto"*) touch "$d/armed" ;;
   *"--disable-auto"*) touch "$d/disarmed" ;;
   *) echo "fake gh: unexpected: $a" >&2; exit 1 ;;
 esac
