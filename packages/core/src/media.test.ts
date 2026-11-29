@@ -354,4 +354,31 @@ test("setSectionPicture writes a library photograph's kind and origin from the h
   expect(own.files.content).not.toContain("kind");
   const wrong = place({ src: "images/a.webp", alt: "A", library });
   expect(wrong.ok).toBe(false);
+  // A stored file is never changed by a plain text edit (Astra's read of T1850).
+  const edited = applyOperation(set.files, "setText", {
+    path: ["pages", "home", "hero", "image", "asset"],
+    text: OTHER,
+  });
+  expect(edited.ok).toBe(false);
+  // The record's origin over a file once marked as an AI's: the mark and its answer go.
+  const marked = {
+    ...own.files,
+    content: (own.files.content ?? "").replace(
+      `asset: ${OTHER}`,
+      `asset: ${OTHER}\n        generated: true\n        kept: true`,
+    ),
+  };
+  expect(marked.content).toContain("generated: true");
+  const over = applyOperation(marked, "setSectionPicture", {
+    page: "home",
+    section: "hero",
+    asset: OTHER,
+    alt: "Our roof",
+    rendition: { width: 960 },
+    library,
+  });
+  if (!over.ok) throw new Error(over.message);
+  expect(over.files.content).not.toContain("generated");
+  expect(over.files.content).not.toContain("kept");
+  expect(over.files.content).toContain("photograph");
 });

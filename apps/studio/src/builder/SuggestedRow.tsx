@@ -2,7 +2,7 @@
 // photographs of the slot's subject, each provider's credit beside them. Choosing one keeps a copy
 // in the owner's library and hands its asset back like any stored file. No row without a subject,
 // locally, or when the service offers none.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepSuggestion, readSuggestions, type Suggestion } from "./picture-suggestions";
 
 export function SuggestedRow({
@@ -17,6 +17,14 @@ export function SuggestedRow({
   const [found, setFound] = useState<Suggestion[]>([]);
   const [keeping, setKeeping] = useState<string>();
   const [refused, setRefused] = useState<string>();
+  // A Keep that answers after the chooser closed, or after the slot changed, places nothing.
+  const current = useRef(0);
+  useEffect(() => {
+    current.current += 1;
+    return () => {
+      current.current += 1;
+    };
+  }, [subject]);
   useEffect(() => {
     let active = true;
     readSuggestions(subject).then((s) => active && setFound(s));
@@ -28,7 +36,9 @@ export function SuggestedRow({
   const keep = async (s: Suggestion) => {
     setRefused(undefined);
     setKeeping(s.id);
+    const asked = current.current;
     const kept = await keepSuggestion(s);
+    if (asked !== current.current) return;
     setKeeping(undefined);
     if ("why" in kept) return setRefused(kept.why);
     choose(kept);

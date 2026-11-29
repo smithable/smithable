@@ -708,6 +708,11 @@ const setSectionPicture: Operation<{
         : { src: file as string, alt: text };
     // A library photograph says so beside its kind, as the image library's pictures do; a later
     // change of style replaces only these (picture-providers.md §4, §5).
+    // Its origin is the service's record: a photograph, so no AI mark or kept answer stays from before.
+    if (library && asset !== undefined) {
+      delete image.generated;
+      delete image.kept;
+    }
     if (library && asset !== undefined)
       Object.assign(image, {
         kind: "photograph",
