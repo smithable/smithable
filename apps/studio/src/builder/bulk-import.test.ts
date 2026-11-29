@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { AT_ONCE, createImports, type ImportService } from "./bulk-import";
 import type { StoredFile } from "./photo-library";
 
-const file = (name: string) => new File(["x"], name, { type: "image/jpeg" });
+const file = (name: string) => new File(["x"], name, { type: "image/jpeg", lastModified: 1 });
 const stored = (id: string, state: StoredFile["state"], error?: string): StoredFile => ({
   id,
   name: id,
@@ -175,7 +175,9 @@ test("a file added again after a reload stopped it is sent under its old import 
   const storage = memory();
   storage.setItem(
     "smithable.media-import",
-    JSON.stringify([{ key: "k1", importId: "x1", name: "half.jpg", state: "uploading" }]),
+    JSON.stringify([
+      { key: "k1", importId: "x1", name: "half.jpg", state: "uploading", print: "1:1" },
+    ]),
   );
   const sent: string[] = [];
   const imports = createImports(
@@ -211,4 +213,31 @@ test("files waiting to be made ready leave room for the next uploads", async () 
   imports.add(["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"].map(file));
   await until(() => sent.length === 5);
   expect(imports.entries().every((e) => e.state === "processing")).toBe(true);
+});
+
+test("after a reload more than 50 waiting files are asked about in parts; none is wrongly gone", async () => {
+  const storage = memory();
+  const saved = Array.from({ length: 51 }, (_, i) => ({
+    key: `k${i}`,
+    importId: `x${i}`,
+    name: `f${i}.jpg`,
+    state: "processing",
+    id: `m_${i}`,
+  }));
+  storage.setItem("smithable.media-import", JSON.stringify(saved));
+  const asked: number[] = [];
+  const imports = createImports(
+    {
+      upload: async () => ({ why: "" }),
+      ready: async (id) => stored(id, "ready"),
+      states: async (list) => {
+        asked.push(list.length);
+        return new Map(list.map((id) => [id, stored(id, "ready")]));
+      },
+    },
+    { storage, newId: ids() },
+  );
+  await imports.refresh();
+  expect(asked).toEqual([50, 1]);
+  expect(imports.entries().every((e) => e.state === "ready")).toBe(true);
 });

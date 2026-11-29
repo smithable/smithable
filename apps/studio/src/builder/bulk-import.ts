@@ -14,7 +14,10 @@ export type ImportEntry = {
   why?: string;
   /** The library's id, once the service took the file. */
   id?: string;
+  /** Size and time of change: a file added again after a reload is known for the same one. */
+  print?: string;
 };
+const printOf = (file: File) => `${file.size}:${file.lastModified}`;
 
 type Answer<T> = Promise<T | { why: string }>;
 export type ImportService = {
@@ -99,9 +102,16 @@ export function createImports(
       for (const file of list) {
         // A file added again after a reload stopped it keeps its import id: the service may have
         // taken it just before, and then answers with the same item instead of a second one.
-        const stopped = entries.find(
-          (e) => e.state === "failed" && e.name === file.name && !files.has(e.key) && !e.id,
+        // Only one unmistakable match: same name, size and time of change.
+        const same = entries.filter(
+          (e) =>
+            e.state === "failed" &&
+            e.name === file.name &&
+            e.print === printOf(file) &&
+            !files.has(e.key) &&
+            !e.id,
         );
+        const stopped = same.length === 1 ? same[0] : undefined;
         if (stopped) {
           files.set(stopped.key, file);
           entries = entries.map((e) =>
@@ -114,6 +124,7 @@ export function createImports(
           importId: newId(),
           name: file.name,
           state: "queued",
+          print: printOf(file),
         };
         files.set(entry.key, file);
         added.push(entry);
@@ -126,7 +137,11 @@ export function createImports(
     retry() {
       for (const e of entries.filter((e) => e.state === "failed"))
         if (files.has(e.key)) set(e.key, { state: "queued", why: undefined, id: undefined });
-        else set(e.key, { why: STOPPED });
+        // The service took it already: wait on it again rather than send it a second time.
+        else if (e.id && e.why === GONE_WAIT) {
+          set(e.key, { state: "processing", why: undefined });
+          void finish(e.key, e.id);
+        } else set(e.key, { why: STOPPED });
       pump();
     },
     /** Takes the finished and failed entries off the list; the library keeps what was imported. */
@@ -145,10 +160,16 @@ export function createImports(
       );
       if (!waiting.length) return;
       for (const e of waiting) watched.add(e.key);
-      const states = await service.states(waiting.map((e) => e.id as string));
+      // The service answers at most 50 ids at a time; one left out of its own answer is gone.
+      const states = new Map<string, StoredFile | null>();
+      for (let i = 0; i < waiting.length; i += 50) {
+        const part = waiting.slice(i, i + 50);
+        const answer = await service.states(part.map((e) => e.id as string));
+        if (answer) for (const e of part) states.set(e.key, answer.get(e.id as string) ?? null);
+      }
       for (const e of waiting) {
-        const file = states?.get(e.id as string);
-        if (states && !file) fail(e.key, GONE);
+        const file = states.get(e.key);
+        if (file === null) fail(e.key, GONE);
         else if (file?.state === "ready") set(e.key, { state: "ready" });
         else void finish(e.key, e.id as string);
       }
@@ -184,6 +205,7 @@ function restore(storage: Pick<Storage, "getItem"> | undefined): ImportEntry[] {
         state: e.state,
         ...(typeof e.why === "string" ? { why: e.why } : {}),
         ...(typeof e.id === "string" ? { id: e.id } : {}),
+        ...(typeof e.print === "string" ? { print: e.print } : {}),
       };
       if (entry.state === "queued" || entry.state === "uploading")
         return { ...entry, state: "failed", why: STOPPED };
