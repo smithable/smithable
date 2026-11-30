@@ -60,3 +60,25 @@ test("an exhausted job never dispatches, and ordinary calls keep the original pr
   });
   expect(complete).not.toHaveBeenCalled();
 });
+
+test("retries inside a provider share the attempt budget with later stages", async () => {
+  const onCall = vi.fn();
+  const send = vi.fn();
+  const wrapped = generationBudget(
+    [
+      provider(async ({ beforeRetry }) => {
+        send();
+        beforeRetry?.();
+        send();
+        beforeRetry?.();
+        send();
+        return answer;
+      }),
+    ],
+    { maxCalls: 2, onCall },
+  );
+
+  await expect(wrapped.providers[0]?.complete(request)).rejects.toMatchObject({ bound: "calls" });
+  expect(onCall).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(2);
+});

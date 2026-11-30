@@ -25,6 +25,8 @@ export interface CompletionRequest {
   repair?: boolean;
   /** Output allowance for a first draft, which can contain many operations. */
   maxOutputTokens?: number;
+  /** Reserve another attempt before a provider resends an HTTP request. */
+  beforeRetry?: () => void;
 }
 
 export interface Completion {
@@ -145,7 +147,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     model: options.model,
     price: options.price ?? listed ?? { input: 0, output: 0 },
     currency: listed ? "USD" : "EUR",
-    async complete({ system, user, schema, fallbackSchema, repair, maxOutputTokens }) {
+    async complete({ system, user, schema, fallbackSchema, repair, maxOutputTokens, beforeRetry }) {
       const post = (answerSchema: object) =>
         fetch(`${options.baseUrl.replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
@@ -171,24 +173,28 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
             },
           }),
         });
+      const postAgain = (answerSchema: object) => {
+        beforeRetry?.();
+        return post(answerSchema);
+      };
       let current = strict === false && fallbackSchema ? fallbackSchema : schema;
       let response = await post(current);
       if (response.status === 400 && steady && /temperature/.test(await response.clone().text())) {
         steady = false;
-        response = await post(current);
+        response = await postAgain(current);
       }
       // A 400 for the strict schema: the server's JSON Schema support stops short of it. The
       // simpler schema is tried once, and kept for this server.
       if (response.status === 400 && fallbackSchema && current !== fallbackSchema) {
         strict = false;
         current = fallbackSchema;
-        response = await post(current);
+        response = await postAgain(current);
       } else if (response.ok && strict === undefined) strict = true;
       // Hosted APIs limit requests per second: wait as long as they ask (or 1, 2, 4 s), then retry.
       for (let retry = 0; response.status === 429 && retry < 3; retry++) {
         const after = Number(response.headers.get("retry-after"));
         await new Promise((r) => setTimeout(r, after > 0 ? after * 1000 : 1000 * 2 ** retry));
-        response = await post(current);
+        response = await postAgain(current);
       }
       if (response.status === 402) {
         // Free building paused (the hosted gateway, 402 so no client retries it): its own error,
@@ -351,7 +357,7 @@ export interface ResponseStore {
 }
 
 /** A request as a recording keeps it, with the provider and model it went to. */
-export interface RecordedRequest extends CompletionRequest {
+export interface RecordedRequest extends Omit<CompletionRequest, "beforeRetry"> {
   provider: string;
   model: string | null;
 }
@@ -383,10 +389,11 @@ export function cached(provider: Provider, store: ResponseStore): Provider {
         return { text, model, inputTokens: 0, outputTokens: 0, cached: true };
       }
       const completion = await provider.complete(request);
+      const { beforeRetry: _beforeRetry, ...recorded } = request;
       await store.set(key, JSON.stringify(completion), {
         provider: provider.name,
         model: provider.model ?? null,
-        ...request,
+        ...recorded,
       });
       return completion;
     },

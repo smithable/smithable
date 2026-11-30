@@ -31,14 +31,23 @@ export function generationBudget(available: Provider[], options: GenerationBudge
     throw stopped;
   };
 
+  const checkCalls = () => {
+    if (stopped) throw stopped;
+    if (maxCalls !== undefined && calls >= maxCalls) stop("calls");
+  };
+  const takeCall = () => {
+    checkCalls();
+    calls += 1;
+    onCall?.();
+  };
+
   const providers =
     maxCalls === undefined && maxTokens === undefined && !onCall && !onUsage
       ? available
       : available.map((provider) => ({
           ...provider,
           async complete(request: Parameters<Provider["complete"]>[0]) {
-            if (stopped) throw stopped;
-            if (maxCalls !== undefined && calls >= maxCalls) stop("calls");
+            checkCalls();
             const estimate =
               maxTokens === undefined
                 ? 0
@@ -72,12 +81,19 @@ export function generationBudget(available: Provider[], options: GenerationBudge
               });
             };
 
-            calls += 1;
-            onCall?.();
+            takeCall();
             pending += estimate;
             let answer: Awaited<ReturnType<Provider["complete"]>>;
             try {
-              answer = await provider.complete(request);
+              answer = await provider.complete({
+                ...request,
+                beforeRetry: () => {
+                  request.beforeRetry?.();
+                  if (maxTokens !== undefined && (used >= maxTokens || used + pending > maxTokens))
+                    stop("tokens");
+                  takeCall();
+                },
+              });
             } catch (error) {
               if (error instanceof CutOffAnswerError) record(error.completion);
               throw error;
