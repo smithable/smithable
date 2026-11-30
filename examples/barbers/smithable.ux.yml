@@ -12,7 +12,6 @@ pages:
     sections:
       services: { layout: ledger }     # the price list as ruled rows, the prices in a column
       barbers: { band: muted }         # the team on the muted band, apart from the price list
-      contact: { map: true }           # the shop on a map, once a visitor asks for it
   appointments:
     table:
       columns: [startsAt, service, barber, name, status]

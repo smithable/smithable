@@ -76,6 +76,8 @@ test("a map: true section gets the provider's frame, its key from the server, it
     'sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"',
   );
   expect(at("src/routes/__root.tsx")).toContain('frame: ["https://maps.example.com"]');
+  // The server's require-corp would block a provider's page: a page with a map embeds without it.
+  expect(at("src/kit/security.ts")).toContain('{ "Cross-Origin-Embedder-Policy": "unsafe-none" }');
   // The key itself is never in the app's files.
   expect(route).not.toContain("MAP_KEY");
 });

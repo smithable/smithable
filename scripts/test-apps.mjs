@@ -2308,14 +2308,34 @@ async function barbersFlow(dir, base) {
       throw new Error("the shop's map should show the area without publishing a street address");
     // The contact map (contact-map.md): nothing of the provider before the visitor asks, then its
     // page in a sandboxed frame, a stand-in here; Hide map takes it away again.
+    // The walk's copy gets a map from a stand-in provider; the starter itself has none.
+    const sp = (file) => join(dir, file);
+    writeFileSync(
+      sp("smithable.context.yml"),
+      'smithableContext: 0.1\nmap: { kind: frame, frame: "https://maps.example.com/embed?q={pluscode}" }\n',
+    );
+    const ux = readFileSync(sp("smithable.ux.yml"), "utf8");
+    const homeSections = "      barbers: { band: muted }";
+    if (ux.split(homeSections).length !== 2) throw new Error("the barbers look moved");
+    writeFileSync(
+      sp("smithable.ux.yml"),
+      ux.split(homeSections).join(`${homeSections}\n      contact: { map: true }`),
+    );
+    const texts = readFileSync(sp("smithable.content.yml"), "utf8");
+    const place = "      address: Mariehamn, Åland\n";
+    if (texts.split(place).length !== 2) throw new Error("the shop's address moved");
+    writeFileSync(
+      sp("smithable.content.yml"),
+      texts.split(place).join(`${place}      at: { lat: 60.0973, lon: 19.9348 }\n`),
+    );
+    const mapped = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
+    if (mapped.status !== 0) throw new Error(`${mapped.stdout}${mapped.stderr}`);
+    await open(page, base);
     const provider = [];
     await page.route("https://maps.example.com/**", (route) => {
       provider.push(route.request().url());
       return route.fulfill({ contentType: "text/html", body: "<p>Stand-in map</p>" });
     });
-    const csp = (await page.request.get(base)).headers()["content-security-policy"] ?? "";
-    if (!csp.includes("frame-src 'self' https://maps.example.com"))
-      throw new Error(`the map's host is not allowed as a frame: ${csp}`);
     const showMap = contact.getByRole("button", { name: "Show map", exact: true });
     await showMap.waitFor();
     await contact.getByRole("button", { name: "Carry on with the address", exact: true }).waitFor();

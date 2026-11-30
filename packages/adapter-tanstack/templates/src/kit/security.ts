@@ -35,5 +35,8 @@ export function pageHeaders(
       "form-action 'self'",
       "frame-ancestors 'none'",
     ].join("; "),
+    // A provider's map page sends no Cross-Origin-Embedder-Policy of its own, so the server's
+    // require-corp would block its frame: a page with a map embeds without it.
+    ...(allow.frame?.length ? { "Cross-Origin-Embedder-Policy": "unsafe-none" } : {}),
   };
 }

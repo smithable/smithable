@@ -25,7 +25,6 @@ pages:
       title: Contact the shop
       email: hello@harbourcuts.example
       address: Mariehamn, Åland
-      at: { lat: 60.0973, lon: 19.9348 }
   appointments:
     title: Appointments
   day:
