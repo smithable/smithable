@@ -90,3 +90,8 @@ test("without the look or the setting, no frame, no kit file, no frame-src", () 
     expect(at("src/routes/__root.tsx")).not.toContain("frame:");
   }
 });
+
+test("a key that is not a MAP_ setting is refused, never written as code", () => {
+  for (const key of ["SESSION_SECRET", "MAP_A; globalThis.x"])
+    expect(() => generate({ ...keyed, key }, true)).toThrow("not a MAP_ setting");
+});

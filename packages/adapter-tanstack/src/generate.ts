@@ -8,6 +8,7 @@ import {
   hexOf,
   isUpload,
   kebab,
+  MAP_KEY,
   mapSections,
   partSections,
   resolveLook,
@@ -933,7 +934,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             ...(viewEntries(ir, options.content).length ? ["/d"] : []),
             ...(payEntries(ir, options.content).length ? ["/p"] : []),
           ],
-          options.map && mapSections(ux).length ? frameHost(options.map) : undefined,
+          (options.map && mapSections(ux).length && frameHost(options.map)) || undefined,
         ),
       ),
       ...(viewEntries(ir, options.content).length
@@ -1555,6 +1556,9 @@ function selects(ir: SpecIR, auth: AuthIR): boolean {
 
 /** The map provider's key, read on the server from the setting the context names; never in the files. */
 function mapKeyModule(name: string): string {
+  // Only a MAP_ setting reaches the visitor; another name is refused, never written as code.
+  if (!new RegExp(MAP_KEY).test(name))
+    throw new Error(`The map's key "${name}" is not a MAP_ setting.`);
   return `${HEADER}import { createServerFn } from "@tanstack/react-start";
 
 /** The provider's key for the contact map, or "" when the server has none (the map then says so). */
