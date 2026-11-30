@@ -1,14 +1,16 @@
 # The weekly long run of the random tests (docs/ci.md): every fast-check property with FC_SCALE
-# times its usual cases and a new seed each week, on the self-hosted runner in a turn of the
-# machine's gate queue, like main's full check. A failure keeps the seed and the case in that
-# week's issue, so it can be run again: FC_SEED=<seed> FC_SCALE=<scale> pnpm exec vitest run properties.
-# Then eight random sequences of changes on starters, each app type-checked after them
-# (scripts/random-typecheck.mjs --seed <seed>).
+# times its usual cases and a new seed each week, in parts side by side on GitHub's runners, each
+# with its own limit, so one slow package holds nothing else up. The last part is eight random
+# sequences of changes on starters, each app type-checked after them
+# (scripts/random-typecheck.mjs --seed <seed>). A part prints each property as it starts and ends.
+# The week's issue keeps the seed and the case of a failure, so it can be run again:
+# FC_SEED=<seed> FC_SCALE=<scale> pnpm exec vitest run properties. A part that ran out of time is
+# reported as cut short, not as a failure.
 name: Weekly properties
 
 on:
   schedule:
-    - cron: "0 21 * * 0" # Sunday 21:00 UTC: before the night's own runs on the machine
+    - cron: "0 21 * * 0" # Sunday 21:00 UTC
   workflow_dispatch:
     inputs:
       scale:
@@ -23,22 +25,14 @@ permissions: { contents: read }
 concurrency: { group: weekly-properties, cancel-in-progress: false }
 
 jobs:
-  properties:
+  # One seed and scale for every part.
+  seed:
     if: github.repository == 'smithable/smithable'
-    runs-on: [self-hosted, smithable]
-    timeout-minutes: 240
+    runs-on: ubuntu-latest
     outputs:
       seed: ${{ steps.seed.outputs.seed }}
       scale: ${{ steps.seed.outputs.scale }}
-    env:
-      GIT_AUTHOR_NAME: CI
-      GIT_AUTHOR_EMAIL: ci@smithable.invalid
-      GIT_COMMITTER_NAME: CI
-      GIT_COMMITTER_EMAIL: ci@smithable.invalid
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: echo "$HOME/.local/share/fnm/aliases/default/bin" >> "$GITHUB_PATH"
-      - run: pnpm install --frozen-lockfile
       # This week's seed (the date), unless one was given to run a failure again.
       - id: seed
         run: |
@@ -50,50 +44,87 @@ jobs:
         env:
           INPUT_SEED: ${{ inputs.seed }}
           INPUT_SCALE: ${{ inputs.scale }}
-      - run: SESSION=ci GATE_AHEAD_MAX=99 scripts/gate.sh
-        env:
-          GATE_RUN: >-
-            pnpm build && { FC_SEED=${{ steps.seed.outputs.seed }} FC_SCALE=${{ steps.seed.outputs.scale }}
-            pnpm exec vitest run properties; p=$?;
-            node scripts/random-typecheck.mjs --seed ${{ steps.seed.outputs.seed }} --runs 8; t=$?;
-            exit $(( p || t )); } 2>&1 | tee "$RUNNER_TEMP/properties.log"; exit ${PIPESTATUS[0]}
-          TMPDIR: ${{ runner.temp }}
+
+  properties:
+    name: properties (${{ matrix.part }})
+    needs: seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 340 # under the runner's own 6 hours, so the log is still uploaded
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: core
+            filters: packages/core/
+          - part: adapter-tanstack
+            filters: packages/adapter-tanstack/
+          - part: cli
+            filters: packages/cli/
+          - part: rest
+            filters: packages/ai/ packages/index/ apps/studio/
+          - part: typecheck
+    env:
+      GIT_AUTHOR_NAME: CI
+      GIT_AUTHOR_EMAIL: ci@smithable.invalid
+      GIT_COMMITTER_NAME: CI
+      GIT_COMMITTER_EMAIL: ci@smithable.invalid
+      FC_SEED: ${{ needs.seed.outputs.seed }}
+      FC_SCALE: ${{ needs.seed.outputs.scale }}
+      FC_PROGRESS: "1"
+      PART: ${{ matrix.part }}
+      FILTERS: ${{ matrix.filters }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: pnpm build
+      # shell: bash has pipefail, so the tests' status survives the tee.
+      - shell: bash
+        run: |
+          log="$RUNNER_TEMP/properties-$PART.log"
+          if [ "$PART" = typecheck ]; then
+            node scripts/random-typecheck.mjs --seed "$FC_SEED" --runs 8 2>&1 | tee "$log"
+          else
+            # The part's properties*.test.ts files: a filter is a part of a file's path.
+            files=$(git ls-files $FILTERS | grep -E '/src/.*properties[^/]*\.test\.ts$')
+            pnpm exec vitest run $files 2>&1 | tee "$log"
+          fi
       # Also when the job ran out of time (cancelled): the log is what the issue needs.
       - if: ${{ !success() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: properties-log
-          path: ${{ runner.temp }}/properties.log
+          name: properties-log-${{ matrix.part }}
+          path: ${{ runner.temp }}/properties-${{ matrix.part }}.log
           if-no-files-found: ignore
 
-  # The failure into this week's issue, from GitHub's own runner: the machine's runner holds no
-  # token that writes issues.
+  # The failures into this week's issue.
   report:
-    needs: properties
-    if: always() && (needs.properties.result == 'failure' || needs.properties.result == 'cancelled')
+    needs: [seed, properties]
+    if: always() && github.repository == 'smithable/smithable' && (needs.seed.result == 'failure' || needs.properties.result == 'failure' || needs.properties.result == 'cancelled')
     runs-on: ubuntu-latest
-    permissions: { issues: write }
+    permissions: { contents: read, actions: read, issues: write }
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with: { name: properties-log }
+        with: { pattern: properties-log-*, path: logs, merge-multiple: true }
         continue-on-error: true
       - run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | {name, conclusion}]' > jobs.json
+          kind=$(node scripts/weekly-report.mjs jobs.json logs parts.md)
           # The week of the seed (a date), not of when the report runs: a Sunday night run may end on Monday.
           week=$(date -u -d "$SEED" +%G-W%V 2>/dev/null || date -u +%G-W%V)
-          title="Weekly properties: a failure in $week"
+          if [ "$kind" = cut ]; then
+            title="Weekly properties: cut short in $week"
+            said="was cut short before it finished; no property had failed"
+          else
+            title="Weekly properties: a failure in $week"
+            said="failed"
+          fi
           {
-            echo "The weekly long run of the properties failed on ${GITHUB_SHA:0:12}: [the run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            echo "The weekly long run of the properties $said, on ${GITHUB_SHA:0:12}: [the run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
             echo
             echo "Run it again: \`FC_SEED=$SEED FC_SCALE=$SCALE pnpm exec vitest run properties\` (fast-check prints the path of the case; \`FC_PATH\` replays it in the adapter's property)."
             echo
-            echo '```'
-            if [ -f properties.log ]; then
-              # A fence in the output would end the block early.
-              grep -E -A40 "Property failed|FAIL |Counterexample|seed:|path:|Type check after random" properties.log | head -200 | sed 's/```/` ` `/g'
-            else
-              echo "No log: the run failed before the tests (see the run)."
-            fi
-            echo '```'
+            cat parts.md
           } > body.md
           number=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
@@ -103,5 +134,5 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
-          SEED: ${{ needs.properties.outputs.seed }}
-          SCALE: ${{ needs.properties.outputs.scale }}
+          SEED: ${{ needs.seed.outputs.seed }}
+          SCALE: ${{ needs.seed.outputs.scale }}
