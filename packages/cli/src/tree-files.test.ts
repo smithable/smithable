@@ -30,6 +30,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "new.ts": "a new folder, or the folder beside the project a replacement is made in",
   "old-version.ts":
     "the old version's worktree in the CLI's cache; its record goes through changeTree",
+  "op-recovery.ts":
+    "the marker of a change in progress, inside .git (never in the tree); the tree is put back through git",
   "picture-style.ts": "inside asProject",
   "pictures.ts": "the picture cache, and a new app's pictures (from new.ts)",
   "pitr.ts": "its own scratch folders (wx); --yes writes the app's database, command line only",
