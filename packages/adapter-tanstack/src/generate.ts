@@ -9,6 +9,7 @@ import {
   isUpload,
   kebab,
   MAP_KEY,
+  mapProblemOf,
   mapSections,
   partSections,
   resolveLook,
@@ -171,6 +172,9 @@ export function privacyReviews(
 const appSlug = (ir: SpecIR) => kebab(ir.app.name.replace(/[^A-Za-z0-9 -]/g, "")) || "app";
 
 export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFile[] {
+  // Every caller, not only the CLI: a map that is not valid is refused before anything is written.
+  const mapProblem = options.map && mapProblemOf(options.map);
+  if (mapProblem) throw new Error(`smithable.context.yml: ${mapProblem}`);
   // Push and texts go to people who sign in (notifications.md §4, §5): without sign-in an entry
   // keeps its other channels, and one that only pushed or texted is left out.
   const ir =

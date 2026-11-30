@@ -91,7 +91,9 @@ test("without the look or the setting, no frame, no kit file, no frame-src", () 
   }
 });
 
-test("a key that is not a MAP_ setting is refused, never written as code", () => {
+test("generateApp itself refuses a map that is not valid: a key outside MAP_, code, a frame off the pattern", () => {
   for (const key of ["SESSION_SECRET", "MAP_A; globalThis.x"])
-    expect(() => generate({ ...keyed, key }, true)).toThrow("not a MAP_ setting");
+    expect(() => generate({ ...keyed, key }, true)).toThrow("MAP_");
+  for (const frame of ["https://*.example.com/?q={pluscode}", "javascript:alert(1)//?q={pluscode}"])
+    expect(() => generate({ kind: "frame", frame }, true)).toThrow("named host");
 });
