@@ -14,8 +14,8 @@ is built before Fable's read; which tile source the hosted product uses is Johan
   the tile source's attribution in its corner. The choice is kept for the visit only (no cookie,
   nothing stored), so the next page load is again without a third-party request.
 - "Open in a map app" stays beside it as an ordinary link, for directions.
-- Without coordinates, or when the app's context names no tile source, the section is as today:
-  the address and the link.
+- Without `map: true` the section is as today: the address and the link. With it, the point and a
+  tile source are both required (§2); a section never falls back silently.
 
 ## 2. Where each part lives
 
@@ -29,8 +29,9 @@ Coordinates are given, never looked up: no geocoding at build or run time, so ge
 deterministic and no address is sent anywhere. Studio may later offer to find the point once, as
 an edit the person confirms; that is a separate step and not part of this.
 
-Validation: `at` needs both numbers in range (lat −90..90, lon −180..180); `map: true` without
-`at` is refused with the reason; a tile source must be an `https:` address.
+Validation: `at` needs two finite numbers in range (lat −90..90, lon −180..180); `map: true`
+without `at`, or without a tile source in the context, is refused with the reason; a tile source
+must be an `https:` address.
 
 ## 3. The five questions (ARCHITECTURE §2.4)
 
@@ -48,20 +49,31 @@ Validation: `at` needs both numbers in range (lat −90..90, lon −180..180); `
   library adds nothing to a page that never shows it. MapLibre GL is the candidate: open source
   (BSD-3), vector tiles, no key needed by the library itself.
 - The generated app depends on the library, never on Smithable packages (rule 4).
-- Tests: the placeholder makes no request before the click (a browser step counting requests to
-  other hosts), `--explain` names the source, the validation messages.
+- Before the click nothing names the source: no style, tiles, sprites or fonts, and no
+  `preconnect`, `dns-prefetch` or prefetched chunk pointing at it; the directions link is an
+  ordinary link with no prefetch.
+- Generation is deterministic; the drawn map is not, since a hosted source may change its tiles
+  or style at the same address. Self-hosted, the assets are pinned with the app.
+- Tests: a fresh load and a reload make no connection to another host before the click (a browser
+  step watching connections, not only requests), `--explain` names the source, the validation
+  messages.
 
 ## 5. Tile sources
 
 Terms must allow use by a hosted product serving many apps. To confirm against each source's
 current terms before the choice:
 
-- **openstreetmap.org's own tiles**: their tile usage policy is for light use, gives no promise of
-  service, and asks heavy users to use another source. Not suitable as the hosted default.
-- **Self-hosted vector tiles** (Protomaps' single-file format, served from our own storage): OSM
-  data under the ODbL with attribution; no third party at all, the request stays with the app's
-  own host. Fits the EU settings best.
-- **OpenFreeMap**: free hosted OSM vector tiles without a key, run on donations.
+- **The OpenStreetMap Foundation's tile services** (its raster and vector services have separate
+  policies): for light use, with no promise of service, and heavy users are asked to use another
+  source. Not suitable as the hosted default.
+- **Self-hosted vector tiles** (a Protomaps basemap build as one PMTiles archive on our own
+  storage, which must answer range requests with CORS): no third party only if the style, fonts and
+  sprites are hosted with it. The attribution is the build's own (OSM under the ODbL, and Natural
+  Earth or other sources some builds include); the ODbL's share-alike terms and the licences of
+  the style, fonts and sprites are to be checked. Fits the EU settings best.
+- **OpenFreeMap**: free hosted OSM vector tiles without a key, run on donations, with no promise
+  of service; free access is not a right for a hosted product serving many apps. Its software can
+  be self-hosted, which is then the option above.
 - **Commercial hosts** (MapTiler, Stadia Maps, Thunderforest, among others): keys, quotas, terms
   per plan.
 
