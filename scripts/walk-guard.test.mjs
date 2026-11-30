@@ -50,9 +50,14 @@ test("refused while a walk started outside a gate runs, but not for its own chil
     writeFileSync(join(proc, String(pid), "stat"), `${pid} (a (b) c) S ${parent} 1 1`);
   };
   const asked = (self) => walkRunning({ env: { GATE_HOME: home }, proc, self });
+  process_(30, 1, "node", "scripts/test-studio.mjs");
+  assert.equal(asked(20), undefined, "no gate lock file: never refused");
+  rmSync(join(proc, "30"), { recursive: true });
+  writeFileSync(join(home, ".gate-lock"), "");
   process_(10, 1, "bash", "-c", "node scripts/test-studio.mjs");
   process_(11, 1, "/usr/bin/node", "scripts/test-studio-look.mjs");
   process_(20, 1, "node", "other.mjs");
+  process_(21, 1, "node", "node_modules/.bin/biome", "check", "scripts/test-studio.mjs");
   assert.equal(asked(20), undefined);
   process_(30, 1, "/usr/bin/node", "/tmp/wt/scripts/test-studio.mjs");
   assert.match(asked(20), /test-studio\.mjs runs \(pid 30/);
@@ -79,4 +84,20 @@ test("CI's ticket takes the next turn, but not twice in a row while a session wa
   assert.equal(order([]), "ci a b");
   assert.equal(order(["ci", "a"]), "ci b a", "ahead of a session that has had fewer turns");
   assert.equal(order(["a", "ci"]), "b a ci", "just served: the sessions first");
+});
+
+test("a gate whose order differs from an older worktree's does not leave the lock free for good", (t) => {
+  const home = folder(t);
+  mkdirSync(join(home, ".gate-queue"));
+  // A CI ticket that never takes its turn, as one run by an older gate.sh that sees ours as first.
+  writeFileSync(join(home, ".gate-queue", `1.${process.pid}`), "ci\t/tmp/ci\n");
+  writeFileSync(join(home, ".gate-turns"), "ci\na\n");
+  const r = spawnSync("bash", [fileURLToPath(new URL("./gate.sh", import.meta.url))], {
+    cwd: home,
+    env: { ...process.env, GATE_HOME: home, SESSION: "b", GATE_RUN: "echo ran" },
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ran$/m);
 });

@@ -4,7 +4,7 @@
 // the maintainers' runner takes the same gate), or when scripts/test-studio.mjs is a live process
 // started outside one. The unit tests (vitest.config.ts) and the browser checks (ports.mjs) ask
 // here before they start; the gate's own checks (GATE_OWN) and a walk's own children are let by.
-// A machine with no gate lock (hosted CI, a contributor's) is never refused.
+// A machine with no gate lock file (hosted CI, a contributor's) is never refused.
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -38,15 +38,13 @@ const minutes = (path) => {
   }
 };
 
-function gateStep(env) {
-  const home = gateHome(env);
-  const lock = join(home, ".gate-lock");
+function gateStep(lock) {
   const stepFile = `${lock}.step`;
   const step = read(stepFile).trim();
-  if ((step !== "studio" && step !== "release-review") || !existsSync(lock)) return;
+  if (step !== "studio" && step !== "release-review") return;
   // A step left by a stopped gate has no lock held. Without flock, nothing is known: not refused.
-  const { status } = spawnSync("flock", ["-n", lock, "true"]);
-  if (status === 0 || status === null) return;
+  // 75 is the lock being held and nothing else, so no error of flock's own refuses a run.
+  if (spawnSync("flock", ["-n", "-E", "75", lock, "true"]).status !== 75) return;
   const who = read(`${lock}.who`).trim();
   return `a gate is in its ${step} step (for ${minutes(stepFile)}${who ? `; ${who}` : ""})`;
 }
@@ -74,10 +72,9 @@ function liveWalk(proc, self) {
   for (const name of names) {
     if (!/^\d+$/.test(name) || own.has(Number(name))) continue;
     const [command = "", ...args] = read(join(proc, name, "cmdline")).split("\0");
-    if (
-      basename(command) !== "node" ||
-      !args.some((a) => /(^|\/)scripts\/test-studio\.mjs$/.test(a))
-    )
+    // The script node runs, not a file another one is given to read.
+    const script = args.find((a) => a && !a.startsWith("-"));
+    if (basename(command) !== "node" || !/(^|\/)scripts\/test-studio\.mjs$/.test(script ?? ""))
       continue;
     return `scripts/test-studio.mjs runs (pid ${name})`;
   }
@@ -86,7 +83,9 @@ function liveWalk(proc, self) {
 /** Why a test run may not start now, or undefined when it may. */
 export function walkRunning({ env = process.env, proc = "/proc", self = process.pid } = {}) {
   if (env.GATE_OWN === "1") return;
-  const why = gateStep(env) ?? liveWalk(proc, self);
+  const lock = join(gateHome(env), ".gate-lock");
+  if (!existsSync(lock)) return;
+  const why = gateStep(lock) ?? liveWalk(proc, self);
   return (
     why &&
     `Studio's walk is running: ${why}. No test run starts beside it: wait for it to end (scripts/gate.sh --queue shows the gate), then run this again.`
