@@ -264,15 +264,17 @@ const ux: Companion = {
     const from = effect.kind === "rename-field" ? effect.from : effect.field;
     const to = effect.kind === "rename-field" ? effect.to : undefined;
     if (!to) losePicture(editor, ir, m, from);
-    // A week's `by` names its date field (A 215): renamed with it, gone with it.
+    // A week's `by` names its date field (A 215), a card's `line` its second line (T1945):
+    // renamed with it, gone with it.
     for (const page of ir.pages)
-      for (const section of page.sections) {
-        const at = ["pages", page.id, "sections", section.name, "by"];
-        if (section.kind !== "records" || section.model !== m || !editor.has(at)) continue;
-        if (editor.get(at) !== from) continue;
-        if (to) editor.set(at, to);
-        else editor.removeAndPrune(at, 0);
-      }
+      for (const section of page.sections)
+        for (const key of ["by", "line"]) {
+          const at = ["pages", page.id, "sections", section.name, key];
+          if (section.kind !== "records" || section.model !== m || !editor.has(at)) continue;
+          if (editor.get(at) !== from) continue;
+          if (to) editor.set(at, to);
+          else editor.removeAndPrune(at, 0);
+        }
     // A thread finds its message as the model's first long text: the last one cannot go while a
     // page shows the model as a thread (docs/design/conversation.md).
     if (effect.kind === "remove-field") {

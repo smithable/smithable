@@ -5,11 +5,15 @@ import {
   type ContentFilm,
   type ContentImage,
   camel,
+  cardLine,
   filmFiles,
+  frameAddress,
+  frameHost,
   humanize,
   isPictures,
   kebab,
   type LandingSection,
+  type MapSetting,
   type PageIR,
   pageIcon,
   pageModel,
@@ -18,6 +22,7 @@ import {
   pictureFile,
   plural,
   SECTION_LOOKS,
+  type SectionContent,
   type SpecIR,
   stagePage,
   storesPictures,
@@ -107,6 +112,8 @@ export function landingRoute(
   framed: boolean | "parts" = true,
   /** The page's theme bands its sections (surfaces.sections: banded): every second one is muted. */
   banded = false,
+  /** The provider's map smithable.context.yml names (docs/design/contact-map.md §2.1). */
+  map?: MapSetting,
 ): string {
   const text = (name: string) => t.section(page.id, name);
   const component = `${pascal(page.id)}Page`;
@@ -168,9 +175,13 @@ export function landingRoute(
     const look = ux.pages[page.id]?.looks?.[s.name];
     const day =
       look?.layout === "week" ? weekBy(modelNamed(ir, s.model as string), look.by) : undefined;
+    // Else in its list page's own order (T1945), as the list itself shows them.
+    const listPage = ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === s.model);
     const ordered = day
       ? `[...${rows}].sort((a, b) => Number(new Date(a.${day.name} ?? 0)) - Number(new Date(b.${day.name} ?? 0)))`
-      : rows;
+      : listPage?.id && ux.pages[listPage.id]?.sort
+        ? `[...${rows}].sort(${listOrder(ir, ux, listPage.id, s.model as string)})`
+        : rows;
     return `${JSON.stringify(s.name)}: ${ordered}.slice(0, ${s.limit ?? 6})`;
   });
   if (hero && facts.length)
@@ -184,19 +195,10 @@ export function landingRoute(
         })
         .join(", ")}]`,
     );
-  if (hero && staged && stagedModel) {
-    // The list's own order: the ux file's sort, else the newest first.
-    const sort = ux.pages[staged.id]?.sort;
-    const field = sort?.replace(/^-/, "");
-    const key = field ? keyOf(modelNamed(ir, stagedModel), field) : undefined;
-    // Records without a value last, whichever way the list runs.
-    const order = key
-      ? `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${sort?.startsWith("-") ? -1 : 1}; }`
-      : "(a, b) => b.id - a.id";
+  if (hero && staged && stagedModel)
     shown.push(
-      `${JSON.stringify(`${hero.name}Stage`)}: [...${camel(plural(stagedModel))}].sort(${order}).slice(0, 6)`,
+      `${JSON.stringify(`${hero.name}Stage`)}: [...${camel(plural(stagedModel))}].sort(${listOrder(ir, ux, staged.id, stagedModel)}).slice(0, 6)`,
     );
-  }
   const loaded = records.length > 0 || facts.length > 0 || Boolean(staged);
   const loader = loaded
     ? `  loader: async () => {\n${lists.join("\n")}\n    return { ${shown.join(", ")} };\n  },\n`
@@ -220,16 +222,19 @@ export function landingRoute(
     const look = Object.entries(
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
-      // A hero's facts and its line from the contact section are props of their own (below).
+      // A hero's facts and its line from the contact section are props of their own (below);
+      // a records section's by and line shape its records, never the component's props.
       .filter(
         ([key]) =>
           key !== "facts" &&
           key !== "eyebrow" &&
           key !== "stage" &&
           key !== "by" &&
+          key !== "line" &&
           key !== "rhythm" &&
           key !== "measure" &&
-          key !== "mark",
+          key !== "mark" &&
+          key !== "map",
       )
       // The hero's "image" (which side) is imageSide: its image is the picture itself.
       .map(
@@ -359,6 +364,9 @@ export function landingRoute(
         // A week places each card under its day (A 215): `by`, else the model's first date.
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
+        // The second line the ux file names (T1945): a choice by its label, else the value as text.
+        const line = cardLine(model, sectionLook?.line);
+        if (line?.type.kind === "choice") imports.add(n.module, n.ui);
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
@@ -447,6 +455,14 @@ export function landingRoute(
           cards={data[${JSON.stringify(section.name)}].map((row) => ({
             key: row.id,
             title: String(row.${title}),${
+              line
+                ? line.type.kind === "choice"
+                  ? `
+            line: ${n.ui}.fields.find((f) => f.name === ${JSON.stringify(line.name)})?.choices?.find((c) => c.value === row.${keyOf(model, line.name)})?.label,`
+                  : `
+            line: row.${keyOf(model, line.name)} == null ? undefined : String(row.${keyOf(model, line.name)}),`
+                : ""
+            }${
               article
                 ? `
             href: \`${article.route === "/" ? "" : article.route}/\${encodeURIComponent(${address ? `row.${address} || ` : ""}String(row.id))}\`,`
@@ -503,14 +519,15 @@ export function landingRoute(
           .filter((k) => own[k])
           .map((k) => `\n          ${k}=${attr(own[k] as string)}`)
           .join("");
-        if (!section.form) return [`${open("Contact")}${props}\n        />`];
+        const frame = given.map === true && map ? contactFrame(map, own, ir, imports) : "";
+        if (!section.form) return [`${open("Contact")}${props}${frame}\n        />`];
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
         const n = names(model, t);
         imports.add(n.module, n.create).add(`${n.module}.schema`, n.schema).add(n.module, n.ui);
         imports.add("#/generated/app", "app").add("#/kit/ModelForm", "ModelForm");
         return [
-          `${open("Contact")}${props}
+          `${open("Contact")}${props}${frame}
           form={(sent, human) => (
             <ModelForm
               ui={${n.ui}}
@@ -868,6 +885,19 @@ export const site: LandingSite = ${literal({
 `;
 }
 
+/**
+ * A list page's own order as a comparator: the ux file's sort, else the newest first. Records
+ * without a value come last, whichever way the list runs.
+ */
+function listOrder(ir: SpecIR, ux: UxIR, pageId: string, modelName: string): string {
+  const sort = ux.pages[pageId]?.sort;
+  const field = sort?.replace(/^-/, "");
+  const key = field ? keyOf(modelNamed(ir, modelName), field) : undefined;
+  return key
+    ? `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${sort?.startsWith("-") ? -1 : 1}; }`
+    : "(a, b) => b.id - a.id";
+}
+
 /** A records section's `where` as a filter on the rows the viewer may read; none keeps them all. */
 function kept(where: Condition | undefined): string {
   const conditions = Object.entries(where ?? {}).map(([key, value]) =>
@@ -880,3 +910,30 @@ function kept(where: Condition | undefined): string {
 
 /** Whether the parts read the viewer (a shortcut shown only to those who may open its page). */
 const needsViewer = (parts: string[]) => parts.some((p) => p.includes("viewer)"));
+
+/**
+ * A contact section's map (docs/design/contact-map.md §2.1): the provider's page, filled in with
+ * the place at generation; a key, where the address takes one, comes from the server's setting
+ * when the visitor asks for the map, so it is never in the app's files.
+ */
+function contactFrame(
+  map: MapSetting,
+  own: SectionContent,
+  ir: SpecIR,
+  imports: ReturnType<typeof importList>,
+): string {
+  imports.add("#/kit/ContactFrame", "ContactFrame");
+  const privacy = (
+    ir.pages.find((p) => p.id === "privacy") ?? ir.pages.find((p) => p.pattern.kind === "legal")
+  )?.route;
+  const words = (["mapNotice", "mapShow", "mapSkip", "mapHide"] as const)
+    .filter((k) => own[k])
+    .map((k) => ` ${k.slice(3).toLowerCase()}=${attr(own[k] ?? "")}`)
+    .join("");
+  if (map.key) imports.add("#/generated/map-key", "mapKey");
+  const keyed = map.key ? ` keyed={() => mapKey()}` : "";
+  return `
+          map={
+            <ContactFrame src=${attr(frameAddress(map, own))} host=${attr(frameHost(map).slice("https://".length))} place=${attr((own.address ?? own.title ?? "").split("\n").join(", "))}${privacy ? ` privacy=${attr(privacy)}` : ""}${keyed}${words} />
+          }`;
+}

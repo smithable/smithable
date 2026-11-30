@@ -117,6 +117,13 @@ export interface SectionContent {
   email?: string;
   hours?: string;
   thanks?: string;
+  /** A contact section's place for its map (docs/design/contact-map.md), given, never looked up. */
+  at?: { lat: number; lon: number };
+  /** The map placeholder's notice and buttons; the kit's words where not given. */
+  mapNotice?: string;
+  mapShow?: string;
+  mapSkip?: string;
+  mapHide?: string;
   /** A privacy page's operator: who runs the app, their country, where it is hosted. */
   name?: string;
   country?: string;
@@ -244,7 +251,21 @@ const SECTION_TEXTS: Record<
   callToAction: { texts: ["title", "text", "button"], image: true },
   // Opening hours one per line; "thanks" is shown once a visitor has sent the form.
   contact: {
-    texts: ["eyebrow", "title", "text", "address", "phone", "email", "hours", "button", "thanks"],
+    texts: [
+      "eyebrow",
+      "title",
+      "text",
+      "address",
+      "phone",
+      "email",
+      "hours",
+      "button",
+      "thanks",
+      "mapNotice",
+      "mapShow",
+      "mapSkip",
+      "mapHide",
+    ],
   },
   // A record page's contact block; the kit's words where a text is not given.
   contactBlock: { texts: ["title", "text", "button", "thanks"] },
@@ -898,6 +919,7 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
         ...(rules.image ? ["image"] : []),
         ...(rules.fields ? ["fields"] : []),
         ...(kind === "hero" ? ["tiles"] : []),
+        ...(kind === "contact" ? ["at"] : []),
       ],
     });
     const section: SectionContent = readTexts(
@@ -906,7 +928,12 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
       partWhere,
       [],
       known.filter(
-        (e) => e.key !== "items" && e.key !== "image" && e.key !== "fields" && e.key !== "tiles",
+        (e) =>
+          e.key !== "items" &&
+          e.key !== "image" &&
+          e.key !== "fields" &&
+          e.key !== "tiles" &&
+          e.key !== "at",
       ),
     );
     const fields = known.find((e) => e.key === "fields");
@@ -972,6 +999,32 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
         }
         section.tiles[tile.key] = read;
       }
+    }
+    // A contact section's place: two finite numbers in range, never looked up.
+    const at = known.find((e) => e.key === "at");
+    if (at) {
+      const point = Object.fromEntries(
+        (mapEntries(ctx, at.value, `the place of ${partWhere}`) ?? []).map((p) => [
+          p.key,
+          isScalar(p.value) ? p.value.value : undefined,
+        ]),
+      );
+      const { lat, lon } = point;
+      if (
+        Object.keys(point).some((k) => k !== "lat" && k !== "lon") ||
+        typeof lat !== "number" ||
+        typeof lon !== "number" ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon) ||
+        Math.abs(lat) > 90 ||
+        Math.abs(lon) > 180
+      )
+        ctx.error(
+          at.value,
+          "invalid-value",
+          `The place of ${partWhere} is { lat: 60.0973, lon: 19.9348 }: lat from -90 to 90, lon from -180 to 180.`,
+        );
+      else section.at = { lat, lon };
     }
     result.sections = { ...result.sections, [entry.key]: section };
   }

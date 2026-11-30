@@ -9,6 +9,7 @@ import {
   analyticsOf,
   type ContentIR,
   cardCover,
+  contactMapProblems,
   type Diagnostic,
   DUE_WITHIN,
   formatDiagnostic,
@@ -17,6 +18,7 @@ import {
   importOffer,
   initialsOf,
   LANGUAGES,
+  mapOf,
   modelAccess,
   PEOPLE_FILE,
   type PersonIR,
@@ -243,6 +245,15 @@ export function loadSpec(
     text: existsSync(contextPath) ? readText(contextPath) : undefined,
   });
   if (providerNote) print([providerNote]);
+  // A section's map needs its place and its source (contact-map.md §2.1); refused otherwise.
+  const mapProblems = contactMapProblems(
+    ux,
+    content,
+    mapOf(existsSync(contextPath) ? readText(contextPath) : ""),
+    join(dirname(path), "smithable.ux.yml"),
+  );
+  print(mapProblems);
+  if (mapProblems.length) return failed(path, mapProblems);
   return {
     ir,
     auth,
@@ -628,6 +639,22 @@ export function explainSpec(
     lines.push(
       `${page.id} hero: button ${opens}; ${hero.secondButton ? `second button opens ${hero.secondButton}` : "no second button (secondButton)"}`,
     );
+  }
+  // A landing's records sections (T1945): in their list page's order, and the card's second line.
+  for (const page of ir.pages) {
+    if (page.pattern.kind !== "landing") continue;
+    for (const section of page.pattern.sections) {
+      if (section.kind !== "records" || !section.model) continue;
+      const list = ir.pages.find(
+        (p) => p.pattern.kind === "crud" && p.pattern.model === section.model,
+      );
+      const sort = list && ux?.pages[list.id]?.sort;
+      const look = ux?.pages[page.id]?.looks?.[section.name];
+      const line = look?.line;
+      lines.push(
+        `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
+      );
+    }
   }
   // Each page's frame (page-sections.md §4; T1695): the ux file's frame, else its kind's.
   for (const page of ir.pages) {

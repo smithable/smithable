@@ -1,0 +1,8 @@
+id: landing-records-order
+title: A landing page's records section showed the newest records first, not in the order its list page is sorted by.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:landing]
+migration: none
