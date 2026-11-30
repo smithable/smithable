@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { changeEnds, patchId, plan, SNAPSHOT, sample, snapshotParts } from "./gate-plan.mjs";
+import {
+  changeEnds,
+  patchId,
+  plan,
+  SNAPSHOT,
+  sample,
+  snapshotParts,
+  testsAlone,
+} from "./gate-plan.mjs";
 
 const examples = [
   "api",
@@ -259,4 +267,25 @@ test("an example the changed tree's snapshot holds nothing of runs everything", 
     },
   });
   assert.match(line, /^apps=all studio=yes visual=yes why=every app: .*kiosk/);
+});
+
+test("test files alone run no browser check, and vitest only the changed ones", () => {
+  const today = "apps=all studio=yes visual=yes why=x";
+  for (const path of ["scripts/pre-push.test.mjs", "scripts/test-apps-first-load.test.mjs"])
+    assert.match(run([path], { today }), /^apps=none studio=no visual=no why=row 8/, path);
+  // Not run by lint, so not a test file here: today's rows decide.
+  for (const path of ["scripts/release-review-browser.test.mjs", "scripts/claude-route.test.mjs"])
+    assert.doesNotMatch(run([path], { today }), /row 8/, path);
+  assert.deepEqual(testsAlone(["packages/core/src/a.test.ts", "scripts/verify.test.mjs", ""]), [
+    "packages/core/src/a.test.ts",
+  ]);
+  assert.deepEqual(testsAlone(["scripts/verify.test.mjs"]), []);
+  for (const changed of [
+    [""],
+    ["packages/core/src/a.test.ts", "packages/core/src/a.ts"],
+    ["packages/core/src/a.test.ts", "docs/ai.md"],
+    ["packages/core/src/__snapshots__/a.test.ts.snap"],
+    ["scripts/scenario-clock-http.test.mjs"],
+  ])
+    assert.equal(testsAlone(changed), undefined, changed.join(" "));
 });

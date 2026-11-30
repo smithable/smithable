@@ -374,9 +374,18 @@ else
   }
   # Planned after the units: they write snapshot entries that are new, and the plan reads them.
   # With CI's hosted job standing for them, the committed snapshot has already passed there.
+  # A change of test files alone runs those tests, and no site (T2013).
+  alone=no
+  if [ "${GATE_ALL_APPS:-}" != 1 ] &&
+    files=$(GATE_CHANGED=$(changes) node scripts/gate-plan.mjs --tests-alone); then alone=yes; fi
+  units() {
+    if [ "$alone" = no ]; then pnpm test; return; fi
+    [ -z "$files" ] || pnpm exec vitest run $files
+  }
   basics() {
     if [ "$basics_done" = no ]; then
-      timed lint pnpm lint && timed build pnpm build && timed units pnpm test && timed site pnpm site && planned
+      timed lint pnpm lint && timed build pnpm build && timed units units &&
+        { [ "$alone" = yes ] || timed site pnpm site; } && planned
     else
       echo "gate.sh: $skipped"
       planned &&
