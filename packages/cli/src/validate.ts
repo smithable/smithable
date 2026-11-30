@@ -638,9 +638,10 @@ export function explainSpec(
         (p) => p.pattern.kind === "crud" && p.pattern.model === section.model,
       );
       const sort = list && ux?.pages[list.id]?.sort;
-      const line = ux?.pages[page.id]?.looks?.[section.name]?.line;
+      const look = ux?.pages[page.id]?.looks?.[section.name];
+      const line = look?.line;
       lines.push(
-        `${page.id} ${section.name}: ${sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
+        `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
       );
     }
   }
