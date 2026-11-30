@@ -228,10 +228,15 @@ if [ "$session" != ci ] && ! found=$(lint_changed); then
   exit 77
 fi
 
+# The worktree is this gate's from here until it ends: queued or running, it tests the files as they
+# are when its turn comes (scripts/worktree-busy.sh, T1947).
+busy_lib="$(dirname "$0")/worktree-busy.sh"
+if [ -r "$busy_lib" ]; then . "$busy_lib"; else busy_mark() { :; }; busy_unmark() { :; }; fi
 arrived=$(date +%s)
 ticket="$queue/$(date +%s%N).$$"
 printf '%s\t%s\n' "$session" "$(pwd)" > "$ticket"
-trap 'rm -f "$ticket"' EXIT
+trap 'rm -f "$ticket"; busy_unmark' EXIT
+busy_mark "gate.sh (session $session)"
 
 # How many gates are ahead of this one: those whose turn comes first, and the one running.
 ahead=$(waiting | awk -F'\t' -v me="${ticket##*/}" '$1 == me { exit } { n++ } END { print n + 0 }')

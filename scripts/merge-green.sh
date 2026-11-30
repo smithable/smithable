@@ -64,11 +64,17 @@ on_exit() {
       echo "#$pr: could not disarm auto-merge: check by hand that none is armed." >&2
   fi
   if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
+  busy_unmark
   release
 }
 trap on_exit EXIT
 # Stopped by a signal, the script still releases the lock (bash runs the EXIT trap only on exit).
 trap 'exit 130' INT TERM HUP
+# The pull request's worktree is this run's while it waits: no commit or new branch there
+# (scripts/worktree-busy.sh, T1947; .githooks/reference-transaction refuses them).
+busy_lib="$(dirname "$0")/worktree-busy.sh"
+if [ -r "$busy_lib" ]; then . "$busy_lib"; else busy_mark() { :; }; busy_unmark() { :; }; busy_holder() { return 1; }; fi
+[ ${#repo[@]} -ne 0 ] || busy_mark "merge-green.sh #$pr (session ${SESSION:-?})"
 take_lock() {
 waited=0
 until (set -o noclobber; echo "$me" > "$lock") 2>/dev/null; do
@@ -186,6 +192,8 @@ merge_generated() {
   local branch start f files=() tests=() t
   branch=$(gh pr view "$pr" --json headRefName -q .headRefName)
   [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "#$pr: run this in its own worktree, on $branch, to merge main into it."; return 1; }
+  local holder
+  if holder=$(busy_holder); then echo "#$pr: $holder is running on this worktree: not merging main into it."; return 1; fi
   [ -z "$(git status --porcelain)" ] || { echo "#$pr: its worktree has changes: commit or drop them first."; return 1; }
   # Both remote-tracking refs by name (FETCH_HEAD would name main, the first ref fetched): the
   # head check compares with origin's branch, and a failure goes back to this commit, not to main.
