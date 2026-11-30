@@ -85,6 +85,25 @@ test("--lint builds for a Studio change and runs the starter tests for an exampl
   ]);
 });
 
+test("--lint compares the committed schemas when core changed, with no build", () => {
+  const schema = "exec vitest run packages/core/src/schema.test.ts -t committed schema file";
+  assert.deepEqual(run("packages/core/src/ux.ts").calls, ["lint", schema, "marked"]);
+  assert.deepEqual(run("packages/core/schema/smithable.ux.schema.json", { gate: 1 }).calls, [
+    "lint",
+    schema,
+    "marked",
+  ]);
+  assert.deepEqual(run("packages/core/package.json").calls, ["lint", schema, "marked"]);
+  const stale = run("packages/core/src/ux.ts", { vitest: 1 });
+  assert.notEqual(stale.status, 0);
+  assert.deepEqual(stale.calls, ["lint", schema]);
+  // -t with a name no test has runs nothing and passes.
+  assert.match(
+    readFileSync(new URL("../packages/core/src/schema.test.ts", import.meta.url), "utf8"),
+    /test\("the committed schema file is up to date/,
+  );
+});
+
 test("--lint gives no marker when the build fails, and leaves both to CI beside a gate", () => {
   const failed = run("apps/studio/src/a.ts", { build: 2 });
   assert.notEqual(failed.status, 0);
@@ -98,7 +117,10 @@ test("--lint sees committed changes, and runs both checks with no origin/main", 
     "build",
     "marked",
   ]);
-  assert.equal(run("docs/a.md", { main: false }).calls[1], "build");
+  assert.deepEqual(run("docs/a.md", { main: false }).calls.slice(1, 3), [
+    "exec vitest run packages/core/src/schema.test.ts -t committed schema file",
+    "build",
+  ]);
 });
 
 test("--lint gives no marker when a starter test or the idle check fails", () => {

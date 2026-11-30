@@ -7,10 +7,13 @@ import {
   camel,
   cardLine,
   filmFiles,
+  frameAddress,
+  frameHost,
   humanize,
   isPictures,
   kebab,
   type LandingSection,
+  type MapSetting,
   type PageIR,
   pageIcon,
   pageModel,
@@ -19,6 +22,7 @@ import {
   pictureFile,
   plural,
   SECTION_LOOKS,
+  type SectionContent,
   type SpecIR,
   stagePage,
   storesPictures,
@@ -108,6 +112,8 @@ export function landingRoute(
   framed: boolean | "parts" = true,
   /** The page's theme bands its sections (surfaces.sections: banded): every second one is muted. */
   banded = false,
+  /** The provider's map smithable.context.yml names (docs/design/contact-map.md §2.1). */
+  map?: MapSetting,
 ): string {
   const text = (name: string) => t.section(page.id, name);
   const component = `${pascal(page.id)}Page`;
@@ -216,16 +222,19 @@ export function landingRoute(
     const look = Object.entries(
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
-      // A hero's facts and its line from the contact section are props of their own (below).
+      // A hero's facts and its line from the contact section are props of their own (below);
+      // a records section's by and line shape its records, never the component's props.
       .filter(
         ([key]) =>
           key !== "facts" &&
           key !== "eyebrow" &&
           key !== "stage" &&
           key !== "by" &&
+          key !== "line" &&
           key !== "rhythm" &&
           key !== "measure" &&
-          key !== "mark",
+          key !== "mark" &&
+          key !== "map",
       )
       // The hero's "image" (which side) is imageSide: its image is the picture itself.
       .map(
@@ -510,14 +519,15 @@ export function landingRoute(
           .filter((k) => own[k])
           .map((k) => `\n          ${k}=${attr(own[k] as string)}`)
           .join("");
-        if (!section.form) return [`${open("Contact")}${props}\n        />`];
+        const frame = given.map === true && map ? contactFrame(map, own, ir, imports) : "";
+        if (!section.form) return [`${open("Contact")}${props}${frame}\n        />`];
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
         const n = names(model, t);
         imports.add(n.module, n.create).add(`${n.module}.schema`, n.schema).add(n.module, n.ui);
         imports.add("#/generated/app", "app").add("#/kit/ModelForm", "ModelForm");
         return [
-          `${open("Contact")}${props}
+          `${open("Contact")}${props}${frame}
           form={(sent, human) => (
             <ModelForm
               ui={${n.ui}}
@@ -900,3 +910,30 @@ function kept(where: Condition | undefined): string {
 
 /** Whether the parts read the viewer (a shortcut shown only to those who may open its page). */
 const needsViewer = (parts: string[]) => parts.some((p) => p.includes("viewer)"));
+
+/**
+ * A contact section's map (docs/design/contact-map.md §2.1): the provider's page, filled in with
+ * the place at generation; a key, where the address takes one, comes from the server's setting
+ * when the visitor asks for the map, so it is never in the app's files.
+ */
+function contactFrame(
+  map: MapSetting,
+  own: SectionContent,
+  ir: SpecIR,
+  imports: ReturnType<typeof importList>,
+): string {
+  imports.add("#/kit/ContactFrame", "ContactFrame");
+  const privacy = (
+    ir.pages.find((p) => p.id === "privacy") ?? ir.pages.find((p) => p.pattern.kind === "legal")
+  )?.route;
+  const words = (["mapNotice", "mapShow", "mapSkip", "mapHide"] as const)
+    .filter((k) => own[k])
+    .map((k) => ` ${k.slice(3).toLowerCase()}=${attr(own[k] ?? "")}`)
+    .join("");
+  if (map.key) imports.add("#/generated/map-key", "mapKey");
+  const keyed = map.key ? ` keyed={() => mapKey()}` : "";
+  return `
+          map={
+            <ContactFrame src=${attr(frameAddress(map, own))} host=${attr(frameHost(map).slice("https://".length))} place=${attr((own.address ?? own.title ?? "").split("\n").join(", "))}${privacy ? ` privacy=${attr(privacy)}` : ""}${keyed}${words} />
+          }`;
+}
