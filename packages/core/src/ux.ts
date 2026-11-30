@@ -342,6 +342,22 @@ export interface SectionLook {
   stage?: string;
   /** A week's date field: each record under its day (A 215); unsaid, the model's first date. */
   by?: string;
+  /** A records card's second line, under its title: the field it shows; unsaid, none. */
+  line?: string;
+}
+
+/**
+ * The field a records card shows as its second line (`line`): a stored field read as words, a
+ * choice or a number, never a picture, a file or a list.
+ */
+export function cardLine(model: ModelIR, line?: string): FieldIR | undefined {
+  const f = line === undefined ? undefined : model.fields.find((x) => x.name === line);
+  if (!f) return undefined;
+  if (f.type.kind === "choice") return f;
+  return f.type.kind === "scalar" &&
+    ["string", "text", "int", "decimal", "email", "phone", "url"].includes(f.type.name)
+    ? f
+    : undefined;
 }
 
 /**
@@ -1969,6 +1985,15 @@ function readSectionLooks(
             : `"by" needs a date or date-time field of ${model.name}: ${look.by} is not one.`,
         );
         delete look.by;
+      }
+      // A card's second line names a field of the model that reads as words or a number.
+      if (look.line !== undefined && model && !cardLine(model, look.line)) {
+        ctx.error(
+          options.find((option) => option.key === "line")?.value ?? entry.value,
+          "invalid-value",
+          `"line" needs a field of ${model.name} shown as words or a number: ${look.line} is not one.`,
+        );
+        delete look.line;
       }
     }
     if (look.band && look.band !== "none")

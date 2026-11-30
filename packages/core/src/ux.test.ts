@@ -483,3 +483,49 @@ test("a list's mark before each title and its rows' actions as a menu (look-gap 
   });
   expect(inherited.ok && inherited.files.ux).not.toContain("mark");
 });
+
+test("a records card's line names a field shown as words or a number (T1945)", () => {
+  const shop = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Employee: { fields: { name: string!, role: string, photo: picture, pay: money } }\npages:\n  home: { route: /, landing: { team: { records: Employee } } }\n  people: { crud: Employee }\n",
+  }).ir;
+  if (!shop) throw new Error("invalid spec");
+  const read = (line: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages:\n  home: { sections: { team: { line: ${line} } } }\n`,
+      },
+      shop,
+    );
+  expect(read("role").ux?.pages.home?.looks?.team?.line).toBe("role");
+  const set = applyOperation(
+    {
+      spec: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Employee: { fields: { name: string!, role: string } }\npages:\n  home: { route: /, landing: { team: { records: Employee } } }\n  people: { crud: Employee }\n",
+      ux: "smithableUx: 0.1\n",
+    },
+    "setSectionLook",
+    { page: "home", section: "team", key: "line", value: "role" },
+  );
+  expect(set.ok && set.files.ux).toContain("line: role");
+  // Renamed with its field, gone with it.
+  const files = set.ok ? set.files : undefined;
+  const renamed = applyOperation(files as never, "renameField", {
+    model: "Employee",
+    from: "role",
+    to: "job",
+  });
+  expect(renamed.ok && renamed.files.ux).toContain("line: job");
+  const removed = applyOperation(files as never, "removeField", {
+    model: "Employee",
+    field: "role",
+  });
+  expect(removed.ok && removed.files.ux).not.toContain("line:");
+  for (const refused of ["photo", "pay", "nothing"]) {
+    const r = read(refused);
+    expect(r.diagnostics.map((d) => d.message).join()).toContain(
+      `"line" needs a field of Employee`,
+    );
+    expect(r.ux?.pages.home?.looks?.team?.line).toBeUndefined();
+  }
+});
