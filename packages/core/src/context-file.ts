@@ -42,6 +42,17 @@ export interface AnalyticsSetting {
 export const PAYMENT_PROVIDERS = ["stripe", "mollie", "fake"] as const;
 export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
 
+/**
+ * A contact section's map source (docs/design/contact-map.md §2.1). A frame is the provider's own
+ * page, its address with {pluscode}, {lat}, {lon}, {address} and {key} filled in; the key is
+ * never in a file: `key` names the server setting that holds it.
+ */
+export interface MapSetting {
+  kind: "frame";
+  frame: string;
+  key?: string;
+}
+
 /** An exact version like 4.4.1 (a prerelease tag allowed); what `packages` may hold. */
 export const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
@@ -79,6 +90,29 @@ export const CONTEXT_SCHEMA: JsonSchema = {
       properties: {
         policy: { enum: ["local-only", "eu-only", "best-available", "custom"] },
         allow: strings,
+      },
+    },
+    map: {
+      type: "object",
+      description:
+        "Where a contact section's map comes from (docs/design/contact-map.md): a provider's page in a frame.",
+      required: ["kind"],
+      additionalProperties: false,
+      properties: {
+        kind: { enum: ["frame"], description: "frame: the provider's own map page in a frame." },
+        frame: {
+          type: "string",
+          pattern: "^https://[^/?#\\s]+[/?][^\\s]*$",
+          "x-expected": "an https: address, with {pluscode}, {lat}, {lon} or {address} for the place",
+          description:
+            "The frame's address; {pluscode}, {lat}, {lon} and {address} are the place, {key} the key.",
+        },
+        key: {
+          type: "string",
+          pattern: "^[A-Z][A-Z0-9_]*$",
+          description:
+            "The server setting that holds the provider's key (an environment variable's name); never the key itself.",
+        },
       },
     },
     payments: {
@@ -137,7 +171,39 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
       `smithable.context.yml: "analytics" names one of ${Object.keys(ANALYTICS).join(", ")}, with its id.`,
     );
   }
+  // A frame needs its address, and a key for a provider that asks for one in it.
+  const map = doc.toJSON()?.map as { kind?: unknown; frame?: unknown; key?: unknown } | undefined;
+  const mapProblem =
+    map && map.kind === "frame" && typeof map.frame !== "string"
+      ? `"map" of kind frame names its address in "frame".`
+      : map && typeof map.frame === "string" && map.frame.includes("{key}") && !map.key
+        ? `"map": the frame's address takes {key}; "key" names the server setting that holds it.`
+        : map && typeof map.frame === "string" && map.key && !map.frame.includes("{key}")
+          ? `"map": "key" is given, but the frame's address has no {key} for it.`
+          : map &&
+              typeof map.frame === "string" &&
+              !/\{(pluscode|lat|lon|address)\}/.test(map.frame)
+            ? `"map": the frame's address has no place in it ({pluscode}, {lat}, {lon} or {address}).`
+            : undefined;
+  if (mapProblem) {
+    const node = keys.find((p) => (p.key as { value?: unknown }).value === "map")?.key as
+      | { range?: [number, number] }
+      | undefined;
+    ctx.errorAtOffset(node?.range?.[0] ?? 0, "invalid-context", `smithable.context.yml: ${mapProblem}`);
+  }
   return ctx.diagnostics;
+}
+
+/** The map source a valid smithable.context.yml names, if any. */
+export function mapOf(text: string | undefined): MapSetting | undefined {
+  if (!text) return undefined;
+  const map = parseDocument(text).toJSON()?.map as Record<string, unknown> | undefined;
+  if (map?.kind !== "frame" || typeof map.frame !== "string") return undefined;
+  return {
+    kind: "frame",
+    frame: map.frame,
+    ...(typeof map.key === "string" ? { key: map.key } : {}),
+  };
 }
 
 /** The analytics a valid smithable.context.yml names, if any. */

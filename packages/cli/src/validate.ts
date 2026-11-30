@@ -24,6 +24,8 @@ import {
   parseTheme,
   paymentProviderOf,
   paymentsProviderNote,
+  contactMapProblems,
+  mapOf,
   privacyCheck,
   recordPicture,
   recordSummary,
@@ -243,6 +245,15 @@ export function loadSpec(
     text: existsSync(contextPath) ? readText(contextPath) : undefined,
   });
   if (providerNote) print([providerNote]);
+  // A section's map needs its place and its source (contact-map.md §2.1); refused otherwise.
+  const mapProblems = contactMapProblems(
+    ux,
+    content,
+    mapOf(existsSync(contextPath) ? readText(contextPath) : ""),
+    join(dirname(path), "smithable.ux.yml"),
+  );
+  print(mapProblems);
+  if (mapProblems.length) return failed(path, mapProblems);
   return {
     ir,
     auth,

@@ -1,6 +1,7 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import {
   type AnalyticsSetting,
+  type MapSetting,
   type AuthIR,
   type ContentIR,
   camel,
@@ -85,6 +86,8 @@ export interface GenerateOptions {
   analytics?: AnalyticsSetting;
   /** The payment provider smithable.context.yml names (docs/design/payments.md §3.5); the fake unsaid. */
   paymentProvider?: "stripe" | "mollie" | "fake";
+  /** The provider's map smithable.context.yml names (docs/design/contact-map.md §2.1). */
+  map?: MapSetting;
   /** The project's sample records (samples/<Model>.yml), seeded instead of generated ones. */
   samples?: SamplesIR;
   /** The project's sample users (samples/people.yml): development users the door acts as. */

@@ -4,9 +4,11 @@ import {
   emptyContent,
   emptyUx,
   formatsOf,
+  frameHost,
   hexOf,
   isUpload,
   kebab,
+  mapSections,
   partSections,
   resolveLook,
   type SpecIR,
@@ -909,6 +911,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             ),
           ]
         : []),
+      // The map provider's key, from the server's setting when a visitor asks for the map.
+      ...(options.map?.key && mapSections(ux).length
+        ? [generated("src/generated/map-key.ts", mapKeyModule(options.map.key))]
+        : []),
       ...(liveModels(ir, auth).length
         ? [generated("src/routes/events.ts", liveRoute(ir, t, liveModels(ir, auth)))]
         : []),
@@ -927,6 +933,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             ...(viewEntries(ir, options.content).length ? ["/d"] : []),
             ...(payEntries(ir, options.content).length ? ["/p"] : []),
           ],
+          options.map && mapSections(ux).length ? frameHost(options.map) : undefined,
         ),
       ),
       ...(viewEntries(ir, options.content).length
@@ -1124,6 +1131,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           Object.values(options.content?.pages ?? {}).some((page) =>
             Object.values(page.sections ?? {}).some((section) => section.image?.film),
           ),
+      },
+      {
+        // A contact section's provider map (contact-map.md §2.1): only where a look asks for one.
+        files: ["src/kit/ContactFrame.tsx"],
+        used: ({ ux, options }) => Boolean(options.map) && mapSections(ux).length > 0,
       },
       {
         // "Contact the owner" on a record's page (marketplace.md §2.4).
@@ -1539,4 +1551,13 @@ function selects(ir: SpecIR, auth: AuthIR): boolean {
     (p) =>
       p.pattern.kind === "crud" && (hasSignIn(auth) || standardActions(p, ir).some((a) => !a.copy)),
   );
+}
+
+/** The map provider's key, read on the server from the setting the context names; never in the files. */
+function mapKeyModule(name: string): string {
+  return `${HEADER}import { createServerFn } from "@tanstack/react-start";
+
+/** The provider's key for the contact map, or "" when the server has none (the map then says so). */
+export const mapKey = createServerFn().handler(async () => process.env.${name} ?? "");
+`;
 }

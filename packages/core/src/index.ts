@@ -151,6 +151,8 @@ export {
   PAYMENT_PROVIDERS,
   type PaymentProvider,
   paymentProviderOf,
+  mapOf,
+  type MapSetting,
   paymentsProviderNote,
   validateContext,
 } from "./context-file.js";
@@ -466,3 +468,4 @@ export {
   type Verification,
   verificationBefore,
 } from "./verification.js";
+export { contactMapProblems, frameAddress, frameHost, mapSections, plusCode } from "./contact-map.js";

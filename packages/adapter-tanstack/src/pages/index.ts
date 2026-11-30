@@ -70,6 +70,7 @@ export const PAGE_GENERATORS: {
         ux,
         true,
         bandedPage(ux, page.id, options.themes),
+        options.map,
       ),
     }),
   },
@@ -87,6 +88,7 @@ export const PAGE_GENERATORS: {
         ux,
         false,
         bandedPage(ux, page.id, options.themes),
+        options.map,
       ),
     }),
   },
@@ -173,7 +175,7 @@ export function pageRoutes(page: PageIR, ctx: GenContext): Record<string, string
   if (!component) return files;
   return {
     ...files,
-    [`${module}.tsx`]: landingRoute(page, parts, ctx.ir, ctx.t, ctx.auth, ctx.ux, "parts"),
+    [`${module}.tsx`]: landingRoute(page, parts, ctx.ir, ctx.t, ctx.auth, ctx.ux, "parts", false, ctx.options.map),
     "index.tsx": index
       .replace(
         "\nexport const Route",
