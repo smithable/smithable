@@ -205,6 +205,8 @@ jobs:
         env:
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
+          # The evidence folder under runner.temp, where the failure upload looks for it (T1960).
+          TMPDIR: ${{ runner.temp }}
       - name: Speech checks
         if: needs.scope.outputs.speech == 'true'
         run: node scripts/first-look-browser.mjs --speech

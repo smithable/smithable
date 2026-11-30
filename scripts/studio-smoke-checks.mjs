@@ -187,7 +187,33 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       if (choice === "Keep this look") await lookHint.click();
       else assert.equal(await lookHint.count(), 0);
       // Skipping the guide after its fallback can still precede a cold preview's startup.
-      await page.locator('iframe[title="App preview"]').waitFor({ timeout: 60000 });
+      await page
+        .locator('iframe[title="App preview"]')
+        .waitFor({ timeout: 60000 })
+        .catch(async (e) => {
+          // Seen once on CI (T1960): say what the pane showed instead (Starting…, the stuck
+          // notice, only the previous page), with a picture, so a second sighting has a cause.
+          // Each read is guarded, so a closed page never hides the timeout itself.
+          const safe = (p, fallback) => p.catch(() => fallback);
+          const pane = page.locator("[data-preview-width]").first();
+          const panes = await safe(pane.count(), "?");
+          const previous = await safe(
+            page.locator('iframe[title="Previous preview"]').count(),
+            "?",
+          );
+          // The pane's text, else the main area's: one read at a time, each guarded at once.
+          const text =
+            (panes ? await safe(pane.innerText({ timeout: 2000 }), undefined) : undefined) ??
+            (await safe(page.locator("main").first().innerText({ timeout: 2000 }), "?"));
+          const shown = text.replace(/\s+/g, " ").slice(0, 400);
+          console.log(
+            `  ${layout}: no App preview after Skip guide; pane: ${panes}, previous preview: ${previous}, shows: ${shown}`,
+          );
+          await safe(
+            page.screenshot({ path: join(evidence, `${layout}-no-preview.png`), timeout: 3000 }),
+          );
+          throw e;
+        });
 
       console.log(`  ${layout}: returning browser, Look, Summary, No code, Code and preview`);
       await page.reload();

@@ -1,167 +1,74 @@
-# A map in the contact section (design)
+# A map in the contact section
 
-From the business starter (T1937; Johan's words, 2026-11-30: "where they are (map)"). Today a
-contact section shows its address with an "Open in Google Maps" link to Google Maps' search
-(Johan, 2026-11-30, H292): a plain link, so nothing loads from Google before the visitor clicks,
-and nothing is drawn. This note proposes a drawn map, from
-one of two kinds of source: map tiles the app draws itself (§2), or a map provider's own page in a
-frame (§2.1). Nothing is built before Fable's read; which source the hosted product uses is Johan's
-choice (for global and relaxed EU apps, a provider's frame, once T1955 has checked it; §6).
+Keep the address and **Open in Google Maps** together, including when a map is visible. The link opens directions only when the visitor follows it. The next default for a contact section with `map: true` is a street map drawn from a small file in the app’s own repository. The same default serves every region. An explicitly configured provider frame remains an option; activation of the hosted Google frame awaits review of its visitor wording.
 
 ## 1. What the visitor sees
 
-- In place of the map link, a box the width of the contact details with a still placeholder: the
-  address, a pin and the button "Show map". Nothing outside the app is loaded until the visitor
-  clicks it. The placeholder is the app's own markup, not a picture of a map.
-- The placeholder says who is contacted: a line under the button, "The map comes from
-  <the source's host>", since the click sends the visitor's address (their IP) to that host. The
-  sentence is content (`mapNotice` in the section's texts), with that default.
-- After the click, the map is drawn at the given point with one marker, zoomed to the street, with
-  the tile source's attribution in its corner. The choice is kept for the visit only (no cookie,
-  nothing stored), so the next page load is again without a third-party request.
-- "Open in Google Maps" stays under the address as an ordinary link, for directions.
-- Without WebGL, or when the source does not load, the box falls back to the address and the
-  link, with one line saying the map could not be shown.
-- Without `map: true` the section is as today: the address and the link. With it, the point and a
-  tile source are both required (§2); a section never falls back silently.
+The section shows the address as text and the link with the app’s own pin icon. Below them, the map shows nearby streets and a marker at the business’s confirmed point. It uses the app’s light and dark colours. Bound the pan and zoom controls to the neighbourhood covered by the file. On a phone the map fits the column, the address remains selectable and the credit remains visible. Give the map an accessible name, labelled controls and a way to scroll past it by touch or keyboard. Keep directions available when JavaScript is unavailable or drawing fails.
 
-## 2. Where each part lives
-
-| What | File | Why there |
-| --- | --- | --- |
-| The point: `at: { lat: 60.0973, lon: 19.9348 }` beside `address` | `smithable.content.yml` | It is the business's own fact, as its address and phone are, and changes with them. |
-| Whether the section draws a map: `map: true` | `smithable.ux.yml`, the section's look | Presentation: the same content can show a link only. |
-| The source: its kind, and for tiles their style address and attribution, for a frame its address | `smithable.context.yml` | The only companion that may name a technology; a self-hosted app may name its own. |
-
-Coordinates are given, never looked up: no geocoding at build or run time, so generation stays
-deterministic and no address is sent anywhere. Studio may later offer to find the point once, as
-an edit the person confirms; that is a separate step and not part of this.
-
-Validation: `at` needs two finite numbers in range (lat −90..90, lon −180..180); `map: true`
-without the place it needs (`at`, or for a frame that takes an address, `address`), or without a
-source in the context, is refused with the reason; a source must be an `https:` address.
-
-### 2.1 Two kinds of source
-
-```yaml
-# smithable.context.yml
-map:
-  kind: frame            # or tiles; unsaid, from the app's region setting (below)
-  frame: https://<the provider's embed address>
-  tiles: { style: https://…/style.json, attribution: "© OpenStreetMap contributors" }
-```
-
-- **Tiles**: the app draws the map with its own component and a library (§4), from the style,
-  tiles, fonts and sprites at the context's address.
-- **Frame**: the provider's own map page in an `<iframe>`, with the place in its address. The app
-  draws nothing; the provider's page draws the map, its marker and its attribution.
-- The same placeholder, notice and click apply to both (§1): before the click there is no frame
-  element at all, not a hidden one, and the notice names the frame's host. After the click the
-  frame is made, with a title naming the place.
-- **The frame's placeholder** says more than the host: who draws the map; that the provider gets
-  the visitor's address on the net and the page's address, and may set cookies; and two equal
-  choices, "Show map" and "Carry on with the address", the same size and weight. The text is
-  content, with a default per kind the owner can change, and links to the app's privacy page.
-- **Nothing of the provider before the click**, in any form: no thumbnail, font, preconnect or
-  prefetch. The pin picture in the placeholder is the app's own.
-- **After the click**, a visible "Hide map" removes the frame element; the map stays off for the
-  rest of the visit.
-- **The frame's attributes**: a `sandbox` with only what the map needs (scripts and same-origin
-  for the provider's page, popups for its own "open in maps" link), and a referrer policy of
-  `strict-origin` where the provider checks a key by the referrer (the origin only, never the
-  path), else `no-referrer`. Both are tested.
-- **What the owner gives**: the point (`at`), in both kinds. For a provider whose embed takes a
-  Plus Code, the code is computed from `at` at generation (deterministic, no lookup), so no
-  address search is sent; the address form stays as the fallback for a provider without one.
-- **The key**: a hosted app uses the service's own key, given by the service's context and never
-  written into the app's repository; an exported app needs the owner's own. `map: true` with a
-  frame and no key, for a provider that needs one, is refused with the reason.
-- A record of the visitor's agreement to load the map: undecided.
-- **Which kind by default** (undecided: H288) follows from the app's region setting (the AI policy, rule 3): an app
-  that keeps to the EU (`eu-only` and `local-only`, the Strict and Normal levels) takes tiles; one
-  on `best-available` (global, and the Relaxed EU level) takes the frame. The explicit
-  `map.kind` in the context overrides it, and `--explain` says which kind the section uses and
-  why (`kind: frame, from the app's best-available policy`, or `kind: tiles, said in
-  smithable.context.yml`). The default never names a provider by itself: the address comes from
-  the context, or for the hosted product from the service's own context. The notice and the click
-  apply to every app whatever its region.
-
-## 3. The five questions (ARCHITECTURE §2.4)
-
-| Growth question | Concrete reason |
+| Section configuration | Result |
 | --- | --- |
-| Common across applications? | Every starter with a place to visit (barbers, restaurant, painter's office, booking studio, the business starter) has an address and would show a map. |
-| Deterministic? | Fixed inputs (a point, a source); one generated component; no lookup, no model. |
-| Reduces ambiguity or AI use? | Without it, every app asks a model for a hand-written embed, each with its own privacy behavior. |
-| Technology-neutral? | The spec and content hold a point; the library and the tile source are the adapter's and the context's. |
-| Better than scoped text plus custom code? | The consent-before-load behavior and the attribution are easy to get wrong in custom code; one kit component gets them right once. |
+| Address only, map off | Address and ordinary directions link |
+| Map requested, current local extract available | Address, directions link and first-party map |
+| Map requested, missing point, pending cut, or missing/stale extract | Address and link; Studio and the CLI explain what is needed |
+| Explicit provider frame | Address and link plus the existing consent-before-load placeholder |
 
-## 4. Building it
+## 2. Inputs and export
 
-- For a frame, one small kit component, `ContactFrame`: the placeholder, then an `<iframe>`
-  on the click. No library and no dependency.
-- For tiles, one kit component, `ContactMap`, loaded only after the click (a dynamic import), so the map
-  library adds nothing to a page that never shows it. MapLibre GL is the candidate: open source
-  (BSD-3), vector tiles, no key needed by the library itself.
-- The generated app depends on the library, never on Smithable packages (rule 4). The component and
-  the dependency go only into an app with a `map: true` section: `generate.ts` gates the kit file
-  and the package entry, so no other app gets either (a new kit file otherwise goes into every
-  app).
-- The starters keep the map off (no `map: true`) until the hosted source is chosen and checked.
+The section’s `address` and `at: { lat, lon }` belong in `smithable.content.yml`. Whether to draw the map belongs in the section look in `smithable.ux.yml`. In the first release the owner supplies the coordinates. Studio offers **Find my entrance**: an ordinary link opens OpenStreetMap in another tab. The owner searches for the address there, positions the share marker at the entrance and pastes the marker link back into Studio. Studio extracts the explicit marker latitude and longitude locally, displays the address and coordinates together, and offers a link back to inspect that exact marker before **Confirm point**. Accept full OpenStreetMap marker links with valid `mlat` and `mlon`, or a typed coordinate pair; explain that a zoom/centre link needs a marker. The owner can do this before any extract exists. The offline CLI accepts a coordinate pair. Neither path requires a hosted geocoder.
 
-## 5. Security headers
+**Proposed spec change.** Store the confirmation in `smithable.content.yml` at `pages.<page>.<section>.at.confirmedFor`. Define it as the lowercase SHA-256 hex of the UTF-8 compact JSON array of the displayed address string (line endings normalized to LF) and the two validated numeric coordinates, serialized with ECMAScript JSON.stringify. Specify the optional field in `docs/spec/v0.1.md` together with its parser, operation and offline fixtures in step 2. Existing frame inputs still accept `at` without it. For the new local mode a missing or mismatched digest prompts confirmation. When the address changes, **Keep this point** explicitly confirms the displayed pair in the same edit; the editor never infers a spelling correction. Reconfirming unchanged coordinates reuses the extract. A move requires confirmation of the new point. Validate finite coordinates and the supported projection range. Generation and page views never geocode an address. Until confirmation, the directions link searches for the address.
 
-The kit already sets a Content Security Policy on the production app's pages
-(`kit/security.ts`, `pageHeaders`), with allow lists the analytics setting extends today. An app
-with `map: true` adds only the context's source host, and only these:
+Resolve an omitted source for `map: true` to a local extract. An explicit `map.kind: frame` in `smithable.context.yml` takes precedence even if a local extract exists; explain the selected source and omit the unused extract. Preserve existing frame-specific validation and substitutions. In implicit local mode, a diagnostic names the section, the reason for using the link alone and the next action. Removing the map look disables the renderer. A contact with no address follows the existing kit behaviour for its remaining details.
 
-- `connect-src <host>`: the style, tiles, glyphs and sprites are fetched;
-- `img-src <host> blob:`: sprites and raster tiles become images;
-- `worker-src blob:`: the library runs its tile parsing in a worker made from a blob.
+**Proposed app asset contract.** Keep project inputs under `assets/maps/contact/`, outside the public directory. Index the cut by its confirmed coordinates and requested extent, with the selected source edition, schema and cutter settings pinned in the manifest. The same geometry can serve a renamed section or another section at the same point. Page names, section names and address spelling do not enter the cut key. Store one selected manifest per spatial key in the project revision; the manifest records the actual bounds, content checksum, byte length, source edition and cutter version. An older pinned edition stays usable until an explicit refresh. An incompatible schema, a mismatched point/extent, or a corrupt asset produces a diagnostic and the link-only fallback.
 
-Fonts are glyph files fetched through `connect-src`, so `font-src` stays `'self'`. A
-self-hosted source on the app's own host adds only `blob:` to `img-src` and `worker-src`.
+Serve bounded geometries, road classes and plain-text labels from a versioned UTF-8 JSON schema. The business marker stays in app content. Validate geometry types, coordinates, feature and vertex counts, byte length, checksum and asset paths before publication. Emit only the validated assets and notices referenced by active local sections, into a clean generated output directory. Use the content digest in the emitted URL. Bind the expected digest to the generated section and check it before drawing, so a failed cache refresh cannot pair a new point with old bytes. Serve labels as text.
 
-A frame adds only `frame-src <the frame's host>`, and none of the three above: the provider's
-page loads its own tiles inside the frame, under its own policy. Every other app's policy is
-unchanged: no `frame-src` entry without a frame map.
-- Before the click nothing names the source: no style, tiles, sprites or fonts, and no
-  `preconnect`, `dns-prefetch` or prefetched chunk pointing at it; the directions link is an
-  ordinary link with no prefetch.
-- Generation is deterministic; the drawn map is not, since a hosted source may change its tiles
-  or style at the same address. Self-hosted, the assets are pinned with the app.
-- Tests: a fresh load and a reload make no connection to another host before the click (a browser
-  step watching connections, not only requests), `--explain` names the source, the validation
-  messages.
+Start with a street-scale cut reaching a proposed 1 km north, south, east and west. Compute offsets in metres on WGS84, round bounds outwards at fixed precision, and split a box that crosses the antimeridian. Fall back to the link for bounds beyond the supported Web Mercator latitude (±85.0511°). Start with a **4 MiB uncompressed ceiling per extract**. An initial town demo measured 2,073,212 bytes raw and 426,874 bytes gzip. Clip boundary features and preserve polygon holes and relevant connecting streets. Simplify dense areas and omit minor detail in a deterministic order, then reduce extent down to a documented minimum covering the pin and its approach. Fall back to the link if that minimum cannot fit. Record the actual bounds for the renderer.
 
-## 6. Tile sources
+The CLI regenerates from checked-in inputs. An exported app whose point moves uses the address and link until the owner imports a matching manifest, extract and notices from a permitted edit-time cut or an offline conversion of a previously obtained OSM extract. The first release requires no built-in CLI cutter. Regeneration preserves project inputs and prunes obsolete files from generated output. No hosted account, key or regional database is needed to serve the generated app.
 
-Terms must allow use by a hosted product serving many apps. To confirm against each source's
-current terms before the choice:
+## 2.1 Explicit provider frame
 
-- **The OpenStreetMap Foundation's tile services** (its raster and vector services have separate
-  policies): for light use, with no promise of service, and heavy users are asked to use another
-  source. Not suitable as the hosted default.
-- **Self-hosted vector tiles** (a Protomaps basemap build as one PMTiles archive on our own
-  storage, which must answer range requests with CORS): no third party only if the style, fonts and
-  sprites are hosted with it. The attribution is the build's own (OSM under the ODbL, and Natural
-  Earth or other sources some builds include); the ODbL's share-alike terms and the licences of
-  the style, fonts and sprites are to be checked. Fits the EU settings best.
-- **OpenFreeMap**: free hosted OSM vector tiles without a key, run on donations, with no promise
-  of service; free access is not a right for a hosted product serving many apps. Its software can
-  be self-hosted, which is then the option above.
-- **Commercial hosts** (MapTiler, Stadia Maps, Thunderforest, among others): keys, quotas, terms
-  per plan.
+Keep `ContactFrame` behind the existing explicit HTTPS frame configuration. Preserve its address, coordinate and offline Plus Code substitutions. A keyed frame obtains the key through the existing server path. A hosted key stays outside the app repository; a customer-operated export supplies its own key. The placeholder and pin load from the app. State who supplies the frame, offer equally prominent load and decline controls, and link to the app’s privacy notice. Only an affirmative click creates the iframe; declining while a key is in flight must win. **Hide map** removes the frame, and reloading asks again. Preserve its title, narrow sandbox and referrer policy (origin only for a keyed frame, otherwise no referrer). Keep its provider-specific attribution and the ordinary directions link.
 
-- **A map provider's frame** (Google's embed, for global and relaxed EU apps): the provider's
-  terms, whether coordinates may be given, whether a key is needed, and what the click must say
-  first: to confirm (T1955).
+## 3. Preparing the file
 
-Costs and the comparison of plans are kept in the private documents. Undecided for the EU
-settings.
+**Try a bounded edit-time query first.** On an explicit request to prepare a map, check the project for an existing valid cut. On a miss, the service can request the necessary OSM layers in a box about 2 km across from an extract endpoint whose operator permits that use. Send the bounding coordinates and layer filters only. Fetch enough members to assemble and clip ways and multipolygons. Limit request duration, response bytes, processing memory and output size. Pin the resulting bytes, source timestamp and notices in the project. This approach needs neither a regional mirror nor a new durable queue. Building, exporting and viewing use the pinned file.
 
-## 7. Order
+A manual trial can use a public Overpass instance. Its operator identifies relying on the shared servers as an application backend as problematic. Fair-use volume guidelines give no availability guarantee or production entitlement. Before enabling hosted queries, establish that the chosen endpoint permits this workload. Cache successful cuts and coalesce concurrent identical requests. On a timeout, rate limit, incomplete result or oversized response, keep any still-valid extract; otherwise show the address and link. Explain the failure to the editor, respect backoff and offer an explicit retry. The visitor never contacts another server to recover a missing map. [Overpass public instance policy](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html)
 
-1. This note. 2. The frame component behind `map: true`, tested against a local stand-in page, with no hosted
-key and no default switched on; the starters unchanged. The tiles component waits on H288. 3. The hosted source, by Johan's choice; then a starter may turn the map
-on.
+**Measure before adding infrastructure.** Try representative small-town and dense-city boxes. Record latency, bytes read, peak scratch space, completeness, failures and repeat behaviour. If permitted public queries meet the need, keep that design. If coverage, policy or measured performance rules them out, evaluate a versioned regional PBF snapshot and off-host worker. Only introduce spatial partitions or a durable queue when measurements justify them. Present the service estimate and obtain approval before building the hosted step.
+
+Run acquisition outside the project mutation lock. Before atomic publication, verify the active branch and that a current section still requests the same confirmed point, extent and selected source. Discard superseded results. Group the publication with its originating edit so undo and redo select the matching assets. Refresh source data only on explicit request. Replacing a cut can add another distinct data blob to repository history even when the working tree contains only the current version. Reuse identical content hashes; measure repository growth across repeated recuts as well as a single download. A failure leaves the last complete revision intact.
+
+## 4. Drawing the map in the generated app
+
+Use Leaflet’s Canvas renderer with the app’s own vector data, palette, marker and system fonts. The cutter delivers sparse label anchors by zoom level; show only visible labels and suppress collisions. Redraw visible shapes and labels when the theme changes. Disable wheel zoom by default, preserve single-finger page scrolling and offer labelled zoom controls and a keyboard skip link. The demo’s Leaflet 1.9.4 JS and CSS measured 162,358 bytes together, about 46 kB gzip. Measure the actual generated app’s incremental bundle as part of implementation. No tile server, remote style, image, sprite or glyph service is needed. The map creates no provider request or map-specific cookie, needs no provider consent prompt and adds no third-party CSP host. Keep outbound links ordinary anchors with prefetch and preconnect disabled. The explicit frame keeps its existing scoped `frame-src` allowance.
+
+Use the existing conditional kit-file table in `packages/adapter-tanstack/src/generate.ts`. Compute the needed modes across the app’s contact sections. Emit `ContactMap`, its dynamic import, CSS and Leaflet dependency only for apps with a usable local map; keep the existing `ContactFrame` gate specific to frame sections. Loading another route should not download map data. On mounting the local section, load its renderer and fetch that section’s immutable asset from the app origin. Several sections may share one library while using different extracts. Generated runtime code imports no Smithable packages.
+
+## 5. Attribution and redistribution
+
+Display **© OpenStreetMap contributors** on the map in both themes and on narrow screens, linked to the OSM copyright page. Ship the derived extract under ODbL 1.0, identify the source edition and modifications in the manifest, and offer the actual machine-readable extract and licence from the map’s credits so downstream users can obtain them. Include the same data, notices and licence with an export. Keep the on-map credit visible on phones and group the data download and licence in a compact credits link. Keep the owner’s independently supplied address and pin separate from the OSM database. [OSM copyright](https://www.openstreetmap.org/copyright) · [OSMF interactive map attribution](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) · [ODbL §§4.2–4.6](https://opendatacommons.org/licenses/odbl/1-0/)
+
+Retain Leaflet’s copyright notice, BSD-2-Clause conditions and disclaimer in an emitted third-party notices file linked from the credits, including in minified production builds. Draw the marker and map style in the kit using app theme tokens. System fonts require no font files in the export. If the implementation introduces bundled fonts, icons or a third-party style, include their licences and credit before distribution. [Leaflet licence](https://github.com/Leaflet/Leaflet/blob/v1.9.4/LICENSE)
+
+## 6. The five questions (Architecture §2.4)
+
+| Question | Answer |
+| --- | --- |
+| Common across apps? | Any contact section for a physical business can show an address, directions and a map. |
+| Deterministic? | The project pins the point, source edition, cutter settings and asset checksum. |
+| Reduces ambiguity or AI use? | A single fallback and explicit provenance remove the need for guessed locations or generated embed code. |
+| Technology-neutral? | Content holds the location, UX asks for the map, the adapter chooses the renderer. |
+| Better than custom code? | Exports preserve data, attribution, accessible controls and predictable network behaviour across apps. |
+
+## 7. Proposed build order
+
+1. **Contact kit:** ship the directions link beside the address and keep it when either map is visible.
+2. **Engine and CLI:** implement the manifest contract, validation and explanation with offline fixtures, including an old explicit frame, an absent/stale asset and two contact sections.
+3. **Hosted service:** after approval, evaluate the bounded endpoint against that contract and publish the measured limits. Implement atomic project updates; exercise cancellation, retries, point changes, section removal and undo.
+4. **Adapter and kit:** implement the theme-aware renderer and dependency gating. Compare link-only, frame-only and local-map bundles. Measure initial draw, pan and theme redraw on a representative mid-range phone using a dense extract; set feature, vertex and label limits from those timings before enabling the default. Check CSP, attribution, keyboard and touch scrolling, missing data and first-party-only connections. Verify that renames and typo corrections reuse a cut, and disabled, removed or frame sections publish no local data.
+5. **Release:** generate and export a representative app, disconnect the service and exercise both themes and directions. Enable the first-party default after the hosted and standalone paths pass. Keep the explicit frame’s separate activation decision.
