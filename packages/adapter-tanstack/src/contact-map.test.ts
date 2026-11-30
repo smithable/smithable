@@ -90,3 +90,10 @@ test("without the look or the setting, no frame, no kit file, no frame-src", () 
     expect(at("src/routes/__root.tsx")).not.toContain("frame:");
   }
 });
+
+test("generateApp itself refuses a map that is not valid: a key outside MAP_, code, a frame off the pattern", () => {
+  for (const key of ["SESSION_SECRET", "MAP_A; globalThis.x"])
+    expect(() => generate({ ...keyed, key }, true)).toThrow("MAP_");
+  for (const frame of ["https://*.example.com/?q={pluscode}", "javascript:alert(1)//?q={pluscode}"])
+    expect(() => generate({ kind: "frame", frame }, true)).toThrow("named host");
+});

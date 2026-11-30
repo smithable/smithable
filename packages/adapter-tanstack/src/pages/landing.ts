@@ -222,13 +222,15 @@ export function landingRoute(
     const look = Object.entries(
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
-      // A hero's facts and its line from the contact section are props of their own (below).
+      // A hero's facts and its line from the contact section are props of their own (below);
+      // a records section's by and line shape its records, never the component's props.
       .filter(
         ([key]) =>
           key !== "facts" &&
           key !== "eyebrow" &&
           key !== "stage" &&
           key !== "by" &&
+          key !== "line" &&
           key !== "rhythm" &&
           key !== "measure" &&
           key !== "mark" &&
