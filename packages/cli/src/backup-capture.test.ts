@@ -22,7 +22,7 @@ function fixture(blocked = false) {
     `const {DatabaseSync}=require('node:sqlite');
 module.exports=class extends DatabaseSync {
   constructor(path,options={}){super(path,{readOnly:Boolean(options.readonly)});}
-  exec(sql){const result=super.exec(sql);${blocked ? "if(sql==='BEGIN IMMEDIATE'){require('node:fs').writeFileSync('held','yes');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5000)}" : ""}return result;}
+  exec(sql){const result=super.exec(sql);${blocked ? "if(sql==='BEGIN IMMEDIATE'){require('node:fs').writeFileSync('held','yes');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0)}" : ""}return result;}
 };`,
   );
   const database = join(root, "data", "db", "app.db");
@@ -45,11 +45,13 @@ test("a blocked capture reaches its deadline and releases its SQLite writer hold
         to: join(root, "snapshot.db"),
         uploads: join(root, "data", "uploads"),
         toUploads: join(root, "snapshot-uploads"),
-        timeoutMs: 1000,
+        // Leave room for the worker to start and take the writer lock on a loaded runner.
+        timeoutMs: 10_000,
       }),
     ],
-    { cwd: root, encoding: "utf8", timeout: 4000 },
+    { cwd: root, encoding: "utf8", timeout: 25_000 },
   );
+  expect(result.error).toBeUndefined();
   expect(existsSync(join(root, "held"))).toBe(true);
   expect(result.status, result.stderr).toBeNull();
   expect(result.signal).toBe("SIGKILL");
