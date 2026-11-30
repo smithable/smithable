@@ -184,7 +184,7 @@ test("embedded landing and legal contact expressions do not turn samples into li
       address: "Real Road 3, Mariehamn",
     };
     expect(evaluate(contactHref, real, real.phone, real.email, real.address, real)).toMatch(
-      /^(tel:|mailto:|https:\/\/www.openstreetmap.org)/,
+      /^(tel:|mailto:|https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=)/,
     );
   }
   const appLink = kitSources["src/kit/AppLink.tsx"] ?? "";

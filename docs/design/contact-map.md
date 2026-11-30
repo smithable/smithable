@@ -1,8 +1,9 @@
 # A map in the contact section (design)
 
 From the business starter (T1937; Johan's words, 2026-11-30: "where they are (map)"). Today a
-contact section shows its address with a "Show on map" link to OpenStreetMap's search: no third
-party is called when the page opens, and nothing is drawn. This note proposes a drawn map, from
+contact section shows its address with an "Open in Google Maps" link to Google Maps' search
+(Johan, 2026-11-30, H292): a plain link, so nothing loads from Google before the visitor clicks,
+and nothing is drawn. This note proposes a drawn map, from
 one of two kinds of source: map tiles the app draws itself (§2), or a map provider's own page in a
 frame (§2.1). Nothing is built before Fable's read; which source the hosted product uses is Johan's
 choice (for global and relaxed EU apps, a provider's frame, once T1955 has checked it; §6).
@@ -18,7 +19,7 @@ choice (for global and relaxed EU apps, a provider's frame, once T1955 has check
 - After the click, the map is drawn at the given point with one marker, zoomed to the street, with
   the tile source's attribution in its corner. The choice is kept for the visit only (no cookie,
   nothing stored), so the next page load is again without a third-party request.
-- "Open in a map app" stays beside it as an ordinary link, for directions.
+- "Open in Google Maps" stays under the address as an ordinary link, for directions.
 - Without WebGL, or when the source does not load, the box falls back to the address and the
   link, with one line saying the map could not be shown.
 - Without `map: true` the section is as today: the address and the link. With it, the point and a

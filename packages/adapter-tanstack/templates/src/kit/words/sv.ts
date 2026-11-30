@@ -400,7 +400,7 @@ export const w = {
   sendMeACode: "Skicka mig en kod",
   sending: "Skickar…",
   shortcuts: "Genvägar",
-  showOnMap: "Visa på karta",
+  openInGoogleMaps: "Öppna i Google Maps",
   signIn: "Logga in",
   signInCodes: "inloggningskoder",
   signInFirst: "Logga in först.",
