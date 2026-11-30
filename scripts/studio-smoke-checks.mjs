@@ -201,10 +201,10 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
             page.locator('iframe[title="Previous preview"]').count(),
             "?",
           );
-          const text = await safe(
-            panes ? pane.innerText({ timeout: 2000 }) : Promise.reject(),
-            await safe(page.locator("main").first().innerText({ timeout: 2000 }), "?"),
-          );
+          // The pane's text, else the main area's: one read at a time, each guarded at once.
+          const text =
+            (panes ? await safe(pane.innerText({ timeout: 2000 }), undefined) : undefined) ??
+            (await safe(page.locator("main").first().innerText({ timeout: 2000 }), "?"));
           const shown = text.replace(/\s+/g, " ").slice(0, 400);
           console.log(
             `  ${layout}: no App preview after Skip guide; pane: ${panes}, previous preview: ${previous}, shows: ${shown}`,
