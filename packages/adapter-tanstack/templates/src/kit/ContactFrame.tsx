@@ -4,7 +4,7 @@
 // (nothing stored), and "Hide map" takes the frame away again.
 
 import { MapPin } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { w } from "./words";
 
 export function ContactFrame({
@@ -37,15 +37,18 @@ export function ContactFrame({
     "asking",
   );
   const [address, setAddress] = useState("");
+  // A visitor who carries on while the key is on its way has said no: the late key is dropped.
+  const declined = useRef(false);
   const load = async () => {
     setState("loading");
     try {
       const key = keyed ? await keyed() : "";
+      if (declined.current) return;
       if (keyed && !key) throw new Error("no key");
       setAddress(src.split("{key}").join(encodeURIComponent(key)));
       setState("shown");
     } catch {
-      setState("failed");
+      if (!declined.current) setState("failed");
     }
   };
   if (state === "skipped") return null;
@@ -109,7 +112,10 @@ export function ContactFrame({
         </button>
         <button
           type="button"
-          onClick={() => setState("skipped")}
+          onClick={() => {
+            declined.current = true;
+            setState("skipped");
+          }}
           className="min-h-11 rounded-md border border-line px-4 text-sm font-medium"
         >
           {skip ?? w.mapSkip}

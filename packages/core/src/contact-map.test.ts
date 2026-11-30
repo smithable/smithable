@@ -18,6 +18,8 @@ test("Plus Codes match the reference encoder's", () => {
   expect(plusCode(47.36559, 8.524997)).toBe("8FVC9G8F+6X");
   expect(plusCode(20.3700625, 2.7821875)).toBe("7FG49QCJ+2V");
   expect(plusCode(-90, -180)).toMatch(/^22222222\+22$/);
+  // A cell's edge stays in its own cell, not lost to floating point (1440003 units, not 1440002).
+  expect(plusCode(0, 0.000375)).toBe("6FG22222+25");
 });
 
 test("a map is refused without its source or its place", () => {
@@ -27,6 +29,17 @@ test("a map is refused without its source or its place", () => {
   expect(contactMapProblems(ux, at, byAddress, "ux")[0]?.message).toContain("{address}");
   expect(contactMapProblems(ux, at, keyed, "ux")).toEqual([]);
   expect(contactMapProblems(ux, content({ address: "Torggatan 1" }), byAddress, "ux")).toEqual([]);
+  expect(contactMapProblems(ux, content({ address: "  " }), byAddress, "ux")[0]?.message).toContain(
+    "{address}",
+  );
+  // An address and a Plus Code together need both.
+  const both: MapSetting = {
+    kind: "frame",
+    frame: "https://maps.example.com/?q={address}&c={pluscode}",
+  };
+  expect(
+    contactMapProblems(ux, content({ address: "Torggatan 1" }), both, "ux")[0]?.message,
+  ).toContain("no place");
   // No section asks for a map: nothing to check.
   expect(contactMapProblems({ pages: {} } as unknown as UxIR, undefined, undefined, "ux")).toEqual(
     [],
@@ -41,4 +54,12 @@ test("the frame's address is filled at generation, the key left to the server", 
     "https://maps.example.com/?q=Torggatan%201%2C%20Mariehamn",
   );
   expect(frameHost(keyed)).toBe("https://maps.example.com");
+  // Only a named host goes into the security header: no wildcard, credentials or place-holder.
+  for (const frame of [
+    "https://*.example.com/x",
+    "https://a@maps.example.com/x",
+    "https://{key}.example.com/x",
+    "https://maps.example.com;script-src/x",
+  ])
+    expect(frameHost({ kind: "frame", frame })).toBe("");
 });

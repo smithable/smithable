@@ -44,3 +44,18 @@ test("an operation cannot leave smithable.context.yml invalid", () => {
     message: "setPackage would make smithable.context.yml invalid.",
   });
 });
+
+test("a map's source names a host, a MAP_ key and the place-holders it knows", () => {
+  const map = (m: string) => check(`smithableContext: 0.1\nmap: ${m}\n`).map(([, m]) => m);
+  expect(map('{ kind: frame, frame: "https://maps.example.com/?q={pluscode}" }')).toEqual([]);
+  expect(
+    map('{ kind: frame, frame: "https://maps.example.com/?k={key}", key: SECRET }').join(),
+  ).toContain("key");
+  expect(map('{ kind: frame, frame: "https://*.example.com/?q={pluscode}" }')).not.toEqual([]);
+  expect(map('{ kind: frame, frame: "https://maps.example.com/?y={lat}" }').join()).toContain(
+    "{lat} and {lon} together",
+  );
+  expect(
+    map('{ kind: frame, frame: "https://maps.example.com/?q={pluscode}&z={zoom}" }').join(),
+  ).toContain("place-holder");
+});

@@ -102,17 +102,17 @@ export const CONTEXT_SCHEMA: JsonSchema = {
         kind: { enum: ["frame"], description: "frame: the provider's own map page in a frame." },
         frame: {
           type: "string",
-          pattern: "^https://[^/?#\\s]+[/?][^\\s]*$",
+          pattern: "^https://[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]{1,5})?[/?][^\\s]*$",
           "x-expected":
-            "an https: address, with {pluscode}, {lat}, {lon} or {address} for the place",
+            "an https: address on a named host, with {pluscode}, {lat} and {lon}, or {address} for the place",
           description:
             "The frame's address; {pluscode}, {lat}, {lon} and {address} are the place, {key} the key.",
         },
         key: {
           type: "string",
-          pattern: "^[A-Z][A-Z0-9_]*$",
+          pattern: "^MAP_[A-Z0-9_]+$",
           description:
-            "The server setting that holds the provider's key (an environment variable's name); never the key itself.",
+            "The server setting that holds the provider's key, a name starting MAP_ (the visitor's browser sees the key in the map's address); never the key itself.",
         },
       },
     },
@@ -185,7 +185,17 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
               typeof map.frame === "string" &&
               !/\{(pluscode|lat|lon|address)\}/.test(map.frame)
             ? `"map": the frame's address has no place in it ({pluscode}, {lat}, {lon} or {address}).`
-            : undefined;
+            : map &&
+                typeof map.frame === "string" &&
+                map.frame.includes("{lat}") !== map.frame.includes("{lon}")
+              ? `"map": the frame's address takes {lat} and {lon} together.`
+              : map &&
+                  typeof map.frame === "string" &&
+                  (map.frame.match(/\{[^}]*\}/g) ?? []).some(
+                    (t) => !["{pluscode}", "{lat}", "{lon}", "{address}", "{key}"].includes(t),
+                  )
+                ? `"map": the frame's address has a place-holder other than {pluscode}, {lat}, {lon}, {address} and {key}.`
+                : undefined;
   if (mapProblem) {
     const node = keys.find((p) => (p.key as { value?: unknown }).value === "map")?.key as
       | { range?: [number, number] }

@@ -25,11 +25,12 @@ export function contactMapProblems(
   return mapSections(ux).flatMap(({ page, section }) => {
     const texts = content?.pages[page]?.sections?.[section];
     const needsAddress = map?.frame.includes("{address}");
+    const needsAt = map && /\{(pluscode|lat|lon)\}/.test(map.frame);
     const missing = !map
       ? `smithable.context.yml names no map source ("map: { kind: frame, frame: https://… }")`
-      : needsAddress && !texts?.address
+      : needsAddress && !texts?.address?.trim()
         ? `its frame's address takes {address}, and the section has no address in smithable.content.yml`
-        : !needsAddress && !texts?.at
+        : needsAt && !texts?.at
           ? `the section has no place in smithable.content.yml ("at: { lat: …, lon: … }")`
           : undefined;
     return missing
@@ -52,9 +53,13 @@ const CODE = "23456789CFGHJMPQRVWX";
 
 /** The Open Location Code (Plus Code) of a point, ten digits: about 14 metres a side. */
 export function plusCode(lat: number, lon: number): string {
-  // Whole units of 1/8000 degree, the tenth digit's size, so each digit is an integer's.
-  let y = Math.min(Math.floor((Math.max(-90, Math.min(90, lat)) + 90) * 8000), 180 * 8000 - 1);
-  let x = Math.floor(((((lon + 180) % 360) + 360) % 360) * 8000);
+  // Whole units of 1/8000 degree, the tenth digit's size, so each digit is an integer's; rounded
+  // to six places first, as the reference encoder does, so a cell's edge is not lost to floating
+  // point.
+  const units = (v: number) => Math.floor(Math.round(v * 8000 * 1e6) / 1e6);
+  let y = Math.min(units(Math.max(-90, Math.min(90, lat)) + 90), 180 * 8000 - 1);
+  let x = units(lon + 180) % (360 * 8000);
+  if (x < 0) x += 360 * 8000;
   let digits = "";
   for (let i = 0; i < 5; i++) {
     digits = `${CODE[y % 20]}${CODE[x % 20]}${digits}`;
@@ -85,4 +90,5 @@ export function frameAddress(
 }
 
 /** The frame's host, for the security header's frame-src. */
-export const frameHost = (map: MapSetting) => map.frame.match(/^https:\/\/[^/?#]+/)?.[0] ?? "";
+export const frameHost = (map: MapSetting) =>
+  map.frame.match(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?(?=[/?])/)?.[0] ?? "";

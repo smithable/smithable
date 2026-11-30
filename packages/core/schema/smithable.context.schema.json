@@ -116,14 +116,14 @@
         },
         "frame": {
           "type": "string",
-          "pattern": "^https://[^/?#\\s]+[/?][^\\s]*$",
-          "x-expected": "an https: address, with {pluscode}, {lat}, {lon} or {address} for the place",
+          "pattern": "^https://[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]{1,5})?[/?][^\\s]*$",
+          "x-expected": "an https: address on a named host, with {pluscode}, {lat} and {lon}, or {address} for the place",
           "description": "The frame's address; {pluscode}, {lat}, {lon} and {address} are the place, {key} the key."
         },
         "key": {
           "type": "string",
-          "pattern": "^[A-Z][A-Z0-9_]*$",
-          "description": "The server setting that holds the provider's key (an environment variable's name); never the key itself."
+          "pattern": "^MAP_[A-Z0-9_]+$",
+          "description": "The server setting that holds the provider's key, a name starting MAP_ (the visitor's browser sees the key in the map's address); never the key itself."
         }
       }
     },
