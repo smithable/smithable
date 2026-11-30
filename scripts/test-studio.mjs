@@ -31,6 +31,7 @@ import { checkPorts } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
 import { checkStaticStates } from "./static-state-checks.mjs";
+import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
@@ -217,6 +218,9 @@ process.on("exit", () => {
     try {
       process.kill(-pid);
     } catch {}
+  // Studio's preview runs in a group of its own: whatever still works in this walk's folder is
+  // stopped too, so a failed walk never leaves it on the gate's port (T2002).
+  stopProcessesIn(root);
 });
 for (const [signal, code] of [
   ["SIGHUP", 129],
@@ -3211,6 +3215,12 @@ try {
         .waitFor({ timeout: 60000 * P });
       // Still said on the public page, so only the sign-out can take it away.
       await status.waitFor({ timeout: 10000 * P });
+      // Select may still be on from the step before (T1684): the click would select the top bar.
+      const select = page.getByRole("button", { name: "Select", exact: true });
+      if ((await select.getAttribute("aria-pressed")) === "true") await select.click();
+      await preview.locator("html[data-sm-selecting]").waitFor({ state: "detached" });
+      // The heading is drawn by the server: before hydration the button has no handler yet.
+      await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 * P });
       await preview.locator('[data-part="sign-out"]').first().click();
       await status.waitFor({ state: "detached", timeout: 10000 * P });
       // Signed out, the preview stays on the landing page: no /sign-in cleared it.
