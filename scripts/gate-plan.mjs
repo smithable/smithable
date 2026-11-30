@@ -197,7 +197,12 @@ export function plan(today, changed, facts) {
     return narrowed(apps, now.studio, now.visual, `row 6: output changed: ${reached.join(" ")}`);
   }
   if (!product.length)
-    return narrowed(new Set(), false, false, "row 8: only unit tests and snapshots");
+    return narrowed(
+      new Set(),
+      false,
+      paths.every(testFile) ? false : now.visual,
+      "row 8: only unit tests and snapshots",
+    );
   if (product.every((p) => p.startsWith("examples/"))) return asToday("row 7: only examples");
   if (product.every((p) => STUDIO_SIDE.test(p)))
     return narrowed(new Set(), true, now.visual, "row 9: only Studio's side, output unchanged");

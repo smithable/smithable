@@ -273,6 +273,9 @@ test("test files alone run no browser check, and vitest only the changed ones", 
   const today = "apps=all studio=yes visual=yes why=x";
   for (const path of ["scripts/pre-push.test.mjs", "scripts/test-apps-first-load.test.mjs"])
     assert.match(run([path], { today }), /^apps=none studio=no visual=no why=row 8/, path);
+  // A snapshot is no test file: the visual matrix stays as today's plan has it.
+  const snap = "packages/look-editor/src/__snapshots__/a.test.ts.snap";
+  assert.match(run([snap], { today }), /visual=yes why=row 8/);
   // Not run by lint, so not a test file here: today's rows decide.
   for (const path of ["scripts/release-review-browser.test.mjs", "scripts/claude-route.test.mjs"])
     assert.doesNotMatch(run([path], { today }), /row 8/, path);

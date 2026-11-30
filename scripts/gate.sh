@@ -380,7 +380,10 @@ else
     files=$(GATE_CHANGED=$(changes) node scripts/gate-plan.mjs --tests-alone); then alone=yes; fi
   units() {
     if [ "$alone" = no ]; then pnpm test; return; fi
-    [ -z "$files" ] || pnpm exec vitest run $files
+    [ -n "$files" ] || return 0
+    local list
+    mapfile -t list <<<"$files"
+    pnpm exec vitest run "${list[@]}"
   }
   basics() {
     if [ "$basics_done" = no ]; then
