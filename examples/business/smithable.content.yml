@@ -20,68 +20,60 @@ pages:
   privacy:
     title: Privacy
     operator:
-      name: Larkspur Flowers Ab
-      address: Torggatan 4, 22100 Mariehamn
-      email: hello@larkspur.example
+      name: Northbay Accounting Ab
+      address: Storagatan 12, 22100 Mariehamn
+      email: office@northbay.example
       country: Åland, Finland
       hosting: in the EU
   home:
-    description: A florist in the middle of town. Bouquets, plants and flowers for weddings and funerals, made by three people who know their flowers.
+    description: An accounting and advisory office in Mariehamn. Bookkeeping, payroll, annual accounts and financial advice for owner-run companies.
     hero:
-      title: Flowers picked for the day
-      subtitle: Bouquets tied while you wait, plants for the house and the garden, and flowers for the days that matter. Come in, call, or write to us.
-      button: Meet us
+      title: Your numbers in order, every month
+      subtitle: Bookkeeping, payroll and annual accounts for owner-run companies, with advice when a decision depends on the numbers. One office, one contact person, answers the same working day.
       image:
-        src: images/hero/florist-shop-b.webp
-        alt: A florist arranging a bouquet in a small shop
+        src: images/hero/accounting-meeting-b.webp
+        alt: An accountant going through papers with a client at a desk by the window
         generated: true
         kind: ai-realistic
     features:
       eyebrow: What we do
-      title: Flowers for every day and the big ones
+      title: The finance work of a small company, in one place
       items:
-        - title: Bouquets
-          text: Tied while you wait from what came in that morning, or ordered a day ahead for a colour or a flower of your choice.
-        - title: Weddings and funerals
-          text: We meet you, listen and make the whole set, from the bride's bouquet to the wreath, and bring it on the day.
-        - title: Plants
-          text: House plants and garden plants in season, with advice on where they thrive and how often to water.
-        - title: Delivery in town
-          text: Ordered before noon, delivered the same day anywhere in town, with a card in your words.
+        - title: Bookkeeping
+          text: Receipts and invoices booked every month, with a report you can read in five minutes and the VAT returns filed on time.
+        - title: Payroll
+          text: Salaries, holiday pay and the employer reports, from one employee to a hundred.
+        - title: Annual accounts and tax
+          text: The year closed, the annual report signed and the tax return filed, with a meeting to go through what they say.
+        - title: Advice
+          text: Budgets, forecasts and the numbers behind a loan, an investment or a change of company form.
     gallery:
-      eyebrow: In the shop
-      title: Pictures
+      eyebrow: How we work
+      title: At the office and with you
       items:
-        - caption: A ribbon on every bouquet
-          image: { src: images/samples/florist-ribbon-b.webp, alt: Hands tying a ribbon around a bouquet, generated: true, kind: ai-realistic }
-        - caption: This morning's flowers
-          image: { src: images/samples/florist-buckets-b.webp, alt: Buckets of fresh flowers outside a shop, generated: true, kind: ai-realistic }
-        - caption: Our door on the square
-          image: { src: images/samples/florist-storefront-b.webp, alt: Potted plants in front of a shop door, generated: true, kind: ai-realistic }
-        - caption: Wrapped and ready to go
-          image: { src: images/samples/florist-wrapped-b.webp, alt: A wrapped bouquet on a windowsill, generated: true, kind: ai-realistic }
-    team:
-      eyebrow: Who we are
-      title: The people in the shop
-      text: Three of us, and the van.
+        - caption: Every receipt booked
+          image: { src: images/samples/accounting-calculator-b.webp, alt: "A calculator, receipts and a laptop on a wooden desk", generated: true, kind: ai-realistic }
+        - caption: Your papers kept in order
+          image: { src: images/samples/document-folder-b.webp, alt: A stack of colored folders on a desk, generated: true, kind: ai-realistic }
+        - caption: Meetings at the office or by video
+          image: { src: images/samples/consulting-video-call-b.webp, alt: A laptop showing a video call on a desk with a mug, generated: true, kind: ai-realistic }
     contact:
-      title: Find us, call us or write
-      text: Write to us below and we answer the same working day.
+      title: Book a meeting or ask a question
+      text: Write to us below and we answer the same working day. A first meeting is free.
       address: |
-        Torggatan 4
+        Storagatan 12
         22100 Mariehamn
-      phone: +358 18 555 0142
-      email: hello@larkspur.example
+      phone: +358 18 555 0186
+      email: office@northbay.example
       hours: |
-        Monday to Friday 9–18
-        Saturday 10–15
+        Monday to Friday 8–16.30
     footer:
-      text: Larkspur Flowers · Torggatan 4, Mariehamn
+      text: Northbay Accounting Ab · Storagatan 12, Mariehamn
       items:
         - { label: Our people, link: /people }
-        - { label: Email us, link: "mailto:hello@larkspur.example" }
+        - { label: Email us, link: "mailto:office@northbay.example" }
   people:
     title: Our people
-    subtitle: The people who make the bouquets, run the shop and drive the van.
+    subtitle: The accountants and advisors you work with.
   messages:
     title: Messages

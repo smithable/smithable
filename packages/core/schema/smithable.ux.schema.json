@@ -685,11 +685,11 @@
                     },
                     "by": {
                       "type": "string",
-                      "description": "The name of the item to set apart."
+                      "description": "The date field that places each record under its day in a week layout; unsaid, the model's first date field."
                     },
                     "line": {
                       "type": "string",
-                      "description": "The name of the item to set apart."
+                      "description": "A field shown under each record's title, a second line (text, a number, an address or a choice); unsaid, none."
                     }
                   }
                 },
@@ -738,7 +738,7 @@
                     },
                     "highlight": {
                       "type": "string",
-                      "description": "The name of the item to set apart."
+                      "description": "The name of the plan drawn forward."
                     },
                     "band": {
                       "enum": [

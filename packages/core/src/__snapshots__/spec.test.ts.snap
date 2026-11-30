@@ -2555,8 +2555,8 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
   ],
   "app": {
     "currency": "EUR",
-    "description": "A small business's own site, what it does, its pictures, its people and how to reach it, with the messages visitors send.",
-    "name": "Larkspur Flowers",
+    "description": "An office-based firm's own site, what it does for its clients, its pictures and how to reach it, a page of its people, and the messages visitors send.",
+    "name": "Northbay Accounting",
     "timezone": "Europe/Mariehamn",
   },
   "extensions": {},
@@ -2688,7 +2688,6 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
         "kind": "landing",
         "sections": [
           {
-            "button": "people",
             "kind": "hero",
             "name": "hero",
           },
@@ -2699,12 +2698,6 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
           {
             "kind": "gallery",
             "name": "gallery",
-          },
-          {
-            "kind": "records",
-            "limit": 6,
-            "model": "Employee",
-            "name": "team",
           },
           {
             "form": "Message",
@@ -2720,7 +2713,6 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
       "route": "/",
       "sections": [
         {
-          "button": "people",
           "kind": "hero",
           "name": "hero",
         },
@@ -2731,12 +2723,6 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
         {
           "kind": "gallery",
           "name": "gallery",
-        },
-        {
-          "kind": "records",
-          "limit": 6,
-          "model": "Employee",
-          "name": "team",
         },
         {
           "form": "Message",
