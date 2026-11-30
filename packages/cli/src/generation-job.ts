@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
+import { type GenerationBound, GenerationBudgetError } from "./generation-budget.js";
 import { ensureRepository, git, uncommitted } from "./git.js";
 import type { Io } from "./io.js";
 import { type Replacement, replaceProject } from "./replace.js";
@@ -21,7 +22,8 @@ export interface GenerationReceipt {
   checkpoint?: string;
   assumptions: string[];
   diagnostics: string[];
-  usage: { tokens: number; entries: Usage[] };
+  usage: { calls?: number; tokens: number; entries: Usage[] };
+  budgetBound?: GenerationBound;
   error?: string;
   code?: string;
   retryable?: boolean;
@@ -106,6 +108,13 @@ const publicReceipt = ({
 const unchanged = (dir: string, receipt: Stored) =>
   head(dir) === receipt.base && uncommitted(dir).length === 0;
 
+const budgetFailure = (bound: GenerationBound) => ({
+  status: "failed" as const,
+  retryable: false,
+  code: "generation-budget-exhausted",
+  error: new GenerationBudgetError(bound).message,
+});
+
 /** A completed commit is authoritative even when the process stopped before saving its receipt. */
 export function generationReceipt(dir: string, id: string): GenerationReceipt | undefined {
   const receipt = load(dir);
@@ -113,6 +122,7 @@ export function generationReceipt(dir: string, id: string): GenerationReceipt | 
   if (receipt.status === "running" && !active.has(resolve(dir))) {
     const committed = checkpoint(dir, receipt);
     if (committed) Object.assign(receipt, { status: "ready", checkpoint: committed });
+    else if (receipt.budgetBound) Object.assign(receipt, budgetFailure(receipt.budgetBound));
     else {
       const safe = !["arriving", "committing"].includes(receipt.stage) && unchanged(dir, receipt);
       Object.assign(receipt, {
@@ -177,6 +187,7 @@ export function startGeneration(
       throw new Error("The project has edits; it cannot be replaced automatically.");
   }
   if (active.has(key)) return generationReceipt(dir, id) as GenerationReceipt;
+  const callLimit = replacement.website?.maxCalls;
   const receipt: Stored = {
     id,
     fingerprint,
@@ -189,6 +200,7 @@ export function startGeneration(
     ],
     usage: previous?.usage ?? { tokens: 0, entries: [] },
   };
+  if (callLimit !== undefined) receipt.usage.calls ??= 0;
   save(dir, receipt);
   active.add(key);
   const stage = (value: GenerationStage) => {
@@ -251,7 +263,25 @@ export function startGeneration(
             if (receipt.diagnostics.length < 50) receipt.diagnostics.push(message.slice(0, 1000));
             save(dir, receipt);
           },
-          maxTokens: Math.max(1, 150_000 - receipt.usage.tokens),
+          maxCalls:
+            callLimit === undefined
+              ? undefined
+              : Math.max(0, callLimit - (receipt.usage.calls ?? 0)),
+          maxTokens: Math.max(
+            0,
+            (replacement.website?.maxTokens ?? 150_000) - receipt.usage.tokens,
+          ),
+          onCall:
+            callLimit === undefined
+              ? undefined
+              : () => {
+                  receipt.usage.calls = (receipt.usage.calls ?? 0) + 1;
+                  save(dir, receipt);
+                },
+          onBudget: (bound) => {
+            receipt.budgetBound = bound;
+            save(dir, receipt);
+          },
           usage: (entry) => {
             receipt.usage.tokens += entry.inputTokens + entry.outputTokens;
             if (receipt.usage.entries.length < 100) receipt.usage.entries.push(entry);
@@ -266,6 +296,7 @@ export function startGeneration(
           },
         },
       );
+      if (receipt.budgetBound) throw new GenerationBudgetError(receipt.budgetBound);
       if (code !== 0) throw new Error(output.trim() || "The app could not be made.");
       if (head(dir) !== receipt.base)
         throw new Error(
@@ -292,12 +323,17 @@ export function startGeneration(
       receipt.checkpoint = verified;
       receipt.status = "ready";
     } catch (error) {
-      receipt.status = "failed";
-      receipt.error = (error instanceof Error ? error.message : String(error)).slice(-8000);
-      const transient = transientGenerationFailure(receipt.error);
-      receipt.retryable =
-        !["arriving", "committing"].includes(receipt.stage) && unchanged(dir, receipt) && transient;
-      receipt.code = "generation-failed";
+      if (receipt.budgetBound) Object.assign(receipt, budgetFailure(receipt.budgetBound));
+      else {
+        receipt.status = "failed";
+        receipt.error = (error instanceof Error ? error.message : String(error)).slice(-8000);
+        const transient = transientGenerationFailure(receipt.error);
+        receipt.retryable =
+          !["arriving", "committing"].includes(receipt.stage) &&
+          unchanged(dir, receipt) &&
+          transient;
+        receipt.code = "generation-failed";
+      }
     } finally {
       try {
         save(dir, receipt);

@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { expect, test } from "vitest";
+import { generationBudget } from "./generation-budget.js";
 import {
   generationReceipt,
   hasGenerationReceipt,
@@ -14,7 +15,11 @@ import { type replaceProject, sync } from "./replace.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { tempDir } from "./test-dir.js";
 import { undoableChanges } from "./undo.js";
-import { digest, installWebsiteInputCommand } from "./website-input.js";
+import {
+  digest,
+  installWebsiteInputCommand,
+  parseWebsiteGenerationOptions,
+} from "./website-input.js";
 
 const quiet = { out: () => {}, err: () => {} };
 const setup = () => {
@@ -299,9 +304,8 @@ test("real sync preserves the waiting history and generation is setup rather tha
   expect(completed).toBe(1);
 });
 
-test("hosted generation cannot turn an installed sample input into full content", async () => {
-  const dir = setup(),
-    url = "https://business.example/";
+const installWebsiteFixture = async (dir: string, id: string) => {
+  const url = "https://business.example/";
   const text = "Our shop's phone is +3581812345.";
   const input = {
     version: 1,
@@ -316,14 +320,18 @@ test("hosted generation cannot turn an installed sample input into full content"
   };
   const raw = JSON.stringify(input),
     sha256 = digest(raw);
-  expect(
-    await installWebsiteInputCommand(dir, "mode-job", sha256, quiet, Readable.from([raw])),
-  ).toBe(0);
+  expect(await installWebsiteInputCommand(dir, id, sha256, quiet, Readable.from([raw]))).toBe(0);
+  return { version: 1 as const, sha256 };
+};
+
+test("hosted generation cannot turn an installed sample input into full content", async () => {
+  const dir = setup();
+  const input = await installWebsiteFixture(dir, "mode-job");
   let called = false;
   startGeneration(
     dir,
     "mode-job",
-    { website: { input: { version: 1, sha256 }, contentMode: "full" } },
+    { website: { input, contentMode: "full" } },
     true,
     quiet,
     false,
@@ -338,3 +346,75 @@ test("hosted generation cannot turn an installed sample input into full content"
   expect(receipt?.error).toContain("content mode");
   expect(called).toBe(false);
 });
+
+test.each(["maxCalls", "maxTokens"] as const)("website job validates %s", (field) => {
+  const input = { version: 1, sha256: "a".repeat(64) };
+  for (const value of [0, -1, 0.5, "2", Number.MAX_SAFE_INTEGER + 1]) {
+    expect(() => parseWebsiteGenerationOptions({ input, [field]: value })).toThrow(field);
+  }
+  expect(parseWebsiteGenerationOptions({ input, [field]: 2 })).toEqual({ input, [field]: 2 });
+});
+
+test.each(["calls", "tokens"] as const)(
+  "website retry after a restart keeps usage and records the %s bound",
+  async (bound) => {
+    const dir = setup();
+    const input = await installWebsiteFixture(dir, "job-1");
+    const replacement = {
+      website: {
+        input,
+        maxCalls: bound === "calls" ? 1 : 2,
+        maxTokens: 5,
+      },
+    };
+    let calls = 0;
+    const run: typeof replaceProject = async (_dir, io, _to, _progress, control) => {
+      const budget = generationBudget(
+        [
+          {
+            name: "test",
+            tier: "local",
+            location: "local",
+            price: { input: 0, output: 0 },
+            async complete() {
+              calls++;
+              expect(generationReceipt(dir, "job-1")?.usage.calls).toBe(calls);
+              return { model: "test", text: "{}", inputTokens: 2, outputTokens: 3 };
+            },
+          },
+        ],
+        {
+          maxCalls: control?.maxCalls,
+          maxTokens: control?.maxTokens,
+          onCall: control?.onCall,
+          onUsage: control?.usage,
+        },
+      );
+      try {
+        await budget.providers[0]?.complete({ system: "", user: "", schema: {} });
+        io.err("The model answered 503 busy");
+      } catch (error) {
+        const failure = budget.failure();
+        if (!failure) throw error;
+        control?.onBudget?.(failure.bound);
+      }
+      return 1;
+    };
+    startGeneration(dir, "job-1", replacement, true, quiet, false, undefined, run);
+    expect(await settled(dir)).toMatchObject({ retryable: true, usage: { calls: 1, tokens: 5 } });
+    const path = `${resolve(dir)}.generation.json`;
+    const saved = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...saved, status: "running", stage: "drafting" }));
+    await installWebsiteFixture(dir, "job-1");
+    startGeneration(dir, "job-1", replacement, false, quiet, true, undefined, run);
+    expect(await settled(dir)).toMatchObject({
+      status: "failed",
+      code: "generation-budget-exhausted",
+      budgetBound: bound,
+      retryable: false,
+      usage: { calls: 1, tokens: 5 },
+    });
+    expect(calls).toBe(1);
+    expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("the starter");
+  },
+);
