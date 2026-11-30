@@ -56,17 +56,34 @@ map:
   draws nothing; the provider's page draws the map, its marker and its attribution.
 - The same placeholder, notice and click apply to both (§1): before the click there is no frame
   element at all, not a hidden one, and the notice names the frame's host. After the click the
-  frame is made, with `referrerpolicy="no-referrer"` and a title naming the place.
-- **What the owner gives** for a frame: the point (`at`) only where the provider's terms allow
-  coordinates in its embed; otherwise the address, which is then the search sent in the frame's
-  address. Which applies, and whether the provider asks for a key: to confirm (T1955).
-- **Which kind by default** follows from the app's region setting (the AI policy, rule 3): an app
+  frame is made, with a title naming the place.
+- **The frame's placeholder** says more than the host: who draws the map; that the provider gets
+  the visitor's address on the net and the page's address, and may set cookies; and two equal
+  choices, "Show map" and "Carry on with the address", the same size and weight. The text is
+  content, with a default per kind the owner can change, and links to the app's privacy page.
+- **Nothing of the provider before the click**, in any form: no thumbnail, font, preconnect or
+  prefetch. The pin picture in the placeholder is the app's own.
+- **After the click**, a visible "Hide map" removes the frame element; the map stays off for the
+  rest of the visit.
+- **The frame's attributes**: a `sandbox` with only what the map needs (scripts and same-origin
+  for the provider's page, popups for its own "open in maps" link), and a referrer policy of
+  `strict-origin` where the provider checks a key by the referrer (the origin only, never the
+  path), else `no-referrer`. Both are tested.
+- **What the owner gives**: the point (`at`), in both kinds. For a provider whose embed takes a
+  Plus Code, the code is computed from `at` at generation (deterministic, no lookup), so no
+  address search is sent; the address form stays as the fallback for a provider without one.
+- **The key**: a hosted app uses the service's own key, given by the service's context and never
+  written into the app's repository; an exported app needs the owner's own. `map: true` with a
+  frame and no key, for a provider that needs one, is refused with the reason.
+- A record of the visitor's agreement to load the map: undecided.
+- **Which kind by default** (undecided: H288) follows from the app's region setting (the AI policy, rule 3): an app
   that keeps to the EU (`eu-only` and `local-only`, the Strict and Normal levels) takes tiles; one
   on `best-available` (global, and the Relaxed EU level) takes the frame. The explicit
   `map.kind` in the context overrides it, and `--explain` says which kind the section uses and
   why (`kind: frame, from the app's best-available policy`, or `kind: tiles, said in
   smithable.context.yml`). The default never names a provider by itself: the address comes from
-  the context, or for the hosted product from the service's own context.
+  the context, or for the hosted product from the service's own context. The notice and the click
+  apply to every app whatever its region.
 
 ## 3. The five questions (ARCHITECTURE §2.4)
 
@@ -144,6 +161,6 @@ settings.
 
 ## 7. Order
 
-1. This note. 2. The frame component behind `map: true`, tested against a local stand-in page, and the
-tiles component against a local stand-in for the tiles; the starters unchanged. 3. The hosted source, by Johan's choice; then a starter may turn the map
+1. This note. 2. The frame component behind `map: true`, tested against a local stand-in page, with no hosted
+key and no default switched on; the starters unchanged. The tiles component waits on H288. 3. The hosted source, by Johan's choice; then a starter may turn the map
 on.
