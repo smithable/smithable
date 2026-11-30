@@ -128,9 +128,8 @@ export function trailer(body: string, key: string): string | undefined {
  * too (T1996): `checkout -- .` alone restores from the index, so a write already added stayed.
  * Each step is limited to `dir`, never the whole of a repository it sits in.
  */
-export function discardChanges(dir: string, staged = true): void {
+export function discardChanges(dir: string, staged = true): boolean {
   // staged=false: the old way, for a change that started on a tree with edits of someone's own.
-  if (staged) git(dir, ["reset", "-q", "--", "."]);
-  git(dir, ["checkout", "--", "."]);
-  git(dir, ["clean", "-fdq"]);
+  const reset = staged ? git(dir, ["reset", "-q", "--", "."]).ok : true;
+  return reset && git(dir, ["checkout", "--", "."]).ok && git(dir, ["clean", "-fdq"]).ok;
 }

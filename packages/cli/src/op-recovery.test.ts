@@ -76,6 +76,42 @@ test("killed between add and commit: staged writes go back too", () => {
   expect(run("show", `refs/smithable/cut-off/${id}:smithable.yml`)).toBe("staged");
 });
 
+test("a file staged as one version and written as another: both are kept", () => {
+  const id = begin();
+  writeFileSync(join(dir, "smithable.yml"), "staged A\n");
+  run("add", "-A");
+  writeFileSync(join(dir, "smithable.yml"), "written B\n");
+  recoverCutOff(dir);
+  const ref = `refs/smithable/cut-off/${id}`;
+  expect(run("show", `${ref}:smithable.yml`)).toBe("written B");
+  expect(run("show", `${ref}^2:smithable.yml`)).toBe("staged A");
+});
+
+test("another branch at the same commit is not the cut-off change's: nothing is put back", () => {
+  begin();
+  run("checkout", "-qb", "other");
+  writeFileSync(join(dir, "smithable.yml"), "on other\n");
+  expect(recoverCutOff(dir)).toBeUndefined();
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("on other\n");
+});
+
+test("a recovery cut off in turn never writes over the database it kept", () => {
+  const id = begin();
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec("insert into item values ('b')");
+  db.close();
+  const marker0 = readFileSync(marker(), "utf8");
+  recoverCutOff(dir);
+  // Killed after the restore, before the marker went: the retry finds it again.
+  writeFileSync(marker(), marker0);
+  recoverCutOff(dir);
+  const kept = new DatabaseSync(join(dir, "data", ".smithable", "snapshots", `cut-off-${id}.db`), {
+    readOnly: true,
+  });
+  expect((kept.prepare("select count(*) as n from item").get() as { n: number }).n).toBe(2);
+  kept.close();
+});
+
 test("killed after a migration: the database goes back to the snapshot, as found is kept", () => {
   const id = begin();
   writeFileSync(join(dir, "smithable.yml"), "migrated\n");

@@ -782,7 +782,9 @@ async function applyAndCheckpoint(
   // From the first write to the commit: rollback only while no newer editor files would be lost.
   let committed = false;
   // Only a kill leaves this marker: every way out of the try below removes it.
-  if (!refused) beginOp(dir, { id, snapshot, importing: !!prepared });
+  // Not for a theme Apply: it may run on a tree with edits, and never touches another's marker.
+  const began =
+    !refused && name !== "applyTheme" && beginOp(dir, { id, snapshot, importing: !!prepared });
   try {
     // A fresh file the change brings goes first: one that is there by now stops it before any other write.
     const changes: TreeChange[] = (flags.files ?? []).map((file) => ({
@@ -997,7 +999,7 @@ async function applyAndCheckpoint(
       `The change stopped halfway (${why}), so it was rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
     );
   } finally {
-    endOp(dir);
+    if (began) endOp(dir);
   }
 }
 

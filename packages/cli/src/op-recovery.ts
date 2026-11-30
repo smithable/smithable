@@ -3,7 +3,7 @@
 // change's own rollback would have, and keeps what it put back reachable.
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { restoreDatabase, snapshotDatabase } from "./database.js";
+import { databasePath, hasSnapshot, restoreDatabase, snapshotDatabase } from "./database.js";
 import { discardChanges, git, ownRepository, uncommitted } from "./git.js";
 import { dropImport } from "./import.js";
 
@@ -13,6 +13,8 @@ export interface OpMarker {
   id: string;
   /** The commit the change started from. */
   base: string;
+  /** The branch it was on (empty when detached): another branch at the same commit is not it. */
+  branch: string;
   /** The project had no uncommitted changes when it started: recovery needs it. */
   clean: true;
   /** It took a database snapshot. */
@@ -28,12 +30,12 @@ function markerPath(dir: string): string | undefined {
 }
 
 /** Marks a change as begun: only for the project's own repository and a clean tree. */
-export function beginOp(dir: string, marker: Omit<OpMarker, "base" | "clean">): boolean {
+export function beginOp(dir: string, marker: Omit<OpMarker, "base" | "branch" | "clean">): boolean {
   if (!ownRepository(dir) || uncommitted(dir).length > 0) return false;
   const path = markerPath(dir);
   const base = git(dir, ["rev-parse", "HEAD"]);
   if (!path || !base.ok) return false;
-  const value: OpMarker = { ...marker, base: base.out, clean: true };
+  const value: OpMarker = { ...marker, base: base.out, branch: branchOf(dir), clean: true };
   writeFileSync(`${path}.incoming`, JSON.stringify(value));
   renameSync(`${path}.incoming`, path);
   return true;
@@ -45,6 +47,11 @@ export function endOp(dir: string): void {
   if (path) rmSync(path, { force: true });
 }
 
+function branchOf(dir: string): string {
+  const ref = git(dir, ["symbolic-ref", "-q", "HEAD"]);
+  return ref.ok ? ref.out : "";
+}
+
 function readMarker(path: string): OpMarker | undefined {
   try {
     const m = JSON.parse(readFileSync(path, "utf8")) as Partial<OpMarker>;
@@ -53,6 +60,7 @@ function readMarker(path: string): OpMarker | undefined {
       /^[0-9A-Za-z-]{1,40}$/.test(m.id) &&
       typeof m.base === "string" &&
       /^[0-9a-f]{40,64}$/.test(m.base) &&
+      typeof m.branch === "string" &&
       m.clean === true &&
       typeof m.snapshot === "boolean" &&
       typeof m.importing === "boolean";
@@ -74,7 +82,7 @@ export function recoverCutOff(dir: string): string | undefined {
   const head = git(dir, ["rev-parse", "HEAD"]);
   // Not a marker this code wrote, or the change's commit landed before it could remove it:
   // nothing to put back.
-  if (!marker || !head.ok || head.out !== marker.base) {
+  if (!marker || !head.ok || head.out !== marker.base || branchOf(dir) !== marker.branch) {
     rmSync(path, { force: true });
     return undefined;
   }
@@ -91,11 +99,25 @@ export function recoverCutOff(dir: string): string | undefined {
       (() => {
         const tree = gitWith(dir, ["write-tree"], env);
         if (!tree.ok) return false;
+        // The real index too, as a second parent: a staged version differs from the file's.
+        const staged = git(dir, ["write-tree"]);
+        if (!staged.ok) return false;
+        const indexCommit = git(dir, [
+          "commit-tree",
+          staged.out,
+          "-p",
+          marker.base,
+          "-m",
+          `smithable: the staged files of a change cut off (${marker.id}), as found`,
+        ]);
+        if (!indexCommit.ok) return false;
         const commit = git(dir, [
           "commit-tree",
           tree.out,
           "-p",
           marker.base,
+          "-p",
+          indexCommit.out,
           "-m",
           `smithable: the files of a change cut off (${marker.id}), as found`,
         ]);
@@ -105,17 +127,29 @@ export function recoverCutOff(dir: string): string | undefined {
     // Nothing is put back that could not be kept first.
     if (!kept)
       return "A change was cut off before it finished, and its files could not be kept aside, so they were left as they are. Commit or discard them to continue.";
-    discardChanges(dir);
+    if (!discardChanges(dir))
+      return `A change was cut off before it finished (${marker.id}), and its files could not all be put back. What was there is kept in ${ref}. Commit or discard the files to continue.\n`;
     said.push(
-      `A change was cut off before it finished (${marker.id}). Its files were put back as they were before it:\n${files.map((l) => `  ${l}\n`).join("")}What was there is kept in ${ref} (git diff ${marker.base} ${ref}).`,
+      `A change was cut off before it finished (${marker.id}). Its files were put back as they were before it:\n${files.map((l) => `  ${l}\n`).join("")}What was there is kept in ${ref} (git diff ${marker.base} ${ref}; its second parent holds what was staged).`,
     );
   }
   if (marker.snapshot) {
     // The database as found is kept too, beside the snapshot it goes back to.
-    const keptDb = snapshotDatabase(dir, `cut-off-${marker.id}`);
-    if (restoreDatabase(dir, marker.id))
+    // One kept by an earlier recovery cut off in turn is the one as found: never written over.
+    const name = `cut-off-${marker.id}`;
+    const kept =
+      !existsSync(databasePath(dir)) || hasSnapshot(dir, name) || snapshotDatabase(dir, name);
+    if (!kept)
       said.push(
-        `The development database went back to the snapshot ${marker.id}${keptDb ? `; as it was, it is kept as the snapshot cut-off-${marker.id}` : ""}.`,
+        "The development database could not be kept aside, so it was left as it is, ahead of the files.",
+      );
+    else if (restoreDatabase(dir, marker.id))
+      said.push(
+        `The development database went back to the snapshot ${marker.id}; as it was, it is kept as the snapshot ${name}.`,
+      );
+    else
+      said.push(
+        `The development database snapshot ${marker.id} is gone, so the database was left as it is.`,
       );
   }
   if (marker.importing) dropImport(dir, marker.id);
