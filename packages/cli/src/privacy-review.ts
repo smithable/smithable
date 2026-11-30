@@ -9,6 +9,7 @@ import {
   type AuthIR,
   analyticsOf,
   type ContentIR,
+  mapOf,
   paymentProviderOf,
   type SpecIR,
   type UxIR,
@@ -80,7 +81,12 @@ function reviewsOf(files: Files) {
 export function contextFacts(context: string | undefined) {
   const analytics = context ? analyticsOf(context) : undefined;
   const paymentProvider = paymentProviderOf(context);
-  return { ...(analytics ? { analytics } : {}), ...(paymentProvider ? { paymentProvider } : {}) };
+  const map = mapOf(context);
+  return {
+    ...(analytics ? { analytics } : {}),
+    ...(paymentProvider ? { paymentProvider } : {}),
+    ...(map ? { map } : {}),
+  };
 }
 
 /** Each privacy page's review state, from the project's parts and its context file's text. */

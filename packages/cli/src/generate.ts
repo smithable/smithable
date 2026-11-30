@@ -14,7 +14,7 @@ import {
   renameModelSql,
   STACK_PROFILE,
 } from "@smithable/adapter-tanstack";
-import { YamlEditor } from "@smithable/core";
+import { mapProblemIn, YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
@@ -104,11 +104,18 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     return 1;
   }
   const contextPath = join(dir, "smithable.context.yml");
+  const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
+  // A map that is not valid stops here with validate's words, rather than vanishing from the app.
+  const mapProblem = mapProblemIn(contextText);
+  if (mapProblem) {
+    io.err(`smithable.context.yml: ${mapProblem}\n`);
+    return 1;
+  }
   const files = generateApp(ir, {
     smithableVersion: VERSION,
     kitRevision: templateKitRevision,
     // The same reading as the privacy page's review (privacy-review.ts), so they agree.
-    ...contextFacts(existsSync(contextPath) ? treeText(contextPath) : undefined),
+    ...contextFacts(contextText),
     ...(Object.keys(packages).length ? { packages } : {}),
     auth,
     ...(plugins?.length ? { plugins } : {}),

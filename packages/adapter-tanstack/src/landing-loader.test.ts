@@ -80,4 +80,6 @@ navigation:
     /"team": \[\.\.\.employees\]\.sort\(\(a, b\) => \{ const x = a\.order;.*\* 1; \}\)\.slice\(0, 6\)/,
   );
   expect(said).toContain("line: row.role == null ? undefined : String(row.role),");
+  // The look's line shapes the records only: no component prop the kit does not take.
+  expect(said).not.toMatch(/\sline=/);
 });

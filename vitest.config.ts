@@ -7,5 +7,7 @@ export default defineConfig({
     // fraction of a second alone can pass 5 s, and per-file raises only chased the next file
     // (T1481, T1495). A test that is slow alone is still looked at, not covered by this.
     testTimeout: 30_000,
+    // The weekly long run: say which property it is on (docs/ci.md).
+    setupFiles: process.env.FC_PROGRESS ? ["./scripts/weekly-progress.mjs"] : [],
   },
 });
