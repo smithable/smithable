@@ -93,7 +93,19 @@ test("the gate's own commands, a fetch and other worktrees are not refused", opt
   // A gate in the main checkout marks nothing.
   const shared = during(main, `${other} branch from-main`);
   assert.equal(shared.status, 0, shared.stderr);
+  const marks = join(git(wt, "rev-parse", "--absolute-git-dir").stdout.trim(), "smithable-busy");
+  assert.deepEqual(readdirSync(marks), [], "the gate took its mark with it");
   assert.equal(git(wt, "commit", "-q", "--allow-empty", "-m", "after").status, 0);
+});
+
+test("a merge's mark stops others, not the merge that works there", options, (t) => {
+  const { wt } = repository(t);
+  const script = `. scripts/worktree-busy.sh; busy_mark 'merge-green.sh #1 (session t)'
+    ${other} commit -q --allow-empty -m other && exit 1
+    SMITHABLE_BUSY_PIDS= SMITHABLE_BUSY_IGNORE=merge-green.sh git -c user.name=t -c user.email=t@t commit -q --allow-empty -m merge`;
+  const run = spawnSync("bash", ["-c", script], { cwd: wt, env, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stderr, /refused: merge-green\.sh #1/);
 });
 
 test("the mark goes as the gate ends, and one whose process is gone is ignored", options, (t) => {

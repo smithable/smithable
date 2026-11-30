@@ -74,7 +74,11 @@ trap 'exit 130' INT TERM HUP
 # (scripts/worktree-busy.sh, T1947; .githooks/reference-transaction refuses them).
 busy_lib="$(dirname "$0")/worktree-busy.sh"
 if [ -r "$busy_lib" ]; then . "$busy_lib"; else busy_mark() { :; }; busy_unmark() { :; }; busy_holder() { return 1; }; fi
-[ ${#repo[@]} -ne 0 ] || busy_mark "merge-green.sh #$pr (session ${SESSION:-?})"
+# Only in the pull request's own worktree: run from another, it changes nothing there.
+here=$(git branch --show-current 2>/dev/null || true)
+if [ ${#repo[@]} -eq 0 ] && [ -n "$here" ] && [ "$(gh pr view "$pr" --json headRefName -q .headRefName 2>/dev/null || true)" = "$here" ]; then
+  busy_mark "merge-green.sh #$pr (session ${SESSION:-?})"
+fi
 take_lock() {
 waited=0
 until (set -o noclobber; echo "$me" > "$lock") 2>/dev/null; do
@@ -193,6 +197,7 @@ merge_generated() {
   branch=$(gh pr view "$pr" --json headRefName -q .headRefName)
   [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "#$pr: run this in its own worktree, on $branch, to merge main into it."; return 1; }
   local holder
+  export SMITHABLE_BUSY_IGNORE=merge-green.sh
   if holder=$(busy_holder); then echo "#$pr: $holder is running on this worktree: not merging main into it."; return 1; fi
   [ -z "$(git status --porcelain)" ] || { echo "#$pr: its worktree has changes: commit or drop them first."; return 1; }
   # Both remote-tracking refs by name (FETCH_HEAD would name main, the first ref fetched): the

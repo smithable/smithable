@@ -3,7 +3,8 @@
 # merge runs on it (T1947; scripts/worktree-busy.sh). On where .githooks is (scripts/git-hooks.mjs).
 # It cannot stop everything: a switch to a branch that exists moves no ref git asks about, plain
 # file edits are not git's, and `git reset --hard` or `git switch -c <new> <other commit>` have
-# changed the files by the time they are refused. A fetch is never refused.
+# changed the files by the time they are refused. A fetch of remote branches is never refused; one
+# into a local branch moves it, and is.
 updates=$(cat)
 [ "${1:-}" = prepared ] || exit 0
 printf '%s\n' "$updates" | grep -qE ' (HEAD|ORIG_HEAD|refs/stash|refs/heads/.*)$' || exit 0

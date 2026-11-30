@@ -45,6 +45,8 @@ busy_holder() {
     { read -r stamp && read -r what; } < "$file" || continue
     live=$(busy_stamp "$pid") || continue
     [ "$stamp" = "$live" ] || continue
+    # merge-green's own work: another merge-green that only waits here does not stop it.
+    case $what in "${SMITHABLE_BUSY_IGNORE:-/}"*) continue ;; esac
     echo "$what, pid $pid"
     return 0
   done
