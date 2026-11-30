@@ -50,7 +50,8 @@ for (const [kind, looks] of Object.entries(SECTION_LOOKS)) {
   const finite = Object.fromEntries(
     Object.entries(looks ?? {})
       // A hero can use the app's logo only by a choice on that section.
-      .filter(([key, values]) => key !== "mark" && Array.isArray(values))
+      // A map is the place's own choice too: it loads from outside.
+      .filter(([key, values]) => key !== "mark" && key !== "map" && Array.isArray(values))
       .map(([key, values]) => [
         key,
         kind === "mediaText" && key === "layout" && Array.isArray(values)

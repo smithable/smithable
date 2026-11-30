@@ -1027,7 +1027,8 @@ function SectionAppearance({
     <div className="space-y-2 text-sm">
       {sections.map((section) =>
         Object.entries(SECTION_LOOKS[section.kind] ?? {}).map(([key, values]) => {
-          if (section.kind === "footer" || key === "mark") return null;
+          // A map needs its place and its tile source first (docs/design/contact-map.md): not a toggle here.
+          if (section.kind === "footer" || key === "mark" || key === "map") return null;
           const basicMediaLayout = section.kind === "mediaText" && key === "layout";
           const label = `${humanize(key)} of ${humanize(section.name)}`;
           const inputId = `${scope}-${section.name}-${key}`;
@@ -1118,7 +1119,10 @@ function SectionAppearance({
               page={page}
               section={section.name}
               name={key}
-              values={basicMediaLayout ? values.filter((value) => value !== "collage") : values}
+              values={(basicMediaLayout
+                ? values.filter((value) => value !== "collage")
+                : values
+              ).filter((value): value is string | number => typeof value !== "boolean")}
               current={current}
               label={label}
               set={set}

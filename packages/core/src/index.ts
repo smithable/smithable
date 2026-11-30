@@ -102,6 +102,13 @@ export {
 export type { ConceptRules } from "./concepts.js";
 export { conceptsWithRules, ruleId } from "./concepts.js";
 export { conditionArgs, conditionText, readCondition } from "./condition.js";
+export {
+  contactMapProblems,
+  frameAddress,
+  frameHost,
+  mapSections,
+  plusCode,
+} from "./contact-map.js";
 export type {
   AssistantTexts,
   ContentFilm,
@@ -148,6 +155,8 @@ export {
   type AnalyticsSetting,
   analyticsOf,
   CONTEXT_SCHEMA,
+  type MapSetting,
+  mapOf,
   PAYMENT_PROVIDERS,
   type PaymentProvider,
   paymentProviderOf,

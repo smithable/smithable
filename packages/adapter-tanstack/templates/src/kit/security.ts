@@ -9,8 +9,11 @@
  */
 export function pageHeaders(
   nonce: string | undefined,
-  /** A counter of visits' addresses (the app's analytics setting), added to the policy. */
-  allow: { script?: string[]; connect?: string[]; img?: string[] } = {},
+  /**
+   * A counter of visits' addresses (the app's analytics setting), and the contact map's provider
+   * (the one page a frame may show), added to the policy.
+   */
+  allow: { script?: string[]; connect?: string[]; img?: string[]; frame?: string[] } = {},
 ): Record<string, string> {
   if (!import.meta.env.PROD || !nonce) return {};
   const more = (list?: string[]) => (list?.length ? ` ${list.join(" ")}` : "");
@@ -25,10 +28,15 @@ export function pageHeaders(
       `connect-src 'self'${more(allow.connect)}`,
       // The app's own service worker (browser push), and no other.
       "worker-src 'self'",
+      // The contact map's provider, where the app has one; otherwise frames follow default-src.
+      ...(allow.frame?.length ? [`frame-src 'self' ${allow.frame.join(" ")}`] : []),
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
       "frame-ancestors 'none'",
     ].join("; "),
+    // A provider's map page sends no Cross-Origin-Embedder-Policy of its own, so the server's
+    // require-corp would block its frame: a page with a map embeds without it.
+    ...(allow.frame?.length ? { "Cross-Origin-Embedder-Policy": "unsafe-none" } : {}),
   };
 }
