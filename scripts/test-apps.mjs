@@ -2345,7 +2345,7 @@ async function barbersFlow(dir, base) {
     const frame = contact.locator("iframe");
     await frame.waitFor();
     if (
-      !(await frame.getAttribute("src"))?.startsWith("https://maps.example.com/embed?q=8FVC") ||
+      !(await frame.getAttribute("src"))?.startsWith("https://maps.example.com/embed?q=9FGX3WWM%2BWW") ||
       (await frame.getAttribute("referrerpolicy")) !== "no-referrer" ||
       !(await frame.getAttribute("sandbox"))?.includes("allow-scripts")
     )
