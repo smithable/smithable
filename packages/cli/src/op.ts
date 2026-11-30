@@ -475,12 +475,18 @@ async function applyAndCheckpoint(
   lap("start");
   if (name !== "applyTheme") ensureRepository(dir);
   lap("repository");
-  // A change cut off before (killed mid-way) is put back first, under this lock (T1996).
+  // A change cut off before (killed mid-way) is put back first, under this lock (T1996). A plan a
+  // caller built before the lock from the half-written files is refused by its revision check
+  // first, so the person may see that conflict before this recovery's message: retrying works.
   const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
   if (recovered) io.err(recovered);
-  const refused = ownRepository(dir)
+  const own = ownRepository(dir);
+  const refused = own
     ? uncommittedRefusal(dir, "so the operation can be undone on its own")
     : undefined;
+  // Only the project's own repository, clean at the start, has nothing staged of someone else's:
+  // its rollback may unstage, and only it gets a marker (T1996).
+  const startedClean = own && !refused;
   lap("uncommitted");
   if (refused && name !== "applyTheme") {
     io.err(refused);
@@ -759,7 +765,7 @@ async function applyAndCheckpoint(
       return FAILED;
     }
     // A tree that had someone's edits at the start keeps what it kept before (staged ones).
-    const discarded = discardChanges(dir, !refused);
+    const discarded = discardChanges(dir, startedClean);
     if (snapshot) restoreDatabase(dir, id);
     if (prepared) dropImport(dir, id);
     io.err(
@@ -788,7 +794,7 @@ async function applyAndCheckpoint(
   // Only a kill leaves this marker: every way out of the try below removes it.
   // Not for a theme Apply: it may run on a tree with edits, and never touches another's marker.
   const began =
-    !refused && name !== "applyTheme" && beginOp(dir, { id, snapshot, importing: !!prepared });
+    startedClean && name !== "applyTheme" && beginOp(dir, { id, snapshot, importing: !!prepared });
   try {
     // A fresh file the change brings goes first: one that is there by now stops it before any other write.
     const changes: TreeChange[] = (flags.files ?? []).map((file) => ({
