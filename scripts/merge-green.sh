@@ -234,6 +234,8 @@ merge_generated() {
   git push -q origin "$branch" || { git reset -q --hard "$start"; echo "#$pr: the push of the merge failed."; return 1; }
   echo "#$pr: main merged in and pushed ($(git rev-parse --short HEAD))."
 }
+# All sessions share one GitHub API limit (T1972): a long wait asks once a minute; only the short
+# bounded ones (two minutes at most) ask every 5 s.
 for attempt in 1 2 3 4 5 6 7 8; do
   # GitHub says UNKNOWN for a few seconds after a push: wait for a real answer (up to a minute).
   merge_state=UNKNOWN
@@ -264,13 +266,13 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # other sessions' runs fill the runners; a workflow run for the head means they are coming.
   # No run for the head after fifteen minutes is not green; a queued one is waited for, an hour.
   started=0
-  for i in $(seq 360); do
+  for i in $(seq 60); do
     has_checks && { started=1; break; }
-    if [ "$i" -ge 90 ] && [ -z "$(gh run list "${repo[@]}" --commit "$(head_sha)" --json databaseId -q '.[].databaseId' 2>/dev/null)" ]; then
+    if [ "$i" -ge 15 ] && [ -z "$(gh run list "${repo[@]}" --commit "$(head_sha)" --json databaseId -q '.[].databaseId' 2>/dev/null)" ]; then
       refuse "no checks have run."
     fi
-    [ $((i % 30)) = 0 ] && echo "#$pr: waiting for its checks to start (runners busy?)"
-    sleep 10
+    [ $((i % 5)) = 0 ] && echo "#$pr: waiting for its checks to start (runners busy?)"
+    sleep 60
   done
   [ "$started" = 1 ] || refuse "its checks did not start within an hour."
   # GitHub merges by itself the moment the checks pass. It refuses to arm auto-merge on a pull
@@ -286,7 +288,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # A required check that reports on other jobs is listed only when those are done: until then
   # gh lists none (in more than one wording), which is not a failure. A listed check is a line
   # with tabs. An hour, as for the checks to start.
-  for i in $(seq 360); do
+  for i in $(seq 60); do
     # gh's own exit status is not asked here: it is 1 for a failed check and 8 for a pending
     # one, and with pipefail that made a failed required check look like one not yet listed,
     # so the script waited its hour (then with the merge lock held) instead of refusing.
@@ -301,8 +303,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
     esac
     merged && { echo "Merged #$pr."; retarget_stacked; exit 0; }
     if [ -n "$rollup" ] && [ "$(printf '%s\n' "$rollup" | grep -c -v "$(printf '\tCOMPLETED\t')")" != 0 ]; then
-      [ $((i % 30)) = 0 ] && echo "#$pr: its checks are still running"
-      sleep 10
+      [ $((i % 5)) = 0 ] && echo "#$pr: its checks are still running"
+      sleep 60
       continue
     fi
     # A run GitHub itself cancelled (its runners were not to be had, 2026-10-05) leaves the
@@ -314,19 +316,18 @@ for attempt in 1 2 3 4 5 6 7 8; do
     fi
     # Green but behind main: another merge went first while it waited, branch protection wants it
     # up to date, and auto-merge waits for that with nothing to update it (cloud #394 waited 40
-    # minutes, 2026-11-11, its required checks named otherwise than `check`). Every half minute:
+    # minutes, 2026-11-11, its required checks named otherwise than `check`). Each time round:
     # when it is behind and its required checks have passed, round again, which updates it.
-    if [ $((i % 3)) = 0 ] \
-      && [ "$(gh pr view "$pr" "${repo[@]}" --json mergeStateStatus -q .mergeStateStatus 2>/dev/null || true)" = BEHIND ] \
+    if [ "$(gh pr view "$pr" "${repo[@]}" --json mergeStateStatus -q .mergeStateStatus 2>/dev/null || true)" = BEHIND ] \
       && gh pr checks "$pr" "${repo[@]}" --required >/dev/null 2>&1; then
       echo "#$pr: its required checks passed, but it is behind main."
       continue 2
     fi
-    [ $((i % 30)) = 0 ] && echo "#$pr: waiting for its required check to be reported"
-    sleep 10
+    [ $((i % 5)) = 0 ] && echo "#$pr: waiting for its required check to be reported"
+    sleep 60
   done
   # In the background: bash runs a trap while it waits, not while a foreground command runs.
-  gh pr checks "$pr" "${repo[@]}" --required --watch --fail-fast >/dev/null &
+  gh pr checks "$pr" "${repo[@]}" --required --watch --fail-fast --interval 60 >/dev/null &
   watcher=$!
   watched=0
   wait "$watcher" || watched=$?
