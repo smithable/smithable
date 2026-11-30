@@ -6,15 +6,16 @@ An app you run yourself has none of these: it has what your machine gives it ([s
 
 ## Per account
 
-How many apps you can have, how much AI you can use, and how many emails your apps can send in all:
+How many apps you can have, how much AI you can use, how many emails your apps can send in all, and the room for your pictures:
 
 | | Limit |
 |---|---|
-| Apps | 10, each with a live and a staging copy |
-| AI allowance | €2 a month, for every model together: first builds and changes made with AI |
+| Apps | 2, of which 1 published, with a live and a staging copy |
+| AI allowance | €5 a month, for every model together: first builds and changes made with AI |
 | Mail | 1,000 recipients a month, across your apps |
+| Your own pictures | 200 MB in all, one picture at most 15 MB |
 
-The service also has its own caps on what it spends with each AI provider in a month. They are safety caps for the whole service, shared by everyone, not an amount any account has: your account's AI is the €2 above. When the AI allowance is used up, first builds and changes in your own words wait for the next month; changes made through forms, in the code, or in words the built-in rules understand without a model still work.
+The service also has its own caps on what it spends with each AI provider in a month. They are safety caps for the whole service, shared by everyone, not an amount any account has: your account's AI is the €5 above. There is also a daily amount; the **AI help** bar under Smith in Studio shows what is used and when it resets. When the AI allowance is used up, first builds and changes in your own words wait for the next month; changes made through forms, in the code, or in words the built-in rules understand without a model still work.
 
 ## Per app
 
@@ -34,7 +35,7 @@ Past its storage, an app takes no new files; at a quarter more (2.5 GB, as its d
 
 ## While you change an app
 
-Each app's workspace behind Studio has 4 GB of storage and sleeps after half an hour without use; it wakes when you open the app again.
+Each app's workspace behind Studio has 4 GB of storage and sleeps after 15 minutes without use; it wakes when you open the app again.
 
 ## The free sandbox
 

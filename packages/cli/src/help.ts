@@ -46,7 +46,7 @@ export const COMMANDS: Command[] = [
     name: "new",
     usage: "new <dir>",
     text: [
-      "Create a project from a starter (--starter crm|booking|invoicing|marketplace|records|status|api|support|kiosk|barbers|restaurant|builder|painter, default crm),",
+      "Create a project from a starter (--starter crm|booking|invoicing|marketplace|records|status|api|support|kiosk|barbers|restaurant|builder|painter|business, default crm),",
       'or --describe "a booking site for a yoga studio": a model may ask up to three questions,',
       'picks the starter to adapt, drafts the app, and you confirm the result. --answers "a; b"',
       "answers the questions in order; --yes asks nothing and creates the app directly;",
@@ -418,7 +418,7 @@ export const COMMANDS: Command[] = [
     name: "studio",
     usage: "studio [dir]",
     text: [
-      "Open Smithable Studio for the project: Builder and Studio modes, with the",
+      "Open Smithable Studio for the project: No code and Code, with the",
       "app's preview (--port, default 4321). Behind a proxy (the hosted service):",
       "--host 0.0.0.0, --preview-url (the preview's public address) and --home",
       "(a link back to the service's page for the project); with --host it needs",
