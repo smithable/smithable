@@ -24,6 +24,7 @@ import { chromium } from "playwright";
 import { Client } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js";
 import { StreamableHTTPClientTransport } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js";
 import { startFakeModel } from "./fake-model.mjs";
+import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { asNewApp, checkFirstLook } from "./first-look-checks.mjs";
 import { P } from "./patience.mjs";
 import { checkPicturePicker } from "./picture-picker-browser.mjs";
@@ -217,6 +218,9 @@ process.on("exit", () => {
     try {
       process.kill(-pid);
     } catch {}
+  // Studio's preview runs in a group of its own: whatever still works in this walk's folder is
+  // stopped too, so a failed walk never leaves it on the gate's port (T2002).
+  stopProcessesIn(root);
 });
 for (const [signal, code] of [
   ["SIGHUP", 129],
