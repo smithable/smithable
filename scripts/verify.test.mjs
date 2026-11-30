@@ -86,7 +86,7 @@ test("--lint builds for a Studio change and runs the starter tests for an exampl
 });
 
 test("--lint compares the committed schemas when core changed, with no build", () => {
-  const schema = 'exec vitest run packages/core/src/schema.test.ts -t committed schema file';
+  const schema = "exec vitest run packages/core/src/schema.test.ts -t committed schema file";
   assert.deepEqual(run("packages/core/src/ux.ts").calls, ["lint", schema, "marked"]);
   assert.deepEqual(run("packages/core/schema/smithable.ux.schema.json", { gate: 1 }).calls, [
     "lint",
