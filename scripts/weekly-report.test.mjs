@@ -26,6 +26,14 @@ test("a failed property is a failure, also in a job cancelled afterwards", () =>
   }
 });
 
+test("a part that ran out of its own time is cut, and an earlier ✗ of the type check is not lost", () => {
+  const out = `${start("a > one")}\nweekly: out of time`;
+  assert.equal(part("core", "failure", out).kind, "cut");
+  const typed = part("typecheck", "failure", `✗ run 1 (crm): addField\n${done("r1")}\n${out}`);
+  assert.equal(typed.kind, "failed");
+  assert.match(typed.text.join("\n"), /✗ run 1/);
+});
+
 test("a job that stopped before any property is not reported as cut", () => {
   assert.equal(part("cli", "failure", "ERR_PNPM_OUTDATED_LOCKFILE").kind, "failed");
   assert.match(part("cli", "failure", undefined).text.join("\n"), /No log/);
@@ -66,7 +74,7 @@ test("every property file is run by one part of the weekly workflow", () => {
     encoding: "utf8",
   })
     .split("\n")
-    .filter((f) => /\/src\/.*properties[^/]*\.test\.ts$/.test(f));
+    .filter((f) => /\/src\/.*\.test\.ts$/.test(f) && f.includes("properties"));
   assert.ok(files.length >= 6);
   for (const file of files) assert.equal(filters.filter((f) => file.startsWith(f)).length, 1, file);
 });

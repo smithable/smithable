@@ -6,7 +6,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const FAILED = /Property failed|FAIL |Counterexample|Type check after random changes failed/;
+// The type check says ✗ as each run fails, before its summary at the end.
+const FAILED =
+  /Property failed|FAIL |Counterexample|Type check after random changes failed|^✗ run /m;
 const PROGRESS = /^property (start|done) (\S+) (.*)$/;
 
 /** The properties a log shows as started and not done. */
@@ -39,9 +41,12 @@ export function part(name, conclusion, log) {
   if (log !== undefined && FAILED.test(log))
     return { kind: "failed", text: [`### ${name}: a failure`, "", ...block(excerpt(log))] };
   const at = running(log ?? "");
-  const cut = conclusion === "cancelled" || conclusion === "timed_out";
+  const cut =
+    conclusion === "cancelled" ||
+    conclusion === "timed_out" ||
+    /^weekly: out of time$/m.test(log ?? "");
   const head = cut
-    ? `### ${name}: cut short (cancelled or out of time), no property had failed`
+    ? `### ${name}: cut short (cancelled or out of time), ${log === undefined ? "outcome not known" : "no failure in its log"}`
     : `### ${name}: stopped without a property failure (see the run)`;
   const where = at.length
     ? ["It was on:", "", ...at.map((a) => `- ${a}`)]
