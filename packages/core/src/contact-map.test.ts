@@ -63,3 +63,10 @@ test("the frame's address is filled at generation, the key left to the server", 
   ])
     expect(frameHost({ kind: "frame", frame })).toBe("");
 });
+
+test("no port beyond 65535 reaches the security header", () => {
+  expect(frameHost({ kind: "frame", frame: "https://maps.example.com:99999/x" })).toBe("");
+  expect(frameHost({ kind: "frame", frame: "https://maps.example.com:8443/x" })).toBe(
+    "https://maps.example.com:8443",
+  );
+});

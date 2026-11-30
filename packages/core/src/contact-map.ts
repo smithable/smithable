@@ -91,4 +91,6 @@ export function frameAddress(
 
 /** The frame's host, for the security header's frame-src. */
 export const frameHost = (map: MapSetting) =>
-  map.frame.match(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?(?=[/?])/)?.[0] ?? "";
+  map.frame
+    .match(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?(?=[/?])/)?.[0]
+    ?.replace(/^.*:(\d+)$/, (h, p) => (Number(p) > 65535 ? "" : h)) ?? "";

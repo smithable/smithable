@@ -187,15 +187,17 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
             ? `"map": the frame's address has no place in it ({pluscode}, {lat}, {lon} or {address}).`
             : map &&
                 typeof map.frame === "string" &&
-                map.frame.includes("{lat}") !== map.frame.includes("{lon}")
-              ? `"map": the frame's address takes {lat} and {lon} together.`
+                Number(map.frame.match(/^https:\/\/[^/?:]+:([0-9]+)/)?.[1] ?? 443) > 65535
+              ? `"map": the frame's address has no such port.`
               : map &&
                   typeof map.frame === "string" &&
-                  (map.frame.match(/\{[^}]*\}/g) ?? []).some(
-                    (t) => !["{pluscode}", "{lat}", "{lon}", "{address}", "{key}"].includes(t),
-                  )
-                ? `"map": the frame's address has a place-holder other than {pluscode}, {lat}, {lon}, {address} and {key}.`
-                : undefined;
+                  map.frame.includes("{lat}") !== map.frame.includes("{lon}")
+                ? `"map": the frame's address takes {lat} and {lon} together.`
+                : map &&
+                    typeof map.frame === "string" &&
+                    /[{}]/.test(map.frame.replace(/\{(pluscode|lat|lon|address|key)\}/g, ""))
+                  ? `"map": the frame's address has a place-holder other than {pluscode}, {lat}, {lon}, {address} and {key}.`
+                  : undefined;
   if (mapProblem) {
     const node = keys.find((p) => (p.key as { value?: unknown }).value === "map")?.key as
       | { range?: [number, number] }

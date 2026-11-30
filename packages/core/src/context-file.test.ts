@@ -59,3 +59,16 @@ test("a map's source names a host, a MAP_ key and the place-holders it knows", (
     map('{ kind: frame, frame: "https://maps.example.com/?q={pluscode}&z={zoom}" }').join(),
   ).toContain("place-holder");
 });
+
+test("a map's address has no stray brace and no port beyond 65535", () => {
+  const map = (m: string) =>
+    check(`smithableContext: 0.1\nmap: ${m}\n`)
+      .map(([, m]) => m)
+      .join();
+  expect(map('{ kind: frame, frame: "https://maps.example.com/?q={address}&z={zoom" }')).toContain(
+    "place-holder",
+  );
+  expect(map('{ kind: frame, frame: "https://maps.example.com:99999/?q={address}" }')).toContain(
+    "port",
+  );
+});
