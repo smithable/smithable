@@ -8,6 +8,7 @@
   role: Florist
   about: "Plants, gardens and the funeral work. Ask him why your plant is sad."
   order: 2
+  photo: { file: people-gardener-b.webp, alt: "A gardener planting in a bed", generated: true, kind: ai-realistic }
 - name: Linnea Ek
   role: Orders and deliveries
   about: "Takes the orders, keeps the books and drives the van in town."

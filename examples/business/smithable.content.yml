@@ -52,8 +52,8 @@ pages:
       eyebrow: In the shop
       title: Pictures
       items:
-        - caption: A bouquet of white roses
-          image: { src: images/samples/florist-bouquet-b.webp, alt: A florist tying a bouquet of white roses, generated: true, kind: ai-realistic }
+        - caption: A ribbon on every bouquet
+          image: { src: images/samples/florist-ribbon-b.webp, alt: Hands tying a ribbon around a bouquet, generated: true, kind: ai-realistic }
         - caption: This morning's flowers
           image: { src: images/samples/florist-buckets-b.webp, alt: Buckets of fresh flowers outside a shop, generated: true, kind: ai-realistic }
         - caption: Our door on the square
