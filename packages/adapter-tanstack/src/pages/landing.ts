@@ -449,9 +449,9 @@ export function landingRoute(
               line
                 ? line.type.kind === "choice"
                   ? `
-            line: ${n.ui}.fields.find((f) => f.name === ${JSON.stringify(line.name)})?.choices?.find((c) => c.value === row.${line.name})?.label,`
+            line: ${n.ui}.fields.find((f) => f.name === ${JSON.stringify(line.name)})?.choices?.find((c) => c.value === row.${keyOf(model, line.name)})?.label,`
                   : `
-            line: row.${line.name} == null ? undefined : String(row.${line.name}),`
+            line: row.${keyOf(model, line.name)} == null ? undefined : String(row.${keyOf(model, line.name)}),`
                 : ""
             }${
               article
