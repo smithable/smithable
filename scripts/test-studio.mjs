@@ -31,6 +31,7 @@ import { checkPorts } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
 import { checkStaticStates } from "./static-state-checks.mjs";
+import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
@@ -217,6 +218,9 @@ process.on("exit", () => {
     try {
       process.kill(-pid);
     } catch {}
+  // Studio's preview runs in a group of its own: whatever still works in this walk's folder is
+  // stopped too, so a failed walk never leaves it on the gate's port (T2002).
+  stopProcessesIn(root);
 });
 for (const [signal, code] of [
   ["SIGHUP", 129],
