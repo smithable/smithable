@@ -1119,9 +1119,10 @@ function SectionAppearance({
               page={page}
               section={section.name}
               name={key}
-              values={(basicMediaLayout ? values.filter((value) => value !== "collage") : values).filter(
-                (value): value is string | number => typeof value !== "boolean",
-              )}
+              values={(basicMediaLayout
+                ? values.filter((value) => value !== "collage")
+                : values
+              ).filter((value): value is string | number => typeof value !== "boolean")}
               current={current}
               label={label}
               set={set}

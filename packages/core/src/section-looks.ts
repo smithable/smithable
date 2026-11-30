@@ -16,7 +16,10 @@ export type Band = (typeof BANDS)[number];
  * is the kind's own look, used when none is given.
  */
 export const SECTION_LOOKS: Partial<
-  Record<string, Record<string, readonly (string | number | boolean)[] | "text" | "models" | "page">>
+  Record<
+    string,
+    Record<string, readonly (string | number | boolean)[] | "text" | "models" | "page">
+  >
 > = {
   mediaText: {
     ...RHYTHM,

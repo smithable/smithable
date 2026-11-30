@@ -103,7 +103,8 @@ export const CONTEXT_SCHEMA: JsonSchema = {
         frame: {
           type: "string",
           pattern: "^https://[^/?#\\s]+[/?][^\\s]*$",
-          "x-expected": "an https: address, with {pluscode}, {lat}, {lon} or {address} for the place",
+          "x-expected":
+            "an https: address, with {pluscode}, {lat}, {lon} or {address} for the place",
           description:
             "The frame's address; {pluscode}, {lat}, {lon} and {address} are the place, {key} the key.",
         },
@@ -189,7 +190,11 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
     const node = keys.find((p) => (p.key as { value?: unknown }).value === "map")?.key as
       | { range?: [number, number] }
       | undefined;
-    ctx.errorAtOffset(node?.range?.[0] ?? 0, "invalid-context", `smithable.context.yml: ${mapProblem}`);
+    ctx.errorAtOffset(
+      node?.range?.[0] ?? 0,
+      "invalid-context",
+      `smithable.context.yml: ${mapProblem}`,
+    );
   }
   return ctx.diagnostics;
 }

@@ -1,8 +1,8 @@
 // A contact section's map (docs/design/contact-map.md): the checks across the ux, content and
 // context files, and the frame's address filled in at generation, deterministically.
 
-import type { MapSetting } from "./context-file.js";
 import type { ContentIR } from "./content.js";
+import type { MapSetting } from "./context-file.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { UxIR } from "./ux.js";
 

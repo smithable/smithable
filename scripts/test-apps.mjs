@@ -2306,6 +2306,34 @@ async function barbersFlow(dir, base) {
       mapUrl.searchParams.get("query") !== "Mariehamn, Åland"
     )
       throw new Error("the shop's map should show the area without publishing a street address");
+    // The contact map (contact-map.md): nothing of the provider before the visitor asks, then its
+    // page in a sandboxed frame, a stand-in here; Hide map takes it away again.
+    const provider = [];
+    await page.route("https://maps.example.com/**", (route) => {
+      provider.push(route.request().url());
+      return route.fulfill({ contentType: "text/html", body: "<p>Stand-in map</p>" });
+    });
+    const csp = (await page.request.get(base)).headers()["content-security-policy"] ?? "";
+    if (!csp.includes("frame-src 'self' https://maps.example.com"))
+      throw new Error(`the map's host is not allowed as a frame: ${csp}`);
+    const showMap = contact.getByRole("button", { name: "Show map", exact: true });
+    await showMap.waitFor();
+    await contact.getByRole("button", { name: "Carry on with the address", exact: true }).waitFor();
+    if (provider.length || (await contact.locator("iframe").count()))
+      throw new Error("the map loaded before the visitor asked for it");
+    await showMap.click();
+    const frame = contact.locator("iframe");
+    await frame.waitFor();
+    if (
+      !(await frame.getAttribute("src"))?.startsWith("https://maps.example.com/embed?q=8FVC") ||
+      (await frame.getAttribute("referrerpolicy")) !== "no-referrer" ||
+      !(await frame.getAttribute("sandbox"))?.includes("allow-scripts")
+    )
+      throw new Error("the map frame has the wrong address, referrer or sandbox");
+    await page.frameLocator("iframe").getByText("Stand-in map", { exact: true }).waitFor();
+    await contact.getByRole("button", { name: "Hide map", exact: true }).click();
+    await frame.waitFor({ state: "detached" });
+    await page.unroute("https://maps.example.com/**");
     const shopPage = await shop.newPage();
     await signInAs(shopPage, base, "admin");
     const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/events", {
@@ -2378,7 +2406,7 @@ async function barbersFlow(dir, base) {
       .getByText("Pia Wall", { exact: true })
       .waitFor({ timeout: 15000 * P });
     console.log(
-      `  ✓ barbers: the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
+      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
     );
   } catch (error) {
     console.log(

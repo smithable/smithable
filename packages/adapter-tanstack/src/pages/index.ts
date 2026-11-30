@@ -175,7 +175,17 @@ export function pageRoutes(page: PageIR, ctx: GenContext): Record<string, string
   if (!component) return files;
   return {
     ...files,
-    [`${module}.tsx`]: landingRoute(page, parts, ctx.ir, ctx.t, ctx.auth, ctx.ux, "parts", false, ctx.options.map),
+    [`${module}.tsx`]: landingRoute(
+      page,
+      parts,
+      ctx.ir,
+      ctx.t,
+      ctx.auth,
+      ctx.ux,
+      "parts",
+      false,
+      ctx.options.map,
+    ),
     "index.tsx": index
       .replace(
         "\nexport const Route",

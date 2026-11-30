@@ -69,7 +69,9 @@ test("a map: true section gets the provider's frame, its key from the server, it
   expect(route).toContain('src="https://maps.example.com/embed?q=8FVC9G8F%2B6X&key={key}"');
   expect(route).toContain("keyed={() => mapKey()}");
   expect(at("src/generated/map-key.ts")).toContain("process.env.MAP_KEY");
-  expect(at("src/kit/ContactFrame.tsx")).toContain('referrerPolicy={keyed ? "strict-origin" : "no-referrer"}');
+  expect(at("src/kit/ContactFrame.tsx")).toContain(
+    'referrerPolicy={keyed ? "strict-origin" : "no-referrer"}',
+  );
   expect(at("src/kit/ContactFrame.tsx")).toContain(
     'sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"',
   );

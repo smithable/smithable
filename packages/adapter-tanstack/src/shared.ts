@@ -1,13 +1,13 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import {
   type AnalyticsSetting,
-  type MapSetting,
   type AuthIR,
   type ContentIR,
   camel,
   type FieldIR,
   humanize,
   kebab,
+  type MapSetting,
   type ModelIR,
   modelAccess,
   type PageIR,

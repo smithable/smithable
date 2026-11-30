@@ -312,7 +312,8 @@ const SHOWN = [
 const LEFT_OUT: Record<string, string> = {
   "smithable.yml:payments.**":
     "what a record is paid for: the card's payments part comes with the kit (payments.md §5, step 2)",
-  "smithable.context.yml:map.**": "where a contact map comes from: shown by the section that has it",
+  "smithable.context.yml:map.**":
+    "where a contact map comes from: shown by the section that has it",
   "smithable.context.yml:payments.**":
     "the payment provider: on the card with the kit (payments.md §5)",
   "smithable.yml:smithable": "the file's format version",

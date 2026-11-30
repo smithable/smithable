@@ -1,0 +1,6 @@
+# How the app is built. The only companion file that may name technologies.
+smithableContext: 0.1
+
+# The contact section's map (look map: true): the provider's own page in a frame, shown only
+# when a visitor asks. The walk stands in for the provider with a page of its own.
+map: { kind: frame, frame: "https://maps.example.com/embed?q={pluscode}" }
