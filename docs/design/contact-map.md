@@ -10,10 +10,15 @@ is built before Fable's read; which tile source the hosted product uses is Johan
 - In place of the map link, a box the width of the contact details with a still placeholder: the
   address, a pin and the button "Show map". Nothing outside the app is loaded until the visitor
   clicks it. The placeholder is the app's own markup, not a picture of a map.
+- The placeholder says who is contacted: a line under the button, "The map comes from
+  <the source's host>", since the click sends the visitor's address (their IP) to that host. The
+  sentence is content (`mapNotice` in the section's texts), with that default.
 - After the click, the map is drawn at the given point with one marker, zoomed to the street, with
   the tile source's attribution in its corner. The choice is kept for the visit only (no cookie,
   nothing stored), so the next page load is again without a third-party request.
 - "Open in a map app" stays beside it as an ordinary link, for directions.
+- Without WebGL, or when the source does not load, the box falls back to the address and the
+  link, with one line saying the map could not be shown.
 - Without `map: true` the section is as today: the address and the link. With it, the point and a
   tile source are both required (§2); a section never falls back silently.
 
@@ -48,7 +53,25 @@ must be an `https:` address.
 - One kit component, `ContactMap`, loaded only after the click (a dynamic import), so the map
   library adds nothing to a page that never shows it. MapLibre GL is the candidate: open source
   (BSD-3), vector tiles, no key needed by the library itself.
-- The generated app depends on the library, never on Smithable packages (rule 4).
+- The generated app depends on the library, never on Smithable packages (rule 4). The component and
+  the dependency go only into an app with a `map: true` section: `generate.ts` gates the kit file
+  and the package entry, so no other app gets either (a new kit file otherwise goes into every
+  app).
+- The starters keep the map off (no `map: true`) until the hosted source is chosen.
+
+## 5. Security headers
+
+The kit already sets a Content Security Policy on the production app's pages
+(`kit/security.ts`, `pageHeaders`), with allow lists the analytics setting extends today. An app
+with `map: true` adds only the context's source host, and only these:
+
+- `connect-src <host>`: the style, tiles, glyphs and sprites are fetched;
+- `img-src <host> blob:`: sprites and raster tiles become images;
+- `worker-src blob:`: the library runs its tile parsing in a worker made from a blob.
+
+Fonts are glyph files fetched through `connect-src`, so `font-src` stays `'self'`. A
+self-hosted source on the app's own host adds only `blob:` to `img-src` and `worker-src`. Every
+other app's policy is unchanged.
 - Before the click nothing names the source: no style, tiles, sprites or fonts, and no
   `preconnect`, `dns-prefetch` or prefetched chunk pointing at it; the directions link is an
   ordinary link with no prefetch.
@@ -58,7 +81,7 @@ must be an `https:` address.
   step watching connections, not only requests), `--explain` names the source, the validation
   messages.
 
-## 5. Tile sources
+## 6. Tile sources
 
 Terms must allow use by a hosted product serving many apps. To confirm against each source's
 current terms before the choice:
@@ -78,3 +101,9 @@ current terms before the choice:
   per plan.
 
 Costs and the comparison of plans are kept in the private documents. Undecided.
+
+## 7. Order
+
+1. This note. 2. The component, source-agnostic, tested against a local stand-in for the tiles,
+the starters unchanged. 3. The hosted source, by Johan's choice; then a starter may turn the map
+on.
