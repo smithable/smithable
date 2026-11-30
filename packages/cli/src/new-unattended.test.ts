@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import type { Assumption, Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
@@ -46,4 +47,30 @@ test("unattended create records clarification defaults without stdin and keeps a
   expect(assumptions[0]?.question).toBe("Who manages appointments?");
   expect(assumptions[0]?.chosen).toContain("unconfirmed");
   expect(output.join("")).toContain("model token limit");
+});
+
+test("a call cap ends generation after clarification without writing a partial app", async () => {
+  calls.complete.mockClear().mockResolvedValue({
+    text: JSON.stringify({ starter: "booking", questions: [] }),
+    model: "fixture",
+    inputTokens: 2,
+    outputTokens: 3,
+  });
+  const dir = tempDir("smithable-call-budget-");
+  const onBudget = vi.fn();
+  const onCall = vi.fn();
+  const errors: string[] = [];
+  const code = await create(dir, { out: () => {}, err: (text) => errors.push(text) }, "booking", {
+    describe: "An app based on observed material from a service business",
+    unattended: true,
+    maxCalls: 1,
+    onBudget,
+    onCall,
+  });
+  expect(code).toBe(1);
+  expect(calls.complete).toHaveBeenCalledTimes(1);
+  expect(onCall).toHaveBeenCalledTimes(1);
+  expect(onBudget).toHaveBeenCalledExactlyOnceWith("calls");
+  expect(errors.join("")).toContain("model call limit");
+  expect(readdirSync(dir)).toEqual([]);
 });

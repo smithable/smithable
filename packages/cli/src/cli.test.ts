@@ -295,3 +295,16 @@ test("local full-content command refuses the existing hosted environment marker"
     vi.unstubAllEnvs();
   }
 });
+
+test("website model limits are positive integers and require a source URL", async () => {
+  for (const args of [
+    ["--max-calls=1"],
+    ["--from", "https://example.test", "--max-calls=0"],
+    ["--from", "https://example.test", "--max-tokens=1.5"],
+    ["--from", "https://example.test", "--max-tokens=9007199254740992"],
+  ]) {
+    const io = captureIo();
+    expect(await run(["new", "unused", ...args], io)).toBe(2);
+    expect(io.stderr).toContain("needs a positive integer and --from <website>");
+  }
+});

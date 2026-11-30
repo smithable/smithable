@@ -396,6 +396,19 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         io.err("--content needs sample or full and --from <website>.\n");
         return 2;
       }
+      for (const flag of ["max-calls", "max-tokens"] as const) {
+        const value = values[flag];
+        if (
+          value !== undefined &&
+          (!values.from ||
+            !/^\d+$/.test(value) ||
+            !Number.isSafeInteger(Number(value)) ||
+            Number(value) < 1)
+        ) {
+          io.err(`--${flag} needs a positive integer and --from <website>.\n`);
+          return 2;
+        }
+      }
       if (args[0] === undefined) {
         io.err(`new needs a directory, like: smithable new my-app\n`);
         return 2;
@@ -405,6 +418,8 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.answers ? { answers: values.answers } : {}),
         ...(values.from ? { from: values.from } : {}),
         ...(values.content ? { contentMode: values.content as "sample" | "full" } : {}),
+        ...(values["max-calls"] ? { maxCalls: Number(values["max-calls"]) } : {}),
+        ...(values["max-tokens"] ? { maxTokens: Number(values["max-tokens"]) } : {}),
         ...(values.name ? { name: values.name } : {}),
         ...(values.admin ? { admin: values.admin } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
@@ -570,6 +585,8 @@ const CONFIG = {
     to: { type: "string" },
     from: { type: "string" },
     content: { type: "string" },
+    "max-calls": { type: "string" },
+    "max-tokens": { type: "string" },
     backup: { type: "string" },
     continuous: { type: "boolean" },
     at: { type: "string" },
