@@ -145,11 +145,17 @@ export function actionNames(action: ActionIR) {
  */
 export function actionInputModule(action: ActionIR): string {
   const a = actionNames(action);
-  return `${HEADER}import { z } from "zod";
+  const inputs = action.input.map((field) => ({ field, schema: zodFor(field) }));
+  const words = inputs.some(
+    ({ field, schema }) => field.type.kind === "scalar" && schema.includes("w."),
+  )
+    ? '\nimport { w } from "#/kit/words";'
+    : "";
+  return `${HEADER}import { z } from "zod";${words}
 
 /** What the "${action.name}" action needs. */
 export const ${a.input} = z.object({
-${action.input.map((f) => `  ${f.name}: ${zodFor(f)},`).join("\n")}
+${inputs.map(({ field, schema }) => `  ${field.name}: ${schema},`).join("\n")}
 });
 
 export type ${a.inputType} = z.infer<typeof ${a.input}>;

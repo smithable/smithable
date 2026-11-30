@@ -1,6 +1,6 @@
 # Starters
 
-A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All fourteen are available with `smithable new`.
+A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All thirteen are available with `smithable new`.
 
 ## CRM
 
@@ -188,6 +188,8 @@ smithable new my-tasks --starter api
 See it live: coming soon. Its page on smithable.ai: [smithable.ai/starters/api](https://smithable.ai/starters/api).
 
 ## Restaurant
+
+*A menu, service hours and table reservations.*
 
 ![Alder Quay restaurant landing page](starters/restaurant-1.webp)
 ![Restaurant service hours and text menu grouped by lunch and dinner](starters/restaurant-2.webp)

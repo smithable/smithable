@@ -13,7 +13,7 @@ import { generateApp } from "./generate.js";
 test("a custom action's list input is an array of ids, all checked for reading in one read", () => {
   const ir = validateSpec({
     path: "smithable.yml",
-    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Customer:\n    fields: { name: string!, segment: smb | enterprise }\nactions:\n  tag:\n    custom: true\n    input: { customers: 'Customer[]', segment: 'smb | enterprise' }\n    intent: Put the chosen customers in a segment.\npages:\n  customers: { crud: Customer, actions: [tag] }\n",
+    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Customer:\n    fields: { name: string!, segment: smb | enterprise }\nactions:\n  tag:\n    custom: true\n    input: { customers: 'Customer[]', segment: 'smb | enterprise', label: 'string!', notes: text }\n    intent: Put the chosen customers in a segment.\npages:\n  customers: { crud: Customer, actions: [tag] }\n",
   }).ir as SpecIR;
   const auth = validateAuth(
     {
@@ -27,6 +27,12 @@ test("a custom action's list input is an array of ids, all checked for reading i
   expect(of("src/generated/actions/tag.input.ts")).toContain(
     "customers: z.array(z.number().int()).min(1).max(1000)",
   );
+  const input = of("src/generated/actions/tag.input.ts");
+  expect(input).toContain('import { w } from "#/kit/words";');
+  expect(input).toContain("label: z.string().trim().min(1, w.required)");
+  expect(input).toContain("notes: z.string().max(10000, w.atMostCharacters(10000))");
+  expect(of("src/generated/customer.ts")).toContain("export const customerOptions =");
+  expect(of("src/generated/customer.server.ts")).toContain("options(viewer: Viewer | null)");
   expect(of("src/generated/actions/tag.server.ts")).toContain(
     "if (!customerData.canReadAll(viewer, data.customers)) throw new AccessDenied(true);",
   );

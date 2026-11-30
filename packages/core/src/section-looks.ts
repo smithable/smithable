@@ -47,6 +47,7 @@ export const SECTION_LOOKS: Partial<
     columns: [3, 2, 4, 5, 6],
     band: BANDS,
     by: "text",
+    line: "text",
   },
   testimonials: { ...RHYTHM, layout: ["cards", "carousel", "one"], band: BANDS },
   pricing: { ...RHYTHM, highlight: "text", band: BANDS },

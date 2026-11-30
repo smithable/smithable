@@ -1386,6 +1386,8 @@ function RecordCardsView({
   cards: {
     key: string | number;
     title: string;
+    /** A second line under the title, e.g. what a person does here. */
+    line?: string;
     text?: string;
     /** An amount of money, formatted: a price. */
     amount?: string;
@@ -1463,6 +1465,8 @@ function RecordCardsView({
     );
     return linkImage ? <div className="shrink-0 overflow-hidden">{image}</div> : image;
   };
+  const lineOf = (card: CardItem) =>
+    card.line && <p className="text-sm text-muted-foreground">{card.line}</p>;
   const details = (card: CardItem) => (
     <>
       {card.amount && <p className="text-lg font-semibold tabular-nums">{card.amount}</p>}
@@ -1546,6 +1550,7 @@ function RecordCardsView({
                         className={cn("relative py-3", card.href && "hover:bg-hover")}
                       >
                         <p className="font-semibold">{heading(card)}</p>
+                        {lineOf(card)}
                         {card.text && (
                           <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
                             {card.text}
@@ -1569,6 +1574,7 @@ function RecordCardsView({
             >
               <div className="min-w-0">
                 <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                {lineOf(card)}
                 {card.text && (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{card.text}</p>
                 )}
@@ -1602,6 +1608,7 @@ function RecordCardsView({
               )}
               <div className="flex flex-1 flex-col gap-1">
                 <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                {lineOf(card)}
                 {details(card)}
               </div>
             </li>
@@ -1616,7 +1623,10 @@ function RecordCardsView({
                   card,
                   "aspect-square w-full rounded-[var(--picture-radius,var(--radius-lg))] border-(length:--picture-frame) object-cover",
                 )}
-                <figcaption className="font-semibold">{heading(card)}</figcaption>
+                <figcaption>
+                  <p className="font-semibold">{heading(card)}</p>
+                  {lineOf(card)}
+                </figcaption>
               </figure>
             </li>
           ))}
@@ -1635,6 +1645,7 @@ function RecordCardsView({
                 {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href))}
                 <div className="flex flex-1 flex-col gap-2 p-card">
                   <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                  {lineOf(card)}
                   {details(card)}
                 </div>
               </Card>

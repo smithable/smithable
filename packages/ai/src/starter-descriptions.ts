@@ -72,6 +72,10 @@ export const STARTER_TEXTS: Record<string, StarterText> = {
     text: "A painter's site where people browse our jobs on facades, with free quotes on enquiry, answered by staff we invite.",
     pages: { job: "jobs", enquiry: "enquiries" },
   },
+  business: {
+    text: "A business website where people see what we do, our pictures and our employees, with messages answered by staff we invite.",
+    pages: { employee: "people", message: "messages" },
+  },
 };
 
 export type Edit =
