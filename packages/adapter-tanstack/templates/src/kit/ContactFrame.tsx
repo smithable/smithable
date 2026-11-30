@@ -75,7 +75,7 @@ export function ContactFrame({
           type="button"
           onClick={() => {
             setAddress("");
-            setState("skipped");
+            setState("asking");
           }}
           className="inline-flex min-h-11 items-center text-sm text-primary-text underline-offset-4 hover:underline"
         >

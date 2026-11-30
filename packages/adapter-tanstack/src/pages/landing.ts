@@ -922,7 +922,7 @@ function contactFrame(
 ): string {
   imports.add("#/kit/ContactFrame", "ContactFrame");
   const privacy = (
-    ir.pages.find((p) => p.pattern.kind === "legal") ?? ir.pages.find((p) => p.id === "privacy")
+    ir.pages.find((p) => p.id === "privacy") ?? ir.pages.find((p) => p.pattern.kind === "legal")
   )?.route;
   const words = (["mapNotice", "mapShow", "mapSkip", "mapHide"] as const)
     .filter((k) => own[k])
