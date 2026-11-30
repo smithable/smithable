@@ -23,6 +23,9 @@ const env = Object.fromEntries(
   ),
 );
 
+// The mark names a process by /proc, so there is nothing to test without it.
+const options = { skip: !existsSync("/proc/self/stat") };
+
 // A repository with the hook on, and one linked worktree of it, as a session's.
 function repository(t) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-busy-"));
@@ -65,7 +68,7 @@ function repository(t) {
 // What another session's shell would run: not a child of the holder, as far as the hook can tell.
 const other = "SMITHABLE_BUSY_PIDS= git -c user.name=t -c user.email=t@t";
 
-test("while a gate runs on a worktree, a commit, a new branch and a stash there are refused", (t) => {
+test("while a gate runs on a worktree, a commit, a new branch and a stash there are refused", options, (t) => {
   const { wt, ok, during } = repository(t);
   const head = ok(wt, "rev-parse", "HEAD");
   for (const command of ["commit -q --allow-empty -m two", "switch -c next", "stash"]) {
@@ -79,7 +82,7 @@ test("while a gate runs on a worktree, a commit, a new branch and a stash there 
   }
 });
 
-test("the gate's own commands, a fetch and other worktrees are not refused", (t) => {
+test("the gate's own commands, a fetch and other worktrees are not refused", options, (t) => {
   const { main, wt, git, during } = repository(t);
   const own = during(wt, "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m own");
   assert.equal(own.status, 0, own.stderr);
@@ -93,7 +96,7 @@ test("the gate's own commands, a fetch and other worktrees are not refused", (t)
   assert.equal(git(wt, "commit", "-q", "--allow-empty", "-m", "after").status, 0);
 });
 
-test("the mark goes as the gate ends, and one whose process is gone is ignored", (t) => {
+test("the mark goes as the gate ends, and one whose process is gone is ignored", options, (t) => {
   const { wt, ok } = repository(t);
   const marks = join(ok(wt, "rev-parse", "--absolute-git-dir"), "smithable-busy");
   const run = spawnSync(
@@ -105,6 +108,7 @@ test("the mark goes as the gate ends, and one whose process is gone is ignored",
   assert.deepEqual(readdirSync(marks), []);
   // A killed holder leaves its file; so does a reboot, after which the pid may be another's.
   writeFileSync(join(marks, "999999999"), "gone 1\ngate.sh (session t)\n");
+  writeFileSync(join(marks, "999999998"), "\ngate.sh (session t)\n");
   writeFileSync(join(marks, String(process.pid)), "another-boot 1\ngate.sh (session t)\n");
   ok(wt, "commit", "-q", "--allow-empty", "-m", "two");
   assert.ok(existsSync(join(marks, "999999999")), "ignored, not needing to be cleared");

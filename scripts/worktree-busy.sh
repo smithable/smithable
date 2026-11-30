@@ -7,7 +7,7 @@
 
 busy_dir() {
   local own common
-  own=$(git rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  own=$(cd "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd -P) || return 1
   common=$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P) || return 1
   [ "$own" != "$common" ] || return 1
   echo "$own/smithable-busy"
@@ -23,9 +23,11 @@ busy_stamp() {
 }
 
 busy_mark() {
-  local dir
+  local dir stamp
   dir=$(busy_dir) || return 0
-  mkdir -p "$dir" && printf '%s\n%s\n' "$(busy_stamp $$)" "$1" > "$dir/$$" || return 0
+  # Without a stamp (no /proc) nothing is marked: an empty one would match any process gone.
+  stamp=$(busy_stamp $$) || return 0
+  mkdir -p "$dir" && printf '%s\n%s\n' "$stamp" "$1" > "$dir/$$" || return 0
   busy_file="$dir/$$"
   export SMITHABLE_BUSY_PIDS="${SMITHABLE_BUSY_PIDS:-} $$"
 }
@@ -34,14 +36,15 @@ busy_unmark() { [ -z "${busy_file:-}" ] || rm -f "$busy_file"; }
 
 # Prints who holds the worktree here, other than this process and those that started it.
 busy_holder() {
-  local dir file pid stamp what
+  local dir file pid stamp live what
   dir=$(busy_dir) || return 1
   for file in "$dir"/*; do
     [ -f "$file" ] || continue
     pid=${file##*/}
     case " ${SMITHABLE_BUSY_PIDS:-} " in *" $pid "*) continue ;; esac
     { read -r stamp && read -r what; } < "$file" || continue
-    [ "$stamp" = "$(busy_stamp "$pid")" ] || continue
+    live=$(busy_stamp "$pid") || continue
+    [ "$stamp" = "$live" ] || continue
     echo "$what, pid $pid"
     return 0
   done
