@@ -36,8 +36,8 @@ changed_checks() {
   local changed idle=0 tests
   # A list that cannot be made (no origin/main) runs both checks.
   changed=$(git diff --no-renames --name-only origin/main...HEAD && git diff --no-renames --name-only HEAD &&
-    git ls-files --others --exclude-standard) || changed=$'apps/studio/\nexamples/'
-  if grep -qE '^packages/core/(src|schema)/' <<<"$changed"; then
+    git ls-files --others --exclude-standard) || changed=$'apps/studio/\nexamples/\npackages/core/'
+  if grep -qE '^packages/core/' <<<"$changed"; then
     echo "verify: packages/core changed: the committed JSON Schemas are compared with its sources."
     if ! gently pnpm exec vitest run packages/core/src/schema.test.ts -t "committed schema file"; then
       echo "verify: if the failure above is the committed schema file, run pnpm schema and commit what it writes." >&2
