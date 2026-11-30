@@ -1,5 +1,6 @@
 import { connect } from "node:net";
 import { lintGuard } from "./lint-guard.mjs";
+import { walkGuard } from "./walk-guard.mjs";
 
 // The ports above 1024 that browsers, and so Node's fetch, refuse to talk to (the Fetch
 // standard's "bad ports"). A test server on one of them starts fine and then never "answers":
@@ -13,9 +14,11 @@ export const refused = (port) => REFUSED.has(port);
 
 /**
  * Stops with the reason when a test would use a refused port. Every browser walk asks this before
- * it starts anything, so the walks' lint guard runs here too.
+ * it starts anything, so the walks' lint guard runs here too, and the guard against a run beside
+ * Studio's walk.
  */
 export function checkPorts(what, ports) {
+  walkGuard();
   lintGuard();
   const bad = ports.filter(refused);
   if (!bad.length) return;

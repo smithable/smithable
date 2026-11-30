@@ -325,6 +325,8 @@ export interface SectionLook {
   columns?: number;
   highlight?: string;
   band?: Band;
+  /** A contact section shows a map of its place, loaded on a click (docs/design/contact-map.md). */
+  map?: boolean;
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
   /** A cover or photo hero's wash over its picture: the brand's, or a dark scrim (look-gap §4). */
@@ -1854,7 +1856,7 @@ function readSectionLooks(
       if (
         values === "text"
           ? typeof value !== "string" || !value.trim()
-          : !values?.includes(value as string | number)
+          : !values?.includes(value as string | number | boolean)
       ) {
         ctx.error(
           option.value,

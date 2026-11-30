@@ -969,7 +969,12 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       return [];
     }
     const number = Number(value);
-    const typed = allowed !== "text" && typeof allowed[0] === "number" ? number : value;
+    const typed =
+      allowed !== "text" && typeof allowed[0] === "number"
+        ? number
+        : allowed !== "text" && typeof allowed[0] === "boolean"
+          ? value === "true" || (value === "false" ? false : value)
+          : value;
     if (
       value !== "default" &&
       value !== "inherit" &&
