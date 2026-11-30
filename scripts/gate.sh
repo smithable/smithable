@@ -368,6 +368,8 @@ else
       timed build pnpm build && { [ "$studio" = no ] || timed site pnpm site; }
     fi
   }
+  # The gate's own checks may run beside its own walk (scripts/walk-guard.mjs).
+  export GATE_OWN=1
   basics &&
     case $apps in
       all) timed apps pnpm test:apps ;;
