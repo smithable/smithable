@@ -56,6 +56,11 @@ export interface MapSetting {
 /** An exact version like 4.4.1 (a prerelease tag allowed); what `packages` may hold. */
 export const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
+/** The frame's address: https on a named host, an optional port, then a path or a query. */
+export const MAP_FRAME = "^https://[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]{1,5})?[/?][^\\s]*$";
+/** The server setting that holds a map provider's key: only a MAP_ name, never another setting. */
+export const MAP_KEY = "^MAP_[A-Z0-9_]+$";
+
 export const CONTEXT_SCHEMA: JsonSchema = {
   type: "object",
   required: ["smithableContext"],
@@ -102,7 +107,7 @@ export const CONTEXT_SCHEMA: JsonSchema = {
         kind: { enum: ["frame"], description: "frame: the provider's own map page in a frame." },
         frame: {
           type: "string",
-          pattern: "^https://[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]{1,5})?[/?][^\\s]*$",
+          pattern: MAP_FRAME,
           "x-expected":
             "an https: address on a named host, with {pluscode}, {lat} and {lon}, or {address} for the place",
           description:
@@ -110,7 +115,7 @@ export const CONTEXT_SCHEMA: JsonSchema = {
         },
         key: {
           type: "string",
-          pattern: "^MAP_[A-Z0-9_]+$",
+          pattern: MAP_KEY,
           description:
             "The server setting that holds the provider's key, a name starting MAP_ (the visitor's browser sees the key in the map's address); never the key itself.",
         },
@@ -149,8 +154,10 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
   rejectUnsafeText(ctx, doc);
   if (ctx.diagnostics.length) return ctx.diagnostics;
   const keys = isMap(doc.contents) ? doc.contents.items : [];
+  let schemaMap = false;
   for (const problem of checkJson(CONTEXT_SCHEMA, doc.toJSON() ?? {}, "")) {
     const key = /^"?([^".[]+)/.exec(problem.replace(/^Unknown key /, ""))?.[1];
+    if (key === "map") schemaMap = true;
     const node = keys.find((p) => (p.key as { value?: unknown }).value === key)?.key as
       | { range?: [number, number] }
       | undefined;
@@ -172,32 +179,10 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
       `smithable.context.yml: "analytics" names one of ${Object.keys(ANALYTICS).join(", ")}, with its id.`,
     );
   }
-  // A frame needs its address, and a key for a provider that asks for one in it.
-  const map = doc.toJSON()?.map as { kind?: unknown; frame?: unknown; key?: unknown } | undefined;
-  const mapProblem =
-    map && map.kind === "frame" && typeof map.frame !== "string"
-      ? `"map" of kind frame names its address in "frame".`
-      : map && typeof map.frame === "string" && map.frame.includes("{key}") && !map.key
-        ? `"map": the frame's address takes {key}; "key" names the server setting that holds it.`
-        : map && typeof map.frame === "string" && map.key && !map.frame.includes("{key}")
-          ? `"map": "key" is given, but the frame's address has no {key} for it.`
-          : map &&
-              typeof map.frame === "string" &&
-              !/\{(pluscode|lat|lon|address)\}/.test(map.frame)
-            ? `"map": the frame's address has no place in it ({pluscode}, {lat}, {lon} or {address}).`
-            : map &&
-                typeof map.frame === "string" &&
-                Number(map.frame.match(/^https:\/\/[^/?:]+:([0-9]+)/)?.[1] ?? 443) > 65535
-              ? `"map": the frame's address has no such port.`
-              : map &&
-                  typeof map.frame === "string" &&
-                  map.frame.includes("{lat}") !== map.frame.includes("{lon}")
-                ? `"map": the frame's address takes {lat} and {lon} together.`
-                : map &&
-                    typeof map.frame === "string" &&
-                    /[{}]/.test(map.frame.replace(/\{(pluscode|lat|lon|address|key)\}/g, ""))
-                  ? `"map": the frame's address has a place-holder other than {pluscode}, {lat}, {lon}, {address} and {key}.`
-                  : undefined;
+  // A frame needs its address, and a key for a provider that asks for one in it; a problem the
+  // schema already named on map is not said twice.
+  const map = doc.toJSON()?.map;
+  const mapProblem = map !== undefined && !schemaMap ? mapProblemOf(map) : undefined;
   if (mapProblem) {
     const node = keys.find((p) => (p.key as { value?: unknown }).value === "map")?.key as
       | { range?: [number, number] }
@@ -211,11 +196,18 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
   return ctx.diagnostics;
 }
 
+/** What is wrong with the map a context file's text names, if it names one. */
+export function mapProblemIn(text: string | undefined): string | undefined {
+  const map = text ? (parseDocument(text).toJSON() as { map?: unknown } | null)?.map : undefined;
+  return map === undefined ? undefined : mapProblemOf(map);
+}
+
 /** The map source a valid smithable.context.yml names, if any. */
 export function mapOf(text: string | undefined): MapSetting | undefined {
   if (!text) return undefined;
   const map = parseDocument(text).toJSON()?.map as Record<string, unknown> | undefined;
-  if (map?.kind !== "frame" || typeof map.frame !== "string") return undefined;
+  // Only a map every check passes: generate refuses the rest, so nothing unchecked is written.
+  if (!map || mapProblemOf(map) || typeof map.frame !== "string") return undefined;
   return {
     kind: "frame",
     frame: map.frame,
@@ -260,4 +252,42 @@ export function paymentsProviderNote(
     line: 1,
     column: 1,
   };
+}
+
+/**
+ * What is wrong with a context file's map, if anything: the schema's patterns and the checks
+ * across its parts. Validate, generate and mapOf read the same answer.
+ */
+export function mapProblemOf(value: unknown): string | undefined {
+  const map = (value && typeof value === "object" ? value : {}) as {
+    kind?: unknown;
+    frame?: unknown;
+    key?: unknown;
+  };
+  if (map.kind !== "frame") return `"map" has kind frame.`;
+  if (typeof map.frame === "string" && !new RegExp(MAP_FRAME).test(map.frame))
+    return `"map": the frame's address is an https: address on a named host.`;
+  if (map.key !== undefined && (typeof map.key !== "string" || !new RegExp(MAP_KEY).test(map.key)))
+    return `"map": "key" names a server setting starting MAP_ (capitals, digits and _).`;
+  return map && map.kind === "frame" && typeof map.frame !== "string"
+    ? `"map" of kind frame names its address in "frame".`
+    : map && typeof map.frame === "string" && map.frame.includes("{key}") && !map.key
+      ? `"map": the frame's address takes {key}; "key" names the server setting that holds it.`
+      : map && typeof map.frame === "string" && map.key && !map.frame.includes("{key}")
+        ? `"map": "key" is given, but the frame's address has no {key} for it.`
+        : map && typeof map.frame === "string" && !/\{(pluscode|lat|lon|address)\}/.test(map.frame)
+          ? `"map": the frame's address has no place in it ({pluscode}, {lat}, {lon} or {address}).`
+          : map &&
+              typeof map.frame === "string" &&
+              Number(map.frame.match(/^https:\/\/[^/?:]+:([0-9]+)/)?.[1] ?? 443) > 65535
+            ? `"map": the frame's address has no such port.`
+            : map &&
+                typeof map.frame === "string" &&
+                map.frame.includes("{lat}") !== map.frame.includes("{lon}")
+              ? `"map": the frame's address takes {lat} and {lon} together.`
+              : map &&
+                  typeof map.frame === "string" &&
+                  /[{}]/.test(map.frame.replace(/\{(pluscode|lat|lon|address|key)\}/g, ""))
+                ? `"map": the frame's address has a place-holder other than {pluscode}, {lat}, {lon}, {address} and {key}.`
+                : undefined;
 }

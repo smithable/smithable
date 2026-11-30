@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
-import { validateContext } from "./context-file.js";
+import { mapOf, mapProblemIn, validateContext } from "./context-file.js";
 
 const check = (text: string) =>
   validateContext({ path: "smithable.context.yml", text }).map((d) => [d.line, d.message]);
@@ -71,4 +71,23 @@ test("a map's address has no stray brace and no port beyond 65535", () => {
   expect(map('{ kind: frame, frame: "https://maps.example.com:99999/?q={address}" }')).toContain(
     "port",
   );
+});
+
+test("mapOf gives only a map every check passes; mapProblemIn says why", () => {
+  const ctx = (m: string) => `smithableContext: 0.1\nmap: ${m}\n`;
+  const good = ctx(
+    '{ kind: frame, frame: "https://maps.example.com/?q={pluscode}&k={key}", key: MAP_KEY }',
+  );
+  expect(mapOf(good)?.key).toBe("MAP_KEY");
+  expect(mapProblemIn(good)).toBeUndefined();
+  for (const bad of [
+    '{ kind: frame, frame: "https://maps.example.com/?q={pluscode}&k={key}", key: SESSION_SECRET }',
+    '{ kind: frame, frame: "https://maps.example.com/?q={pluscode}&k={key}", key: "MAP_A;x" }',
+    '{ kind: frame, frame: "https://*.example.com/?q={pluscode}" }',
+    '{ kind: frame, frame: "https://maps.example.com/?y={lat}" }',
+  ]) {
+    expect(mapOf(ctx(bad))).toBeUndefined();
+    expect(mapProblemIn(ctx(bad))).toBeTruthy();
+  }
+  expect(mapProblemIn("smithableContext: 0.1\n")).toBeUndefined();
 });
