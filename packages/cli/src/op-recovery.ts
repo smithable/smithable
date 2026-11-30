@@ -88,41 +88,45 @@ export function recoverCutOff(dir: string): string | undefined {
   }
   const files = uncommitted(dir);
   const said: string[] = [];
+  const refExists = (ref: string) => git(dir, ["rev-parse", "-q", "--verify", ref]).ok;
   if (files.length > 0) {
     // The tree as found (someone may have edited since the kill), kept on a ref of its own.
     const ref = `refs/smithable/cut-off/${marker.id}`;
     const index = join(path, "..", `smithable-cut-off-${marker.id}.index`);
     const env = { GIT_INDEX_FILE: index };
+    // A recovery cut off in turn already kept the files as first found: that ref stays.
     const kept =
-      gitWith(dir, ["read-tree", "HEAD"], env).ok &&
-      gitWith(dir, ["add", "-A", "--", "."], env).ok &&
-      (() => {
-        const tree = gitWith(dir, ["write-tree"], env);
-        if (!tree.ok) return false;
-        // The real index too, as a second parent: a staged version differs from the file's.
-        const staged = git(dir, ["write-tree"]);
-        if (!staged.ok) return false;
-        const indexCommit = git(dir, [
-          "commit-tree",
-          staged.out,
-          "-p",
-          marker.base,
-          "-m",
-          `smithable: the staged files of a change cut off (${marker.id}), as found`,
-        ]);
-        if (!indexCommit.ok) return false;
-        const commit = git(dir, [
-          "commit-tree",
-          tree.out,
-          "-p",
-          marker.base,
-          "-p",
-          indexCommit.out,
-          "-m",
-          `smithable: the files of a change cut off (${marker.id}), as found`,
-        ]);
-        return commit.ok && git(dir, ["update-ref", ref, commit.out]).ok;
-      })();
+      refExists(ref) ||
+      (gitWith(dir, ["read-tree", "HEAD"], env).ok &&
+        gitWith(dir, ["add", "-A", "--", "."], env).ok &&
+        (() => {
+          const tree = gitWith(dir, ["write-tree"], env);
+          if (!tree.ok) return false;
+          // The real index too, as a second parent: a staged version differs from the file's.
+          const staged = git(dir, ["write-tree"]);
+          if (!staged.ok) return false;
+          const indexCommit = git(dir, [
+            "commit-tree",
+            staged.out,
+            "-p",
+            marker.base,
+            "-m",
+            `smithable: the staged files of a change cut off (${marker.id}), as found`,
+          ]);
+          if (!indexCommit.ok) return false;
+          const commit = git(dir, [
+            "commit-tree",
+            tree.out,
+            "-p",
+            marker.base,
+            "-p",
+            indexCommit.out,
+            "-m",
+            `smithable: the files of a change cut off (${marker.id}), as found`,
+          ]);
+          // Created only, never moved: "" as the old value refuses an existing ref.
+          return commit.ok && git(dir, ["update-ref", ref, commit.out, ""]).ok;
+        })());
     rmSync(index, { force: true });
     // Nothing is put back that could not be kept first.
     if (!kept)
@@ -137,15 +141,14 @@ export function recoverCutOff(dir: string): string | undefined {
     // The database as found is kept too, beside the snapshot it goes back to.
     // One kept by an earlier recovery cut off in turn is the one as found: never written over.
     const name = `cut-off-${marker.id}`;
-    const kept =
-      !existsSync(databasePath(dir)) || hasSnapshot(dir, name) || snapshotDatabase(dir, name);
+    const present = existsSync(databasePath(dir));
+    const kept = !present || hasSnapshot(dir, name) || snapshotDatabase(dir, name);
+    // The marker stays: the next change tries again rather than going on half put back.
     if (!kept)
+      return `${said.join("\n")}${said.length ? "\n" : ""}A change was cut off before it finished (${marker.id}), and the development database could not be kept aside, so it was left as it is, ahead of the files. The next change tries again.\n`;
+    if (restoreDatabase(dir, marker.id))
       said.push(
-        "The development database could not be kept aside, so it was left as it is, ahead of the files.",
-      );
-    else if (restoreDatabase(dir, marker.id))
-      said.push(
-        `The development database went back to the snapshot ${marker.id}; as it was, it is kept as the snapshot ${name}.`,
+        `The development database went back to the snapshot ${marker.id}${present || hasSnapshot(dir, name) ? `; as it was, it is kept as the snapshot ${name}` : ""}.`,
       );
     else
       said.push(

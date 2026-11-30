@@ -87,6 +87,17 @@ test("a file staged as one version and written as another: both are kept", () =>
   expect(run("show", `${ref}^2:smithable.yml`)).toBe("staged A");
 });
 
+test("a recovery tried again keeps the files as first found", () => {
+  const id = begin();
+  writeFileSync(join(dir, "smithable.yml"), "first found\n");
+  const marker0 = readFileSync(marker(), "utf8");
+  recoverCutOff(dir);
+  writeFileSync(marker(), marker0);
+  writeFileSync(join(dir, "smithable.yml"), "later\n");
+  recoverCutOff(dir);
+  expect(run("show", `refs/smithable/cut-off/${id}:smithable.yml`)).toBe("first found");
+});
+
 test("another branch at the same commit is not the cut-off change's: nothing is put back", () => {
   begin();
   run("checkout", "-qb", "other");

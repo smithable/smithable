@@ -759,10 +759,14 @@ async function applyAndCheckpoint(
       return FAILED;
     }
     // A tree that had someone's edits at the start keeps what it kept before (staged ones).
-    discardChanges(dir, !refused);
+    const discarded = discardChanges(dir, !refused);
     if (snapshot) restoreDatabase(dir, id);
     if (prepared) dropImport(dir, id);
-    io.err(`${message} Nothing was changed.\n`);
+    io.err(
+      discarded
+        ? `${message} Nothing was changed.\n`
+        : `${message} Its files could not all be put back: look at git status, then commit or discard them.\n`,
+    );
     return FAILED;
   };
 
@@ -996,7 +1000,7 @@ async function applyAndCheckpoint(
       return 1;
     }
     return fail(
-      `The change stopped halfway (${why}), so it was rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
+      `The change stopped halfway (${why}), so it is rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
     );
   } finally {
     if (began) endOp(dir);
