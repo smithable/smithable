@@ -5,6 +5,7 @@ import {
   type ContentFilm,
   type ContentImage,
   camel,
+  cardLine,
   filmFiles,
   humanize,
   isPictures,
@@ -168,9 +169,13 @@ export function landingRoute(
     const look = ux.pages[page.id]?.looks?.[s.name];
     const day =
       look?.layout === "week" ? weekBy(modelNamed(ir, s.model as string), look.by) : undefined;
+    // Else in its list page's own order (T1945), as the list itself shows them.
+    const listPage = ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === s.model);
     const ordered = day
       ? `[...${rows}].sort((a, b) => Number(new Date(a.${day.name} ?? 0)) - Number(new Date(b.${day.name} ?? 0)))`
-      : rows;
+      : listPage?.id && ux.pages[listPage.id]?.sort
+        ? `[...${rows}].sort(${listOrder(ir, ux, listPage.id, s.model as string)})`
+        : rows;
     return `${JSON.stringify(s.name)}: ${ordered}.slice(0, ${s.limit ?? 6})`;
   });
   if (hero && facts.length)
@@ -184,19 +189,10 @@ export function landingRoute(
         })
         .join(", ")}]`,
     );
-  if (hero && staged && stagedModel) {
-    // The list's own order: the ux file's sort, else the newest first.
-    const sort = ux.pages[staged.id]?.sort;
-    const field = sort?.replace(/^-/, "");
-    const key = field ? keyOf(modelNamed(ir, stagedModel), field) : undefined;
-    // Records without a value last, whichever way the list runs.
-    const order = key
-      ? `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${sort?.startsWith("-") ? -1 : 1}; }`
-      : "(a, b) => b.id - a.id";
+  if (hero && staged && stagedModel)
     shown.push(
-      `${JSON.stringify(`${hero.name}Stage`)}: [...${camel(plural(stagedModel))}].sort(${order}).slice(0, 6)`,
+      `${JSON.stringify(`${hero.name}Stage`)}: [...${camel(plural(stagedModel))}].sort(${listOrder(ir, ux, staged.id, stagedModel)}).slice(0, 6)`,
     );
-  }
   const loaded = records.length > 0 || facts.length > 0 || Boolean(staged);
   const loader = loaded
     ? `  loader: async () => {\n${lists.join("\n")}\n    return { ${shown.join(", ")} };\n  },\n`
@@ -359,6 +355,9 @@ export function landingRoute(
         // A week places each card under its day (A 215): `by`, else the model's first date.
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
+        // The second line the ux file names (T1945): a choice by its label, else the value as text.
+        const line = cardLine(model, sectionLook?.line);
+        if (line?.type.kind === "choice") imports.add(n.module, n.ui);
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
@@ -447,6 +446,14 @@ export function landingRoute(
           cards={data[${JSON.stringify(section.name)}].map((row) => ({
             key: row.id,
             title: String(row.${title}),${
+              line
+                ? line.type.kind === "choice"
+                  ? `
+            line: ${n.ui}.fields.find((f) => f.name === ${JSON.stringify(line.name)})?.choices?.find((c) => c.value === row.${line.name})?.label,`
+                  : `
+            line: row.${line.name} == null ? undefined : String(row.${line.name}),`
+                : ""
+            }${
               article
                 ? `
             href: \`${article.route === "/" ? "" : article.route}/\${encodeURIComponent(${address ? `row.${address} || ` : ""}String(row.id))}\`,`
@@ -866,6 +873,19 @@ export const site: LandingSite = ${literal({
     ...(Object.keys(contact).length ? { contact } : {}),
   })};
 `;
+}
+
+/**
+ * A list page's own order as a comparator: the ux file's sort, else the newest first. Records
+ * without a value come last, whichever way the list runs.
+ */
+function listOrder(ir: SpecIR, ux: UxIR, pageId: string, modelName: string): string {
+  const sort = ux.pages[pageId]?.sort;
+  const field = sort?.replace(/^-/, "");
+  const key = field ? keyOf(modelNamed(ir, modelName), field) : undefined;
+  return key
+    ? `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${sort?.startsWith("-") ? -1 : 1}; }`
+    : "(a, b) => b.id - a.id";
 }
 
 /** A records section's `where` as a filter on the rows the viewer may read; none keeps them all. */

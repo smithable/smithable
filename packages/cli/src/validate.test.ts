@@ -206,3 +206,9 @@ pages:
     "shots cards: cover photos (cover); a card's picture opens whole (open: picture)",
   );
 });
+
+test("validate --explain says a landing's records order and the cards' second line (T1945)", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "business"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain("home team: in people's order (sort order); second line role (line)");
+});

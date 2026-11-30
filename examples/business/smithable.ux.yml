@@ -12,7 +12,7 @@ pages:
     sections:
       hero: { layout: photo }
       gallery: { columns: 3 }
-      team: { layout: grid, columns: 3, band: muted }
+      team: { layout: grid, columns: 3, band: muted, line: role }
   people:
     table: { view: cards, sort: order }
   messages:
