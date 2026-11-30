@@ -892,8 +892,8 @@ const section: JsonSchema = {
       required: ["lat", "lon"],
       additionalProperties: false,
       properties: {
-        lat: { type: "number", minimum: -90, maximum: 90 },
-        lon: { type: "number", minimum: -180, maximum: 180 },
+        lat: { type: "number", minimum: -90, maximum: 90, description: "Latitude in degrees." },
+        lon: { type: "number", minimum: -180, maximum: 180, description: "Longitude in degrees." },
       },
     },
     mapNotice: text(

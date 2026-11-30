@@ -100,6 +100,33 @@
       },
       "description": "Where a model may run: the policy, and with custom the models allowed."
     },
+    "map": {
+      "type": "object",
+      "description": "Where a contact section's map comes from (docs/design/contact-map.md): a provider's page in a frame.",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "frame"
+          ],
+          "description": "frame: the provider's own map page in a frame."
+        },
+        "frame": {
+          "type": "string",
+          "pattern": "^https://[^/?#\\s]+[/?][^\\s]*$",
+          "x-expected": "an https: address, with {pluscode}, {lat}, {lon} or {address} for the place",
+          "description": "The frame's address; {pluscode}, {lat}, {lon} and {address} are the place, {key} the key."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "The server setting that holds the provider's key (an environment variable's name); never the key itself."
+        }
+      }
+    },
     "payments": {
       "type": "object",
       "description": "Who takes the payments of the spec's payments section; its keys are settings, never in a file.",
