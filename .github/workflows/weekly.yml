@@ -92,9 +92,16 @@ jobs:
             cmd=(pnpm exec vitest run "${files[@]}")
           fi
           set +e
-          timeout -k 60 320m "${cmd[@]}" 2>&1 | tee "$log"
-          status=${PIPESTATUS[0]}
-          [ "$status" != 124 ] && [ "$status" != 137 ] || echo "weekly: out of time" | tee -a "$log"
+          started=$SECONDS
+          timeout -k 60 300m "${cmd[@]}" 2>&1 | tee "$log"
+          ended=("${PIPESTATUS[@]}")
+          status=${ended[0]}
+          # By the clock: a kill for memory ends with the same status as the timer's.
+          if [ "$status" != 0 ] && [ $((SECONDS - started)) -ge $((300 * 60)) ]; then
+            echo "weekly: out of time" | tee -a "$log"
+          fi
+          # A log that was not written is a failure too.
+          [ "$status" != 0 ] || status=${ended[1]}
           exit "$status"
       # Also when the job ran out of time (cancelled): the log is what the issue needs.
       - if: ${{ !success() }}
