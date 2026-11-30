@@ -8,7 +8,7 @@ pages:
   home:
     sections:
       hero: { layout: inset, facts: [Instructor, ClassType], eyebrow: address }   # the picture as a tall card, the teachers and classes counted, the city over the title
-      classes: { layout: cards }
+      classes: { layout: cards, line: level }   # each class card shows its level under the name
       estimate: { band: muted }        # every second section on the muted band, as a club's site
       faq: { layout: accordion, band: muted }
       callToAction: { band: primary }
