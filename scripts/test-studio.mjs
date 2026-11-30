@@ -3215,6 +3215,8 @@ try {
       const select = page.getByRole("button", { name: "Select", exact: true });
       if ((await select.getAttribute("aria-pressed")) === "true") await select.click();
       await preview.locator("html[data-sm-selecting]").waitFor({ state: "detached" });
+      // The heading is drawn by the server: before hydration the button has no handler yet.
+      await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 * P });
       await preview.locator('[data-part="sign-out"]').first().click();
       await status.waitFor({ state: "detached", timeout: 10000 * P });
       // Signed out, the preview stays on the landing page: no /sign-in cleared it.
