@@ -81,5 +81,5 @@ navigation:
   );
   expect(said).toContain("line: row.role == null ? undefined : String(row.role),");
   // The look's line shapes the records only: no component prop the kit does not take.
-  expect(said).not.toMatch(/\sline="/);
+  expect(said).not.toMatch(/\sline=/);
 });
