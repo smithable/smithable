@@ -63,6 +63,7 @@ import {
 import type { InkWashColours } from "./ink-wash-raster.js";
 import { type Io, lap, lapFrom } from "./io.js";
 import { SPEC_FILES } from "./managed.js";
+import { beginOp, endOp, recoverCutOff } from "./op-recovery.js";
 import {
   currentHashes,
   type PlacedStyle,
@@ -474,6 +475,9 @@ async function applyAndCheckpoint(
   lap("start");
   if (name !== "applyTheme") ensureRepository(dir);
   lap("repository");
+  // A change cut off before (killed mid-way) is put back first, under this lock (T1996).
+  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
+  if (recovered) io.err(recovered);
   const refused = ownRepository(dir)
     ? uncommittedRefusal(dir, "so the operation can be undone on its own")
     : undefined;
@@ -754,7 +758,8 @@ async function applyAndCheckpoint(
       );
       return FAILED;
     }
-    discardChanges(dir);
+    // A tree that had someone's edits at the start keeps what it kept before (staged ones).
+    discardChanges(dir, !refused);
     if (snapshot) restoreDatabase(dir, id);
     if (prepared) dropImport(dir, id);
     io.err(`${message} Nothing was changed.\n`);
@@ -776,6 +781,8 @@ async function applyAndCheckpoint(
   }
   // From the first write to the commit: rollback only while no newer editor files would be lost.
   let committed = false;
+  // Only a kill leaves this marker: every way out of the try below removes it.
+  if (!refused) beginOp(dir, { id, snapshot, importing: !!prepared });
   try {
     // A fresh file the change brings goes first: one that is there by now stops it before any other write.
     const changes: TreeChange[] = (flags.files ?? []).map((file) => ({
@@ -989,6 +996,8 @@ async function applyAndCheckpoint(
     return fail(
       `The change stopped halfway (${why}), so it was rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
     );
+  } finally {
+    endOp(dir);
   }
 }
 
