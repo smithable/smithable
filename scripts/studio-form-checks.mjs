@@ -44,9 +44,10 @@ export async function checkAppOwnsPhoneSwipe(page) {
     return box && Math.abs(box.left) < 2;
   }, frame);
   await page.evaluate((selector) => {
-    const previewWindow = document.querySelector(selector)?.contentWindow;
     delete document.documentElement.dataset.previewSwipeFixture;
+    // The frame's window at the message, not now: the preview may reload in between (T1994).
     const receive = (event) => {
+      const previewWindow = document.querySelector(selector)?.contentWindow;
       if (event.source !== previewWindow || event.data?.type !== "swipe") return;
       document.documentElement.dataset.previewSwipeFixture = "seen";
       window.removeEventListener("message", receive);
@@ -55,12 +56,19 @@ export async function checkAppOwnsPhoneSwipe(page) {
   }, frame);
   // Deliver the app's legacy swipe message from the frame without relying on its editor state.
   const studioOrigin = new URL(page.url()).origin;
-  await page
-    .frameLocator(frame)
-    .locator("body")
-    .evaluate((_, origin) => {
+  // In the settled preview: a reload under the step detaches the frame it evaluated in (T1994),
+  // so a detached frame is taken again once, after the new page has hydrated.
+  const post = async () => {
+    const body = page.frameLocator(frame).locator("body[data-hydrated=true]");
+    await body.waitFor({ timeout: 60000 });
+    await body.evaluate((_, origin) => {
       parent.postMessage({ source: "smithable-preview", type: "swipe", direction: 1 }, origin);
     }, studioOrigin);
+  };
+  await post().catch((error) => {
+    if (!/detached/i.test(String(error))) throw error;
+    return post();
+  });
   await page.locator('html[data-preview-swipe-fixture="seen"]').waitFor({ state: "attached" });
   await page.locator("main").evaluate(async (row) => {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
