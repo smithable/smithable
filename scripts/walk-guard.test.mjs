@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { walkRunning } from "./walk-guard.mjs";
 
 const folder = (t) => {
@@ -58,4 +59,24 @@ test("refused while a walk started outside a gate runs, but not for its own chil
   assert.equal(asked(30), undefined, "the walk itself");
   process_(31, 30, "node", "child.mjs");
   assert.equal(asked(31), undefined, "its child");
+});
+
+test("CI's ticket takes the next turn, but not twice in a row while a session waits", (t) => {
+  const home = folder(t);
+  mkdirSync(join(home, ".gate-queue"));
+  const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
+  // Tickets of live processes (this one), in order of arrival: a, b, ci.
+  for (const [i, who] of ["a", "b", "ci"].entries())
+    writeFileSync(join(home, ".gate-queue", `${i + 1}.${process.pid}`), `${who}\t/tmp/${who}\n`);
+  const order = (served) => {
+    writeFileSync(join(home, ".gate-turns"), served.map((s) => `${s}\n`).join(""));
+    const r = spawnSync("bash", [gate, "--queue"], {
+      env: { ...process.env, GATE_HOME: home },
+      encoding: "utf8",
+    });
+    return [...r.stdout.matchAll(/^waiting \d+: (\S+)/gm)].map((m) => m[1]).join(" ");
+  };
+  assert.equal(order([]), "ci a b");
+  assert.equal(order(["ci", "a"]), "ci b a", "ahead of a session that has had fewer turns");
+  assert.equal(order(["a", "ci"]), "b a ci", "just served: the sessions first");
 });

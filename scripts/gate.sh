@@ -13,7 +13,9 @@
 # Turns go round the sessions: the session that has had the fewest turns since the queue was
 # last empty goes first, then by arrival. So queueing five gates does not hold the others up,
 # and does not get a session through sooner either: a gate tests the worktree as it is when its
-# turn comes, so several small changes in one worktree cost one gate, not one each.
+# turn comes, so several small changes in one worktree cost one gate, not one each. CI's runner
+# (SESSION=ci), whose check can hold a release, takes the next turn after the running gate, but
+# never twice in a row while a session waits (T2007).
 #
 # When too many are ahead, it does not wait: it exits 75 and says to let CI run the full check
 # instead (the pull request's `full-ci` label; the examples run there as parallel jobs, about six
@@ -97,8 +99,11 @@ waiting() {
     printf '%s\t%s\t%s\n' "${t##*/}" "$who" "$where"
   done | sort -n |
     awk -F'\t' -v served="$(tr '\n' '\t' < "$turns")" '
-      BEGIN { m = split(served, had, "\t"); for (i = 1; i <= m; i++) if (had[i] != "") n[had[i]]++ }
-      { n[$2]++; print n[$2] "\t" $0 }' |
+      BEGIN { m = split(served, had, "\t"); for (i = 1; i <= m; i++) if (had[i] != "") { n[had[i]]++; last = had[i] } }
+      { rank = ++n[$2] }
+      $2 == "ci" && last == "ci" { rank += 1000 }
+      $2 == "ci" && last != "ci" && !first++ { rank = 0 }
+      { print rank "\t" $0 }' |
     sort -s -n -k1,1 | cut -f2-
 }
 
