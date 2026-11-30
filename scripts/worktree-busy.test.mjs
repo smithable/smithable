@@ -18,9 +18,7 @@ import { fileURLToPath } from "node:url";
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const gate = here("./gate.sh");
 const env = Object.fromEntries(
-  Object.entries(process.env).filter(
-    ([k]) => !k.startsWith("GIT_") && k !== "SMITHABLE_BUSY_PIDS",
-  ),
+  Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_") && k !== "SMITHABLE_BUSY_PIDS"),
 );
 
 // The mark names a process by /proc, so there is nothing to test without it.
@@ -46,7 +44,10 @@ function repository(t) {
   };
   mkdirSync(join(main, ".githooks"), { recursive: true });
   mkdirSync(join(main, "scripts"));
-  copyFileSync(here("../.githooks/reference-transaction"), join(main, ".githooks/reference-transaction"));
+  copyFileSync(
+    here("../.githooks/reference-transaction"),
+    join(main, ".githooks/reference-transaction"),
+  );
   chmodSync(join(main, ".githooks/reference-transaction"), 0o755);
   copyFileSync(here("./worktree-busy.sh"), join(main, "scripts/worktree-busy.sh"));
   ok(main, "init", "-q", "-b", "main");
@@ -68,19 +69,23 @@ function repository(t) {
 // What another session's shell would run: not a child of the holder, as far as the hook can tell.
 const other = "SMITHABLE_BUSY_PIDS= git -c user.name=t -c user.email=t@t";
 
-test("while a gate runs on a worktree, a commit, a new branch and a stash there are refused", options, (t) => {
-  const { wt, ok, during } = repository(t);
-  const head = ok(wt, "rev-parse", "HEAD");
-  for (const command of ["commit -q --allow-empty -m two", "switch -c next", "stash"]) {
-    writeFileSync(join(wt, "scripts/worktree-busy.sh"), "\n", { flag: "a" });
-    const r = during(wt, `${other} ${command}`);
-    assert.notEqual(r.status, 0, command);
-    assert.match(r.stderr, /refused: gate\.sh \(session t\), pid \d+ is running/, command);
-    assert.equal(ok(wt, "rev-parse", "HEAD"), head, command);
-    assert.equal(ok(wt, "branch", "--show-current"), "work", command);
-    ok(wt, "checkout", "-q", "--", ".");
-  }
-});
+test(
+  "while a gate runs on a worktree, a commit, a new branch and a stash there are refused",
+  options,
+  (t) => {
+    const { wt, ok, during } = repository(t);
+    const head = ok(wt, "rev-parse", "HEAD");
+    for (const command of ["commit -q --allow-empty -m two", "switch -c next", "stash"]) {
+      writeFileSync(join(wt, "scripts/worktree-busy.sh"), "\n", { flag: "a" });
+      const r = during(wt, `${other} ${command}`);
+      assert.notEqual(r.status, 0, command);
+      assert.match(r.stderr, /refused: gate\.sh \(session t\), pid \d+ is running/, command);
+      assert.equal(ok(wt, "rev-parse", "HEAD"), head, command);
+      assert.equal(ok(wt, "branch", "--show-current"), "work", command);
+      ok(wt, "checkout", "-q", "--", ".");
+    }
+  },
+);
 
 test("the gate's own commands, a fetch and other worktrees are not refused", options, (t) => {
   const { main, wt, git, during } = repository(t);
