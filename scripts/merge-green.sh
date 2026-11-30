@@ -266,13 +266,14 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # other sessions' runs fill the runners; a workflow run for the head means they are coming.
   # No run for the head after fifteen minutes is not green; a queued one is waited for, an hour.
   started=0
-  for i in $(seq 60); do
+  # 61 looks, a minute apart: the first is at once, the last after a full hour.
+  for i in $(seq 61); do
     has_checks && { started=1; break; }
-    if [ "$i" -ge 15 ] && [ -z "$(gh run list "${repo[@]}" --commit "$(head_sha)" --json databaseId -q '.[].databaseId' 2>/dev/null)" ]; then
+    if [ "$i" -ge 16 ] && [ -z "$(gh run list "${repo[@]}" --commit "$(head_sha)" --json databaseId -q '.[].databaseId' 2>/dev/null)" ]; then
       refuse "no checks have run."
     fi
     [ $((i % 5)) = 0 ] && echo "#$pr: waiting for its checks to start (runners busy?)"
-    sleep 60
+    if [ "$i" -lt 61 ]; then sleep 60; fi
   done
   [ "$started" = 1 ] || refuse "its checks did not start within an hour."
   # GitHub merges by itself the moment the checks pass. It refuses to arm auto-merge on a pull
