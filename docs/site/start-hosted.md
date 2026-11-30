@@ -26,7 +26,7 @@ The records in the preview are samples for trying the app. The published app sta
 
 ## Publish and share
 
-**Publish and share** in Studio's header opens the app's page. In a sandbox the page says so up front: the sandbox lasts two hours, publishing, sharing, downloading and connecting an AI agent need an invite, and everything goes when the sandbox ends. [Ask for an invite](https://smithable.ai/invite-request) if you want to keep what you build.
+**Publish** in Studio's header (the cloud icon) shows a review first, then opens the app's page. In a sandbox the page says so up front: the sandbox lasts two hours, publishing, sharing, downloading and connecting an AI agent need an invite, and everything goes when the sandbox ends. [Ask for an invite](https://smithable.ai/invite-request) if you want to keep what you build.
 
 ![The app's page in a sandbox: Open in Studio, the note that publishing needs an invite, then Publish with Live and Staging](start-hosted/app.webp)
 
@@ -34,7 +34,7 @@ An invite comes by mail as a link. Opening it makes your account, with Google or
 
 The app's page has these sections:
 
-- **Publish.** **Publish live** checks the app (type check and tests), builds it and puts it online with backups. Its address is `a-<app id>.smithable.app`. **Publish to staging** makes a staging copy: a separate copy with its own data, for checking a version or showing it to a client first. A problem the check finds, such as an administrator address nobody can receive mail at, is listed before you publish.
+- **Publish.** **Review and publish** takes one version through three steps: you review it, it goes to staging for you to try, then it goes live. Each step opens when the one before it is done, and a change in Studio starts again from the review. Staging is a separate copy with its own data, for checking a version or showing it to a client first. Publishing checks the app (type check and tests), builds it and puts it online with backups, at `a-<app id>.smithable.app`. A problem the check finds, such as an administrator address nobody can receive mail at, is listed before you publish.
 - **Your own domain.** Once the app is live, enter the domain and save; the section then shows an A record and a TXT record to add at your domain's provider. The certificate is made at the first visit.
 - **Mail.** The service sends the published app's mail, its sign-in codes included, so you don't need mail settings. The app's page tells you if mail is paused or addresses bounce.
 - **Sign in with Google.** Under Connections, for a "Continue with Google" button beside the code by email. [Sign in with Google](google-sign-in.md) shows how.

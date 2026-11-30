@@ -179,6 +179,19 @@ export type ${n.values} = z.output<typeof ${n.schema}>;
 `;
 }
 
+// Fields, action inputs and merges can all offer a model’s records as choices.
+function needsRecordOptions(ir: SpecIR, model: ModelIR): boolean {
+  return (
+    ir.models.some((m) => references(m).some((f) => f.type.model === model.name)) ||
+    ir.actions.some((action) =>
+      action.input.some(
+        (field) => field.type.kind === "relation" && field.type.model === model.name,
+      ),
+    ) ||
+    mergesOf(ir, model.name).length > 0
+  );
+}
+
 export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, ux: UxIR): string {
   const n = names(model, t);
   const stored = storedFields(model);
@@ -268,10 +281,7 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
     "createdAt",
     "updatedAt",
   ];
-  // Its records are chosen from where a reference names one, and where a merge picks the other.
-  const referenced =
-    ir.models.some((m) => references(m).some((f) => f.type.model === model.name)) ||
-    mergesOf(ir, model.name).length > 0;
+  const referenced = needsRecordOptions(ir, model);
   const owner = ownerKey(model);
   const options = referenced
     ? `
@@ -1005,10 +1015,7 @@ export function dataModule(
     .map((f) => ({ f, target: modelNamed(ir, f.type.model) }))
     .map(({ f, target }) => ({ f, target, title: titleField(target) }))
     .filter(({ title }) => title !== "id");
-  // Its records are chosen from where a reference names one, and where a merge picks the other.
-  const referenced =
-    ir.models.some((m) => references(m).some((f) => f.type.model === model.name)) ||
-    mergesOf(ir, model.name).length > 0;
+  const referenced = needsRecordOptions(ir, model);
   // A list page filters by a reference to these records (A 208): its filter counts them, and
   // finds them by their title as the person types, without listing them all.
   const filteredBy =

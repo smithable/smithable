@@ -79,7 +79,7 @@ The thirteen starters, with pictures: [docs.smithable.ai/starters](https://docs.
 | `packages/cli` | The `smithable` command, the Studio server, the MCP server, deploy and backup targets |
 | `packages/create-smithable` | `npm create smithable`, which starts an app with `smithable new` (on npm, like the other packages) |
 | `apps/studio` | The editor: Smith, the preview, and the No code and Code views (called Builder and Studio in the source), one web app served by `smithable studio` |
-| `examples/` | The starters: a CRM, a booking site, an invoicing app, a marketplace (Torget), records (things and what we know about them), and a status page |
+| `examples/` | The starters' apps, one folder each ([the starters](https://docs.smithable.ai/starters.html)) |
 | `docs/` | The pages of [docs.smithable.ai](https://docs.smithable.ai) (`docs/site/`), [vision](docs/VISION.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), the [spec reference](docs/spec/v0.1.md), [AI setup](docs/ai.md), [how things were built and measured](docs/as-built.md), benchmarks and research |
 
 ## Working on it

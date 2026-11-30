@@ -1,0 +1,12 @@
+smithable: 0.1
+app: { name: Import Desk }
+models:
+  Customer:
+    fields: { name: string! }
+actions:
+  importRows:
+    custom: true
+    input: { customer: 'Customer!', label: 'string!', notes: text }
+    intent: Parse the supplied rows for a customer.
+pages:
+  customers: { crud: Customer, actions: [importRows] }

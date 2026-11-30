@@ -4,6 +4,8 @@
 # hook warns without it). scripts/verify.sh --lint runs lint alone and writes its marker. Other
 # arguments go to the unit tests (scripts/verify.sh --maxWorkers=4). The tests in
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
+# --lint runs, when the change touches packages/core, the one test that compares the committed JSON
+# Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957).
 # --lint also runs, when the change touches apps/studio or examples and no gate runs or waits, the
 # build (it has Studio's own type check) and, for examples, the tests that create from a starter
 # (T1838): both failed first in CI.
@@ -34,7 +36,14 @@ changed_checks() {
   local changed idle=0 tests
   # A list that cannot be made (no origin/main) runs both checks.
   changed=$(git diff --no-renames --name-only origin/main...HEAD && git diff --no-renames --name-only HEAD &&
-    git ls-files --others --exclude-standard) || changed=$'apps/studio/\nexamples/'
+    git ls-files --others --exclude-standard) || changed=$'apps/studio/\nexamples/\npackages/core/'
+  if grep -qE '^packages/core/' <<<"$changed"; then
+    echo "verify: packages/core changed: the committed JSON Schemas are compared with its sources."
+    if ! gently pnpm exec vitest run packages/core/src/schema.test.ts -t "committed schema file"; then
+      echo "verify: if the failure above is the committed schema file, run pnpm schema and commit what it writes." >&2
+      return 1
+    fi
+  fi
   grep -qE '^(apps/studio|examples)/' <<<"$changed" || return 0
   scripts/gate.sh --idle || idle=$?
   if [ "$idle" = 1 ]; then

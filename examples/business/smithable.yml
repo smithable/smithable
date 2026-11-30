@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=../../packages/core/schema/smithable.schema.json
+smithable: 0.1
+
+app:
+  name: Larkspur Flowers
+  description: A small business's own site, what it does, its pictures, its people and how to reach it, with the messages visitors send.
+  currency: EUR
+  timezone: Europe/Mariehamn
+
+models:
+  Employee:
+    description: A person who works here, shown to visitors.
+    fields:
+      name: string!
+      role: string                      # what they do here: Florist, Deliveries
+      about: text                       # a line or two visitors read
+      photo: picture                    # optional; its description is read aloud
+      order: int                        # where they come in the list, lowest first
+
+  Message:
+    description: What a visitor wrote from the contact form.
+    fields:
+      name: string!
+      email: email!
+      phone: phone
+      message: text!
+      # The business's own: never asked of the visitor.
+      status: { type: new | answered, default: new, by: app }
+
+actions:
+  answered:
+    on: Message
+    when: { status: new }
+    set: { status: answered }
+
+pages:
+  home:
+    route: /
+    landing:
+      hero: { button: people }
+      features:                         # what the business does, as text
+      gallery:                          # pictures that open large
+      team: { records: Employee, limit: 6 }
+      contact: { form: Message }        # address with a map link, phone, email, hours, and the form
+      footer:
+  people:                               # public: the people, each with a page
+    crud: Employee
+    sortable: [order, name]
+  messages:
+    crud: Message
+    search: [name, email, message]
+    filters: [status]
+    defaultFilter: { status: new }
+    sortable: [createdAt]
+    actions: [answered]
+  team:
+    users: manage
+  privacy:
+    route: /privacy
+    legal: privacy
+
+navigation: [messages, people, team]

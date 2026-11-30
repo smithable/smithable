@@ -882,6 +882,7 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
     "smithable.ux.yml:pages.*.sections.*.height",
     "smithable.ux.yml:pages.*.sections.*.columns",
     "smithable.ux.yml:pages.*.sections.*.by",
+    "smithable.ux.yml:pages.*.sections.*.line",
     "smithable.ux.yml:pages.*.sections.*.highlight",
     "smithable.ux.yml:pages.*.header.position",
     "smithable.ux.yml:pages.*.header.over",
@@ -968,7 +969,12 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       return [];
     }
     const number = Number(value);
-    const typed = allowed !== "text" && typeof allowed[0] === "number" ? number : value;
+    const typed =
+      allowed !== "text" && typeof allowed[0] === "number"
+        ? number
+        : allowed !== "text" && typeof allowed[0] === "boolean"
+          ? value === "true" || (value === "false" ? false : value)
+          : value;
     if (
       value !== "default" &&
       value !== "inherit" &&

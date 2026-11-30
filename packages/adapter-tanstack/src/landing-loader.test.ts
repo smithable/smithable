@@ -1,4 +1,4 @@
-import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import { type AuthIR, type SpecIR, validateAuth, validateSpec, validateUx } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
@@ -36,4 +36,50 @@ navigation:
   );
   expect(route).toContain('cards={data["recent"].map((row) => ({');
   expect(route).not.toContain("data.incidents");
+});
+
+test("a landing's records come in their list page's order and show the line the ux file names (T1945)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Employee: { fields: { name: string!, role: string, photo: picture, order: int } }
+pages:
+  home:
+    route: /
+    landing:
+      hero: { button: people }
+      team: { records: Employee }
+  people: { crud: Employee }
+navigation:
+  main: [people]
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { read: [Employee] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const route = (ux?: string) =>
+    generateApp(ir, {
+      smithableVersion: "0.0.0",
+      auth,
+      ...(ux ? { ux: validateUx({ path: "smithable.ux.yml", text: ux }, ir).ux } : {}),
+    }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
+  const plain = route();
+  // Nothing said: the list's own order (newest first) and no second line.
+  expect(plain).toContain('"team": employees.slice(0, 6)');
+  expect(plain).not.toContain("line:");
+  const said = route(
+    "smithableUx: 0.1\npages:\n  people: { table: { sort: order } }\n  home: { sections: { team: { line: role } } }\n",
+  );
+  expect(said).toMatch(
+    /"team": \[\.\.\.employees\]\.sort\(\(a, b\) => \{ const x = a\.order;.*\* 1; \}\)\.slice\(0, 6\)/,
+  );
+  expect(said).toContain("line: row.role == null ? undefined : String(row.role),");
+  // The look's line shapes the records only: no component prop the kit does not take.
+  expect(said).not.toMatch(/\sline=/);
 });
