@@ -7811,8 +7811,11 @@ async function aiMarkCheck(dir, base) {
         const cards = sampled && html.includes('src="/files/') ? 1 : 0;
         if (small < gallery + cards)
           throw new Error(`${small} "AI" mark(s), expected at least ${gallery + cards}`);
-        // The hero, wherever its page comes among the routes (a page of sections may come first).
-        const first = /<section[^>]*data-hero[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+        // The hero with a picture, wherever its page comes among the routes (a page of sections, or
+        // one whose hero has no picture, may come first).
+        const heroes = html.match(/<section[^>]*data-hero[\s\S]*?<\/section>/g) ?? [];
+        const pictureOf = /<img[^>]*src="\/(?:images|files)\//;
+        const first = heroes.find((s) => pictureOf.test(s)) ?? heroes[0] ?? "";
         const marked = first.includes('data-part="ai-mark"');
         // A starter can render its hero from a custom section without a layout in the ux file.
         const veiled = /^<section[^>]*data-layout="(?:cover|centered|photo|tiles)"/.test(first);
