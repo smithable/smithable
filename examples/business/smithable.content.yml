@@ -80,19 +80,20 @@ pages:
     hero:
       title: What we do for your company
       subtitle: Four services you can take one at a time or together, with the same contact person for all of them.
+      button: About us
     features:
       title: Our services
       items:
         - title: Bookkeeping
           text: Receipts and invoices booked every month, the VAT returns filed and a short report on where you stand. For companies that want the books done and still want to understand them.
         - title: Payroll
-          text: Salaries, holiday pay, tax deductions and the employer reports, paid on the day you choose. For companies with their first employee or with a hundred.
+          text: We run the salaries and holiday pay on the day you choose, work out the deductions and file the employer reports. For companies with their first employee or with a hundred.
         - title: Annual accounts and tax
           text: The year closed, the annual report prepared and the tax return filed, then a meeting about what they say. For limited companies and sole traders.
         - title: Advice
           text: Budgets, cash flow forecasts and the figures behind a loan, an investment or a change of company form. For owners with a decision ahead of them.
     contact:
-      title: Book a meeting
+      title: Request a meeting
       text: Tell us which service you are thinking of. A first meeting is free.
       address: |
         Storagatan 12
@@ -119,7 +120,7 @@ pages:
       text: |
         You get one person who knows your company and answers your questions, with a colleague who can step in when they are away.
 
-        We agree at the start what we do and what you do, and when each month's papers are due, so that nothing waits on a surprise.
+        We agree at the start what we do and what you do, and when each month's papers are due.
     features:
       title: How we start
       items:
