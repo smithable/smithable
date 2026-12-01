@@ -2736,6 +2736,59 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
       ],
     },
     {
+      "id": "services",
+      "pattern": {
+        "kind": "sections",
+      },
+      "route": "/services",
+      "sections": [
+        {
+          "button": "about",
+          "kind": "hero",
+          "name": "hero",
+        },
+        {
+          "kind": "features",
+          "name": "features",
+        },
+        {
+          "form": "Message",
+          "kind": "contact",
+          "name": "contact",
+        },
+      ],
+    },
+    {
+      "id": "about",
+      "pattern": {
+        "kind": "sections",
+      },
+      "route": "/about",
+      "sections": [
+        {
+          "kind": "hero",
+          "name": "hero",
+        },
+        {
+          "kind": "mediaText",
+          "name": "office",
+        },
+        {
+          "kind": "features",
+          "name": "features",
+        },
+        {
+          "kind": "faq",
+          "name": "faq",
+        },
+        {
+          "button": "services",
+          "kind": "callToAction",
+          "name": "callToAction",
+        },
+      ],
+    },
+    {
       "id": "people",
       "pattern": {
         "kind": "crud",

@@ -72,6 +72,70 @@ pages:
       items:
         - { label: Our people, link: /people }
         - { label: Email us, link: "mailto:office@northbay.example" }
+  services:
+    title: Services
+    description: Bookkeeping, payroll, annual accounts and financial advice for owner-run companies, and who each is for.
+    hero:
+      title: What we do for your company
+      subtitle: Four services you can take one at a time or together, with the same contact person for all of them.
+      button: About us
+    features:
+      title: Our services
+      items:
+        - title: Bookkeeping
+          text: Receipts and invoices booked every month, the VAT returns filed and a short report on where you stand. For companies that want the books done and still want to understand them.
+        - title: Payroll
+          text: We run the salaries and holiday pay on the day you choose, work out the deductions and file the employer reports. For companies with their first employee or with a hundred.
+        - title: Annual accounts and tax
+          text: The year closed, the annual report prepared and the tax return filed, then a meeting about what they say. For limited companies and sole traders.
+        - title: Advice
+          text: Budgets, cash flow forecasts and the figures behind a loan, an investment or a change of company form. For owners with a decision ahead of them.
+    contact:
+      title: Request a meeting
+      text: Tell us which service you are thinking of. A first meeting is free.
+      address: |
+        Storagatan 12
+        22100 Mariehamn
+      phone: +358 18 555 0186
+      email: office@northbay.example
+      hours: |
+        Monday to Friday 8–16.30
+  about:
+    title: About us
+    description: A small accounting office in Mariehamn, how working with us starts and the questions we are asked most.
+    hero:
+      title: A small office that knows your company
+      subtitle: We work with owner-run companies, from our office on Storagatan or by video.
+      button: Our services
+    office:
+      title: One contact person, all year
+      text: |
+        You get one person who knows your company and answers your questions, with a colleague who can step in when they are away.
+
+        We agree at the start what we do and what you do, and when each month's papers are due.
+    features:
+      title: How we start
+      items:
+        - title: A first meeting
+          text: You tell us how the company works and what takes your time. We say what we would take over.
+        - title: A written offer
+          text: The work, the monthly dates and the price in writing, before anything is signed.
+        - title: The first month
+          text: We set up the books with you, move over what is needed from before and go through the first report together.
+    faq:
+      title: Common questions
+      items:
+        - question: Can we change accountant in the middle of the year?
+          answer: Yes. We ask your previous accountant for the books up to the change and continue from there.
+        - question: Do we have to send paper?
+          answer: No. A photo or a file of each receipt is enough, and you can still leave an envelope at the office.
+        - question: What does it cost?
+          answer: It depends on how many receipts and salaries there are. You get the price in writing before we start.
+        - question: How soon do you answer?
+          answer: The same working day.
+    callToAction:
+      title: See what we can take off your desk
+      button: Our services
   people:
     title: Our people
     subtitle: The accountants and advisors you work with.

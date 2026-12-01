@@ -23,6 +23,6 @@ admins: [owner@northbay.example]
 # ⚠ PUBLIC: everything listed here is visible to anyone on the internet, without
 # signing in. Never add models that contain personal or business data.
 public:
-  pages: [home, people, privacy]
+  pages: [home, services, about, people, privacy]
   read: [Employee]                   # the people the business chooses to show, as on any business's site
   create: [Message]                  # a visitor's message; only the team reads it

@@ -12,6 +12,14 @@ pages:
     sections:
       hero: { layout: photo }
       gallery: { columns: 3 }
+  about:
+    frame: site                       # the public frame, so the top menu lists it
+    icon: building
+  services:
+    frame: site
+    icon: briefcase
+    sections:
+      features: { columns: 2 }
   people:
     table: { view: cards, sort: order }
   messages:

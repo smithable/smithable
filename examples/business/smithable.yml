@@ -42,6 +42,20 @@ pages:
       gallery:                          # pictures that open large
       contact: { form: Message }        # address with a map link, phone, email, hours, and the form
       footer:
+  services:
+    route: /services
+    sections:                           # a page of parts, in the site's frame (the ux file)
+      hero: { button: about }
+      features:                         # each service, and who it is for
+      contact: { form: Message }        # book a meeting where the services are read
+  about:
+    route: /about
+    sections:
+      hero:
+      office: { mediaText: true }       # the office, as text
+      features:                         # how working together starts
+      faq:
+      callToAction: { button: services }
   people:                               # public: the people, each with a page, not on the landing page
     crud: Employee
     sortable: [order, name]
