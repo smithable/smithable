@@ -901,6 +901,12 @@ const section: JsonSchema = {
       properties: {
         lat: { type: "number", minimum: -90, maximum: 90, description: "Latitude in degrees." },
         lon: { type: "number", minimum: -180, maximum: 180, description: "Longitude in degrees." },
+        confirmedFor: {
+          type: "string",
+          pattern: "^[0-9a-f]{64}$",
+          description:
+            "The owner's confirmation that this point is the address: the SHA-256 hex of [address, lat, lon] as compact JSON, written by the confirm operation. A changed address or point no longer matches.",
+        },
       },
     },
     mapNotice: text(
