@@ -20,6 +20,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
 import { asProject } from "./as-project.js";
 import { generate } from "./generate.js";
+import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
 import {
@@ -206,7 +207,10 @@ export async function replaceProject(
     assumptions?: (assumptions: Assumption[]) => void;
     usage?: (usage: Usage) => void;
     diagnostic?: (message: string) => void;
+    maxCalls?: number;
     maxTokens?: number;
+    onCall?: () => void;
+    onBudget?: (bound: GenerationBound) => void;
     websiteInput?: WebsiteGenerationInput;
     websiteSummary?: (summary: {
       inputDigest?: string;
@@ -336,7 +340,10 @@ export async function replaceProject(
             onWebsite: control.websiteSummary,
             sampleData: false,
             pictureData: Boolean(control.websiteInput),
+            maxCalls: control.maxCalls,
             maxTokens: control.maxTokens ?? 150_000,
+            onCall: control.onCall,
+            onBudget: control.onBudget,
             onStage: (now: "preparing" | "drafting" | "building") => {
               stage = now;
               control.stage?.(now);

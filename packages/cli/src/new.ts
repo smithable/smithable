@@ -20,7 +20,6 @@ import {
   readEdit,
   STARTER_TEXTS,
   starterScore,
-  type Usage,
   websiteDraftProblem,
 } from "@smithable/ai";
 import {
@@ -43,6 +42,11 @@ import { noSignIn, summarize } from "@smithable/index";
 import { confirm, providersFor, usageLine } from "./ask.js";
 import { askIn, languageAsked, PageError, siteNameOf } from "./from-page.js";
 import { generate } from "./generate.js";
+import {
+  type GenerationBound,
+  type GenerationBudget,
+  generationBudget,
+} from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { exec, type Io, tool } from "./io.js";
@@ -100,7 +104,7 @@ export async function create(
   dir: string,
   io: Io,
   starter: string | undefined,
-  options: {
+  options: GenerationBudget & {
     describe?: string;
     answers?: string;
     yes?: boolean;
@@ -143,10 +147,8 @@ export async function create(
     unattended?: boolean;
     onStage?: (stage: "preparing" | "drafting" | "building") => void;
     onAssumptions?: (assumptions: Assumption[]) => void;
-    onUsage?: (usage: Usage) => void;
+    onBudget?: (bound: GenerationBound) => void;
     onDiagnostic?: (message: string) => void;
-    /** Stops further calls at this measured budget; a provider response may exceed it. */
-    maxTokens?: number;
     /** Told the draft before the compiler/build tools run. */
     onDraft?: (files: Record<string, string>, assumptions?: Assumption[]) => void;
   } = {},
@@ -303,7 +305,6 @@ export async function create(
     return 2;
   }
   let description = options.describe;
-  let tokens = 0;
   const rawAvailable = description ? providersFor() : [];
   const available = privacy
     ? websitePrivateProviders(
@@ -312,39 +313,15 @@ export async function create(
         privacy.model.contentMode === "full",
       )
     : rawAvailable;
-  const providers =
-    !options.onUsage && !options.maxTokens
-      ? available
-      : available.map((provider) => ({
-          ...provider,
-          async complete(request: Parameters<typeof provider.complete>[0]) {
-            const estimate = Math.ceil(
-              (request.system.length +
-                request.user.length +
-                JSON.stringify(request.schema).length) /
-                3,
-            );
-            if (options.maxTokens && tokens + estimate > options.maxTokens)
-              throw new Error("The model token limit for this app was reached.");
-            const completion = await provider.complete(request);
-            tokens += completion.inputTokens + completion.outputTokens;
-            options.onUsage?.({
-              provider: provider.name,
-              model: completion.model,
-              tier: provider.tier,
-              inputTokens: completion.inputTokens,
-              outputTokens: completion.outputTokens,
-              cost:
-                completion.cost?.amount ??
-                (completion.inputTokens * provider.price.input +
-                  completion.outputTokens * provider.price.output) /
-                  1_000_000,
-              currency: completion.cost?.currency ?? provider.currency ?? "EUR",
-              ...(completion.cached ? { cached: true } : {}),
-            });
-            return completion;
-          },
-        }));
+  const budget = generationBudget(available, options);
+  const { providers } = budget;
+  const budgetFailed = () => {
+    const refused = budget.failure();
+    if (!refused) return false;
+    options.onBudget?.(refused.bound);
+    io.err(`${refused.message}\n`);
+    return true;
+  };
   options.onStage?.("preparing");
   if (options.websiteInput) {
     website = await prepareWebsiteContext(
@@ -356,6 +333,7 @@ export async function create(
       options.websiteOwnerDescription === true,
       layout,
     );
+    if (budgetFailed()) return 1;
     description = website.description;
     if (website.language && website.languageReason)
       io.out(
@@ -391,6 +369,7 @@ export async function create(
       providers,
       askIn: askIn(description),
     });
+    if (budgetFailed()) return 1;
     if (asked.starter && starter === undefined) name = asked.starter;
     // Who it is for weighed against a public starter, whoever picked it (T767).
     if (starter === undefined && description) name = starterFor(description, name).name;
@@ -499,6 +478,7 @@ export async function create(
               : {}),
           });
     io.out(`${usageLine(draft.usage)}\n`);
+    if (budgetFailed()) return 1;
     if (draft.kind === "failed") {
       io.err(
         `${draft.message}\nWithout a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
@@ -619,6 +599,7 @@ export async function create(
           : {}),
       });
       if (drafted.usage.length) io.out(`${usageLine(drafted.usage)}\n`);
+      if (budgetFailed()) return 1;
       draftedSamples = drafted.samples;
     }
     // Pictures from the Smithable image library, unless the page's own came with --with-pictures.
@@ -710,19 +691,6 @@ export async function create(
     fromPage = false;
   }
   if (rejectInvalidWebsite(files)) return 1;
-  mkdirSync(dir, { recursive: true });
-  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
-  for (const { path, text } of websiteTheme) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
-  // The plain starter comes with its own custom code (e.g. the CRM's customer merge); an app
-  // drafted from a description may have changed what that code relies on, so it gets stubs.
-  if (!options.describe)
-    for (const [file, text] of Object.entries(STARTER_CODE[name] ?? {})) {
-      mkdirSync(dirname(join(dir, file)), { recursive: true });
-      writeFileSync(join(dir, file), text);
-    }
   // Its sample records; none at all with --no-sample-data, which also leaves the database empty.
   const sampleData = options.sampleData !== false;
   // A drafted app keeps the starter's records for the models and fields it kept (fitSamples);
@@ -745,6 +713,42 @@ export async function create(
           drafted,
         )
       : [];
+  let repaired: Record<string, string> | undefined;
+  if (website) {
+    const copyFiles = {
+      ...files,
+      ...(sampleData
+        ? Object.fromEntries(samples.map((sample) => [sample.path, sample.text]))
+        : {}),
+    };
+    const privacyFiles = replaceWebsitePersonalFiles(copyFiles, website);
+    const rewritten =
+      website.contentMode === "full"
+        ? privacyFiles
+        : await repairWebsiteCopy(
+            privacyFiles,
+            website.input.sourceCorpus,
+            website.description,
+            providers,
+            (message) =>
+              options.onDiagnostic?.(replaceSitePersonalText(message, website.personalMap)),
+          );
+    if (budgetFailed()) return 1;
+    repaired = replaceWebsitePersonalFiles(rewritten, website);
+  }
+  mkdirSync(dir, { recursive: true });
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+  for (const { path, text } of websiteTheme) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  // The plain starter comes with its own custom code (e.g. the CRM's customer merge); an app
+  // drafted from a description may have changed what that code relies on, so it gets stubs.
+  if (!options.describe)
+    for (const [file, text] of Object.entries(STARTER_CODE[name] ?? {})) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    }
   if (sampleData)
     for (const { path, text } of samples) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -768,26 +772,7 @@ export async function create(
     pictures.map((p) => (fromPage ? { ...p, file: `samples/${p.file}` } : p)),
     typeof library === "object" ? library : undefined,
   );
-  if (website) {
-    const copyFiles = {
-      ...files,
-      ...(sampleData
-        ? Object.fromEntries(samples.map((sample) => [sample.path, sample.text]))
-        : {}),
-    };
-    const privacyFiles = replaceWebsitePersonalFiles(copyFiles, website);
-    const rewritten =
-      website.contentMode === "full"
-        ? privacyFiles
-        : await repairWebsiteCopy(
-            privacyFiles,
-            website.input.sourceCorpus,
-            website.description,
-            providers,
-            (message) =>
-              options.onDiagnostic?.(replaceSitePersonalText(message, website.personalMap)),
-          );
-    const repaired = replaceWebsitePersonalFiles(rewritten, website);
+  if (website && repaired) {
     for (const [file, text] of Object.entries(repaired)) {
       if (file.startsWith("samples/") && !sampleData) continue;
       writeFileSync(join(dir, file), text);
