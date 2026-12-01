@@ -25,6 +25,10 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { chromium } from "playwright";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => {

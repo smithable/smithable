@@ -10,6 +10,10 @@ import { chromium } from "playwright";
 import { validateAuth, validateContent, validateSpec } from "../packages/core/dist/index.js";
 import { summarize } from "../packages/index/dist/index.js";
 import { newApp, open, repo, serveDev, signIn } from "./dev-app.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,

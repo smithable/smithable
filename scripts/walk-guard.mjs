@@ -1,10 +1,12 @@
-// No test run beside Studio's walk on this machine (T2007): the walk fails on timing when other
-// runs load the machine, and it holds releases when it does. A walk runs when a gate is in its
-// studio or release-review step (the step file beside its lock, scripts/gate.sh; CI's full job on
-// the maintainers' runner takes the same gate), or when scripts/test-studio.mjs is a live process
-// started outside one. The unit tests (vitest.config.ts) and the browser checks (ports.mjs) ask
-// here before they start; the gate's own checks (GATE_OWN) and a walk's own children are let by.
-// A machine with no gate lock file (hosted CI, a contributor's) is never refused.
+// While a heavy job that is not a gate (GATE_RUN) holds the gate's lock, a browser check and a full
+// unit run are refused, with the holder named (T2027); up to NAMED test files still run. No test run
+// at all beside Studio's walk (T2007): the walk fails on timing when other runs load the machine,
+// and it holds releases when it does. A walk runs when a gate is in its studio or release-review step
+// (the step file beside its lock, scripts/gate.sh; CI's full job on the maintainers' runner takes the
+// same gate), or when scripts/test-studio.mjs is a live process started outside one. The unit tests
+// (vitest.config.ts) and the browser scripts (walkGuard, ports.mjs) ask here before they start; the
+// lock holder's own checks (GATE_OWN) and a walk's own children are let by. A machine with no gate
+// lock file (hosted CI, a contributor's) is never refused.
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -38,14 +40,19 @@ const minutes = (path) => {
   }
 };
 
+// Without flock, nothing is known: not refused. 75 is the lock being held and nothing else, so no
+// error of flock's own refuses a run.
+const held = (lock) => spawnSync("flock", ["-n", "-E", "75", lock, "true"]).status === 75;
+
+const holder = (lock) => read(`${lock}.who`).trim();
+
 function gateStep(lock) {
   const stepFile = `${lock}.step`;
   const step = read(stepFile).trim();
   if (step !== "studio" && step !== "release-review") return;
-  // A step left by a stopped gate has no lock held. Without flock, nothing is known: not refused.
-  // 75 is the lock being held and nothing else, so no error of flock's own refuses a run.
-  if (spawnSync("flock", ["-n", "-E", "75", lock, "true"]).status !== 75) return;
-  const who = read(`${lock}.who`).trim();
+  // A step left by a stopped gate has no lock held.
+  if (!held(lock)) return;
+  const who = holder(lock);
   return `a gate is in its ${step} step (for ${minutes(stepFile)}${who ? `; ${who}` : ""})`;
 }
 
@@ -80,11 +87,17 @@ function liveWalk(proc, self) {
   }
 }
 
-/** Why a test run may not start now, or undefined when it may. */
-export function walkRunning({ env = process.env, proc = "/proc", self = process.pid } = {}) {
+// The gate's lock, where it exists and the run is not one of its holder's own.
+const askedLock = (env) => {
   if (env.GATE_OWN === "1") return;
   const lock = join(gateHome(env), ".gate-lock");
-  if (!existsSync(lock)) return;
+  return existsSync(lock) ? lock : undefined;
+};
+
+/** Why no test run at all may start now (a Studio walk), or undefined. */
+export function walkRunning({ env = process.env, proc = "/proc", self = process.pid } = {}) {
+  const lock = askedLock(env);
+  if (!lock) return;
   const why = gateStep(lock) ?? liveWalk(proc, self);
   return (
     why &&
@@ -92,15 +105,47 @@ export function walkRunning({ env = process.env, proc = "/proc", self = process.
   );
 }
 
+/** Why a heavy run (a browser, every unit test) may not start now, or undefined when it may. */
+export function heavyRunning(options = {}) {
+  const walk = walkRunning(options);
+  if (walk) return walk;
+  // A job's turn in the gate's queue, not a gate: beside a gate only its walk is refused.
+  const lock = askedLock(options.env ?? process.env);
+  if (!lock || read(`${lock}.step`).trim() !== "job" || !held(lock)) return;
+  return `A heavy job holds the queue: ${holder(lock) || "holder unknown"}. A browser run or a full unit run does not start beside it: wait for it to end (scripts/gate.sh --queue), or take a turn with SESSION=<name> GATE_RUN='<command>' scripts/gate.sh. A run that names at most ${NAMED} test files passes.`;
+}
+
+const NAMED = 3;
+// Options whose value is the next argument, so it is not read as a file filter.
+const TAKES_VALUE = new Set(
+  "-t --testNamePattern --maxWorkers --minWorkers --reporter --project -c --config -r --root --dir --testTimeout --hookTimeout --retry --bail --outputFile --pool --environment --exclude --slowTestThreshold".split(
+    " ",
+  ),
+);
+
+/** Whether these vitest arguments name one to NAMED test files and nothing else to run. */
+export function namesFewFiles(args) {
+  let files = 0;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (TAKES_VALUE.has(arg)) i++;
+    else if (arg.startsWith("-") || (i === 0 && (arg === "run" || arg === "watch"))) continue;
+    // A name before ".test": a bare ".test" or a folder would run far more than one file.
+    else if (/[^/.]\.test(\.[cm]?[jt]sx?)?(:\d+)?$/.test(arg)) files++;
+    else return false;
+  }
+  return files > 0 && files <= NAMED;
+}
+
 /** Vitest's global setup: the run fails with the reason. */
 export default function setup() {
-  const why = walkRunning();
+  const why = namesFewFiles(process.argv.slice(2)) ? walkRunning() : heavyRunning();
   if (why) throw new Error(why);
 }
 
-/** For a script: exits 78 with the reason. */
+/** For a script that starts a browser: exits 78 with the reason. */
 export function walkGuard() {
-  const why = walkRunning();
+  const why = heavyRunning();
   if (!why) return;
   console.error(`walk-guard: ${why}`);
   process.exit(78);

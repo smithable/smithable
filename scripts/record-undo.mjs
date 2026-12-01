@@ -15,6 +15,10 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { cli, newApp, op } from "./dev-app.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const { values: opts } = parseArgs({
   options: {
