@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { heavyRunning, namesFewFiles, walkRunning } from "./walk-guard.mjs";
+import { heavyRunning, startsFewFiles, walkRunning } from "./walk-guard.mjs";
 
 const folder = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-walk-guard-"));
@@ -64,29 +64,40 @@ test("a heavy run is refused while a job holds the lock, not beside a gate or fo
   assert.equal(asked({ GATE_OWN: "1" }), undefined, "the holder's own");
 });
 
-test("up to three named test files are a small run, anything else a full one", () => {
-  const few = (line) => namesFewFiles(line.split(" ").filter(Boolean));
+test("a run is small when its filters match one to three files, anything else is full", async () => {
+  const files = ["a/generate.test.ts", "a/look.test.ts", "b/x.test.ts", "b/y.test.ts"];
+  // As vitest's glob does: a file is run when any filter is part of its path.
+  const project = {
+    globTestFiles: async (filters) => ({
+      testFiles: files.filter((file) => filters.some((f) => file.includes(f))),
+    }),
+  };
+  const few = (line) => startsFewFiles(project, line.split(" "));
   for (const line of [
-    "run src/a.test.ts",
-    "run -u generate.test",
-    "run a.test.ts b.test.tsx c.test.mjs",
-    "run packages/core/src/schema.test.ts -t schema",
-    "run src/a.test.ts:12 --maxWorkers 2",
-    "run --slowTestThreshold 100 a.test.ts",
+    "run a/look.test.ts",
+    "run generate.test -u",
+    "run -u all generate.test",
+    "run a/ b/x.test.ts",
+    "run look",
+    "run b/x.test.ts:12 --maxWorkers 2",
+    "run generate -t schema",
   ])
-    assert.equal(few(line), true, line);
+    assert.equal(await few(line), true, line);
   for (const line of [
-    "",
     "run",
     "run --maxWorkers=4",
-    "run -u packages/adapter-tanstack",
-    "run a.test.ts packages/core",
-    "run a.test.ts b.test.ts c.test.ts d.test.ts",
-    "run .test.ts",
-    "related src/a.test.ts",
-    "run --exclude a.test.ts",
+    "run -u generate.test",
+    "run --update generate.test",
+    "-u generate.test",
+    "run --changed generate.test",
+    "run -- generate.test",
+    "run a b",
+    "run test",
+    "run no-such-file",
+    "run -t schema",
+    "related a/look.test.ts",
   ])
-    assert.equal(few(line), false, line);
+    assert.equal(await few(line), false, line);
 });
 
 test("a job run in the queue is let by its own lock", (t) => {
