@@ -4,6 +4,7 @@
 import type { ContentIR } from "./content.js";
 import type { MapSetting } from "./context-file.js";
 import type { Diagnostic } from "./diagnostics.js";
+import { sha256Hex } from "./sha256.js";
 import type { UxIR } from "./ux.js";
 
 /** Each section whose look says map: true, by page and name. */
@@ -48,6 +49,22 @@ export function contactMapProblems(
       : [];
   });
 }
+
+/**
+ * The owner's confirmation of an address and a point (docs/design/contact-map.md §2): the SHA-256
+ * of the compact JSON array [address with LF line endings, lat, lon]. A changed address or a moved
+ * point no longer matches, so the owner confirms again; nothing is inferred.
+ */
+export const confirmationOf = (address: string, lat: number, lon: number): string =>
+  sha256Hex(JSON.stringify([address.replace(/\r\n?/g, "\n"), lat, lon]));
+
+/** Whether a section's place is confirmed for the address it shows now. */
+export const isConfirmed = (place: {
+  address?: string;
+  at?: { lat: number; lon: number; confirmedFor?: string };
+}): boolean =>
+  !!place.at?.confirmedFor &&
+  place.at.confirmedFor === confirmationOf(place.address ?? "", place.at.lat, place.at.lon);
 
 const CODE = "23456789CFGHJMPQRVWX";
 

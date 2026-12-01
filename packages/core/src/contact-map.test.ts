@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { contactMapProblems, frameAddress, frameHost, plusCode } from "./contact-map.js";
+import {
+  confirmationOf,
+  contactMapProblems,
+  frameAddress,
+  frameHost,
+  isConfirmed,
+  plusCode,
+} from "./contact-map.js";
 import type { ContentIR } from "./content.js";
 import type { MapSetting } from "./context-file.js";
 import type { UxIR } from "./ux.js";
@@ -69,4 +76,16 @@ test("no port beyond 65535 reaches the security header", () => {
   expect(frameHost({ kind: "frame", frame: "https://maps.example.com:8443/x" })).toBe(
     "https://maps.example.com:8443",
   );
+});
+
+test("a confirmation names the address and the point; a change to either no longer matches", () => {
+  const address = "Storgatan 1\r\nMariehamn";
+  const sum = confirmationOf(address, 60.0973, 19.9348);
+  expect(sum).toMatch(/^[0-9a-f]{64}$/);
+  expect(sum).toBe(confirmationOf("Storgatan 1\nMariehamn", 60.0973, 19.9348));
+  const at = { lat: 60.0973, lon: 19.9348, confirmedFor: sum };
+  expect(isConfirmed({ address, at })).toBe(true);
+  expect(isConfirmed({ address: "Storgatan 2\nMariehamn", at })).toBe(false);
+  expect(isConfirmed({ address, at: { ...at, lat: 60.0974 } })).toBe(false);
+  expect(isConfirmed({ address, at: { lat: 60.0973, lon: 19.9348 } })).toBe(false);
 });

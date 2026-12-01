@@ -117,8 +117,11 @@ export interface SectionContent {
   email?: string;
   hours?: string;
   thanks?: string;
-  /** A contact section's place for its map (docs/design/contact-map.md), given, never looked up. */
-  at?: { lat: number; lon: number };
+  /**
+   * A contact section's place for its map (docs/design/contact-map.md), given, never looked up;
+   * confirmedFor is the owner's confirmation of this address and point (confirmationOf).
+   */
+  at?: { lat: number; lon: number; confirmedFor?: string };
   /** The map placeholder's notice and buttons; the kit's words where not given. */
   mapNotice?: string;
   mapShow?: string;
@@ -1009,9 +1012,11 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
           isScalar(p.value) ? p.value.value : undefined,
         ]),
       );
-      const { lat, lon } = point;
+      const { lat, lon, confirmedFor } = point;
       if (
-        Object.keys(point).some((k) => k !== "lat" && k !== "lon") ||
+        Object.keys(point).some((k) => k !== "lat" && k !== "lon" && k !== "confirmedFor") ||
+        (confirmedFor !== undefined &&
+          (typeof confirmedFor !== "string" || !/^[0-9a-f]{64}$/.test(confirmedFor))) ||
         typeof lat !== "number" ||
         typeof lon !== "number" ||
         !Number.isFinite(lat) ||
@@ -1022,9 +1027,9 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
         ctx.error(
           at.value,
           "invalid-value",
-          `The place of ${partWhere} is { lat: 60.0973, lon: 19.9348 }: lat from -90 to 90, lon from -180 to 180.`,
+          `The place of ${partWhere} is { lat: 60.0973, lon: 19.9348 }: lat from -90 to 90, lon from -180 to 180; confirmedFor, when given, is 64 lowercase hex digits.`,
         );
-      else section.at = { lat, lon };
+      else section.at = { lat, lon, ...(typeof confirmedFor === "string" ? { confirmedFor } : {}) };
     }
     result.sections = { ...result.sections, [entry.key]: section };
   }

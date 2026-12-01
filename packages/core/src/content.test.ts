@@ -282,6 +282,23 @@ pages:
     footer: { items: [{ label: Evil, link: "javascript:alert(1)" }] }
 `);
   expect(bad.diagnostics.map((d) => d.code)).toEqual(["invalid-value", "invalid-value"]);
+  const sum = "a".repeat(64);
+  const placed = read(`smithableContent: 0.1
+pages:
+  home:
+    contact: { address: "Storagatan 1", at: { lat: 60.1, lon: 19.9, confirmedFor: ${sum} } }
+`);
+  expect(placed.content?.pages.home?.sections?.contact?.at).toEqual({
+    lat: 60.1,
+    lon: 19.9,
+    confirmedFor: sum,
+  });
+  const unsure = read(`smithableContent: 0.1
+pages:
+  home:
+    contact: { at: { lat: 60.1, lon: 19.9, confirmedFor: yes } }
+`);
+  expect(unsure.diagnostics.map((d) => d.code)).toEqual(["invalid-value"]);
   // A contact form's model may not link to other records: visitors would pick among them.
   const linked = validateSpec({
     path: "smithable.yml",
