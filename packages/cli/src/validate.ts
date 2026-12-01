@@ -19,6 +19,9 @@ import {
   initialsOf,
   LANGUAGES,
   mapOf,
+  mapSourceFindings,
+  mapSources,
+  mapSourcesExplained,
   modelAccess,
   PEOPLE_FILE,
   type PersonIR,
@@ -27,6 +30,7 @@ import {
   paymentProviderOf,
   paymentsProviderNote,
   privacyCheck,
+  type ReadFile,
   recordPicture,
   recordSummary,
   resolveLook,
@@ -254,6 +258,18 @@ export function loadSpec(
   );
   print(mapProblems);
   if (mapProblems.length) return failed(path, mapProblems);
+  // A section with no frame draws a local cut, or shows the link alone and says why (§2).
+  print(
+    mapSourceFindings(
+      mapSources(
+        ux,
+        content,
+        mapOf(existsSync(contextPath) ? readText(contextPath) : ""),
+        projectFile(dirname(path)),
+      ),
+      join(dirname(path), "smithable.content.yml"),
+    ),
+  );
   return {
     ir,
     auth,
@@ -274,6 +290,16 @@ export function loadSpec(
  * readTreeText): what is parsed here reaches Studio's page. As readFileSync when it is not there.
  */
 const readText = treeText;
+
+/** A project file as the map's source check reads it (core's ReadFile), or none when absent. */
+export const projectFile =
+  (dir: string) =>
+  (file: string): ReadFile | undefined => {
+    const at = join(dir, file);
+    if (!existsSync(at) || !statSync(at).isFile()) return undefined;
+    const bytes = readFileSync(at);
+    return { text: bytes.toString("utf8"), bytes: bytes.length, sha256: sha256(bytes) };
+  };
 
 export function projectTranslations(dir: string): Record<string, string> {
   return Object.fromEntries(
@@ -377,6 +403,17 @@ export function validate(
       `\n${explainSpec(shown.ir, shown.auth, shown.ux, content?.language, content?.initials)}`,
     );
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
+    const dir = dirname(path);
+    const contextFile = join(dir, "smithable.context.yml");
+    for (const line of mapSourcesExplained(
+      mapSources(
+        shown.ux,
+        content,
+        mapOf(existsSync(contextFile) ? readText(contextFile) : ""),
+        projectFile(dir),
+      ),
+    ))
+      io.out(`${line}\n`);
     for (const line of sampleOwnersExplained(shown.ir, samples)) io.out(`${line}\n`);
     io.out(
       `${badgeExplained(isDirectory(target) ? target : dirname(target), shown.ux?.aiBadge)}\n`,

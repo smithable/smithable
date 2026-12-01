@@ -238,3 +238,41 @@ pages:
   expect(await run(["validate", dir, "--explain"], io)).toBe(0);
   expect(io.stdout).toContain("home team: in people's order (sort order); second line role (line)");
 });
+
+test("validate says why a map shows the link alone, and --explain names each map's source (T2008)", async () => {
+  const dir = tempDir("smithable-contact-map-");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `smithable: 0.1
+app: { name: Shop }
+models:
+  Message:
+    fields: { name: string!, text: text! }
+pages:
+  home:
+    route: /
+    landing:
+      contact: { form: Message }
+`,
+  );
+  writeFileSync(
+    join(dir, "smithable.ux.yml"),
+    "smithableUx: 0.1\npages:\n  home:\n    sections:\n      contact: { map: true }\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.content.yml"),
+    'smithableContent: 0.1\npages:\n  home:\n    contact: { address: "Storgatan 1", at: { lat: 60.1, lon: 19.9 } }\n',
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home] }\n",
+  );
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stderr).toContain(
+    "warning  The map of contact on home shows the address and its link alone: its point is not confirmed.",
+  );
+  expect(io.stdout).toContain(
+    "Map of contact on home: the address and its link alone, because its point is not confirmed; to show the map, confirm the point (setContactPlace <page> <section> <lat> <lon>).",
+  );
+});

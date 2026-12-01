@@ -5,10 +5,17 @@ import {
   frameAddress,
   frameHost,
   isConfirmed,
+  MAP_CUT_SCHEMA,
+  mapCutPath,
+  mapSourceFindings,
+  mapSources,
+  mapSourcesExplained,
   plusCode,
+  type ReadFile,
 } from "./contact-map.js";
 import type { ContentIR } from "./content.js";
 import type { MapSetting } from "./context-file.js";
+import { sha256Hex } from "./sha256.js";
 import type { UxIR } from "./ux.js";
 
 const ux = { pages: { home: { looks: { visit: { map: true } } } } } as unknown as UxIR;
@@ -29,9 +36,10 @@ test("Plus Codes match the reference encoder's", () => {
   expect(plusCode(0, 0.000375)).toBe("6FG22222+25");
 });
 
-test("a map is refused without its source or its place", () => {
+test("a map is refused when its frame lacks the place its address takes", () => {
   const at = content({ at: { lat: 60.1, lon: 19.9 } });
-  expect(contactMapProblems(ux, at, undefined, "ux")[0]?.message).toContain("no map source");
+  // No source in the context is a local cut: no refusal here, a warning from mapSourceFindings.
+  expect(contactMapProblems(ux, at, undefined, "ux")).toEqual([]);
   expect(contactMapProblems(ux, content({}), keyed, "ux")[0]?.message).toContain("no place");
   expect(contactMapProblems(ux, at, byAddress, "ux")[0]?.message).toContain("{address}");
   expect(contactMapProblems(ux, at, keyed, "ux")).toEqual([]);
@@ -88,4 +96,135 @@ test("a confirmation names the address and the point; a change to either no long
   expect(isConfirmed({ address: "Storgatan 2\nMariehamn", at })).toBe(false);
   expect(isConfirmed({ address, at: { ...at, lat: 60.0974 } })).toBe(false);
   expect(isConfirmed({ address, at: { lat: 60.0973, lon: 19.9348 } })).toBe(false);
+});
+
+// Offline fixtures (docs/design/contact-map.md §7 step 2): files as the host reads them.
+const fileOf = (text: string): ReadFile => ({
+  text,
+  // The fixtures are ASCII: a character is a byte.
+  bytes: text.length,
+  sha256: sha256Hex(text),
+});
+const address = "Storgatan 1\nMariehamn";
+const placed = (lat: number, lon: number, confirmed = true) => ({
+  address,
+  at: { lat, lon, ...(confirmed ? { confirmedFor: confirmationOf(address, lat, lon) } : {}) },
+});
+const data = '{"type":"FeatureCollection","features":[]}';
+const cutFor = (lat: number, lon: number, over: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    schema: MAP_CUT_SCHEMA,
+    point: { lat, lon },
+    extent: 1000,
+    bounds: { south: lat - 0.01, west: lon - 0.02, north: lat + 0.01, east: lon + 0.02 },
+    asset: `${sha256Hex(data)}.json`,
+    sha256: sha256Hex(data),
+    bytes: data.length,
+    source: { edition: "osm-2026-11-01", licence: "ODbL-1.0" },
+    cutter: "fixture/1",
+    ...over,
+  });
+const project = (files: Record<string, string>) => (file: string) =>
+  file in files ? fileOf(files[file] as string) : undefined;
+const withData = (files: Record<string, string>) =>
+  project({ ...files, [`assets/maps/contact/${sha256Hex(data)}.json`]: data });
+const one = (
+  section: Record<string, unknown>,
+  map: MapSetting | undefined,
+  read: (f: string) => ReadFile | undefined,
+) => mapSources(ux, content(section), map, read)[0]?.source;
+
+test("a local cut is used only when the point is confirmed and the manifest and its data match", () => {
+  const cut = mapCutPath(60.0973, 19.9348);
+  expect(cut).toBe("assets/maps/contact/60.097300_19.934800_1000m.json");
+  const good = withData({ [cut]: cutFor(60.0973, 19.9348) });
+  expect(one(placed(60.0973, 19.9348), undefined, good)).toMatchObject({
+    kind: "local",
+    manifest: cut,
+  });
+  // Absent: no cut, then no data.
+  expect(one(placed(60.0973, 19.9348), undefined, project({}))).toMatchObject({
+    kind: "link",
+    reason: `there is no cut for its point (${cut})`,
+  });
+  expect(
+    one(placed(60.0973, 19.9348), undefined, project({ [cut]: cutFor(60.0973, 19.9348) })),
+  ).toMatchObject({
+    reason: expect.stringContaining("is missing"),
+  });
+  // Stale: another point in the manifest, bytes that changed, an older schema.
+  for (const [files, reason] of [
+    [{ [cut]: cutFor(60.0974, 19.9348) }, "another point or extent"],
+    [{ [cut]: cutFor(60.0973, 19.9348, { bytes: 3 }) }, "does not match its manifest"],
+    [{ [cut]: cutFor(60.0973, 19.9348, { schema: "smithable-map-cut/0" }) }, "schema"],
+    [
+      { [cut]: cutFor(60.0973, 19.9348, { asset: "../../secret.json" }) },
+      "not named by its sha256",
+    ],
+    [{ [cut]: "{" }, "not JSON"],
+  ] as const)
+    expect(one(placed(60.0973, 19.9348), undefined, withData(files))).toMatchObject({
+      kind: "link",
+      reason: expect.stringContaining(reason),
+    });
+  // Not confirmed, or confirmed for another address: the link alone, and how to confirm.
+  expect(one(placed(60.0973, 19.9348, false), undefined, good)).toMatchObject({
+    reason: "its point is not confirmed",
+    next: expect.stringContaining("setContactPlace"),
+  });
+  expect(
+    one({ ...placed(60.0973, 19.9348), address: "Storgatan 2" }, undefined, good),
+  ).toMatchObject({
+    reason: "its point was confirmed for another address or point",
+  });
+});
+
+test("an explicit frame wins over a local cut, as an old project's frame did", () => {
+  const cut = mapCutPath(60.0973, 19.9348);
+  const good = withData({ [cut]: cutFor(60.0973, 19.9348) });
+  // An old frame project: at without confirmedFor, the frame unchanged.
+  expect(one(placed(60.0973, 19.9348, false), keyed, project({}))).toEqual({
+    kind: "frame",
+    host: "https://maps.example.com",
+  });
+  const sources = mapSources(ux, content(placed(60.0973, 19.9348)), keyed, good);
+  expect(sources[0]?.source).toMatchObject({ kind: "frame", unusedCut: cut });
+  expect(mapSourcesExplained(sources)).toEqual([
+    `Map of visit on home: the provider's frame from https://maps.example.com (smithable.context.yml map); the cut ${cut} is not used.`,
+  ]);
+  expect(mapSourceFindings(sources, "content")).toEqual([]);
+});
+
+test("two contact sections: each gets its own source; one point's cut serves both", () => {
+  const two = {
+    pages: { home: { looks: { visit: { map: true }, office: { map: true } } } },
+  } as unknown as UxIR;
+  const texts = {
+    pages: {
+      home: { sections: { visit: placed(60.0973, 19.9348), office: placed(59.33, 18.07, false) } },
+    },
+  } as unknown as ContentIR;
+  const read = withData({ [mapCutPath(60.0973, 19.9348)]: cutFor(60.0973, 19.9348) });
+  const sources = mapSources(two, texts, undefined, read);
+  expect(sources.map((s) => [s.section, s.source.kind])).toEqual([
+    ["visit", "local"],
+    ["office", "link"],
+  ]);
+  expect(mapSourcesExplained(sources)[0]).toBe(
+    "Map of visit on home: the local cut assets/maps/contact/60.097300_19.934800_1000m.json (osm-2026-11-01, ODbL-1.0).",
+  );
+  const findings = mapSourceFindings(sources, "smithable.content.yml");
+  expect(findings.map((d) => [d.severity, d.code, d.message])).toEqual([
+    [
+      "warning",
+      "map-link-only",
+      "The map of office on home shows the address and its link alone: its point is not confirmed.",
+    ],
+  ]);
+  // A renamed section at the same point reads the same cut: names are not in its key.
+  const renamed = { pages: { home: { looks: { find: { map: true } } } } } as unknown as UxIR;
+  const again = {
+    pages: { home: { sections: { find: placed(60.0973, 19.9348) } } },
+  } as unknown as ContentIR;
+  expect(mapSources(renamed, again, undefined, read)[0]?.source.kind).toBe("local");
 });

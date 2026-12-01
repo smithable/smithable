@@ -103,11 +103,24 @@ export type { ConceptRules } from "./concepts.js";
 export { conceptsWithRules, ruleId } from "./concepts.js";
 export { conditionArgs, conditionText, readCondition } from "./condition.js";
 export {
+  confirmationOf,
   contactMapProblems,
   frameAddress,
   frameHost,
+  isConfirmed,
+  MAP_CUT_SCHEMA,
+  MAP_FOLDER,
+  type MapCut,
+  type MapSource,
+  mapCutKey,
+  mapCutPath,
   mapSections,
+  mapSourceFindings,
+  mapSources,
+  mapSourcesExplained,
   plusCode,
+  type ReadFile,
+  readMapCut,
 } from "./contact-map.js";
 export type {
   AssistantTexts,
