@@ -70,8 +70,6 @@ pages:
     footer:
       text: Northbay Accounting Ab · Storagatan 12, Mariehamn
       items:
-        - { label: Services, link: /services }
-        - { label: About us, link: /about }
         - { label: Our people, link: /people }
         - { label: Email us, link: "mailto:office@northbay.example" }
   services:
@@ -108,6 +106,7 @@ pages:
     hero:
       title: A small office that knows your company
       subtitle: We work with owner-run companies, from our office on Storagatan or by video.
+      button: Our services
     office:
       title: One contact person, all year
       text: |
