@@ -2,8 +2,8 @@
 smithable: 0.1
 
 app:
-  name: Larkspur Flowers
-  description: A small business's own site, what it does, its pictures, its people and how to reach it, with the messages visitors send.
+  name: Northbay Accounting
+  description: An office-based firm's own site, what it does for its clients, its pictures and how to reach it, a page of its people, and the messages visitors send.
   currency: EUR
   timezone: Europe/Mariehamn
 
@@ -12,7 +12,7 @@ models:
     description: A person who works here, shown to visitors.
     fields:
       name: string!
-      role: string                      # what they do here: Florist, Deliveries
+      role: string                      # what they do here: Partner, Payroll
       about: text                       # a line or two visitors read
       photo: picture                    # optional; its description is read aloud
       order: int                        # where they come in the list, lowest first
@@ -37,13 +37,12 @@ pages:
   home:
     route: /
     landing:
-      hero: { button: people }
+      hero:
       features:                         # what the business does, as text
       gallery:                          # pictures that open large
-      team: { records: Employee, limit: 6 }
       contact: { form: Message }        # address with a map link, phone, email, hours, and the form
       footer:
-  people:                               # public: the people, each with a page
+  people:                               # public: the people, each with a page, not on the landing page
     crud: Employee
     sortable: [order, name]
   messages:

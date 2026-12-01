@@ -200,6 +200,13 @@ export const AUTH_SCHEMA: JsonSchema = {
   },
 };
 
+// What each free-text look option names.
+const TEXT_LOOKS: Record<string, string> = {
+  by: "The date field that places each record under its day in a week layout; unsaid, the model's first date field.",
+  line: "A field shown under each record's title, a second line (text, a number, an address or a choice); unsaid, none.",
+  highlight: "The name of the plan drawn forward.",
+};
+
 const look = Object.fromEntries(
   Object.entries(SECTION_LOOKS).map(([kind, options]) => [
     kind,
@@ -210,7 +217,7 @@ const look = Object.fromEntries(
         Object.entries(options ?? {}).map(([option, values]) => [
           option,
           values === "text"
-            ? { type: "string", description: "The name of the item to set apart." }
+            ? { type: "string", description: TEXT_LOOKS[option] ?? "A name the look refers to." }
             : values === "page"
               ? {
                   type: "string",

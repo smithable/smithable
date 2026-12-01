@@ -208,7 +208,33 @@ pages:
 });
 
 test("validate --explain says a landing's records order and the cards' second line (T1945)", async () => {
+  const dir = tempDir("smithable-landing-team-explain-");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `smithable: 0.1
+app: { name: Office }
+models:
+  Employee:
+    fields: { name: string!, role: string, order: int }
+pages:
+  home:
+    route: /
+    landing:
+      team: { records: Employee, limit: 6 }
+  people:
+    crud: Employee
+    sortable: [order, name]
+`,
+  );
+  writeFileSync(
+    join(dir, "smithable.ux.yml"),
+    "smithableUx: 0.1\npages:\n  home:\n    sections:\n      team: { line: role }\n  people:\n    table: { view: cards, sort: order }\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home, people] }\n",
+  );
   const io = captureIo();
-  expect(await run(["validate", join(examples, "business"), "--explain"], io)).toBe(0);
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
   expect(io.stdout).toContain("home team: in people's order (sort order); second line role (line)");
 });

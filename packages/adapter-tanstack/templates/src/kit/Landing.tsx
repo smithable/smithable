@@ -1991,17 +1991,18 @@ function ContactView({
             <p className="whitespace-pre-line" {...mark(texts, "address")}>
               {address}
             </p>
-            {/* A link, not an embedded map: no third party is called when the page opens. */}
+            {/* A plain link to Google Maps' search, also beside a drawn map: nothing loads from
+                Google before the click, so it needs no consent and no CSP entry. */}
             <a
               href={contactHref(
-                `https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`,
+                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`,
                 address,
               )}
               className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-sm text-primary-text underline-offset-4 hover:underline"
               rel="noopener noreferrer"
               target="_blank"
             >
-              {w.showOnMap}
+              {w.openInGoogleMaps}
             </a>
           </dd>
         </div>

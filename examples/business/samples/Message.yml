@@ -1,4 +1,4 @@
 # Messages visitors sent from the contact form.
-- { name: Maria Söderlund, email: maria@example.org, message: "Could you make a bouquet in blue and white for Saturday? About forty euros.", status: new }
-- { name: Peter Lindholm, email: peter.lindholm@example.org, message: "We marry in June. Could we come in and talk about the flowers?", status: new }
-- { name: Anna Karlsson, email: anna.k@example.org, message: "Do you deliver to Jomala?", status: answered }
+- { name: Maria Söderlund, email: maria@example.org, message: "We are starting a company in January with two employees. Could you take our bookkeeping and payroll?", status: new }
+- { name: Peter Lindholm, email: peter.lindholm@example.org, message: "Our bank asks for a forecast for the next two years. Can we book a meeting next week?", status: new }
+- { name: Anna Karlsson, email: anna.k@example.org, message: "Do you work with clients outside Åland?", status: answered }

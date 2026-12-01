@@ -414,7 +414,7 @@ export const w = {
   sendMeACode: "Send me a code",
   sending: "Sending…",
   shortcuts: "Shortcuts",
-  showOnMap: "Show on map",
+  openInGoogleMaps: "Open in Google Maps",
   signIn: "Sign in",
   signInCodes: "sign-in codes",
   signInFirst: "Please sign in first.",

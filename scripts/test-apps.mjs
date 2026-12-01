@@ -2298,11 +2298,13 @@ async function barbersFlow(dir, base) {
     await email.waitFor();
     if ((await email.getAttribute("href")) !== "mailto:hello@harbourcuts.example")
       throw new Error("the public contact link does not open the shop's email");
-    const map = contact.getByRole("link", { name: "Show on map", exact: true });
+    const map = contact.getByRole("link", { name: "Open in Google Maps", exact: true });
     await map.waitFor();
     const mapUrl = new URL(await map.getAttribute("href"));
     if (
-      mapUrl.hostname !== "www.openstreetmap.org" ||
+      mapUrl.hostname !== "www.google.com" ||
+      mapUrl.pathname !== "/maps/search/" ||
+      mapUrl.searchParams.get("api") !== "1" ||
       mapUrl.searchParams.get("query") !== "Mariehamn, Åland"
     )
       throw new Error("the shop's map should show the area without publishing a street address");
