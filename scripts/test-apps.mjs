@@ -710,7 +710,11 @@ async function openClass(page, panel) {
         .getByText(/places? left$|^No mats left$/)
         .first()
         .waitFor({ timeout: 10000 * P });
-      if (!(await panel.getByText(/^Booking closed at /).count())) return { nth: i, schedule };
+      // One still open and with a mat free: the seed fills some classes, and which is first open
+      // depends on the time of day (after 07:00 on 2026-12-01 it was a full one).
+      const closed = await panel.getByText(/^Booking closed at /).count();
+      const full = await panel.getByText(/^No mats left$/).count();
+      if (!closed && !full) return { nth: i, schedule };
       await panel.getByRole("button", { name: "Close" }).click();
       await panel.waitFor({ state: "hidden", timeout: 10000 * P });
     }
@@ -1312,6 +1316,9 @@ async function outgoingFlow(dir, base) {
       dir,
       "select id, session_id as session from bookings order by id desc limit 1",
     );
+    // The seed may have booked the class too (which one is open depends on the time of day):
+    // the member is its only booker, so each mail below is theirs.
+    write(dir, `DELETE FROM bookings WHERE session_id = ${session} AND id != ${id}`);
     // A session of another class, chosen by what the picker shows.
     const [{ otherClass }] = query(
       dir,
