@@ -2006,3 +2006,43 @@ test("setContactPlace confirms a contact section's point for its address; none t
   const removed = applyOperation({ ...barbers, ...set.files }, "setContactPlace", place);
   expect(removed.ok && removed.files.content).toBe(barbers.content);
 });
+
+test("a point set for a multi-line address reads back as confirmed (T2008)", async () => {
+  const { isConfirmed } = await import("./contact-map.js");
+  const { validateContent } = await import("./content.js");
+  const raw = import.meta.glob("../../../examples/barbers/smithable*.yml", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+  const at = (name: string) => raw[`../../../examples/barbers/${name}`] as string;
+  const content = at("smithable.content.yml").replace(
+    /( +)address: Mariehamn, Åland\n/,
+    (_m, pad: string) => `${pad}address: |\n${pad}  Torggatan 1\n${pad}  Mariehamn, Åland\n`,
+  );
+  expect(content).toContain("Torggatan 1");
+  const files = {
+    spec: at("smithable.yml"),
+    auth: at("smithable.auth.yml"),
+    ux: at("smithable.ux.yml"),
+    content,
+  };
+  const set = applyOperation(files, "setContactPlace", {
+    page: "home",
+    section: "contact",
+    lat: 60.0973,
+    lon: 19.9348,
+  });
+  if (!set.ok) throw new Error(set.message);
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir as Parameters<
+    typeof validateContent
+  >[1];
+  const read = validateContent(
+    { path: "smithable.content.yml", text: set.files.content as string },
+    ir,
+  );
+  if (!read.content) throw new Error(JSON.stringify(read.diagnostics.slice(0, 2)));
+  const place = read.content.pages.home?.sections?.contact as Parameters<typeof isConfirmed>[0];
+  expect(place.address).toContain("\n");
+  expect(isConfirmed(place)).toBe(true);
+});
