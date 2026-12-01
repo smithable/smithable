@@ -99,7 +99,7 @@ The lab opens in the browser beside a real app: by default a booking app with a 
 - Under the pages, a line for each look the app can ask for says whether the theme suits it ("flat cards on this background have no edge"), and the check's errors are shown in red.
 - **Save as new theme** adds the theme to the project through `addTheme`, as above, so it is one change like any other and `smithable undo` takes it back. Save adds a new available theme; it does not select it or update an existing name. Use `setTheme` to select the saved theme. Without `--project`, inside a project folder the lab saves to that project, and anywhere else the button is **Save theme** and writes `themes/<name>.yml` into the current folder.
 
-In Studio, **Edit look** opens the current page using the app’s existing preview. Its draft
+In Studio, **Look** in the toolbar and then **Customize** opens the current page using the app’s existing preview. Its draft
 history is separate from project Undo. Closing an unsaved draft asks before discarding it.
 **Apply look** creates or updates and selects the theme in one checkpoint; built-ins must first
 be copied. A newer source edit is refused rather than overwritten. Apply waits for the saved

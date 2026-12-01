@@ -1,6 +1,6 @@
 # Starters
 
-A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All thirteen are available with `smithable new`.
+A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All fourteen are available with `smithable new`.
 
 ## CRM
 
@@ -203,3 +203,19 @@ smithable new my-restaurant --starter restaurant
 Create a seasonal menu in **Menus**, set its first and last serving days and add dishes to it. Change its status to **Published** when it's ready. The seasonal menu appears at the start of its first day in the restaurant's time zone. The regular menu returns at the end of its last day. If two seasonal menus overlap, the one with the later start date takes precedence.
 
 In **Service hours**, enter a serving window for each weekday and service you offer. In **Venue details**, replace the sample table booking and directions links. Add your own photos to the home page's dining room cover and kitchen gallery, or remove both pictures in Studio for a text-only site.
+
+## Business
+
+*A small business's own site: what it does, its pictures, its people and how to reach it.*
+
+![The landing page of the business starter, Larkspur Flowers](starters/business-1.webp)
+![The people of the business, as a visitor sees them](starters/business-2.webp)
+![The messages visitors sent, with their status](starters/business-3.webp)
+
+For a shop or a firm that needs a site of its own more than a system. Larkspur Flowers, a florist, has a landing page with what the business does, a gallery, its people, and its address with a map link, phone, email and opening hours beside a contact form; each person has a page of their own. What visitors write arrives under **Messages**, where it is marked answered. It comes with a privacy page.
+
+```sh
+smithable new my-site --starter business
+```
+
+See it live: coming soon.

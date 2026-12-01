@@ -35,7 +35,7 @@ An invite comes by mail as a link. Opening it makes your account, with Google or
 The app's page has these sections:
 
 - **Publish.** **Review and publish** takes one version through three steps: you review it, it goes to staging for you to try, then it goes live. Each step opens when the one before it is done, and a change in Studio starts again from the review. Staging is a separate copy with its own data, for checking a version or showing it to a client first. Publishing checks the app (type check and tests), builds it and puts it online with backups, at `a-<app id>.smithable.app`. A problem the check finds, such as an administrator address nobody can receive mail at, is listed before you publish.
-- **Your own domain.** Once the app is live, enter the domain and save; the section then shows an A record and a TXT record to add at your domain's provider. The certificate is made at the first visit.
+- **Address and sharing.** Where the app answers. For your own domain, once the app is live, press **Use your own domain**: it shows an A record and a TXT record to add at your domain's provider, and takes the domain. The certificate is made at the first visit. **Hand it over** is here too ([below](#take-it-with-you)).
 - **Mail.** The service sends the published app's mail, its sign-in codes included, so you don't need mail settings. The app's page tells you if mail is paused or addresses bounce.
 - **Sign in with Google.** Under Connections, for a "Continue with Google" button beside the code by email. [Sign in with Google](google-sign-in.md) shows how.
 
@@ -47,7 +47,7 @@ Every app is hosted in Sweden, with its backups in the same region, within the b
 
 <!-- asked as: hand over, give to a developer, take everything with us, export -->
 
-**Hand it over** on the app's page has two ways out:
+**Hand it over**, under **Address and sharing** on the app's page, has two ways out:
 
 - **Download everything (.zip)**: the code with its whole history, the data (also as spreadsheet files), the uploads and a README, ready in under a minute.
 - **Make a transfer link**: a one-time link, valid for seven days, that moves the app, with its published version and its data, to another account.
