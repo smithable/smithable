@@ -9,6 +9,7 @@ import {
   isUpload,
   kebab,
   MAP_KEY,
+  type MapCut,
   mapProblemOf,
   mapSections,
   partSections,
@@ -648,12 +649,24 @@ function packageJson(ir: SpecIR, packages: Record<string, string> = {}): string 
         ...STACK_PROFILE.dependencies,
         ...STACK_PROFILE.fonts,
         ...STACK_PROFILE.markdown,
+        ...STACK_PROFILE.maps,
         ...packages,
       }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     ),
     devDependencies: STACK_PROFILE.devDependencies,
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
+}
+
+/** The local map cuts the app's contact sections draw, once per digest; none when a frame is named. */
+function localCuts(ux: UxIR, options: GenerateOptions): { cut: MapCut; data: string }[] {
+  if (options.map) return [];
+  const found = new Map<string, { cut: MapCut; data: string }>();
+  for (const { page, section } of mapSections(ux)) {
+    const local = options.mapCuts?.[`${page}/${section}`];
+    if (local) found.set(local.cut.sha256, local);
+  }
+  return [...found.values()].sort((a, b) => (a.cut.sha256 < b.cut.sha256 ? -1 : 1));
 }
 
 function smithableLock(ir: SpecIR, options: GenerateOptions): string {
@@ -861,6 +874,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       generated("smithable.lock", smithableLock(ir, options)),
       generated("README.md", readme(ir, false, auth)),
       generated("public/favicon.svg", favicon(ir, options)),
+      // Each local map's data, served from the app under its digest (contact-map.md §4).
+      ...localCuts(ux, options).map(({ cut, data }) =>
+        generated(`public/maps/${cut.sha256}.json`, data),
+      ),
       // Browser push (notifications.md §4): the worker, the manifest and the server functions.
       ...(pushEntries(ir, auth).length
         ? [
@@ -1141,6 +1158,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         // A contact section's provider map (contact-map.md §2.1): only where a look asks for one.
         files: ["src/kit/ContactFrame.tsx"],
         used: ({ ux, options }) => Boolean(options.map) && mapSections(ux).length > 0,
+      },
+      {
+        // A contact section's own map (contact-map.md §4): only where a section has a usable cut
+        // and no frame is named. Only these files import Leaflet, so no other app builds it in.
+        files: ["src/kit/ContactMap.tsx", "src/kit/ContactMapDraw.tsx", "public/maps/NOTICES.txt"],
+        used: ({ ux, options }) => localCuts(ux, options).length > 0,
       },
       {
         // "Contact the owner" on a record's page (marketplace.md §2.4).

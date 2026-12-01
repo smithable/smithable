@@ -292,6 +292,24 @@ export function mapSources(
   }));
 }
 
+/**
+ * The cuts the generator draws, by "<page>/<section>", with their data's text: only sections
+ * whose source is local (a confirmed point, a matching manifest and data, no frame named).
+ */
+export function localMapCuts(
+  sources: ReturnType<typeof mapSources>,
+  read: (file: string) => ReadFile | undefined,
+): Record<string, { cut: MapCut; data: string }> {
+  const cuts: Record<string, { cut: MapCut; data: string }> = {};
+  for (const { page, section, source } of sources) {
+    if (source.kind !== "local") continue;
+    const data = read(`${MAP_FOLDER}/${source.cut.asset}`);
+    if (data?.sha256 === source.cut.sha256)
+      cuts[`${page}/${section}`] = { cut: source.cut, data: data.text };
+  }
+  return cuts;
+}
+
 /** A line per map section saying where its map comes from (validate --explain). */
 export const mapSourcesExplained = (sources: ReturnType<typeof mapSources>): string[] =>
   sources.map(({ page, section, source }) => {

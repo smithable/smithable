@@ -14,7 +14,7 @@ import {
   renameModelSql,
   STACK_PROFILE,
 } from "@smithable/adapter-tanstack";
-import { mapProblemIn, YamlEditor } from "@smithable/core";
+import { localMapCuts, mapOf, mapProblemIn, mapSources, YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
@@ -25,7 +25,7 @@ import { stepsFor } from "./project-worker.js";
 import { treeText } from "./secrets.js";
 import { valueSql } from "./tool-steps.js";
 import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
-import { loadSpec } from "./validate.js";
+import { loadSpec, projectFile } from "./validate.js";
 import { VERSION } from "./version.js";
 import { installing } from "./vite-cache.js";
 
@@ -111,6 +111,12 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     io.err(`smithable.context.yml: ${mapProblem}\n`);
     return 1;
   }
+  // The contact sections that draw their own map, with its data (contact-map.md §4).
+  const read = projectFile(dir);
+  const mapCuts = localMapCuts(
+    mapSources(ux, content, contextText ? mapOf(contextText) : undefined, read),
+    read,
+  );
   const files = generateApp(ir, {
     smithableVersion: VERSION,
     kitRevision: templateKitRevision,
@@ -123,6 +129,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
+    ...(Object.keys(mapCuts).length ? { mapCuts } : {}),
     ...(themes ? { themes } : {}),
     ...(samples ? { samples } : {}),
     ...(people?.length ? { people } : {}),

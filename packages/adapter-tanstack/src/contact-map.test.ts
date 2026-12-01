@@ -1,5 +1,7 @@
 import {
   applyOperation,
+  MAP_CUT_SCHEMA,
+  type MapCut,
   type MapSetting,
   validateAuth,
   validateContent,
@@ -35,7 +37,11 @@ const keyed: MapSetting = {
   key: "MAP_KEY",
 };
 
-function generate(map: MapSetting | undefined, withLook: boolean) {
+function generate(
+  map: MapSetting | undefined,
+  withLook: boolean,
+  mapCuts?: Record<string, { cut: MapCut; data: string }>,
+) {
   const { ir } = validateSpec({ path: "smithable.yml", text: spec });
   if (!ir) throw new Error("Invalid spec fixture");
   const { auth } = validateAuth(
@@ -58,6 +64,7 @@ function generate(map: MapSetting | undefined, withLook: boolean) {
     content: words.content,
     ...(withLook ? { ux } : {}),
     ...(map ? { map } : {}),
+    ...(mapCuts ? { mapCuts } : {}),
   });
   return (path: string) => files.find((f) => f.path === path)?.content;
 }
@@ -96,4 +103,52 @@ test("generateApp itself refuses a map that is not valid: a key outside MAP_, co
     expect(() => generate({ ...keyed, key }, true)).toThrow("MAP_");
   for (const frame of ["https://*.example.com/?q={pluscode}", "javascript:alert(1)//?q={pluscode}"])
     expect(() => generate({ kind: "frame", frame }, true)).toThrow("named host");
+});
+
+const sha = "ab".repeat(32);
+const cut: MapCut = {
+  schema: MAP_CUT_SCHEMA,
+  point: { lat: 47.36559, lon: 8.524997 },
+  extent: 2000,
+  bounds: { south: 47.356, west: 8.511, north: 47.375, east: 8.538 },
+  asset: `${sha}.json`,
+  sha256: sha,
+  bytes: 40,
+  source: { edition: "2026-11-30", licence: "ODbL-1.0" },
+  cutter: "test",
+};
+const data = '{"type":"FeatureCollection","features":[]}';
+
+test("a section with a local cut draws its own map: the data under its digest, the notices, no frame", () => {
+  const at = generate(undefined, true, { "home/contact": { cut, data } });
+  const route = at("src/routes/index.tsx") ?? "";
+  expect(route).toContain("<ContactMap");
+  expect(route).toContain(`src="/maps/${sha}.json"`);
+  expect(route).toContain(`sha256="${sha}"`);
+  expect(route).not.toContain("ContactFrame");
+  expect(at(`public/maps/${sha}.json`)).toBe(data);
+  expect(at("public/maps/NOTICES.txt")).toContain("Volodymyr Agafonkin");
+  expect(at("public/maps/NOTICES.txt")).toContain("Open Database License 1.0");
+  // Leaflet is imported by the drawer alone, which the light file loads only when shown.
+  expect(at("src/kit/ContactMapDraw.tsx")).toContain('import L from "leaflet"');
+  expect(at("src/kit/ContactMap.tsx")).toContain('lazy(() => import("./ContactMapDraw"))');
+  expect(at("src/kit/ContactMap.tsx")).not.toContain("leaflet");
+  // Nothing from another site: no frame-src, no provider in the policy.
+  expect(at("src/routes/__root.tsx")).not.toContain("frame:");
+  // Every app lists Leaflet (one install for a profile); only this one imports it.
+  expect(JSON.parse(at("package.json") ?? "{}").dependencies.leaflet).toBe("1.9.4");
+});
+
+test("a named frame wins over a cut; without the look, nothing of the local map is emitted", () => {
+  const cuts = { "home/contact": { cut, data } };
+  const framed = generate(keyed, true, cuts);
+  expect(framed("src/routes/index.tsx")).toContain("<ContactFrame");
+  for (const at of [framed, generate(undefined, false, cuts), generate(undefined, true)]) {
+    expect(at("src/routes/index.tsx")).not.toContain("<ContactMap");
+    expect(at("src/kit/ContactMap.tsx")).toBeUndefined();
+    expect(at("src/kit/ContactMapDraw.tsx")).toBeUndefined();
+    expect(at(`public/maps/${sha}.json`)).toBeUndefined();
+    expect(at("public/maps/NOTICES.txt")).toBeUndefined();
+    expect(JSON.parse(at("package.json") ?? "{}").dependencies.leaflet).toBe("1.9.4");
+  }
 });

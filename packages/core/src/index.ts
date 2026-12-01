@@ -108,6 +108,7 @@ export {
   frameAddress,
   frameHost,
   isConfirmed,
+  localMapCuts,
   MAP_CUT_SCHEMA,
   MAP_FOLDER,
   MAP_MAX_BYTES,

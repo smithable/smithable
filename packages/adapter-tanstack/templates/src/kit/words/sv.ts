@@ -220,6 +220,13 @@ export const w = {
   less: "Mindre",
   loading: "Laddar…",
   makeAKey: "Skapa en nyckel",
+  mapCopyright: "© OpenStreetMap-bidragsgivare",
+  mapCredits: "Kartdata och licenser",
+  mapData: "Kartans data (ODbL 1.0)",
+  mapLicences: "Licenser",
+  mapPast: "Hoppa förbi kartan",
+  mapZoomIn: "Zooma in",
+  mapZoomOut: "Zooma ut",
   mapFailed: "Kartan kunde inte laddas. Adressen ovan räcker.",
   mapHide: "Dölj kartan",
   mapNotice: (host: string) =>

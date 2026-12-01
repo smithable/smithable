@@ -67,6 +67,9 @@ exports[`every kit component's hooks, as they are 1`] = `
   "src/kit/ContactFrame.tsx": [
     "data-kit="contact-map"",
   ],
+  "src/kit/ContactMap.tsx": [
+    "data-kit="contact-map"",
+  ],
   "src/kit/ContactOwner.tsx": [
     "data-kit="contact-owner"",
   ],

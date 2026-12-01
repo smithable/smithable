@@ -212,6 +212,13 @@ export const w = {
   less: "Less",
   loading: "Loading…",
   makeAKey: "Make a key",
+  mapCopyright: "© OpenStreetMap contributors",
+  mapCredits: "Map data and licences",
+  mapData: "The map's data (ODbL 1.0)",
+  mapLicences: "Licences",
+  mapPast: "Skip past the map",
+  mapZoomIn: "Zoom in",
+  mapZoomOut: "Zoom out",
   mapFailed: "The map could not be loaded. The address above is all you need.",
   mapHide: "Hide map",
   mapNotice: (host: string) =>

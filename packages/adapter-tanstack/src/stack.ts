@@ -28,6 +28,11 @@ export const STACK_PROFILE = {
   /** For Markdown fields (MIT). In every app, like the fonts: see packageJson in generate.ts. */
   markdown: { "react-markdown": "10.1.0" },
   /**
+   * For a contact section's own map (BSD-2-Clause, docs/design/contact-map.md §4). In every app,
+   * like markdown; built only into an app with a local map, the one that imports ContactMap.
+   */
+  maps: { leaflet: "1.9.4" },
+  /**
    * Self-hosted fonts, every one under the SIL Open Font License 1.1 (OFL-1.1): every app has
    * the twenty, and imports the ones its theme uses (body, headings and labels).
    */
@@ -83,6 +88,7 @@ export const STACK_PROFILE = {
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
     "@types/node": "24.19.4",
+    "@types/leaflet": "1.9.22",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
