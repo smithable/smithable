@@ -133,8 +133,11 @@ export async function startsFewFiles(project, args) {
 
 /** Vitest's global setup: the run fails with the reason. */
 export default async function setup(project) {
-  const few = await startsFewFiles(project, process.argv.slice(2));
-  const why = few ? walkRunning() : heavyRunning();
+  const full = heavyRunning();
+  // Nothing to refuse: the command line is not read (an editor's runner has flags of its own).
+  if (!full) return;
+  const few = await startsFewFiles(project, process.argv.slice(2)).catch(() => false);
+  const why = few ? walkRunning() : full;
   if (why) throw new Error(why);
 }
 
