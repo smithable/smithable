@@ -63,6 +63,7 @@ import {
 import type { InkWashColours } from "./ink-wash-raster.js";
 import { type Io, lap, lapFrom } from "./io.js";
 import { SPEC_FILES } from "./managed.js";
+import { beginOp, endOp, recoverCutOff } from "./op-recovery.js";
 import {
   currentHashes,
   type PlacedStyle,
@@ -474,9 +475,18 @@ async function applyAndCheckpoint(
   lap("start");
   if (name !== "applyTheme") ensureRepository(dir);
   lap("repository");
-  const refused = ownRepository(dir)
+  // A change cut off before (killed mid-way) is put back first, under this lock (T1996). A plan a
+  // caller built before the lock from the half-written files is refused by its revision check
+  // first, so the person may see that conflict before this recovery's message: retrying works.
+  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
+  if (recovered) io.err(recovered);
+  const own = ownRepository(dir);
+  const refused = own
     ? uncommittedRefusal(dir, "so the operation can be undone on its own")
     : undefined;
+  // Only the project's own repository, clean at the start, has nothing staged of someone else's:
+  // its rollback may unstage, and only it gets a marker (T1996).
+  const startedClean = own && !refused;
   lap("uncommitted");
   if (refused && name !== "applyTheme") {
     io.err(refused);
@@ -754,10 +764,15 @@ async function applyAndCheckpoint(
       );
       return FAILED;
     }
-    discardChanges(dir);
+    // A tree that had someone's edits at the start keeps what it kept before (staged ones).
+    const discarded = discardChanges(dir, startedClean);
     if (snapshot) restoreDatabase(dir, id);
     if (prepared) dropImport(dir, id);
-    io.err(`${message} Nothing was changed.\n`);
+    io.err(
+      discarded
+        ? `${message} Nothing was changed.\n`
+        : `${message} Its files could not all be put back: look at git status, then commit or discard them.\n`,
+    );
     return FAILED;
   };
 
@@ -776,6 +791,10 @@ async function applyAndCheckpoint(
   }
   // From the first write to the commit: rollback only while no newer editor files would be lost.
   let committed = false;
+  // Only a kill leaves this marker: every way out of the try below removes it.
+  // Not for a theme Apply: it may run on a tree with edits, and never touches another's marker.
+  const began =
+    startedClean && name !== "applyTheme" && beginOp(dir, { id, snapshot, importing: !!prepared });
   try {
     // A fresh file the change brings goes first: one that is there by now stops it before any other write.
     const changes: TreeChange[] = (flags.files ?? []).map((file) => ({
@@ -987,8 +1006,10 @@ async function applyAndCheckpoint(
       return 1;
     }
     return fail(
-      `The change stopped halfway (${why}), so it was rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
+      `The change stopped halfway (${why}), so it is rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
     );
+  } finally {
+    if (began) endOp(dir);
   }
 }
 
