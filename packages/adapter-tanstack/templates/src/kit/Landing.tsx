@@ -802,7 +802,12 @@ function HeroView({
         </p>
       )}
       <h1
-        className="max-w-3xl text-[calc(2.25rem*var(--heading-scale))] leading-tight font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(3rem*var(--heading-scale))] lg:text-[calc(3.75rem*var(--heading-scale))]"
+        className={cn(
+          "max-w-3xl leading-tight font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+          !image && !logoMark
+            ? "wrap-anywhere text-[calc(2.75rem*var(--heading-scale))] sm:text-[calc(4.5rem*var(--heading-scale))] lg:text-[calc(5.5rem*var(--heading-scale))]"
+            : "text-[calc(2.25rem*var(--heading-scale))] sm:text-[calc(3rem*var(--heading-scale))] lg:text-[calc(3.75rem*var(--heading-scale))]",
+        )}
         {...(logoMark ? {} : mark(texts, "title"))}
       >
         {logoMark ? (

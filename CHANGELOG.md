@@ -26,6 +26,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- An image-free landing hero has a larger heading that follows the app's theme and wraps long titles on phones (fix `image-free-hero-heading`).
+
 - Custom action forms compile when they contain text inputs or choose records from models only used by action inputs (fix `custom-action-inputs`).
 
 - **The engine**: two quick clicks, on two filters, on two chips of one filter or on a calendar's next or previous arrow, both count (the second dropped the first). `Filters` gives `onChange` a second argument that works out the change alone from the values in force (fix file `quick-clicks`).
