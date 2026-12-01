@@ -1,5 +1,5 @@
 // The hero deck's pictures (docs/design/hero-deck.md): for each starter one change made three ways
-// in Studio (the prompt, the change form, the line in smithable.yml) and the record's form before
+// in Studio (Smith, the No code view, the line in smithable.yml) and the record's form before
 // and after it. Takes the changes from scripts/hero-shots.json; writes
 // docs/site/brand/hero/<starter>/{prompt,nocode,code,before,after}.webp and deck.json, with a copy
 // in --copy for review. The sentences are read by the wording rules, so no model runs and the
@@ -13,7 +13,12 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { cli, newApp, repo } from "./dev-app.mjs";
-import { openPreviewAddress, openSettings, toolbarAction } from "./studio-form-checks.mjs";
+import {
+  openFormEntry,
+  openPreviewAddress,
+  openSettings,
+  openSmith,
+} from "./studio-form-checks.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -114,13 +119,25 @@ async function shoot(browser, starter, change) {
   const dir = newApp(starter, `hero-${starter}`);
   const stop = await startStudio(dir);
   try {
-    const page = await browser.newPage({
-      viewport: { width: 1280, height: 800 },
-      deviceScaleFactor: 2,
-      colorScheme: "light",
-    });
-    await page.goto(`http://localhost:${port}/?guide=off`);
-    const frame = page.locator('iframe[title="App preview"]');
+    // A page of its own context: Studio's windows stand as for a new visitor.
+    let page;
+    let frame;
+    const open = async () => {
+      page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: 2,
+        colorScheme: "light",
+      });
+      await page.goto(`http://localhost:${port}/?guide=off`);
+      frame = page.locator('iframe[title="App preview"]');
+    };
+    await open();
+    // Studio's side arrows would cover the pictures' edges.
+    const hideArrows = () =>
+      page.evaluate(() => {
+        for (const b of document.querySelectorAll("button"))
+          if (["‹", "›"].includes(b.textContent)) b.style.visibility = "hidden";
+      });
     // Whole elements with a margin, and more above them for the card's badge, down to what is
     // above them (`over`), so no word is cut at an edge.
     const clip = async (locators, over, pad = 12, top = 40) => {
@@ -135,29 +152,74 @@ async function shoot(browser, starter, change) {
     };
     // The record's form, whole and from the page's top, in a preview wide enough to show it as the
     // app does: before and after line up, and after is taller by what the change added.
-    const result = async () => {
+    const result = async (changed) => {
       await page.setViewportSize({ width: 1600, height: 1800 });
       await page
         .locator('section[aria-busy="true"]', {
           has: page.getByRole("heading", { name: "Preview" }),
         })
         .waitFor({ state: "detached", timeout: 90000 });
-      await openPreviewAddress(page);
-      await page.getByLabel("Preview address").fill(change.route);
-      await page.getByLabel("Preview address", { exact: true }).press("Enter");
-      await page.waitForTimeout(6000);
-      const bottom = await frame
+      const go = async (path) => {
+        await openPreviewAddress(page);
+        await page.getByLabel("Preview address").fill(path);
+        await page.getByLabel("Preview address", { exact: true }).press("Enter");
+      };
+      // Signed in on the sign-in page first, then to the record's page, as record-undo.mjs does;
+      // asked again while the preview still stands on the sign-in page (a loaded machine).
+      const at = () => {
+        const inner = page.frames().find((f) => f !== page.mainFrame());
+        // A frame on its way to a page has no address yet.
+        return inner && URL.canParse(inner.url()) ? new URL(inner.url()).pathname : "";
+      };
+      await go("/sign-in");
+      for (let i = 0; i < 3; i++) {
+        const admin = frame.contentFrame().getByRole("button", { name: "Sign in as admin" });
+        if (
+          await admin.waitFor({ timeout: 30000 }).then(
+            () => true,
+            () => false,
+          )
+        ) {
+          await admin.click();
+          for (let t = 0; t < 60 && at() === "/sign-in"; t++) await page.waitForTimeout(1000);
+          await page.waitForTimeout(3000);
+        }
+        await go(change.route);
+        await page.waitForTimeout(6000);
+        if (at() === change.route) break;
+      }
+      if (at() !== change.route)
+        throw new Error(`${starter}: the preview is at ${at()}, not ${change.route}`);
+      await frame
         .contentFrame()
-        .locator("body")
-        .evaluate(() => {
-          window.scrollTo(0, 0);
-          const forms = [...document.querySelectorAll("main form")];
-          if (!forms.length) return document.documentElement.scrollHeight;
-          return Math.ceil(Math.max(...forms.map((f) => f.getBoundingClientRect().bottom)) + 40);
-        });
+        .locator("main")
+        .getByLabel(/\S/)
+        .first()
+        .waitFor({ timeout: 90000 });
+      // The picture must be of the right side of the change: the field there after it, not before.
+      const added = frame.contentFrame().locator("main").getByLabel(change.name).first();
+      if (changed) await added.waitFor({ timeout: 90000 });
+      else if (await added.count())
+        throw new Error(`${starter}: the form already has ${change.name}`);
+      // A preview that still compiles may load its page once more under the measurement.
+      const measure = () =>
+        frame
+          .contentFrame()
+          .locator("body")
+          .evaluate(() => {
+            window.scrollTo(0, 0);
+            const forms = [...document.querySelectorAll("main form")];
+            if (!forms.length) return document.documentElement.scrollHeight;
+            return Math.ceil(Math.max(...forms.map((f) => f.getBoundingClientRect().bottom)) + 40);
+          });
+      const bottom = await measure().catch(async () => {
+        await page.waitForTimeout(6000);
+        return measure();
+      });
       await page.waitForTimeout(500);
       const fb = await frame.boundingBox();
       if (bottom > fb.height) throw new Error(`${starter}: the form is taller than the preview`);
+      await hideArrows();
       const png = await page.screenshot({
         clip: { x: fb.x, y: fb.y, width: fb.width, height: bottom },
         animations: "disabled",
@@ -166,47 +228,28 @@ async function shoot(browser, starter, change) {
       await page.waitForTimeout(1000);
       return png;
     };
-    await save("before", await result());
+    await save("before", await result(false));
 
-    // Edit by prompt: the sentence and the rules' proposal, before Apply.
-    await page.getByRole("tab", { name: "Changes" }).click();
-    const ask = page.getByLabel("Describe a change");
-    await ask.fill(change.sentence);
-    await page.getByRole("button", { name: "Make the change" }).click();
+    // Edit by prompt: the sentence sent to Smith and the rules' proposal, before Apply.
+    await openSmith(page);
+    await page
+      .getByLabel("Describe a change, or ask a question", { exact: true })
+      .fill(change.sentence);
+    await page.getByLabel("Describe a change, or ask a question", { exact: true }).press("Enter");
     const proposal = page.getByRole("region", { name: "Proposal" });
     await proposal.waitFor({ timeout: 60000 });
     const said = await proposal.innerText();
     if (!/by rule, no AI/.test(said))
       throw new Error(`${starter}: the rules did not read "${change.sentence}":\n${said}`);
     await page.waitForTimeout(500);
-    await save(
-      "prompt",
-      await clip(
-        [page.locator('form[data-guide="change"]'), proposal],
-        page.getByRole("tablist").filter({ has: page.getByRole("tab", { name: "Changes" }) }),
-      ),
-      CARD,
-    );
-    const discard = proposal.getByRole("button", { name: /Discard/ });
-    if (await discard.isVisible().catch(() => false)) await discard.click();
+    // The sentence's own bubble and the proposal under it.
+    const bubble = page.getByText(change.sentence, { exact: true }).first();
+    await save("prompt", await clip([bubble, proposal], undefined, 12, 10), CARD);
+    await proposal.getByRole("button", { name: "Discard", exact: true }).click();
+    await proposal.waitFor({ state: "detached" });
 
-    // Edit without code: the field form, filled in, before its button, in a window tall enough
-    // for the whole form; the card is the form itself, from the kind of record to the button.
-    await page.setViewportSize({ width: 1280, height: 1100 });
-    const forms = page.locator("details", { hasText: "Change by form" });
-    if ((await forms.getAttribute("open")) === null) await forms.locator("summary").click();
-    await page.getByLabel("What do you want to change?").selectOption({ label: "Add a field" });
-    await page.getByLabel("Kind of record").selectOption(change.model);
-    await page.getByLabel("Name", { exact: true }).fill(change.name);
-    await page.getByLabel("Holds").selectOption({ label: change.holds });
-    if (change.values) await page.getByLabel("Values").fill(change.values);
-    await page.waitForTimeout(500);
-    const fields = forms
-      .locator("form")
-      .filter({ has: page.getByRole("button", { name: "Add field" }) });
-    await save("nocode", await clip([fields], undefined, 8, 8), CARD);
-
-    // Edit by code: the line in smithable.yml, saved by itself (this applies the change, once).
+    // Edit by code: the line in smithable.yml, saved when the editor is left (this applies the
+    // change, once).
     await openSettings(page);
     await page.getByRole("tab", { name: "Code", exact: true }).click();
     const editor = page.getByLabel("smithable.yml");
@@ -218,6 +261,11 @@ async function shoot(browser, starter, change) {
       },
       withLine(text, change.model, change.line),
     );
+    await editor.focus();
+    await page
+      .locator("header")
+      .first()
+      .click({ position: { x: 400, y: 10 } });
     await page.getByText("Saved", { exact: true }).waitFor({ timeout: 90000 });
     // Under 1024 pixels Studio gives the editor the window's width and room for enough lines.
     await page.setViewportSize({ width: 1000, height: 1100 });
@@ -226,6 +274,12 @@ async function shoot(browser, starter, change) {
     await page.waitForTimeout(1000);
     const yml = page.locator(".cm-editor", { has: page.getByLabel("smithable.yml") });
     const line = yml.locator(".cm-line", { hasText: change.line }).first();
+    // The editor draws only the lines near what it shows: go down until the new one is there.
+    const scroller = yml.locator(".cm-scroller").first();
+    for (let i = 0; i < 40 && !(await line.count()); i++) {
+      await scroller.evaluate((e) => e.scrollBy(0, e.clientHeight / 2));
+      await page.waitForTimeout(200);
+    }
     await line.evaluate((e) => e.scrollIntoView({ block: "center" }));
     await line.click();
     await page.keyboard.press("Home");
@@ -237,6 +291,7 @@ async function shoot(browser, starter, change) {
       });
     await page.evaluate(() => document.activeElement?.blur());
     await page.waitForTimeout(500);
+    await hideArrows();
     // The card's size of the editor at its own text size, whole lines with the new one near the
     // end; a long line runs off the card's right edge, as in an editor.
     const eb = await yml.boundingBox();
@@ -266,15 +321,27 @@ async function shoot(browser, starter, change) {
       CARD,
     );
 
-    // The result after: the same page.
-    if (await page.getByRole("button", { name: "Show the app", exact: true }).isVisible())
-      await page.getByRole("button", { name: "Show the app", exact: true }).click();
-    else {
-      const settings = await toolbarAction(page, "All settings");
-      if ((await settings.getAttribute("aria-pressed")) === "true") await settings.click();
-    }
+    // The result after: the same page, in Studio opened anew so its windows stand as before.
+    await page.close();
+    await open();
     await page.waitForTimeout(4000);
-    await save("after", await result());
+    await save("after", await result(true));
+
+    // Edit without code: the new field in No code's Data list, with its type.
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    await openSettings(page);
+    await page.getByRole("tab", { name: "No code", exact: true }).click();
+    const data = page
+      .getByRole("region", { name: "What the app does" })
+      .locator('details[data-key="models"]')
+      .first();
+    if (!(await data.evaluate((d) => d.open))) await data.locator("summary").first().click();
+    const record = await openFormEntry(page, data, change.model);
+    const field = await openFormEntry(page, record, change.line.split(":")[0]);
+    await field.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(500);
+    await save("nocode", await clip([field], undefined, 8, 40), CARD);
     await page.close();
   } finally {
     stop();
@@ -293,8 +360,8 @@ async function shoot(browser, starter, change) {
       after: at("after"),
     },
     alt: {
-      prompt: `Studio's prompt box with "${change.sentence}" and the change it proposes`,
-      nocode: `Studio's form for adding a field, filled in: ${change.name}, ${change.holds}`,
+      prompt: `Smith in Studio: "${change.sentence}" and the change proposed`,
+      nocode: `Studio's No code view with the field ${change.name} and its type, ${change.holds}`,
       code: `smithable.yml in Studio's editor with the new line "${change.line}"`,
       before: `The app's ${change.route} page before the change`,
       after: `The app's ${change.route} page after the change: ${change.result}`,

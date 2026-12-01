@@ -281,3 +281,36 @@ test("a repair, the second try after an answer that could not be applied, says s
   expect(headers(0)["X-Smithable-Repair"]).toBeUndefined();
   expect(headers(1)["X-Smithable-Repair"]).toBe("1");
 });
+
+test.each([
+  ["temperature fallback", 400, "temperature is not supported"],
+  ["schema fallback", 400, "schema is not supported"],
+  ["rate-limit retry", 429, "slow down"],
+])("a refused %s never dispatches a second request", async (_kind, status, message) => {
+  const fetch = vi.fn(
+    async () => new Response(message, { status, headers: { "retry-after": "0.001" } }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const busy = new Error("No model calls remaining.");
+  const beforeRetry = vi.fn(() => {
+    throw busy;
+  });
+  const provider = openAICompatible({
+    name: "fixture",
+    baseUrl: "https://example.test/v1",
+    model: "fixture",
+    tier: "local",
+    location: "local",
+  });
+  await expect(
+    provider.complete({
+      system: "s",
+      user: "u",
+      schema: { type: "object" },
+      fallbackSchema: {},
+      beforeRetry,
+    }),
+  ).rejects.toBe(busy);
+  expect(beforeRetry).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

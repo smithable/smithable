@@ -146,7 +146,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
