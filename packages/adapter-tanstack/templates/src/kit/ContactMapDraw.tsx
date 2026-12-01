@@ -35,6 +35,8 @@ function palette() {
     text: v("--foreground"),
     halo: v("--background"),
     pin: v("--primary"),
+    button: v("--card"),
+    buttonText: v("--card-foreground"),
   };
 }
 
@@ -109,6 +111,13 @@ export default function ContactMapDraw({ src, sha256, point, bounds, place }: Pr
         element.style.background = p.land;
         layer.setStyle((f) => look(f?.properties?.kind, p));
         pin.setStyle({ color: p.halo, fillColor: p.pin });
+        // Leaflet's zoom buttons are white in its own CSS: the theme's card instead.
+        zoom.getContainer()?.style.setProperty("border-color", p.building);
+        for (const a of zoom.getContainer()?.querySelectorAll("a") ?? []) {
+          a.style.background = p.button;
+          a.style.color = p.buttonText;
+          a.style.borderColor = p.building;
+        }
         drawLabels(p);
       };
       // Only labels for this zoom, inside the view, none over another (first come, first kept).

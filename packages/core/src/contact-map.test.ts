@@ -6,10 +6,14 @@ import {
   frameHost,
   isConfirmed,
   MAP_CUT_SCHEMA,
+  MAP_MAX_FEATURES,
+  MAP_MAX_LABELS,
+  MAP_MAX_VERTICES,
   mapCutPath,
   mapSourceFindings,
   mapSources,
   mapSourcesExplained,
+  overMapLimits,
   plusCode,
   type ReadFile,
   readMapCut,
@@ -192,6 +196,46 @@ test("a local cut is used only when the point is confirmed and the manifest and 
       }),
     ),
   ).toMatchObject({ reason: expect.stringContaining("not a feature collection") });
+  // Data over a drawing limit: the link alone, saying which.
+  const point = (name?: string) => ({
+    type: "Feature",
+    properties: name ? { name } : {},
+    geometry: { type: "Point", coordinates: [19.93, 60.09] },
+  });
+  for (const [features, said] of [
+    [Array.from({ length: MAP_MAX_FEATURES + 1 }, () => point()), "features, over"],
+    [Array.from({ length: MAP_MAX_LABELS + 1 }, (_, i) => point(`n${i}`)), "labels, over"],
+    [
+      [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "LineString",
+            coordinates: Array.from({ length: MAP_MAX_VERTICES + 1 }, () => [19.93, 60.09]),
+          },
+        },
+      ],
+      "vertices, over",
+    ],
+  ] as const) {
+    const big = JSON.stringify({ type: "FeatureCollection", features });
+    expect(
+      one(
+        placed(60.0973, 19.9348),
+        undefined,
+        project({
+          [cut]: cutFor(60.0973, 19.9348, {
+            asset: `${sha256Hex(big)}.json`,
+            sha256: sha256Hex(big),
+            bytes: big.length,
+          }),
+          [`assets/maps/contact/${sha256Hex(big)}.json`]: big,
+        }),
+      ),
+    ).toMatchObject({ kind: "link", reason: expect.stringContaining(said) });
+  }
+  expect(overMapLimits([point("a"), point()])).toBeUndefined();
   // Not confirmed, or confirmed for another address: the link alone, and how to confirm.
   expect(one(placed(60.0973, 19.9348, false), undefined, good)).toMatchObject({
     reason: "its point is not confirmed",

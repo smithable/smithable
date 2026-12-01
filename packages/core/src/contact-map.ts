@@ -121,8 +121,40 @@ export const MAP_FOLDER = "assets/maps/contact";
 export const MAP_EXTENT_METRES = 1000;
 /** The ceiling for one cut's data, uncompressed. */
 export const MAP_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * What one cut may draw (contact-map.md §7, step 4): an extract at these ceilings draws, pans,
+ * zooms and changes theme with no task over 50 ms on a CPU slowed fourfold (T2024).
+ */
+export const MAP_MAX_FEATURES = 8000;
+export const MAP_MAX_VERTICES = 40000;
+export const MAP_MAX_LABELS = 400;
 /** Web Mercator's supported latitude: beyond it, the link alone. */
 const MERCATOR_LAT = 85.0511;
+
+/** What a cut's features exceed of the drawing limits, or undefined when they fit. */
+export function overMapLimits(features: unknown[]): string | undefined {
+  if (features.length > MAP_MAX_FEATURES)
+    return `${features.length} features, over ${MAP_MAX_FEATURES}`;
+  let vertices = 0;
+  let labels = 0;
+  const count = (c: unknown): void => {
+    if (!Array.isArray(c)) return;
+    if (typeof c[0] === "number") vertices++;
+    else for (const inner of c) count(inner);
+  };
+  for (const f of features) {
+    const feature = f as {
+      geometry?: { type?: unknown; coordinates?: unknown };
+      properties?: { name?: unknown };
+    };
+    count(feature?.geometry?.coordinates);
+    if (feature?.geometry?.type === "Point" && typeof feature.properties?.name === "string")
+      labels++;
+  }
+  if (vertices > MAP_MAX_VERTICES) return `${vertices} vertices, over ${MAP_MAX_VERTICES}`;
+  if (labels > MAP_MAX_LABELS) return `${labels} labels, over ${MAP_MAX_LABELS}`;
+  return undefined;
+}
 
 /** A cut's manifest: what was cut, from where and by what, and the bytes it names. */
 export interface MapCut {
@@ -275,6 +307,8 @@ export function mapSourceOf(
   const collection = shape as { type?: unknown; features?: unknown } | undefined;
   if (collection?.type !== "FeatureCollection" || !Array.isArray(collection.features))
     return link(`its data ${MAP_FOLDER}/${cut.asset} is not a feature collection`, importCut);
+  const over = overMapLimits(collection.features);
+  if (over) return link(`its data ${MAP_FOLDER}/${cut.asset} has ${over}`, importCut);
   return { kind: "local", manifest, cut };
 }
 
