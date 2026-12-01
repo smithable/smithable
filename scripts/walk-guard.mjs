@@ -112,34 +112,29 @@ export function heavyRunning(options = {}) {
   // A job's turn in the gate's queue, not a gate: beside a gate only its walk is refused.
   const lock = askedLock(options.env ?? process.env);
   if (!lock || read(`${lock}.step`).trim() !== "job" || !held(lock)) return;
-  return `A heavy job holds the queue: ${holder(lock) || "holder unknown"}. A browser run or a full unit run does not start beside it: wait for it to end (scripts/gate.sh --queue), or take a turn with SESSION=<name> GATE_RUN='<command>' scripts/gate.sh. A run that names at most ${NAMED} test files passes.`;
+  return `A heavy job holds the queue: ${holder(lock) || "holder unknown"}. A browser run or a full unit run does not start beside it: wait for it to end (scripts/gate.sh --queue), or take a turn with SESSION=<name> GATE_RUN='<command>' scripts/gate.sh. A run whose file filters match at most ${NAMED} test files passes, as in \`pnpm exec vitest run packages/<name>/src/<file>.test.ts\`; the word after -u or --update is that option's value, not a filter, so -u goes last.`;
 }
 
 const NAMED = 3;
-// Options whose value is the next argument, so it is not read as a file filter.
-const TAKES_VALUE = new Set(
-  "-t --testNamePattern --maxWorkers --minWorkers --reporter --project -c --config -r --root --dir --testTimeout --hookTimeout --retry --bail --outputFile --pool --environment --exclude --slowTestThreshold".split(
-    " ",
-  ),
-);
 
-/** Whether these vitest arguments name one to NAMED test files and nothing else to run. */
-export function namesFewFiles(args) {
-  let files = 0;
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (TAKES_VALUE.has(arg)) i++;
-    else if (arg.startsWith("-") || (i === 0 && (arg === "run" || arg === "watch"))) continue;
-    // A name before ".test": a bare ".test" or a folder would run far more than one file.
-    else if (/[^/.]\.test(\.[cm]?[jt]sx?)?(:\d+)?$/.test(arg)) files++;
-    else return false;
-  }
-  return files > 0 && files <= NAMED;
+/**
+ * Whether this vitest run starts one to NAMED test files, counted as vitest counts them: its own
+ * parser says which arguments are file filters (-u, --update and --changed take the word after
+ * them as their value) and its glob says which files they match.
+ */
+export async function startsFewFiles(project, args) {
+  const { parseCLI } = await import("vitest/node");
+  // parseCLI changes the array it is given.
+  const filters = parseCLI(["vitest", ...args]).filter.map((f) => f.replace(/:\d+$/, ""));
+  if (!filters.length) return false;
+  const { testFiles } = await project.globTestFiles(filters);
+  return testFiles.length > 0 && testFiles.length <= NAMED;
 }
 
 /** Vitest's global setup: the run fails with the reason. */
-export default function setup() {
-  const why = namesFewFiles(process.argv.slice(2)) ? walkRunning() : heavyRunning();
+export default async function setup(project) {
+  const few = await startsFewFiles(project, process.argv.slice(2));
+  const why = few ? walkRunning() : heavyRunning();
   if (why) throw new Error(why);
 }
 
