@@ -12,6 +12,9 @@ pages:
     sections:
       hero: { layout: photo }
       gallery: { columns: 3 }
+  services:
+    sections:
+      features: { columns: 2 }
   people:
     table: { view: cards, sort: order }
   messages:
