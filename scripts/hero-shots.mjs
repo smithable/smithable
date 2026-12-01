@@ -152,7 +152,7 @@ async function shoot(browser, starter, change) {
     };
     // The record's form, whole and from the page's top, in a preview wide enough to show it as the
     // app does: before and after line up, and after is taller by what the change added.
-    const result = async () => {
+    const result = async (changed) => {
       await page.setViewportSize({ width: 1600, height: 1800 });
       await page
         .locator('section[aria-busy="true"]', {
@@ -196,6 +196,11 @@ async function shoot(browser, starter, change) {
         .getByLabel(/\S/)
         .first()
         .waitFor({ timeout: 90000 });
+      // The picture must be of the right side of the change: the field there after it, not before.
+      const added = frame.contentFrame().locator("main").getByLabel(change.name).first();
+      if (changed) await added.waitFor({ timeout: 90000 });
+      else if (await added.count())
+        throw new Error(`${starter}: the form already has ${change.name}`);
       // A preview that still compiles may load its page once more under the measurement.
       const measure = () =>
         frame
@@ -223,7 +228,7 @@ async function shoot(browser, starter, change) {
       await page.waitForTimeout(1000);
       return png;
     };
-    await save("before", await result());
+    await save("before", await result(false));
 
     // Edit by prompt: the sentence sent to Smith and the rules' proposal, before Apply.
     await openSmith(page);
@@ -320,7 +325,7 @@ async function shoot(browser, starter, change) {
     await page.close();
     await open();
     await page.waitForTimeout(4000);
-    await save("after", await result());
+    await save("after", await result(true));
 
     // Edit without code: the new field in No code's Data list, with its type.
     await page.setViewportSize({ width: 1280, height: 1100 });

@@ -36,7 +36,7 @@ choose another wording rather than a model, whose words would differ between run
 
 ## 2. The cards
 
-Each card is a real screenshot of Studio at 1280×800, cropped to the part that shows the way,
+Each card is a real screenshot of Studio, its window sized to suit the view, cropped to the part that shows the way,
 saved at 2× as WebP, light scheme (the hero sits on the start page's own ground):
 
 - **Edit by prompt:** Smith's own window with the sentence sent ("Customers need a website") as
