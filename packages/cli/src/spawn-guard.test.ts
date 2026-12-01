@@ -35,6 +35,12 @@ const CALLS = new Set([
  * spaces (each line kept in place, so line numbers hold), so that a "(" or a "/*" in a string
  * misleads nothing. A string that names the module, or is the key env, uid or gid, is kept.
  */
+/** Whether the "/" at i follows a keyword after which a value starts ("return /x/"). */
+const afterKeyword = (source: string, i: number) =>
+  /(?<![\w$.])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|instanceof|yield|await)\s*$/.test(
+    source.slice(Math.max(0, i - 20), i),
+  );
+
 export function codeOf(source: string): string {
   const out = source.split("");
   const blank = (from: number, to: number) => {
@@ -70,7 +76,11 @@ export function codeOf(source: string): string {
       }
       i = j + 1;
       last = c;
-    } else if (c === "/" && (last === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(last)) && !postfix) {
+    } else if (
+      c === "/" &&
+      (((last === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(last)) && !postfix) ||
+        afterKeyword(source, i))
+    ) {
       // A regular expression's literal: up to its closing "/", past escapes and character classes.
       let j = i + 1;
       let inClass = false;
@@ -203,6 +213,7 @@ it("finds what slips past: no childOptions, an override after it, an alias, anot
     'let n = 0; n++ / 2; run("ls", { cwd });',
     'run("ls", { cwd, nested: { ...childOptions() } });',
     'run("git", ["child_process (", "x"], { cwd });',
+    'const f = (s) => { return /"/.test(s); }; run("ls", { cwd }); const q = "x";',
   ].join("\n");
   expect(spawnsWithout("x.ts", source)).toEqual([
     "x.ts:9 child_process reached another way",
@@ -219,6 +230,7 @@ it("finds what slips past: no childOptions, an override after it, an alias, anot
     "x.ts:19 run without childOptions()",
     "x.ts:20 run without childOptions()",
     "x.ts:21 run without childOptions()",
+    "x.ts:22 run without childOptions()",
     "x.ts:18 $go without childOptions()",
   ]);
 });
