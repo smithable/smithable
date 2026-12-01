@@ -13,6 +13,7 @@ import {
   isPictures,
   kebab,
   type LandingSection,
+  type MapCut,
   type MapSetting,
   type PageIR,
   pageIcon,
@@ -114,6 +115,8 @@ export function landingRoute(
   banded = false,
   /** The provider's map smithable.context.yml names (docs/design/contact-map.md §2.1). */
   map?: MapSetting,
+  /** The local map cuts by "<page>/<section>" (contact-map.md §4), where no frame is named. */
+  cuts?: Record<string, { cut: MapCut; data: string }>,
 ): string {
   const text = (name: string) => t.section(page.id, name);
   const component = `${pascal(page.id)}Page`;
@@ -519,7 +522,15 @@ export function landingRoute(
           .filter((k) => own[k])
           .map((k) => `\n          ${k}=${attr(own[k] as string)}`)
           .join("");
-        const frame = given.map === true && map ? contactFrame(map, own, ir, imports) : "";
+        const cut = cuts?.[`${page.id}/${section.name}`];
+        const frame =
+          given.map !== true
+            ? ""
+            : map
+              ? contactFrame(map, own, ir, imports)
+              : cut
+                ? contactLocal(cut.cut, own, imports)
+                : "";
         if (!section.form) return [`${open("Contact")}${props}${frame}\n        />`];
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
@@ -910,6 +921,26 @@ function kept(where: Condition | undefined): string {
 
 /** Whether the parts read the viewer (a shortcut shown only to those who may open its page). */
 const needsViewer = (parts: string[]) => parts.some((p) => p.includes("viewer)"));
+
+/** Where the app serves a cut's data: named by its digest, so a new cut is a new address. */
+export const mapCutHref = (cut: MapCut): string => `/maps/${cut.sha256}.json`;
+
+/**
+ * A contact section's own map (docs/design/contact-map.md §4): drawn in the app from its cut, served
+ * from the app's origin under the data's digest, which the map checks before drawing.
+ */
+function contactLocal(
+  cut: MapCut,
+  own: SectionContent,
+  imports: ReturnType<typeof importList>,
+): string {
+  imports.add("#/kit/ContactMap", "ContactMap");
+  const place = (own.address ?? own.title ?? "").split("\n").join(", ");
+  return `
+          map={
+            <ContactMap src=${attr(mapCutHref(cut))} sha256=${attr(cut.sha256)} point={${literal(cut.point)}} bounds={${literal(cut.bounds)}} place=${attr(place)} />
+          }`;
+}
 
 /**
  * A contact section's map (docs/design/contact-map.md §2.1): the provider's page, filled in with

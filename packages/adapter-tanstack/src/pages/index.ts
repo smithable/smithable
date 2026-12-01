@@ -71,6 +71,7 @@ export const PAGE_GENERATORS: {
         true,
         bandedPage(ux, page.id, options.themes),
         options.map,
+        options.mapCuts,
       ),
     }),
   },
@@ -89,6 +90,7 @@ export const PAGE_GENERATORS: {
         false,
         bandedPage(ux, page.id, options.themes),
         options.map,
+        options.mapCuts,
       ),
     }),
   },
@@ -185,6 +187,7 @@ export function pageRoutes(page: PageIR, ctx: GenContext): Record<string, string
       "parts",
       false,
       ctx.options.map,
+      ctx.options.mapCuts,
     ),
     "index.tsx": index
       .replace(

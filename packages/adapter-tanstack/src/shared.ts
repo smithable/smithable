@@ -7,6 +7,7 @@ import {
   type FieldIR,
   humanize,
   kebab,
+  type MapCut,
   type MapSetting,
   type ModelIR,
   modelAccess,
@@ -88,6 +89,12 @@ export interface GenerateOptions {
   paymentProvider?: "stripe" | "mollie" | "fake";
   /** The provider's map smithable.context.yml names (docs/design/contact-map.md §2.1). */
   map?: MapSetting;
+  /**
+   * The local map cuts of contact sections with no frame, by "<page>/<section>" (contact-map.md
+   * §2 and §4): the host gives only a cut whose point is confirmed and whose manifest and data match
+   * (core's mapSourceOf), with the data's text.
+   */
+  mapCuts?: Record<string, { cut: MapCut; data: string }>;
   /** The project's sample records (samples/<Model>.yml), seeded instead of generated ones. */
   samples?: SamplesIR;
   /** The project's sample users (samples/people.yml): development users the door acts as. */
