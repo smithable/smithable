@@ -6,6 +6,6 @@ it("says what the kit does by itself in its own words, the menu that stays in vi
   expect(lines.find((l) => l.startsWith("AppShell: "))).toMatch(/menu stays in view/);
   expect(lines.every((l) => /^\w+: .+\.$/.test(l) && !l.includes(".md"))).toBe(true);
   // Smith reads it on every turn: a short line a file (5,000 until PictureDialog, T930; 5,200
-  // until PayLink, T1012; 5,300 until ContactFrame, T1950).
-  expect(lines.join("\n").length).toBeLessThan(5400);
+  // until PayLink, T1012; 5,300 until ContactFrame, T1950; 5,400 until ContactMap, T2024).
+  expect(lines.join("\n").length).toBeLessThan(5500);
 });

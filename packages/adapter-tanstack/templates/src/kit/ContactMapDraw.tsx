@@ -1,4 +1,4 @@
-// Smithable app kit: draws a contact section's own map with Leaflet's canvas (BSD-2-Clause,
+// Smithable app kit: ContactMap's drawing. Leaflet's canvas (BSD-2-Clause,
 // public/maps/NOTICES.txt), in the theme's colours, again whenever the theme changes. The data is
 // a GeoJSON feature collection from the cutter: each feature's "kind" (water, green, building,
 // road, major, path, rail) picks its look, and a point with a "name" is a label shown from its
