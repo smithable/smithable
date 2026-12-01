@@ -224,7 +224,8 @@ merge_generated() {
   [ -n "$(git rev-parse -q --verify MERGE_HEAD)" ] || { git reset -q --hard "$start"; echo "#$pr: main is already in it, yet GitHub sees conflicts."; return 1; }
   pnpm build >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: the build failed after merging main."; return 1; }
   for t in $(printf '%s\n' ${tests[@]+"${tests[@]}"} | sort -u); do
-    pnpm exec vitest run -u "$t" >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: $t failed after merging main."; return 1; }
+    # -u goes last: before a name it takes the name as its value, and every file runs.
+    pnpm exec vitest run "$t" -u >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: $t failed after merging main."; return 1; }
   done
   mapfile -t files < <(git diff --name-only -- ':(glob)**/*.gen.ts' ':(glob)**/__snapshots__/*.snap')
   [ ${#files[@]} -eq 0 ] || git add -- "${files[@]}" ||
