@@ -7,7 +7,10 @@ import { expect, it } from "vitest";
 // environment without the secrets and, where children may run under a configured uid, that uid.
 // A new spawn site without it fails here, and so does any way of reaching node:child_process
 // that this check cannot follow (another import form, the function passed on rather than called).
-// A site that must not take it is named below, "<file>:<line>", with its reason.
+// A site that must not take it is named below, "<file>:<line>", with its reason (a key follows
+// its line: move it with the code). What it does not see: .tsx and .js files, other packages the
+// command line calls into, a spawn inside a template literal's ${}, and child processes started
+// by other means than node:child_process (execa, cross-spawn, node-pty and the like).
 const ALLOWED: Record<string, string> = {};
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,11 +25,59 @@ const CALLS = new Set([
   "fork",
 ]);
 
-/** The source without its comments, each line kept in place so line numbers hold. */
-const withoutComments = (source: string) =>
-  source
-    .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
-    .replace(/^(\s*)\/\/.*$/gm, "$1");
+/**
+ * The code alone: comments, and the inside of strings, templates and regular expressions, become
+ * spaces (each line kept in place, so line numbers hold), so that a "(" or a "/*" in a string
+ * misleads nothing. A string that names the module, or is the key env, uid or gid, is kept.
+ */
+export function codeOf(source: string): string {
+  const out = source.split("");
+  const blank = (from: number, to: number) => {
+    for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
+  };
+  let i = 0;
+  let last = "";
+  while (i < source.length) {
+    const c = source[i];
+    const next = source[i + 1];
+    if (c === "/" && next === "/") {
+      const end = source.indexOf("\n", i);
+      const stop = end < 0 ? source.length : end;
+      blank(i, stop);
+      i = stop;
+    } else if (c === "/" && next === "*") {
+      const end = source.indexOf("*/", i + 2);
+      const stop = end < 0 ? source.length : end + 2;
+      blank(i, stop);
+      i = stop;
+    } else if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < source.length && source[j] !== c) j += source[j] === "\\" ? 2 : 1;
+      const inside = source.slice(i + 1, j);
+      if (!/child_process/.test(inside) && !/^(?:env|uid|gid)$/.test(inside)) blank(i + 1, j);
+      i = j + 1;
+      last = c;
+    } else if (c === "/" && (last === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(last))) {
+      // A regular expression's literal: up to its closing "/", past escapes and character classes.
+      let j = i + 1;
+      let inClass = false;
+      while (j < source.length && source[j] !== "\n") {
+        if (source[j] === "\\") j++;
+        else if (source[j] === "[") inClass = true;
+        else if (source[j] === "]") inClass = false;
+        else if (source[j] === "/" && !inClass) break;
+        j++;
+      }
+      blank(i + 1, j);
+      i = j + 1;
+      last = "/";
+    } else {
+      if (!/\s/.test(c ?? "")) last = /[\w$]/.test(c ?? "") ? "a" : (c ?? "");
+      i++;
+    }
+  }
+  return out.join("");
+}
 
 /** The text of the call's arguments, from its "(" to the ")" that closes it. */
 function argumentsAt(source: string, open: number): string {
@@ -39,7 +90,7 @@ function argumentsAt(source: string, open: number): string {
 }
 
 export function spawnsWithout(file: string, text: string): string[] {
-  const source = withoutComments(text);
+  const source = codeOf(text);
   const lineOf = (at: number) => source.slice(0, at).split("\n").length;
   const found: string[] = [];
   const imports = [...source.matchAll(NAMED)];
@@ -51,12 +102,16 @@ export function spawnsWithout(file: string, text: string): string[] {
     (m[1] ?? "")
       .split(",")
       .map((part) => part.trim().split(/\s+as\s+/))
-      .filter(([name]) => name && CALLS.has(name))
+      .filter(([name]) => name && (CALLS.has(name) || !/^[\w$]+$/.test(name) || name === "default"))
       .map(([name, local]) => local ?? name),
   );
-  for (const name of new Set(names))
+  for (const m of imports)
+    if (/\bdefault\b|["']/.test(m[1] ?? ""))
+      found.push(`${file}:${lineOf(m.index ?? 0)} child_process reached another way`);
+  for (const name of new Set(names)) {
+    const plain = name.replace(/\$/g, "\\$");
     for (const m of rest.matchAll(
-      new RegExp(`(?<![\\w.$])${name}\\b(\\s*(?:\\?\\.)?\\s*\\()?`, "g"),
+      new RegExp(`(?<![\\w.$])${plain}(?![\\w$])(\\s*(?:\\?\\.)?\\s*\\()?`, "g"),
     )) {
       const at = m.index ?? 0;
       const where = `${file}:${lineOf(at)}`;
@@ -66,16 +121,20 @@ export function spawnsWithout(file: string, text: string): string[] {
         continue;
       }
       const call = argumentsAt(rest, at + m[0].length - 1);
-      const own = call.indexOf("childOptions(");
-      if (own < 0) {
+      // Spread into the options themselves, not one of its values or another function's.
+      const own = /\.\.\.\s*childOptions\(/.exec(call);
+      if (!own) {
         found.push(`${where} ${name} without childOptions()`);
         continue;
       }
-      // An env, uid or gid after the spread would undo it (childOptions strips what it is given).
-      const after = call.slice(own + argumentsAt(call, own + "childOptions".length).length);
-      if (/\b(?:env|uid|gid)\s*:/.test(after))
+      // Anything after the spread that could undo it: an env, uid or gid key (shorthand or quoted)
+      // or another spread. childOptions strips what it is given.
+      const start = own.index + own[0].length - 1;
+      const after = call.slice(start + argumentsAt(call, start).length);
+      if (/\b(?:env|uid|gid)\b|\.\.\./.test(after))
         found.push(`${where} ${name} overrides childOptions()`);
     }
+  }
   return found;
 }
 
@@ -104,11 +163,27 @@ it("finds what slips past: no childOptions, an override after it, an alias, anot
     '// run("git") in a comment',
     'exec?.("ls", { ...childOptions() });',
     'const cp = require("node:child_process");',
+    'run("git", [], { ...childOptions(), env });',
+    'run("git", [], { ...childOptions(), ...more });',
+    'run("git", [], { ...childOptions(), "uid": 0 });',
+    'import { default as cp2 } from "node:child_process";',
+    'const glob = "src/**/*.ts";',
+    'run("git", ["(", "src/**/"], { cwd });',
+    'run("git", [], { env: childOptions().env });',
+    'import { spawn as $go } from "node:child_process";',
+    '$go("ls", { cwd });',
   ].join("\n");
   expect(spawnsWithout("x.ts", source)).toEqual([
     "x.ts:9 child_process reached another way",
+    "x.ts:13 child_process reached another way",
     "x.ts:3 run without childOptions()",
     "x.ts:5 run overrides childOptions()",
     "x.ts:6 run used without a call",
+    "x.ts:10 run overrides childOptions()",
+    "x.ts:11 run overrides childOptions()",
+    "x.ts:12 run overrides childOptions()",
+    "x.ts:15 run without childOptions()",
+    "x.ts:16 run without childOptions()",
+    "x.ts:18 $go without childOptions()",
   ]);
 });
