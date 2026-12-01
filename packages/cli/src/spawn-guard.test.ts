@@ -37,6 +37,7 @@ export function codeOf(source: string): string {
   };
   let i = 0;
   let last = "";
+  let postfix = false;
   while (i < source.length) {
     const c = source[i];
     const next = source[i + 1];
@@ -54,10 +55,17 @@ export function codeOf(source: string): string {
       let j = i + 1;
       while (j < source.length && source[j] !== c) j += source[j] === "\\" ? 2 : 1;
       const inside = source.slice(i + 1, j);
-      if (!/child_process/.test(inside) && !/^(?:env|uid|gid)$/.test(inside)) blank(i + 1, j);
+      if (/^(?:env|uid|gid|(?:node:)?child_process)$/.test(inside)) {
+        // kept: a quoted key the override check must see, or the module's name alone
+      } else {
+        // Blanked, all but the module's name, so a "(" in the string misleads nothing.
+        blank(i + 1, j);
+        for (const m of inside.matchAll(/child_process/g))
+          for (let k = 0; k < m[0].length; k++) out[i + 1 + (m.index ?? 0) + k] = m[0][k] ?? " ";
+      }
       i = j + 1;
       last = c;
-    } else if (c === "/" && (last === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(last))) {
+    } else if (c === "/" && (last === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(last)) && !postfix) {
       // A regular expression's literal: up to its closing "/", past escapes and character classes.
       let j = i + 1;
       let inClass = false;
@@ -72,7 +80,12 @@ export function codeOf(source: string): string {
       i = j + 1;
       last = "/";
     } else {
-      if (!/\s/.test(c ?? "")) last = /[\w$]/.test(c ?? "") ? "a" : (c ?? "");
+      if (!/\s/.test(c ?? "")) {
+        // "n++ /" and "n-- /" divide: after a postfix step a "/" is not a regular expression.
+        postfix =
+          (c === "+" || c === "-") && source[i - 1] === c && /[\w$)\]]/.test(source[i - 2] ?? "");
+        last = /[\w$]/.test(c ?? "") ? "a" : (c ?? "");
+      }
       i++;
     }
   }
@@ -87,6 +100,15 @@ function argumentsAt(source: string, open: number): string {
     else if (source[i] === ")" && --depth === 0) return source.slice(open, i + 1);
   }
   return source.slice(open);
+}
+
+/** Whether the place in the call's arguments sits directly in an object that is an argument. */
+function inOptions(call: string, at: number): boolean {
+  const open: string[] = [];
+  for (const c of call.slice(0, at))
+    if ("({[".includes(c)) open.push(c);
+    else if (")}]".includes(c)) open.pop();
+  return open.join("") === "({";
 }
 
 export function spawnsWithout(file: string, text: string): string[] {
@@ -123,7 +145,7 @@ export function spawnsWithout(file: string, text: string): string[] {
       const call = argumentsAt(rest, at + m[0].length - 1);
       // Spread into the options themselves, not one of its values or another function's.
       const own = /\.\.\.\s*childOptions\(/.exec(call);
-      if (!own) {
+      if (!own || !inOptions(call, own.index)) {
         found.push(`${where} ${name} without childOptions()`);
         continue;
       }
@@ -172,9 +194,13 @@ it("finds what slips past: no childOptions, an override after it, an alias, anot
     'run("git", [], { env: childOptions().env });',
     'import { spawn as $go } from "node:child_process";',
     '$go("ls", { cwd });',
+    'let n = 0; n++ / 2; run("ls", { cwd });',
+    'run("ls", { cwd, nested: { ...childOptions() } });',
+    'run("git", ["child_process (", "x"], { cwd });',
   ].join("\n");
   expect(spawnsWithout("x.ts", source)).toEqual([
     "x.ts:9 child_process reached another way",
+    "x.ts:21 child_process reached another way",
     "x.ts:13 child_process reached another way",
     "x.ts:3 run without childOptions()",
     "x.ts:5 run overrides childOptions()",
@@ -184,6 +210,9 @@ it("finds what slips past: no childOptions, an override after it, an alias, anot
     "x.ts:12 run overrides childOptions()",
     "x.ts:15 run without childOptions()",
     "x.ts:16 run without childOptions()",
+    "x.ts:19 run without childOptions()",
+    "x.ts:20 run without childOptions()",
+    "x.ts:21 run without childOptions()",
     "x.ts:18 $go without childOptions()",
   ]);
 });
