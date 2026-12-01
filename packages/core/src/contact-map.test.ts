@@ -261,3 +261,7 @@ test("a manifest's long or multi-line words are refused, so nothing unbounded is
     expect(readMapCut(cut)).toMatchObject({ problem: expect.stringContaining("edition") });
   }
 });
+
+test("a manifest with no schema is a problem, not a throw", () => {
+  expect(readMapCut("{}")).toMatchObject({ problem: expect.stringContaining("schema") });
+});

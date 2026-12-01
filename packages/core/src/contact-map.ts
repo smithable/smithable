@@ -159,7 +159,9 @@ const word = (v: unknown): v is string =>
   typeof v === "string" &&
   v.trim() !== "" &&
   v.length <= 120 &&
-  ![...v].some((c) => c < " " || c === "\u007f");
+  ![...v].some(
+    (c) => c < " " || c === "\u007f" || c === "\u0085" || c === "\u2028" || c === "\u2029",
+  );
 
 /** A manifest's text read as a cut, or what is wrong with it. */
 export function readMapCut(text: string): { cut: MapCut } | { problem: string } {
@@ -172,7 +174,7 @@ export function readMapCut(text: string): { cut: MapCut } | { problem: string } 
   const m = (raw ?? {}) as Record<string, unknown>;
   if (m.schema !== MAP_CUT_SCHEMA)
     return {
-      problem: `its manifest's schema is ${JSON.stringify(m.schema).slice(0, 60)}, not ${MAP_CUT_SCHEMA}`,
+      problem: `its manifest's schema is ${(JSON.stringify(m.schema) ?? "nothing").slice(0, 60)}, not ${MAP_CUT_SCHEMA}`,
     };
   const point = (m.point ?? {}) as Record<string, unknown>;
   const bounds = (m.bounds ?? {}) as Record<string, unknown>;
