@@ -236,6 +236,15 @@ test("a local cut is used only when the point is confirmed and the manifest and 
     ).toMatchObject({ kind: "link", reason: expect.stringContaining(said) });
   }
   expect(overMapLimits([point("a"), point()])).toBeUndefined();
+  // Shapes the map does not draw, and coordinates nested past any geometry.
+  expect(
+    overMapLimits([{ type: "Feature", geometry: { type: "GeometryCollection", geometries: [] } }]),
+  ).toContain("does not draw");
+  expect(
+    overMapLimits([
+      { type: "Feature", geometry: { type: "LineString", coordinates: [[[[[[1, 2]]]]]] } },
+    ]),
+  ).toContain("not a geometry");
   // Not confirmed, or confirmed for another address: the link alone, and how to confirm.
   expect(one(placed(60.0973, 19.9348, false), undefined, good)).toMatchObject({
     reason: "its point is not confirmed",

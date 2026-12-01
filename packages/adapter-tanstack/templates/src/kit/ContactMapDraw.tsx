@@ -72,7 +72,11 @@ export default function ContactMapDraw({ src, sha256, point, bounds, place }: Pr
     let stopped = false;
     const off: (() => void)[] = [];
     (async () => {
-      const response = await fetch(src, { credentials: "same-origin" });
+      const response = await fetch(src, {
+        mode: "same-origin",
+        credentials: "same-origin",
+        redirect: "error",
+      });
       if (!response.ok) throw new Error(String(response.status));
       const bytes = await response.arrayBuffer();
       // Only the data the app was built with: a changed or swapped file draws nothing.

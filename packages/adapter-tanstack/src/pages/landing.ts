@@ -6,6 +6,7 @@ import {
   type ContentImage,
   camel,
   cardLine,
+  drawableCut,
   filmFiles,
   frameAddress,
   frameHost,
@@ -523,7 +524,7 @@ export function landingRoute(
           .map((k) => `\n          ${k}=${attr(own[k] as string)}`)
           .join("");
         const found = cuts?.[`${page.id}/${section.name}`];
-        const cut = found && /^[0-9a-f]{64}$/.test(found.cut.sha256) ? found : undefined;
+        const cut = drawableCut(found) ? found : undefined;
         const frame =
           given.map !== true
             ? ""

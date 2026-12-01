@@ -3,6 +3,7 @@ import {
   MAP_CUT_SCHEMA,
   type MapCut,
   type MapSetting,
+  sha256Hex,
   validateAuth,
   validateContent,
   validateSpec,
@@ -105,7 +106,8 @@ test("generateApp itself refuses a map that is not valid: a key outside MAP_, co
     expect(() => generate({ kind: "frame", frame }, true)).toThrow("named host");
 });
 
-const sha = "ab".repeat(32);
+const data = '{"type":"FeatureCollection","features":[]}';
+const sha = sha256Hex(data);
 const cut: MapCut = {
   schema: MAP_CUT_SCHEMA,
   point: { lat: 47.36559, lon: 8.524997 },
@@ -117,7 +119,6 @@ const cut: MapCut = {
   source: { edition: "2026-11-30", licence: "ODbL-1.0" },
   cutter: "test",
 };
-const data = '{"type":"FeatureCollection","features":[]}';
 
 test("a section with a local cut draws its own map: the data under its digest, the notices, no frame", () => {
   const at = generate(undefined, true, { "home/contact": { cut, data } });
@@ -159,4 +160,23 @@ test("a digest that is not 64 hex characters names no file and draws nothing", (
   expect(at("src/routes/index.tsx")).not.toContain("<ContactMap");
   expect(at("src/kit/ContactMap.tsx")).toBeUndefined();
   expect(at("public/maps/../../src/x.json")).toBeUndefined();
+});
+
+test("bytes that are not the digest's, or a shape the map does not draw, publish nothing", () => {
+  const other = '{"type":"FeatureCollection","features":[{}]}';
+  const odd = JSON.stringify({
+    type: "FeatureCollection",
+    features: [
+      { type: "Feature", properties: {}, geometry: { type: "GeometryCollection", geometries: [] } },
+    ],
+  });
+  for (const local of [
+    { cut, data: other },
+    { cut: { ...cut, sha256: sha256Hex(odd), asset: `${sha256Hex(odd)}.json` }, data: odd },
+  ]) {
+    const at = generate(undefined, true, { "home/contact": local });
+    expect(at("src/routes/index.tsx")).not.toContain("<ContactMap");
+    expect(at("src/kit/ContactMap.tsx")).toBeUndefined();
+    expect(at(`public/maps/${local.cut.sha256}.json`)).toBeUndefined();
+  }
 });

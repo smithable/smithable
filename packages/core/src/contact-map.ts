@@ -132,28 +132,57 @@ export const MAP_MAX_LABELS = 40;
 const MERCATOR_LAT = 85.0511;
 
 /** What a cut's features exceed of the drawing limits, or undefined when they fit. */
+// Point markers are labels, counted as such; the other shapes are drawn on the canvas.
+const DRAWN_GEOMETRIES = new Set([
+  "Point",
+  "LineString",
+  "MultiLineString",
+  "Polygon",
+  "MultiPolygon",
+]);
+
 export function overMapLimits(features: unknown[]): string | undefined {
   if (features.length > MAP_MAX_FEATURES)
     return `${features.length} features, over ${MAP_MAX_FEATURES}`;
   let vertices = 0;
   let labels = 0;
-  const count = (c: unknown): void => {
-    if (!Array.isArray(c)) return;
-    if (typeof c[0] === "number") vertices++;
-    else for (const inner of c) count(inner);
+  // A MultiPolygon nests four deep; anything deeper is not a geometry the map draws.
+  const count = (c: unknown, depth: number): boolean => {
+    if (!Array.isArray(c) || depth > 4) return false;
+    if (typeof c[0] === "number") {
+      vertices++;
+      return true;
+    }
+    for (const inner of c) if (!count(inner, depth + 1)) return false;
+    return true;
   };
   for (const f of features) {
     const feature = f as {
       geometry?: { type?: unknown; coordinates?: unknown };
       properties?: { name?: unknown };
     };
-    count(feature?.geometry?.coordinates);
+    const type = feature?.geometry?.type;
+    if (typeof type !== "string" || !DRAWN_GEOMETRIES.has(type))
+      return `a feature whose geometry is ${String(JSON.stringify(type ?? null)).slice(0, 40)}, which the map does not draw`;
+    if (!count(feature.geometry?.coordinates, 1))
+      return "a feature whose coordinates are not a geometry";
     if (feature?.geometry?.type === "Point" && typeof feature.properties?.name === "string")
       labels++;
   }
   if (vertices > MAP_MAX_VERTICES) return `${vertices} vertices, over ${MAP_MAX_VERTICES}`;
   if (labels > MAP_MAX_LABELS) return `${labels} labels, over ${MAP_MAX_LABELS}`;
   return undefined;
+}
+
+/** A cut the generator may publish: its data is the bytes its digest names, within the limits. */
+export function drawableCut(local: { cut: MapCut; data: string } | undefined): boolean {
+  if (!local || local.cut.sha256 !== sha256Hex(local.data)) return false;
+  try {
+    const features = (JSON.parse(local.data) as { features?: unknown }).features;
+    return Array.isArray(features) && overMapLimits(features) === undefined;
+  } catch {
+    return false;
+  }
 }
 
 /** A cut's manifest: what was cut, from where and by what, and the bytes it names. */
