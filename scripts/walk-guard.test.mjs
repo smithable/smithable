@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { walkRunning } from "./walk-guard.mjs";
+import { heavyRunning, namesFewFiles, walkRunning } from "./walk-guard.mjs";
 
 const folder = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-walk-guard-"));
@@ -39,6 +39,86 @@ test("refused while a gate holds the lock in a Studio walk's step, not otherwise
     step(name);
     assert.equal(asked(), undefined, name);
   }
+});
+
+test("a heavy run is refused while a job holds the lock, not beside a gate or for its own", async (t) => {
+  const home = folder(t);
+  const asked = (env = {}) => heavyRunning({ env: { GATE_HOME: home, ...env }, proc: folder(t) });
+  writeFileSync(join(home, ".gate-lock"), "");
+  writeFileSync(join(home, ".gate-lock.who"), "b in /tmp/wt since 04:57\n");
+  assert.equal(asked(), undefined, "its lock free");
+
+  const holder = spawn("bash", [
+    "-c",
+    'exec 9>>"$0"; flock 9; echo locked; read -r _',
+    join(home, ".gate-lock"),
+  ]);
+  t.after(() => holder.kill());
+  await new Promise((done) => holder.stdout.once("data", done));
+  for (const step of ["units", "apps"]) {
+    writeFileSync(join(home, ".gate-lock.step"), `${step}\n`);
+    assert.equal(asked(), undefined, `a gate in ${step}`);
+  }
+  writeFileSync(join(home, ".gate-lock.step"), "job\n");
+  assert.match(asked(), /holds the queue: b in \/tmp\/wt since 04:57/);
+  assert.equal(asked({ GATE_OWN: "1" }), undefined, "the holder's own");
+});
+
+test("up to three named test files are a small run, anything else a full one", () => {
+  const few = (line) => namesFewFiles(line.split(" ").filter(Boolean));
+  for (const line of [
+    "run src/a.test.ts",
+    "run -u generate.test",
+    "run a.test.ts b.test.tsx c.test.mjs",
+    "run packages/core/src/schema.test.ts -t schema",
+    "run src/a.test.ts:12 --maxWorkers 2",
+  ])
+    assert.equal(few(line), true, line);
+  for (const line of [
+    "",
+    "run",
+    "run --maxWorkers=4",
+    "run -u packages/adapter-tanstack",
+    "run a.test.ts packages/core",
+    "run a.test.ts b.test.ts c.test.ts d.test.ts",
+    "run .test.ts",
+    "related src/a.test.ts",
+  ])
+    assert.equal(few(line), false, line);
+});
+
+test("a job run in the queue is let by its own lock", (t) => {
+  const home = folder(t);
+  const r = spawnSync("bash", [fileURLToPath(new URL("./gate.sh", import.meta.url))], {
+    cwd: home,
+    env: {
+      ...process.env,
+      GATE_HOME: home,
+      GATE_OWN: "",
+      SESSION: "b",
+      GATE_RUN: "echo own=$GATE_OWN",
+    },
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^own=1$/m);
+});
+
+// A new script that starts a browser asks the guard too. test-public-look.mjs is a module of
+// Studio's walk, which asks for it.
+test("every script that starts a browser asks the guard", () => {
+  const dir = fileURLToPath(new URL(".", import.meta.url));
+  const without = readdirSync(dir)
+    .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs") && f !== "test-public-look.mjs")
+    .filter((f) => {
+      const source = readFileSync(join(dir, f), "utf8");
+      return (
+        /chromium\.launch|launchPersistent/.test(source) &&
+        !/walkGuard\(\)|checkPorts\(/.test(source)
+      );
+    });
+  assert.deepEqual(without, [], "call walkGuard() from ./walk-guard.mjs");
 });
 
 test("refused while a walk started outside a gate runs, but not for its own children", (t) => {

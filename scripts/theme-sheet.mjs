@@ -17,6 +17,10 @@ import { loadSpec } from "../packages/cli/dist/validate.js";
 import { resolveLook, themeNames } from "../packages/core/dist/index.js";
 import { newApp, op, open as openUrl, serveDev, signIn } from "./dev-app.mjs";
 import { checkAdminHeading, checkContactForm, checkRenderedFonts } from "./theme-form-checks.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
