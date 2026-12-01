@@ -14,13 +14,13 @@ The sandbox is yours for two hours from the moment it starts. Then it is removed
 
 ## Change it in the browser
 
-The sandbox opens Studio, the same editor `smithable studio` opens on your own machine. Smith, Studio's assistant, is on the left, with the app's preview beside him. First he presents the app, part by part: what it is for, its pages, who can do what. If you started from your own words rather than an example, the draft had to assume a few things, and he asks about each at its part: keep it, choose another answer, or leave it open; his suggestions offer what you left open again later. Then he shows you round Studio; **Guide** in the top bar shows the tour again.
+The sandbox opens Studio, the same editor `smithable studio` opens on your own machine. Smith, Studio's assistant, is on the left, with the app's preview beside him. First he presents the app, part by part: what it is for, its pages, who can do what. If you started from your own words rather than an example, the draft had to assume a few things, and he asks about each at its part: keep it, choose another answer, or leave it open; his suggestions offer what you left open again later. Then he shows you round Studio; **Help** in the top bar (the question mark) offers the tour again, as **Tour Studio**.
 
-Tell Smith what to change in your own words, or ask him how the app works. He shows a change in plain words and makes it when you confirm. To change the app by hand, open **No code** in the top bar. Its window has **Behavior**, **Look**, **Who can** and **Content**, in plain words and forms, and a **Code** tab beside **No code** with the app's files themselves (the [spec](../spec/v0.1.md)), to edit by hand. Smith stays on the left either way. Every change is an operation, so **Undo** takes it back.
+Tell Smith what to change in your own words, or ask him how the app works. He shows a change in plain words and makes it when you confirm. To change the app by hand, open **All settings** in the top bar (the sliders icon). The **No code** window has **Behavior**, **Look**, **Who can** and **Content**, in plain words and forms, and a **Code** tab beside **No code** with the app's files themselves (the [spec](../spec/v0.1.md)), to edit by hand. Smith stays on the left either way. Every change is an operation, so **Undo** takes it back.
 
-Here, **Look** and the Coastal theme gave the Booking example's app (Stillwater Yoga) new colors and a new font. The line at the top says what changed, and **Undo this change** is right beside it:
+Here, **Look** (the palette icon) and the Coastal theme gave the Booking example's app (Stillwater Yoga) new colors and a new font. A line at the top says what changed for a few seconds, with **Undo this change** beside it; **Undo** in the top bar takes it back later:
 
-![Studio with Smith on the left, the preview of the yoga studio's app in the Coastal theme's colors, and the Look tab open with Coastal in use](start-hosted/studio.webp)
+![Studio with Smith on the left, the preview of the yoga studio's app in the Coastal theme's colors, and the Look panel open with Coastal in use](start-hosted/studio.webp)
 
 The records in the preview are samples for trying the app. The published app starts empty.
 
@@ -28,7 +28,7 @@ The records in the preview are samples for trying the app. The published app sta
 
 **Publish** in Studio's header (the cloud icon) shows a review first, then opens the app's page. In a sandbox the page says so up front: the sandbox lasts two hours, publishing, sharing, downloading and connecting an AI agent need an invite, and everything goes when the sandbox ends. [Ask for an invite](https://smithable.ai/invite-request) if you want to keep what you build.
 
-![The app's page in a sandbox: Open in Studio, the note that publishing needs an invite, then Publish with Live and Staging](start-hosted/app.webp)
+![The app's page in a sandbox: Open in Studio, the note that publishing needs an invite, then the Publish section, which starts by saying this is test hosting only](start-hosted/app.webp)
 
 An invite comes by mail as a link. Opening it makes your account, with Google or with your name. **Your apps** lists your apps and keeps them until you delete them. **New app** starts another one, from a description or an example, just like the start page.
 
