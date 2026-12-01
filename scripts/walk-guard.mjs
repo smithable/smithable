@@ -118,7 +118,7 @@ export function heavyRunning(options = {}) {
 const NAMED = 3;
 // Options whose value is the next argument, so it is not read as a file filter.
 const TAKES_VALUE = new Set(
-  "-t --testNamePattern --maxWorkers --minWorkers --reporter --project -c --config -r --root --dir --testTimeout --hookTimeout --retry --bail --outputFile --pool --environment".split(
+  "-t --testNamePattern --maxWorkers --minWorkers --reporter --project -c --config -r --root --dir --testTimeout --hookTimeout --retry --bail --outputFile --pool --environment --exclude --slowTestThreshold".split(
     " ",
   ),
 );

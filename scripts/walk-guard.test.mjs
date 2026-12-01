@@ -72,6 +72,7 @@ test("up to three named test files are a small run, anything else a full one", (
     "run a.test.ts b.test.tsx c.test.mjs",
     "run packages/core/src/schema.test.ts -t schema",
     "run src/a.test.ts:12 --maxWorkers 2",
+    "run --slowTestThreshold 100 a.test.ts",
   ])
     assert.equal(few(line), true, line);
   for (const line of [
@@ -83,6 +84,7 @@ test("up to three named test files are a small run, anything else a full one", (
     "run a.test.ts b.test.ts c.test.ts d.test.ts",
     "run .test.ts",
     "related src/a.test.ts",
+    "run --exclude a.test.ts",
   ])
     assert.equal(few(line), false, line);
 });
