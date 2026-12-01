@@ -13838,7 +13838,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -14267,7 +14271,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "24a5a8cb generated",
+  "tests/smoke.spec.ts": "f86b9a3c generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -21679,7 +21683,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -22072,7 +22080,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "dabb9af3 generated",
+  "tests/smoke.spec.ts": "9d49aac4 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -36980,7 +36988,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -37507,7 +37519,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "c6858e63 generated",
+  "tests/smoke.spec.ts": "7876df74 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -45031,7 +45043,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -45416,7 +45432,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "8b39da31 generated",
+  "tests/smoke.spec.ts": "ea5992fe generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -50449,7 +50465,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -50792,7 +50812,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "7955188f generated",
+  "tests/smoke.spec.ts": "801e0638 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -60364,7 +60384,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -60765,7 +60789,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "cd6797d3 generated",
+  "tests/smoke.spec.ts": "e1f53c0a generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -70607,7 +70631,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -71034,7 +71062,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "dadec54d generated",
+  "tests/smoke.spec.ts": "06b39eb2 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -82080,7 +82108,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -82535,7 +82567,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "7ef86ff1 generated",
+  "tests/smoke.spec.ts": "820cee3e generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -87622,7 +87654,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -87983,7 +88019,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "dcf4060e generated",
+  "tests/smoke.spec.ts": "27726359 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -94462,7 +94498,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -94831,7 +94871,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "6b877684 generated",
+  "tests/smoke.spec.ts": "d34e2603 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -98622,7 +98662,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -98943,7 +98987,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "b04668e0 generated",
+  "tests/smoke.spec.ts": "881464c7 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -105923,7 +105967,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -106276,7 +106324,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "3a404ee7 generated",
+  "tests/smoke.spec.ts": "6921c1b0 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -120414,7 +120462,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -120859,7 +120911,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "5de3170c generated",
+  "tests/smoke.spec.ts": "9c21d54b generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -128550,7 +128602,11 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
@@ -128937,7 +128993,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "ed46d289 generated",
+  "tests/smoke.spec.ts": "957ec1b6 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
