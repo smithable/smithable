@@ -119,13 +119,25 @@ async function shoot(browser, starter, change) {
   const dir = newApp(starter, `hero-${starter}`);
   const stop = await startStudio(dir);
   try {
-    const page = await browser.newPage({
-      viewport: { width: 1280, height: 800 },
-      deviceScaleFactor: 2,
-      colorScheme: "light",
-    });
-    await page.goto(`http://localhost:${port}/?guide=off`);
-    const frame = page.locator('iframe[title="App preview"]');
+    // A page of its own context: Studio's windows stand as for a new visitor.
+    let page;
+    let frame;
+    const open = async () => {
+      page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: 2,
+        colorScheme: "light",
+      });
+      await page.goto(`http://localhost:${port}/?guide=off`);
+      frame = page.locator('iframe[title="App preview"]');
+    };
+    await open();
+    // Studio's side arrows would cover the pictures' edges.
+    const hideArrows = () =>
+      page.evaluate(() => {
+        for (const b of document.querySelectorAll("button"))
+          if (["‹", "›"].includes(b.textContent)) b.style.visibility = "hidden";
+      });
     // Whole elements with a margin, and more above them for the card's badge, down to what is
     // above them (`over`), so no word is cut at an edge.
     const clip = async (locators, over, pad = 12, top = 40) => {
@@ -152,29 +164,38 @@ async function shoot(browser, starter, change) {
         await page.getByLabel("Preview address").fill(path);
         await page.getByLabel("Preview address", { exact: true }).press("Enter");
       };
-      // Signed in on the sign-in page first, then to the record's page, as record-undo.mjs does.
+      // Signed in on the sign-in page first, then to the record's page, as record-undo.mjs does;
+      // asked again while the preview still stands on the sign-in page (a loaded machine).
+      const at = () => {
+        const inner = page.frames().find((f) => f !== page.mainFrame());
+        // A frame on its way to a page has no address yet.
+        return inner && URL.canParse(inner.url()) ? new URL(inner.url()).pathname : "";
+      };
       await go("/sign-in");
-      const admin = frame.contentFrame().getByRole("button", { name: "Sign in as admin" });
-      if (
-        await admin.waitFor({ timeout: 30000 }).then(
-          () => true,
-          () => false,
-        )
-      ) {
-        await admin.click();
-        await page.waitForTimeout(8000);
+      for (let i = 0; i < 3; i++) {
+        const admin = frame.contentFrame().getByRole("button", { name: "Sign in as admin" });
+        if (
+          await admin.waitFor({ timeout: 30000 }).then(
+            () => true,
+            () => false,
+          )
+        ) {
+          await admin.click();
+          for (let t = 0; t < 60 && at() === "/sign-in"; t++) await page.waitForTimeout(1000);
+          await page.waitForTimeout(3000);
+        }
+        await go(change.route);
+        await page.waitForTimeout(6000);
+        if (at() === change.route) break;
       }
-      await go(change.route);
-      await page.waitForTimeout(6000);
-      await frame.contentFrame().getByLabel(/\S/).first().waitFor({ timeout: 90000 });
-      const at = new URL(
-        page
-          .frames()
-          .find((f) => f !== page.mainFrame())
-          .url(),
-      ).pathname;
-      if (at !== change.route)
-        throw new Error(`${starter}: the preview is at ${at}, not ${change.route}`);
+      if (at() !== change.route)
+        throw new Error(`${starter}: the preview is at ${at()}, not ${change.route}`);
+      await frame
+        .contentFrame()
+        .locator("main")
+        .getByLabel(/\S/)
+        .first()
+        .waitFor({ timeout: 90000 });
       // A preview that still compiles may load its page once more under the measurement.
       const measure = () =>
         frame
@@ -193,6 +214,7 @@ async function shoot(browser, starter, change) {
       await page.waitForTimeout(500);
       const fb = await frame.boundingBox();
       if (bottom > fb.height) throw new Error(`${starter}: the form is taller than the preview`);
+      await hideArrows();
       const png = await page.screenshot({
         clip: { x: fb.x, y: fb.y, width: fb.width, height: bottom },
         animations: "disabled",
@@ -258,11 +280,7 @@ async function shoot(browser, starter, change) {
       });
     await page.evaluate(() => document.activeElement?.blur());
     await page.waitForTimeout(500);
-    // Studio's side arrow would cover two line numbers.
-    await page.evaluate(() => {
-      for (const b of document.querySelectorAll("button"))
-        if (["‹", "›"].includes(b.textContent)) b.style.visibility = "hidden";
-    });
+    await hideArrows();
     // The card's size of the editor at its own text size, whole lines with the new one near the
     // end; a long line runs off the card's right edge, as in an editor.
     const eb = await yml.boundingBox();
@@ -292,9 +310,9 @@ async function shoot(browser, starter, change) {
       CARD,
     );
 
-    // The result after: the same page, in Studio loaded again so its windows stand as before.
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`http://localhost:${port}/?guide=off`);
+    // The result after: the same page, in Studio opened anew so its windows stand as before.
+    await page.close();
+    await open();
     await page.waitForTimeout(4000);
     await save("after", await result());
 
