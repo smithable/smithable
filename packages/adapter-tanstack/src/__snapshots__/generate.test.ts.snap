@@ -46406,6 +46406,8 @@ import { answeredAccess, answeredFits } from "./actions/answered";
 const MOVES: Record<string, DoorMove[]> = {
   admin: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
+    { id: "open:services", kind: "open", page: "services", route: "/services" },
+    { id: "open:about", kind: "open", page: "about", route: "/about" },
     { id: "open:people", kind: "open", page: "people", route: "/people" },
     { id: "open:messages", kind: "open", page: "messages", route: "/messages" },
     { id: "open:team", kind: "open", page: "team", route: "/team" },
@@ -46467,6 +46469,8 @@ const MOVES: Record<string, DoorMove[]> = {
   ],
   staff: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
+    { id: "open:services", kind: "open", page: "services", route: "/services" },
+    { id: "open:about", kind: "open", page: "about", route: "/about" },
     { id: "open:people", kind: "open", page: "people", route: "/people" },
     { id: "open:messages", kind: "open", page: "messages", route: "/messages" },
     { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
@@ -46527,6 +46531,8 @@ const MOVES: Record<string, DoorMove[]> = {
   ],
   visitor: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
+    { id: "open:services", kind: "open", page: "services", route: "/services" },
+    { id: "open:about", kind: "open", page: "about", route: "/about" },
     { id: "open:people", kind: "open", page: "people", route: "/people" },
     { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
@@ -46560,6 +46566,8 @@ function ready(move: OpenMove): OpenMove | undefined {
 
 const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<OpenMove | undefined>> = {
   "open:home": async (viewer, move) => (allows(pageAccess["home"], viewer) ? move : undefined),
+  "open:services": async (viewer, move) => (allows(pageAccess["services"], viewer) ? move : undefined),
+  "open:about": async (viewer, move) => (allows(pageAccess["about"], viewer) ? move : undefined),
   "open:people": async (viewer, move) => (allows(pageAccess["people"], viewer) ? move : undefined),
   "open:messages": async (viewer, move) => (allows(pageAccess["messages"], viewer) ? move : undefined),
   "open:team": async (viewer, move) => (allows(pageAccess["team"], viewer) ? move : undefined),
@@ -46612,6 +46620,14 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:home": async (viewer) => {
     if (!allows(pageAccess["home"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/" };
+  },
+  "open:services": async (viewer) => {
+    if (!allows(pageAccess["services"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/services" };
+  },
+  "open:about": async (viewer) => {
+    if (!allows(pageAccess["about"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/about" };
   },
   "open:people": async (viewer) => {
     if (!allows(pageAccess["people"], viewer)) throw new AccessDenied(viewer !== null);
@@ -47807,6 +47823,8 @@ import { app } from "#/generated/app";
 /** Who may open each page. */
 export const pageAccess = {
   home: { public: true, roles: ["admin", "staff"], owner: false },
+  services: { public: true, roles: ["admin", "staff"], owner: false },
+  about: { public: true, roles: ["admin", "staff"], owner: false },
   people: { public: true, roles: ["admin", "staff"], owner: false },
   messages: { public: false, roles: ["admin", "staff"], owner: false },
   team: { public: false, roles: ["admin"], owner: false },
@@ -47825,6 +47843,8 @@ export const pageUi = {
     title: "Home",
     description: "An office-based firm's own site, what it does for its clients, its pictures and how to reach it, a page of its people, and the messages visitors send.",
   },
+  services: { title: "Services" },
+  about: { title: "About" },
   people: { title: "People" },
   messages: { title: "Messages" },
   team: { title: "Team" },
@@ -48340,6 +48360,8 @@ export const CARDS: Record<string, CardFacts> = {
       ],
       pages: [
         { id: "home", title: "Home", kind: "landing", route: "/" },
+        { id: "services", title: "Services", kind: "landing", route: "/services" },
+        { id: "about", title: "About", kind: "landing", route: "/about" },
         {
           id: "people",
           title: "People",
@@ -48403,7 +48425,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: true, own: false },
             },
           ],
-          pages: ["home", "people", "messages", "team", "privacy"],
+          pages: ["home", "services", "about", "people", "messages", "team", "privacy"],
           actions: [{ action: "answered", all: true, own: false, while: "status is new" }],
           reviews: [],
         },
@@ -48426,7 +48448,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["home", "people", "messages", "privacy"],
+          pages: ["home", "services", "about", "people", "messages", "privacy"],
           actions: [{ action: "answered", all: true, own: false, while: "status is new" }],
           reviews: [],
         },
@@ -48447,7 +48469,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: false },
             },
           ],
-          pages: ["home", "people", "privacy"],
+          pages: ["home", "services", "about", "people", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -48883,7 +48905,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
 import { createRootRoute, HeadContent, Scripts, ScriptOnce, useRouter, useRouterState } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { History, Mail, Users } from "lucide-react";
+import { History, House, Mail, Users } from "lucide-react";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi } from "#/generated/pages";
 import { currentViewer } from "#/lib/viewer.server";
@@ -48906,6 +48928,20 @@ const menus: MenuUi[] = [
   {
     name: "main",
     items: [
+      {
+        to: "/services",
+        label: pageUi["services"].title,
+        icon: House,
+        access: pageAccess["services"],
+        page: "services",
+      },
+      {
+        to: "/about",
+        label: pageUi["about"].title,
+        icon: House,
+        access: pageAccess["about"],
+        page: "about",
+      },
       {
         to: "/messages",
         label: pageUi["messages"].title,
@@ -48943,15 +48979,17 @@ const menus: MenuUi[] = [
   },
 ];
 
-const landingRoutes = ["/"];
+const landingRoutes = ["/", "/services", "/about"];
 /** Public pages that visitors see in the site's frame (signed in, the app's). */
 const visitorRoutes = ["/people", "/privacy", "/sign-in"];
 
 /** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = [
   ["/messages", "messages"],
+  ["/services", "services"],
   ["/privacy", "privacy"],
   ["/people", "people"],
+  ["/about", "about"],
   ["/team", "team"],
   ["/", "home"],
 ];
@@ -49056,6 +49094,52 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <Scripts />
       </body>
     </html>
+  );
+}
+"
+`;
+
+exports[`../../../examples/business/smithable.yml > file list and generated code > src/routes/about/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { pageAccess, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { authClient } from "#/lib/auth-client";
+import { rememberPerson } from "#/kit/time-text";
+import { LandingLayout, Hero, CallToAction } from "#/kit/Landing";
+import { w } from "#/kit/words";
+import { site } from "#/generated/site";
+import { app } from "#/generated/app";
+
+export const Route = createFileRoute("/about/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["about"], context.viewer, location.href),
+  head: () => pageHead("about"),
+  component: AboutPage,
+});
+
+function AboutPage() {
+  const { viewer } = Route.useRouteContext();
+  const router = useRouter();
+  const signOut = async () => {
+    await authClient.signOut();
+    rememberPerson();
+    await router.invalidate();
+  };
+  return (
+    <LandingLayout appName={app.name} page="about" link={viewer ? { to: "/messages", label: w.openApp(app.name) } : { to: "/sign-in", label: w.signIn }} footer={{ links: [], texts: "pages.about.footer" }} site={site} viewer={viewer} onSignOut={viewer ? signOut : undefined}>
+      <Hero
+          texts="pages.about.hero"
+          title="Northbay Accounting"
+          subtitle="An office-based firm's own site, what it does for its clients, its pictures and how to reach it, a page of its people, and the messages visitors send."
+          link={{ to: "/services", label: "Get started" }}
+          more
+        />
+      <CallToAction
+          texts="pages.about.callToAction"
+          title="Ready to get started?"
+          link={{ to: "/services", label: "Get started" }}
+        />
+    </LandingLayout>
   );
 }
 "
@@ -49777,7 +49861,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /people\\nAllow: /privacy\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nDisallow: /\\n";
+const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /services\\nAllow: /about\\nAllow: /people\\nAllow: /privacy\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nDisallow: /\\n";
 
 export const Route = createFileRoute("/robots.txt")({
   server: {
@@ -49787,6 +49871,66 @@ export const Route = createFileRoute("/robots.txt")({
     },
   },
 });
+"
+`;
+
+exports[`../../../examples/business/smithable.yml > file list and generated code > src/routes/services/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { pageAccess, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { authClient } from "#/lib/auth-client";
+import { rememberPerson } from "#/kit/time-text";
+import { LandingLayout, Hero, Contact } from "#/kit/Landing";
+import { w } from "#/kit/words";
+import { site } from "#/generated/site";
+import { createMessage, messageUi } from "#/generated/message";
+import { messageSchema } from "#/generated/message.schema";
+import { app } from "#/generated/app";
+import { ModelForm } from "#/kit/ModelForm";
+
+export const Route = createFileRoute("/services/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["services"], context.viewer, location.href),
+  head: () => pageHead("services"),
+  component: ServicesPage,
+});
+
+function ServicesPage() {
+  const { viewer } = Route.useRouteContext();
+  const router = useRouter();
+  const signOut = async () => {
+    await authClient.signOut();
+    rememberPerson();
+    await router.invalidate();
+  };
+  return (
+    <LandingLayout appName={app.name} page="services" link={viewer ? { to: "/messages", label: w.openApp(app.name) } : { to: "/sign-in", label: w.signIn }} footer={{ links: [], texts: "pages.services.footer" }} site={site} viewer={viewer} onSignOut={viewer ? signOut : undefined}>
+      <Hero
+          texts="pages.services.hero"
+          title="Northbay Accounting"
+          subtitle="An office-based firm's own site, what it does for its clients, its pictures and how to reach it, a page of its people, and the messages visitors send."
+          link={{ to: "/about", label: "Get started" }}
+          more
+        />
+      <Contact
+          texts="pages.services.contact"
+          form={(sent, human) => (
+            <ModelForm
+              ui={messageUi}
+              app={app}
+              schema={messageSchema}
+              stickyActions={false}
+              submitLabel="Send"
+              onSubmit={async (values) => {
+                if (human()) await createMessage({ data: values });
+                sent();
+              }}
+            />
+          )}
+        />
+    </LandingLayout>
+  );
+}
 "
 `;
 
@@ -49934,7 +50078,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const PAGES = ["/","/people","/privacy"];
+const PAGES = ["/","/services","/about","/people","/privacy"];
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -50414,13 +50558,19 @@ test.beforeAll(async ({ browser }) => {
     for (const route of routes) await open(route);
     await context.close();
   };
-  await warm(undefined, ["/", "/people", "/privacy"]);
+  await warm(undefined, ["/", "/services", "/about", "/people", "/privacy"]);
   await warm("admin", ["/messages", "/team"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
 
 test("Home opens for a visitor", async ({ page }) => {
   await visit(page, "/");
+});
+test("Services opens for a visitor", async ({ page }) => {
+  await visit(page, "/services");
+});
+test("About opens for a visitor", async ({ page }) => {
+  await visit(page, "/about");
 });
 test("People opens for a visitor", async ({ page }) => {
   await visit(page, "/people");
@@ -50627,6 +50777,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "generated: src/routes/[_dev]/clock.ts",
   "generated: src/routes/[_dev]/moves.ts",
   "generated: src/routes/__root.tsx",
+  "generated: src/routes/about/index.tsx",
   "kit: src/routes/api/auth/$.ts",
   "generated: src/routes/app-card.tsx",
   "kit: src/routes/files/$model.$field.ts",
@@ -50642,6 +50793,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "generated: src/routes/people/new.tsx",
   "generated: src/routes/privacy/index.tsx",
   "generated: src/routes/robots[.]txt.ts",
+  "generated: src/routes/services/index.tsx",
   "generated: src/routes/sign-in.tsx",
   "generated: src/routes/sitemap[.]xml.ts",
   "generated: src/routes/team/activity.tsx",
@@ -50693,7 +50845,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/activity.server.ts": "04f365e0 generated",
   "src/generated/app.ts": "c1c059ca generated",
   "src/generated/custom.ts": "5801b2b0 generated",
-  "src/generated/dev-door.server.ts": "c759bbe4 generated",
+  "src/generated/dev-door.server.ts": "09dbd2ac generated",
   "src/generated/employee.import.server.ts": "066dffae generated",
   "src/generated/employee.import.ts": "21ed7024 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
@@ -50706,7 +50858,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/message.server.ts": "eec9d1f7 generated",
   "src/generated/message.ts": "21a23a08 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/pages.ts": "8385be21 generated",
+  "src/generated/pages.ts": "913c179a generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "4a886c84 generated",
   "src/generated/uploads.ts": "996d781c generated",
@@ -50779,7 +50931,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "ce9cb2fc kit",
   "src/kit/zoned.ts": "60f51d96 kit",
-  "src/lib/app-card.server.ts": "78200a15 generated",
+  "src/lib/app-card.server.ts": "a857f659 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "3347575a generated",
@@ -50789,7 +50941,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "a15485b4 generated",
+  "src/routes/__root.tsx": "41f5c495 generated",
+  "src/routes/about/index.tsx": "46e3bdf8 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -50804,15 +50957,16 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/people/index.tsx": "5662a505 generated",
   "src/routes/people/new.tsx": "b284d877 generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
-  "src/routes/robots[.]txt.ts": "a6dde88a generated",
+  "src/routes/robots[.]txt.ts": "2a450a7d generated",
+  "src/routes/services/index.tsx": "a779841c generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
-  "src/routes/sitemap[.]xml.ts": "a7328639 generated",
+  "src/routes/sitemap[.]xml.ts": "193938e2 generated",
   "src/routes/team/activity.tsx": "ea69a859 generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "801e0638 generated",
+  "tests/smoke.spec.ts": "116a0b8b generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",

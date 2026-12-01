@@ -12,7 +12,10 @@ pages:
     sections:
       hero: { layout: photo }
       gallery: { columns: 3 }
+  about:
+    icon: building
   services:
+    icon: briefcase
     sections:
       features: { columns: 2 }
   people:
