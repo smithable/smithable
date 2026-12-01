@@ -309,12 +309,15 @@ export const projectFile =
   (dir: string) =>
   (file: string): ReadFile | undefined => {
     try {
+      const root = realpathSync(dir);
       const folder = realpathSync(join(dir, MAP_FOLDER));
+      if (!folder.startsWith(root + sep)) return undefined;
       const at = realpathSync(join(dir, file));
       if (!at.startsWith(folder + sep) || !statSync(at).isFile()) return undefined;
       const size = statSync(at).size;
       if (size > MAP_MAX_BYTES) return { text: "", bytes: size, sha256: "" };
       const bytes = readFileSync(at);
+      if (bytes.length > MAP_MAX_BYTES) return { text: "", bytes: bytes.length, sha256: "" };
       return { text: bytes.toString("utf8"), bytes: bytes.length, sha256: sha256(bytes) };
     } catch {
       return undefined;

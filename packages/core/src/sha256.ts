@@ -12,8 +12,15 @@ const H0 = [2, 3, 5, 7, 11, 13, 17, 19].map((p) => ((p ** (1 / 2) % 1) * 2 ** 32
 
 export function sha256Hex(text: string): string {
   // UTF-8 by way of encodeURIComponent: the engine's library has no TextEncoder type.
-  const bytes = Uint8Array.from(encodeURIComponent(text).match(/%[0-9A-F]{2}|[^%]/g) ?? [], (c) =>
-    c.length === 3 ? Number.parseInt(c.slice(1), 16) : c.charCodeAt(0),
+  const bytes = Uint8Array.from(
+    encodeURIComponent(
+      // A lone surrogate becomes U+FFFD (as toWellFormed does), so no address throws.
+      text.replace(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+        "\uFFFD",
+      ),
+    ).match(/%[0-9A-F]{2}|[^%]/g) ?? [],
+    (c) => (c.length === 3 ? Number.parseInt(c.slice(1), 16) : c.charCodeAt(0)),
   );
   const length = Math.ceil((bytes.length + 9) / 64) * 64;
   const data = new Uint8Array(length);
