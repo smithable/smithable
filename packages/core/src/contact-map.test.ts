@@ -11,8 +11,8 @@ import {
   mapSources,
   mapSourcesExplained,
   plusCode,
-  readMapCut,
   type ReadFile,
+  readMapCut,
 } from "./contact-map.js";
 import type { ContentIR } from "./content.js";
 import type { MapSetting } from "./context-file.js";

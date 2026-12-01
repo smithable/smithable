@@ -156,7 +156,10 @@ export interface ReadFile {
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 // A manifest word is printed in diagnostics and --explain: short and one plain line.
 const word = (v: unknown): v is string =>
-  typeof v === "string" && v.trim() !== "" && v.length <= 120 && !/[\u0000-\u001f\u007f]/.test(v);
+  typeof v === "string" &&
+  v.trim() !== "" &&
+  v.length <= 120 &&
+  ![...v].some((c) => c < " " || c === "\u007f");
 
 /** A manifest's text read as a cut, or what is wrong with it. */
 export function readMapCut(text: string): { cut: MapCut } | { problem: string } {
