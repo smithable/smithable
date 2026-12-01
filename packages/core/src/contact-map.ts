@@ -125,9 +125,9 @@ export const MAP_MAX_BYTES = 4 * 1024 * 1024;
  * What one cut may draw (contact-map.md §7, step 4): an extract at these ceilings draws, pans,
  * zooms and changes theme with no task over 50 ms on a CPU slowed fourfold (T2024).
  */
-export const MAP_MAX_FEATURES = 8000;
-export const MAP_MAX_VERTICES = 40000;
-export const MAP_MAX_LABELS = 400;
+export const MAP_MAX_FEATURES = 6000;
+export const MAP_MAX_VERTICES = 30000;
+export const MAP_MAX_LABELS = 40;
 /** Web Mercator's supported latitude: beyond it, the link alone. */
 const MERCATOR_LAT = 85.0511;
 
