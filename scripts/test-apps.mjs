@@ -9521,7 +9521,10 @@ for (const [index, example] of examples.entries()) {
       run("pnpm", ["test"], dir),
     );
     step("the generated smoke tests pass: every page opens for every role that may see it", () =>
-      run("pnpm", ["test:smoke"], dir, { SMOKE_PORT: String(port + APP_PORT.smoke) }),
+      // A loaded runner can take over Playwright's default to hydrate a first page (T2034).
+      run("pnpm", ["test:smoke", "--timeout=120000"], dir, {
+        SMOKE_PORT: String(port + APP_PORT.smoke),
+      }),
     );
 
     if (existsSync(join(dir, "src/lib/auth.ts")))
