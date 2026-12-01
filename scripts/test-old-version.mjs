@@ -11,6 +11,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { repo } from "./dev-app.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const { openOldVersion, closeOldVersion, openVersion } = await import(
   join(repo, "packages/cli/dist/old-version.js")

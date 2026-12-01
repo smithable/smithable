@@ -5,6 +5,10 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const repo = resolve(import.meta.dirname, "..");
 const { chromium } = createRequire(resolve(repo, "package.json"))("playwright");

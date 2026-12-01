@@ -14,6 +14,10 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { cli, newApp, repo } from "./dev-app.mjs";
 import { openPreviewAddress, openSettings, toolbarAction } from "./studio-form-checks.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
