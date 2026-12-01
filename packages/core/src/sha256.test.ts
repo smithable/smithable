@@ -14,3 +14,7 @@ test("sha256Hex gives the standard digests, across block edges and non-ASCII tex
     "97ec31c924e102f2c1215ae5e5aae4ca9192c8531b1f074c56b806b9ddcd9152",
   );
 });
+
+test("a lone surrogate hashes as U+FFFD instead of throwing", () => {
+  expect(sha256Hex("a\uD800b")).toBe(sha256Hex("a�b"));
+});

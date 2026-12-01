@@ -154,7 +154,14 @@ export interface ReadFile {
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const word = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+// A manifest word is printed in diagnostics and --explain: short and one plain line.
+const word = (v: unknown): v is string =>
+  typeof v === "string" &&
+  v.trim() !== "" &&
+  v.length <= 120 &&
+  ![...v].some(
+    (c) => c < " " || c === "\u007f" || c === "\u0085" || c === "\u2028" || c === "\u2029",
+  );
 
 /** A manifest's text read as a cut, or what is wrong with it. */
 export function readMapCut(text: string): { cut: MapCut } | { problem: string } {
@@ -167,7 +174,7 @@ export function readMapCut(text: string): { cut: MapCut } | { problem: string } 
   const m = (raw ?? {}) as Record<string, unknown>;
   if (m.schema !== MAP_CUT_SCHEMA)
     return {
-      problem: `its manifest's schema is ${JSON.stringify(m.schema)}, not ${MAP_CUT_SCHEMA}`,
+      problem: `its manifest's schema is ${(JSON.stringify(m.schema) ?? "nothing").slice(0, 60)}, not ${MAP_CUT_SCHEMA}`,
     };
   const point = (m.point ?? {}) as Record<string, unknown>;
   const bounds = (m.bounds ?? {}) as Record<string, unknown>;
@@ -181,8 +188,8 @@ export function readMapCut(text: string): { cut: MapCut } | { problem: string } 
     !finite(north) ||
     !finite(east) ||
     south >= north ||
-    south < -90 ||
-    north > 90 ||
+    south < -MERCATOR_LAT ||
+    north > MERCATOR_LAT ||
     Math.abs(west) > 180 ||
     Math.abs(east) > 180 ||
     west === east
@@ -237,7 +244,10 @@ export function mapSourceOf(
       confirm,
     );
   if (Math.abs(at.lat) > MERCATOR_LAT)
-    return link("its point is beyond the map's latitude (±85.0511°)", "keep the address and link");
+    return link(
+      "its point is beyond the map's latitude (±85.0511°)",
+      "move the point if it is wrong; such a place shows the address and link",
+    );
   const importCut = `import a cut for this point as ${manifest} with its data`;
   const file = read(manifest);
   if (!file) return link(`there is no cut for its point (${manifest})`, importCut);

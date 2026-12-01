@@ -366,6 +366,8 @@ p=
 # The plan, then the run. GATE_RUN runs another command in the gate's turn instead (the weekly long run of the properties, ci.md).
 # A gate that passes marks its tree for the pre-push hook (scripts/mark-verified.sh); GATE_RUN does not.
 [ -n "${GATE_RUN:-}" ] || before=$(scripts/mark-verified.sh --tree)
+# What runs in this turn may run beside its own lock (scripts/walk-guard.mjs).
+export GATE_OWN=1
 if [ -n "${GATE_RUN:-}" ]; then
   echo "gate.sh: running $GATE_RUN in the gate's turn."
   timed job bash -c "$GATE_RUN"
@@ -400,8 +402,6 @@ else
       timed build pnpm build && { [ "$studio" = no ] || timed site pnpm site; }
     fi
   }
-  # The gate's own checks may run beside its own walk (scripts/walk-guard.mjs).
-  export GATE_OWN=1
   basics &&
     case $apps in
       all) timed apps pnpm test:apps ;;

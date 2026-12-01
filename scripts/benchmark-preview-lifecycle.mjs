@@ -1,6 +1,10 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { chromium } from "playwright";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 export async function measurePreview(app, cli, run, selection = false) {
   let started = performance.now();
   run("pnpm", ["build"], app);
