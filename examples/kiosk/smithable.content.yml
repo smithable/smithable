@@ -34,14 +34,16 @@ pages:
     title: Where we are
     hero:
       title: Find the truck
-      subtitle: Fish soup, salmon, burgers and cinnamon buns from a small truck that moves around Mariehamn during the week. Order ahead on the menu, tell us when you come, and pick up at the hatch. Or just walk up and order there.
+      subtitle: Fish soup, salmon, burgers and cinnamon buns from our truck around Mariehamn. Order ahead and pick up at the hatch.
       image:
         src: images/hero.webp
         alt: People at tables under string lights by a food truck on a summer evening
         generated: false
-      tiles:                           # the stops tile has no picture: its title on the primary
+      tiles:
         menu:
           image: { src: images/samples/food-soup-b.webp, alt: A bowl of soup with bread, generated: true }
+        stops:
+          image: { src: images/hero/harbour.webp, alt: A small harbour with wooden boats and red boathouses on a still morning, generated: true }
     stops:
       title: Upcoming stops
     gallery:

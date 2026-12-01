@@ -1568,8 +1568,8 @@ async function callReceiver() {
  * so the flow does not depend on the hour it runs at (the closed refusal is a unit test).
  */
 /**
- * Kiosk's landing (A 215): a tiles hero, its shortcuts drawn as tiles (the menu with its picture,
- * the week on the primary, having none); then, switched to a photo hero with the header over it,
+ * Kiosk's landing (A 215): a tiles hero, its shortcuts drawn as tiles with their pictures, one
+ * without a picture on the primary; then, switched to a photo hero with the header over it,
  * the bar on the photo's wash until the hero has passed, and the content 80rem wide. Put back.
  */
 async function kioskLandingFlow(dir, base) {
@@ -1585,14 +1585,45 @@ async function kioskLandingFlow(dir, base) {
     // Its shortcuts are its tiles, not round icons under it as well.
     if (await page.locator('[data-part="shortcut"]').count())
       throw new Error("the shortcuts are drawn as round icons too");
-    if (!(await tiles.nth(0).locator("img").count()))
-      throw new Error("the menu tile has no picture");
-    if (await tiles.nth(1).locator("img").count())
-      throw new Error("the stops tile has a picture it was not given");
+    // Each picture there and loaded: an <img> whose file is missing has no natural width.
+    for (const i of [0, 1]) {
+      const img = tiles.nth(i).locator("img");
+      await img.scrollIntoViewIfNeeded({ timeout: 10000 * P });
+      for (let n = 0; !(await img.evaluate((e) => e.complete && e.naturalWidth > 0)); n++) {
+        if (n === 40 * P) throw new Error(`tile ${i + 1}'s picture did not load`);
+        await page.waitForTimeout(250);
+      }
+    }
+    // The stops' picture taken out of the content by hand, then put back.
+    const content = join(dir, "smithable.content.yml");
+    const texts = readFileSync(content, "utf8");
+    const pictured = /\n {8}stops:\n {10}image: .*harbour\.webp.*/.exec(texts)?.[0];
+    if (!pictured) throw new Error("the stops tile's picture moved");
+    const stops = async (text, pictures) => {
+      writeFileSync(content, text);
+      const made = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
+      if (made.status !== 0) throw new Error(`${made.stdout}${made.stderr}`);
+      for (let i = 0; ; i++) {
+        await open(page, `${base}/where`).catch(() => {});
+        // The stops tile itself first: a missing tile has no picture either.
+        await tiles
+          .nth(1)
+          .getByRole("link")
+          .waitFor({ timeout: 10000 * P });
+        if ((await tiles.nth(1).locator("img").count()) === pictures) return;
+        if (i === 40 * P) throw new Error(`the stops tile does not draw ${pictures} picture(s)`);
+        await page.waitForTimeout(500);
+      }
+    };
+    try {
+      await stops(texts.split(pictured).join(""), 0);
+    } finally {
+      await stops(texts, 1);
+    }
     await tiles.nth(1).getByRole("link").click();
     await page.waitForURL(`${base}/stops`, { timeout: 10000 * P });
     console.log(
-      "  ✓ browser: a tiles hero draws its shortcuts as tiles: a picture where given, the page's title on the primary where not",
+      "  ✓ browser: a tiles hero draws its shortcuts as tiles: a picture where given, the page's title alone where not",
     );
     // Keep checking the generic weekly layout with the kiosk's confirmed schedule fixtures.
     for (const args of [
