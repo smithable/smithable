@@ -11,3 +11,5 @@ Library revision `8b279a1e36032737df61c52f61aba050dd715a03`.
 - `samples/people-portrait-2-b.webp`: A portrait of a man in his thirties against a plain wall
 - `samples/people-portrait-8-b.webp`: A portrait of a man with glasses in a cardigan
 - `samples/people-portrait-7-b.webp`: A portrait of a woman with dark skin and braided hair
+- `logo.webp`: A stack of coins
+- `hero/hero-office-b.webp`: A calm office with a desk, a laptop and daylight from a window

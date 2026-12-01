@@ -1,5 +1,6 @@
 # What visitors read. Derived from names when not given here.
 smithableContent: 0.1
+logo: { src: images/logo.webp, alt: A stack of coins, generated: true }
 
 models:
   Employee:
@@ -106,6 +107,11 @@ pages:
     hero:
       title: A small office that knows your company
       subtitle: We work with owner-run companies, from our office on Storagatan or by video.
+      image:
+        src: images/hero/hero-office-b.webp
+        alt: A calm office with a desk, a laptop and daylight from a window
+        generated: true
+        kind: ai-realistic
       button: Our services
     office:
       title: One contact person, all year
