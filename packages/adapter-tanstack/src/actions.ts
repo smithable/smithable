@@ -143,12 +143,17 @@ export function actionNames(action: ActionIR) {
  * load it, so the validation library is not in every first page (the action's module is shared
  * by several of a page's chunks and may end up in the entry).
  */
+/** Whether a generated schema references the kit's words (`w.…`) outside its string literals, so a choice value spelled "w.x" does not count. */
+export function usesWords(schema: string): boolean {
+  return /(^|[^\w$.])w\.[A-Za-z_$]/.test(
+    schema.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'),
+  );
+}
+
 export function actionInputModule(action: ActionIR): string {
   const a = actionNames(action);
   const inputs = action.input.map((field) => ({ field, schema: zodFor(field) }));
-  const words = inputs.some(
-    ({ field, schema }) => field.type.kind === "scalar" && schema.includes("w."),
-  )
+  const words = inputs.some(({ schema }) => usesWords(schema))
     ? '\nimport { w } from "#/kit/words";'
     : "";
   return `${HEADER}import { z } from "zod";${words}

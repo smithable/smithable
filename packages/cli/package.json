@@ -25,6 +25,8 @@
   "files": [
     "dist",
     "!dist/**/*.test.*",
+    "!dist/spec-text-code-cases.*",
+    "!dist/spec-text-code/**",
     "LICENSE",
     "NOTICE",
     "studio",

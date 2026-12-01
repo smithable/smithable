@@ -5,7 +5,8 @@ import {
   validateAuth,
   validateSpec,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
+import { usesWords } from "./actions.js";
 import { generateApp } from "./generate.js";
 
 // A custom action on the rows picked (A 171): its one list input is typed as the ids of the
@@ -108,4 +109,14 @@ test("programs and assistants run it on ids: the API route, its OpenAPI path, an
   expect(ask).toContain(run);
   // Ask proposes it with a card saying how many rows, for the person to confirm.
   expect(ask).toContain('"tag": { access: tagAccess, input: tagInput, field: "customers"');
+});
+
+describe("usesWords (T1943)", () => {
+  it("counts a words reference from any validator, not a literal choice value", () => {
+    expect(usesWords("z.string().min(1, { message: w.required })")).toBe(true);
+    expect(usesWords("z.array(z.string()).max(3, w.tooMany)")).toBe(true);
+    expect(usesWords('z.enum(["w.one", "w.two"])')).toBe(false);
+    expect(usesWords("z.literal('w.x')")).toBe(false);
+    expect(usesWords("z.string().refine(row.w.ok)")).toBe(false);
+  });
 });
