@@ -18,7 +18,6 @@ const WRITES_ITSELF: Record<string, string> = {
   "claude-code.ts": "removes its own scratch folder",
   "code.ts":
     "the command line's coder and teach (refused where no project code loads): dist and .git's hooks and config of a project of the person's own",
-  "customize.ts": "the command line's customize, on a project of the person's own",
   "database.ts": "inside asProject",
   "deploy.ts": "the command line's deploy, on a project of the person's own",
   "detach.ts": "the command line's detach, on a project of the person's own",

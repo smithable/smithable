@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   customPageFromEdit,
   customPageSource,
@@ -9,6 +9,7 @@ import { generate, hashFile, readRecord } from "./generate.js";
 import { discardChanges, ensureRepository, git, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { treeText } from "./secrets.js";
+import { writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 
 /**
@@ -77,8 +78,7 @@ export async function customize(
   } else {
     source = customPageSource(ir, pageId, options);
   }
-  mkdirSync(dirname(join(dir, customPath)), { recursive: true });
-  writeFileSync(join(dir, customPath), source);
+  writeTreeFile(join(dir, customPath), source);
   const code = await generate(dir, io, {
     tools: true,
     force: false,
