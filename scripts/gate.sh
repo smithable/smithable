@@ -13,7 +13,11 @@
 # Turns go round the sessions: the session that has had the fewest turns since the queue was
 # last empty goes first, then by arrival. So queueing five gates does not hold the others up,
 # and does not get a session through sooner either: a gate tests the worktree as it is when its
-# turn comes, so several small changes in one worktree cost one gate, not one each.
+# turn comes, so several small changes in one worktree cost one gate, not one each. CI's runner
+# (SESSION=ci), whose check can hold a release, takes the next turn after the running gate, but
+# never twice in a row while a session waits (T2007). A worktree behind main orders the queue
+# without that rule, and two gates could each wait for the other: a lock left free for ten
+# seconds sends the new rule back to the plain order.
 #
 # When too many are ahead, it does not wait: it exits 75 and says to let CI run the full check
 # instead (the pull request's `full-ci` label; the examples run there as parallel jobs, about six
@@ -96,9 +100,12 @@ waiting() {
     IFS=$'\t' read -r who where < "$t" || continue
     printf '%s\t%s\t%s\n' "${t##*/}" "$who" "$where"
   done | sort -n |
-    awk -F'\t' -v served="$(tr '\n' '\t' < "$turns")" '
-      BEGIN { m = split(served, had, "\t"); for (i = 1; i <= m; i++) if (had[i] != "") n[had[i]]++ }
-      { n[$2]++; print n[$2] "\t" $0 }' |
+    awk -F'\t' -v served="$(tr '\n' '\t' < "$turns")" -v plain="${plain:-}" '
+      BEGIN { m = split(served, had, "\t"); for (i = 1; i <= m; i++) if (had[i] != "") { n[had[i]]++; last = had[i] } }
+      { rank = ++n[$2] }
+      !plain && $2 == "ci" && last == "ci" { rank += 1000 }
+      !plain && $2 == "ci" && last != "ci" && !first++ { rank = 0 }
+      { print rank "\t" $0 }' |
     sort -s -n -k1,1 | cut -f2-
 }
 
@@ -248,10 +255,18 @@ MSG
 fi
 exec 9>"$lock"
 said=
+free=0
+plain=
 until [ "$(waiting | head -1 | cut -f1)" = "${ticket##*/}" ] && flock -n 9; do
   if [ -z "$said" ]; then
     echo "gate.sh: waiting for a turn (running: $(cat "$lock.who" 2>/dev/null || echo another gate); $(waiting | wc -l) waiting, this one included)." >&2
     said=1
+  fi
+  if running; then
+    free=0 plain=
+  else
+    free=$((free + 1))
+    [ "$free" -lt 5 ] || plain=1
   fi
   sleep 2
 done
@@ -359,15 +374,29 @@ else
   }
   # Planned after the units: they write snapshot entries that are new, and the plan reads them.
   # With CI's hosted job standing for them, the committed snapshot has already passed there.
+  # A change of test files alone runs those tests, and no site (T2013).
+  alone=no
+  if [ "${GATE_ALL_APPS:-}" != 1 ] &&
+    files=$(GATE_CHANGED=$(changes) node scripts/gate-plan.mjs --tests-alone); then alone=yes; fi
+  units() {
+    if [ "$alone" = no ]; then pnpm test; return; fi
+    [ -n "$files" ] || return 0
+    local list
+    mapfile -t list <<<"$files"
+    pnpm exec vitest run "${list[@]}"
+  }
   basics() {
     if [ "$basics_done" = no ]; then
-      timed lint pnpm lint && timed build pnpm build && timed units pnpm test && timed site pnpm site && planned
+      timed lint pnpm lint && timed build pnpm build && timed units units &&
+        { [ "$alone" = yes ] || timed site pnpm site; } && planned
     else
       echo "gate.sh: $skipped"
       planned &&
       timed build pnpm build && { [ "$studio" = no ] || timed site pnpm site; }
     fi
   }
+  # The gate's own checks may run beside its own walk (scripts/walk-guard.mjs).
+  export GATE_OWN=1
   basics &&
     case $apps in
       all) timed apps pnpm test:apps ;;

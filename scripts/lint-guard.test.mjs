@@ -18,7 +18,7 @@ test("a walk stops on a format error in its checkout's changed files, wherever i
     mkdirSync(join(repo, "node_modules/.bin"), { recursive: true });
     mkdirSync(join(repo, "scripts"));
     symlinkSync(here("../node_modules/.bin/biome"), join(repo, "node_modules/.bin/biome"));
-    for (const name of ["lint-guard.mjs", "ports.mjs"])
+    for (const name of ["lint-guard.mjs", "ports.mjs", "walk-guard.mjs"])
       copyFileSync(here(`./${name}`), join(repo, "scripts", name));
     writeFileSync(
       join(repo, "scripts/walk.mjs"),
@@ -44,7 +44,7 @@ test("a walk stops on a format error in its checkout's changed files, wherever i
     const walk = (extra = {}) =>
       spawnSync(process.execPath, [join(repo, "scripts/walk.mjs")], {
         cwd: dir,
-        env: { ...env, ...extra },
+        env: { ...env, GATE_OWN: "1", ...extra },
         encoding: "utf8",
       });
     assert.equal(walk().stdout, "walked\n", "an old error stops nothing");

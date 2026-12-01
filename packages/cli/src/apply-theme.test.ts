@@ -313,3 +313,31 @@ test("a queued editor Save refuses a replaced project identity before any file o
   expect(head(dir)).toBe(committed);
   expect(vi.mocked(generate)).toHaveBeenCalledTimes(1);
 });
+
+test("a failed Apply in a project inside another repository keeps that repository's staged edits", async () => {
+  const root = mkdtempSync(join(tmpdir(), "smithable-theme-parent-"));
+  roots.push(root);
+  const dir = join(root, "app");
+  mkdirSync(join(dir, ".smithable"), { recursive: true });
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  items: { crud: Item }\n",
+  );
+  writeFileSync(join(dir, "smithable.ux.yml"), "smithableUx: 0.1\ntheme: { preset: modern }\n");
+  writeFileSync(join(dir, ".smithable/files.json"), '{"files":{}}\n');
+  writeFileSync(join(dir, "notes.txt"), "committed\n");
+  git(root, ["init", "-q"]);
+  git(root, ["-c", "user.email=t@example.invalid", "-c", "user.name=T", "add", "-A"]);
+  git(root, ["-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-qm", "base"]);
+  writeFileSync(join(dir, "notes.txt"), "staged by someone\n");
+  git(root, ["add", "app/notes.txt"]);
+  vi.mocked(generate).mockImplementationOnce(async () => 1);
+  const io = captureIo();
+  expect(await runOperation(dir, io, "applyTheme", args(dir), flags)).toBe(1);
+  // The Apply made the app a repository of its own before its first write (op.ts): its rollback
+  // runs there and never touches the outer repository's index.
+  expect(existsSync(join(dir, ".git"))).toBe(true);
+  expect(git(root, ["diff", "--cached", "--name-only"]).out).toBe("app/notes.txt");
+  expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("staged by someone\n");
+  expect(existsSync(join(root, ".git", "smithable-op-in-progress.json"))).toBe(false);
+});

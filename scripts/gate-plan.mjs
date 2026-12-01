@@ -45,8 +45,16 @@ export const sensitive = (path) =>
 const SHARED_HELPER = /^scripts\/(ports|patience|fake-model|gate-ports)\.mjs$/;
 /** Row 4: the apps' check itself. */
 const APPS_CHECK = /^scripts\/(test-apps[^/]*|upgrade-flow)\.mjs$/;
-/** Row 8: what vitest alone reads. */
-const UNIT_ONLY = /^(packages|apps)\/[^/]+\/src\/(.*\.test\.ts$|(.*\/)?__snapshots__\/)/;
+/** A test file vitest runs. */
+const VITEST_FILE = /^(packages|apps)\/[^/]+\/src\/.*\.test\.ts$/;
+/** The scripts' tests lint runs; any other (a browser's, an HTTP run's) is a check of its own. */
+const LINT = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+  .scripts.lint.split(" ")
+  .filter((word) => /^scripts\/.*\.test\.mjs$/.test(word));
+const testFile = (path) => VITEST_FILE.test(path) || LINT.includes(path);
+/** Row 8: with the test files, the snapshots vitest alone reads. */
+const SNAPSHOTS = /^(packages|apps)\/[^/]+\/src\/(.*\/)?__snapshots__\//;
+const unitOnly = (path) => testFile(path) || SNAPSHOTS.test(path);
 /** Row 9: what only Studio's checks load. */
 const STUDIO_SIDE =
   /^(apps\/studio\/|packages\/(look-editor|index)\/|packages\/cli\/src\/studio|scripts\/(test-studio|studio-|release-review|scenario-clock|test-visual|visual-|picture-picker-browser|preview-pages-checks|static-state-checks|theme-lab-checks|look-|[^/]*-look))/;
@@ -54,6 +62,15 @@ const STUDIO_SIDE =
 const OUTPUT_SOURCE = /^(packages|examples)\//;
 /** Row 10's "+crm": its check also tests the engine's own commands. */
 const COMMANDS = /^packages\/(cli|core)\/src\//;
+
+/**
+ * The files vitest has to run when the change is test files alone (lint runs the scripts' own);
+ * undefined when it is anything more, and the gate then runs every unit test.
+ */
+export function testsAlone(changed) {
+  const paths = changed.filter(Boolean);
+  if (paths.length && paths.every(testFile)) return paths.filter((p) => VITEST_FILE.test(p));
+}
 
 export function parsePlan(line) {
   const m = /^apps=(.*?) studio=(yes|no) visual=(yes|no) why=(.*)$/.exec(line.trim());
@@ -109,7 +126,7 @@ export function plan(today, changed, facts) {
   const paths = changed.filter((p) => p && !DOCUMENT.test(p) && !UNREAD.test(p));
   // Nothing a check reads, or nothing at all (main's own run): as gate.sh has it.
   if (!paths.length) return today;
-  const product = paths.filter((p) => !UNIT_ONLY.test(p));
+  const product = paths.filter((p) => !unitOnly(p));
 
   if (paths.some((p) => FOUNDATION.test(p)))
     return line(every, true, true, "row 1: dependencies, the workflow or the gate itself changed");
@@ -180,7 +197,12 @@ export function plan(today, changed, facts) {
     return narrowed(apps, now.studio, now.visual, `row 6: output changed: ${reached.join(" ")}`);
   }
   if (!product.length)
-    return narrowed(new Set(), false, now.visual, "row 8: only unit tests and snapshots");
+    return narrowed(
+      new Set(),
+      false,
+      paths.every(testFile) ? false : now.visual,
+      "row 8: only unit tests and snapshots",
+    );
   if (product.every((p) => p.startsWith("examples/"))) return asToday("row 7: only examples");
   if (product.every((p) => STUDIO_SIDE.test(p)))
     return narrowed(new Set(), true, now.visual, "row 9: only Studio's side, output unchanged");
@@ -300,6 +322,13 @@ function main(argv, env, cwd) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // Exit 0 and the files for vitest (a deleted one left out), or exit 1: every test is run.
+  if (process.argv[2] === "--tests-alone") {
+    const files = testsAlone((process.env.GATE_CHANGED ?? "").split("\n"));
+    if (!files) process.exit(1);
+    for (const file of files) if (existsSync(file)) console.log(file);
+    process.exit(0);
+  }
   try {
     console.log(main(process.argv.slice(2), process.env, process.cwd()));
   } catch (error) {
