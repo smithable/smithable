@@ -4436,10 +4436,20 @@ async function kioskScheduleFlow(dir, base) {
         ('Private draft', ${Date.parse("2026-11-23T09:00Z")}, ${Date.parse("2026-11-23T13:00Z")}, NULL, NULL, 'draft', unixepoch() * 1000, unixepoch() * 1000),
         ('Cancelled fixture', ${Date.parse("2026-11-24T09:00Z")}, ${Date.parse("2026-11-24T13:00Z")}, NULL, NULL, 'cancelled', unixepoch() * 1000, unixepoch() * 1000)`,
     );
-    const venues = page
-      .getByRole("region", { name: "Upcoming stops" })
-      .getByRole("heading", { level: 3 });
-    await showAt("2026-11-21T12:55:00.000Z");
+    const upcoming = page.getByRole("region", { name: "Upcoming stops", exact: true });
+    const venues = upcoming.getByRole("heading", { level: 3 });
+    const [stopResponse] = await Promise.all([
+      page.waitForResponse(
+        async (response) =>
+          new URL(response.url()).pathname.startsWith("/_serverFn/") &&
+          response.request().method() === "GET" &&
+          response.ok() &&
+          (await response.text().catch(() => "")).includes('"refreshAfter"'),
+        { timeout: 120000 * P },
+      ),
+      showAt("2026-11-21T12:55:00.000Z"),
+    ]);
+    const stopPath = new URL(stopResponse.url()).pathname;
     await heroPhoto();
     await venues.first().waitFor();
     if ((await venues.allTextContents()).join(",") !== "Saturday market,Sunday square")
@@ -4455,6 +4465,18 @@ async function kioskScheduleFlow(dir, base) {
       const image = document.querySelector('img[src^="/files/stop/"]');
       return image?.complete && image.naturalWidth > 0;
     });
+
+    await page.route(
+      (url) => url.pathname === stopPath,
+      (route) => route.abort(),
+      { times: 1 },
+    );
+    await showAt("2026-11-21T12:55:00.000Z");
+    const retry = upcoming.getByRole("button", { name: "Retry", exact: true });
+    await upcoming.getByText("Stops could not load. Please try again.", { exact: true }).waitFor();
+    await retry.click();
+    await upcoming.getByRole("heading", { name: "Saturday market", exact: true }).waitFor();
+    await retry.waitFor({ state: "detached" });
 
     await open(page, `${base}/stops`);
     await page.getByText("Sunday square", { exact: true }).first().waitFor();
@@ -4513,7 +4535,7 @@ async function kioskScheduleFlow(dir, base) {
     if (followUp?.status !== "contacted" || followUp.follow_up_on !== "2026-11-25")
       throw new Error("Mark contacted did not schedule the catering follow-up in three days");
     console.log(
-      "  ✓ kiosk schedule: the next stop replaces Saturday, and catering works after the last stop",
+      "  ✓ kiosk schedule: retry recovers a failed stop list, the next stop replaces Saturday, and catering works after the last stop",
     );
   } catch (error) {
     console.log(
