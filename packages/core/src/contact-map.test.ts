@@ -12,6 +12,7 @@ import {
   mapSourcesExplained,
   plusCode,
   type ReadFile,
+  readMapCut,
 } from "./contact-map.js";
 import type { ContentIR } from "./content.js";
 import type { MapSetting } from "./context-file.js";
@@ -251,4 +252,16 @@ test("two contact sections: each gets its own source; one point's cut serves bot
     pages: { home: { sections: { find: placed(60.0973, 19.9348) } } },
   } as unknown as ContentIR;
   expect(mapSources(renamed, again, undefined, read)[0]?.source.kind).toBe("local");
+});
+
+test("a manifest's long or multi-line words are refused, so nothing unbounded is printed", () => {
+  const long = "x".repeat(121);
+  for (const edition of [long, "a\nb"]) {
+    const cut = cutFor(60.0973, 19.9348, { source: { edition, licence: "ODbL" } });
+    expect(readMapCut(cut)).toMatchObject({ problem: expect.stringContaining("edition") });
+  }
+});
+
+test("a manifest with no schema is a problem, not a throw", () => {
+  expect(readMapCut("{}")).toMatchObject({ problem: expect.stringContaining("schema") });
 });

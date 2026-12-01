@@ -1,7 +1,12 @@
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   statSync,
   writeFileSync,
@@ -309,13 +314,27 @@ export const projectFile =
   (dir: string) =>
   (file: string): ReadFile | undefined => {
     try {
+      const root = realpathSync(dir);
       const folder = realpathSync(join(dir, MAP_FOLDER));
+      if (!folder.startsWith(root + sep)) return undefined;
       const at = realpathSync(join(dir, file));
-      if (!at.startsWith(folder + sep) || !statSync(at).isFile()) return undefined;
-      const size = statSync(at).size;
-      if (size > MAP_MAX_BYTES) return { text: "", bytes: size, sha256: "" };
-      const bytes = readFileSync(at);
-      return { text: bytes.toString("utf8"), bytes: bytes.length, sha256: sha256(bytes) };
+      if (!at.startsWith(folder + sep)) return undefined;
+      // The file as opened (no link followed) is the one checked and read, never past the ceiling.
+      const fd = openSync(at, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const stat = fstatSync(fd);
+        if (!stat.isFile()) return undefined;
+        if (stat.size > MAP_MAX_BYTES) return { text: "", bytes: stat.size, sha256: "" };
+        const buffer = Buffer.alloc(MAP_MAX_BYTES + 1);
+        let length = 0;
+        for (let n = 1; n > 0 && length < buffer.length; length += n)
+          n = readSync(fd, buffer, length, buffer.length - length, null);
+        if (length > MAP_MAX_BYTES) return { text: "", bytes: length, sha256: "" };
+        const bytes = buffer.subarray(0, length);
+        return { text: bytes.toString("utf8"), bytes: length, sha256: sha256(bytes) };
+      } finally {
+        closeSync(fd);
+      }
     } catch {
       return undefined;
     }
