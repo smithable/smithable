@@ -152,3 +152,11 @@ test("a named frame wins over a cut; without the look, nothing of the local map 
     expect(JSON.parse(at("package.json") ?? "{}").dependencies.leaflet).toBe("1.9.4");
   }
 });
+
+test("a digest that is not 64 hex characters names no file and draws nothing", () => {
+  const bad = { ...cut, sha256: "../../src/x" };
+  const at = generate(undefined, true, { "home/contact": { cut: bad, data } });
+  expect(at("src/routes/index.tsx")).not.toContain("<ContactMap");
+  expect(at("src/kit/ContactMap.tsx")).toBeUndefined();
+  expect(at("public/maps/../../src/x.json")).toBeUndefined();
+});

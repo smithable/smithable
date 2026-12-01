@@ -664,7 +664,8 @@ function localCuts(ux: UxIR, options: GenerateOptions): { cut: MapCut; data: str
   const found = new Map<string, { cut: MapCut; data: string }>();
   for (const { page, section } of mapSections(ux)) {
     const local = options.mapCuts?.[`${page}/${section}`];
-    if (local) found.set(local.cut.sha256, local);
+    // The digest names a file: only 64 lowercase hex characters, from any host.
+    if (local && /^[0-9a-f]{64}$/.test(local.cut.sha256)) found.set(local.cut.sha256, local);
   }
   return [...found.values()].sort((a, b) => (a.cut.sha256 < b.cut.sha256 ? -1 : 1));
 }

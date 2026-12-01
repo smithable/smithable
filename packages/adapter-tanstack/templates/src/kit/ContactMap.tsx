@@ -2,7 +2,7 @@
 // the app from data the app serves itself: nothing is asked of any other site, so there is no
 // notice to accept. The drawing code (Leaflet) loads only when the section is shown.
 
-import { lazy, Suspense, useId } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { w } from "./words";
 
 const Draw = lazy(() => import("./ContactMapDraw"));
@@ -23,6 +23,9 @@ export function ContactMap({
   place: string;
 }) {
   const after = useId();
+  // Leaflet needs a browser: the drawer loads only once the page runs there, never on the server.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   return (
     <div data-kit="contact-map" className="space-y-2">
       <a
@@ -36,7 +39,16 @@ export function ContactMap({
         className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-line bg-muted"
       >
         <Suspense fallback={null}>
-          <Draw src={src} sha256={sha256} point={point} bounds={bounds} place={place} />
+          {mounted && (
+            <Draw
+              key={sha256}
+              src={src}
+              sha256={sha256}
+              point={point}
+              bounds={bounds}
+              place={place}
+            />
+          )}
         </Suspense>
         {/* The credit stays on the map, in both themes and on phones (§5). */}
         <a

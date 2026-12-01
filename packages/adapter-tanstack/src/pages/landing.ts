@@ -522,7 +522,8 @@ export function landingRoute(
           .filter((k) => own[k])
           .map((k) => `\n          ${k}=${attr(own[k] as string)}`)
           .join("");
-        const cut = cuts?.[`${page.id}/${section.name}`];
+        const found = cuts?.[`${page.id}/${section.name}`];
+        const cut = found && /^[0-9a-f]{64}$/.test(found.cut.sha256) ? found : undefined;
         const frame =
           given.map !== true
             ? ""
