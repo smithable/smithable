@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
@@ -275,4 +275,25 @@ pages:
   expect(io.stdout).toContain(
     "Map of contact on home: the address and its link alone, because its point is not confirmed; to show the map, confirm the point (setContactPlace <page> <section> <lat> <lon>).",
   );
+});
+
+test("a map file is read only inside the project's map folder, and not past the ceiling (T2008)", async () => {
+  const { projectFile } = await import("./validate.js");
+  const dir = tempDir("smithable-map-files-");
+  const outside = tempDir("smithable-map-outside-");
+  writeFileSync(join(outside, "secret.json"), "{}");
+  mkdirSync(join(dir, "assets/maps/contact"), { recursive: true });
+  writeFileSync(join(dir, "assets/maps/contact/a.json"), "{}");
+  symlinkSync(join(outside, "secret.json"), join(dir, "assets/maps/contact/b.json"));
+  writeFileSync(join(dir, "assets/maps/contact/big.json"), Buffer.alloc(4 * 1024 * 1024 + 1));
+  const read = projectFile(dir);
+  expect(read("assets/maps/contact/a.json")).toMatchObject({ text: "{}", bytes: 2 });
+  expect(read("assets/maps/contact/b.json")).toBeUndefined();
+  expect(read("assets/maps/contact/../../../smithable.yml")).toBeUndefined();
+  expect(read("assets/maps/contact/big.json")).toEqual({
+    text: "",
+    bytes: 4 * 1024 * 1024 + 1,
+    sha256: "",
+  });
+  expect(read("assets/maps/contact/none.json")).toBeUndefined();
 });

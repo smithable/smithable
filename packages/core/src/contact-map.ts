@@ -175,8 +175,19 @@ export function readMapCut(text: string): { cut: MapCut } | { problem: string } 
   if (!finite(point.lat) || !finite(point.lon)) return { problem: "its manifest has no point" };
   if (!finite(m.extent) || m.extent <= 0) return { problem: "its manifest has no extent" };
   const { south, west, north, east } = bounds;
-  if (!finite(south) || !finite(west) || !finite(north) || !finite(east) || south >= north)
-    return { problem: "its manifest's bounds are not a box" };
+  if (
+    !finite(south) ||
+    !finite(west) ||
+    !finite(north) ||
+    !finite(east) ||
+    south >= north ||
+    south < -90 ||
+    north > 90 ||
+    Math.abs(west) > 180 ||
+    Math.abs(east) > 180 ||
+    west === east
+  )
+    return { problem: "its manifest's bounds are not a box on the globe" };
   if (typeof m.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(m.sha256))
     return { problem: "its manifest's sha256 is not 64 lowercase hex digits" };
   if (m.asset !== `${m.sha256}.json`)
@@ -245,6 +256,15 @@ export function mapSourceOf(
   if (!data) return link(`its data ${MAP_FOLDER}/${cut.asset} is missing`, importCut);
   if (data.bytes !== cut.bytes || data.sha256 !== cut.sha256)
     return link(`its data ${MAP_FOLDER}/${cut.asset} does not match its manifest`, importCut);
+  let shape: unknown;
+  try {
+    shape = JSON.parse(data.text);
+  } catch {
+    shape = undefined;
+  }
+  const collection = shape as { type?: unknown; features?: unknown } | undefined;
+  if (collection?.type !== "FeatureCollection" || !Array.isArray(collection.features))
+    return link(`its data ${MAP_FOLDER}/${cut.asset} is not a feature collection`, importCut);
   return { kind: "local", manifest, cut };
 }
 

@@ -162,11 +162,35 @@ test("a local cut is used only when the point is confirmed and the manifest and 
       "not named by its sha256",
     ],
     [{ [cut]: "{" }, "not JSON"],
+    [
+      { [cut]: cutFor(60.0973, 19.9348, { bounds: { south: 60, west: 19, north: 95, east: 20 } }) },
+      "not a box",
+    ],
+    [
+      { [cut]: cutFor(60.0973, 19.9348, { bounds: { south: 60, west: 19, north: 61, east: 19 } }) },
+      "not a box",
+    ],
   ] as const)
     expect(one(placed(60.0973, 19.9348), undefined, withData(files))).toMatchObject({
       kind: "link",
       reason: expect.stringContaining(reason),
     });
+  // Data whose digest matches but which is no feature collection.
+  const odd = "[1,2,3]";
+  expect(
+    one(
+      placed(60.0973, 19.9348),
+      undefined,
+      project({
+        [cut]: cutFor(60.0973, 19.9348, {
+          asset: `${sha256Hex(odd)}.json`,
+          sha256: sha256Hex(odd),
+          bytes: odd.length,
+        }),
+        [`assets/maps/contact/${sha256Hex(odd)}.json`]: odd,
+      }),
+    ),
+  ).toMatchObject({ reason: expect.stringContaining("not a feature collection") });
   // Not confirmed, or confirmed for another address: the link alone, and how to confirm.
   expect(one(placed(60.0973, 19.9348, false), undefined, good)).toMatchObject({
     reason: "its point is not confirmed",

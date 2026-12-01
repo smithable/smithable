@@ -1009,7 +1009,8 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
       const point = Object.fromEntries(
         (mapEntries(ctx, at.value, `the place of ${partWhere}`) ?? []).map((p) => [
           p.key,
-          isScalar(p.value) ? p.value.value : undefined,
+          // A list or a mapping stays a node, so it fails the checks below instead of passing as absent.
+          isScalar(p.value) ? p.value.value : p.value,
         ]),
       );
       const { lat, lon, confirmedFor } = point;

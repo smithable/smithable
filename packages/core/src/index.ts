@@ -110,6 +110,7 @@ export {
   isConfirmed,
   MAP_CUT_SCHEMA,
   MAP_FOLDER,
+  MAP_MAX_BYTES,
   type MapCut,
   type MapSource,
   mapCutKey,

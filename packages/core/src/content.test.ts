@@ -299,6 +299,13 @@ pages:
     contact: { at: { lat: 60.1, lon: 19.9, confirmedFor: yes } }
 `);
   expect(unsure.diagnostics.map((d) => d.code)).toEqual(["invalid-value"]);
+  // A list is no confirmation either, not one taken as absent.
+  const listed = read(`smithableContent: 0.1
+pages:
+  home:
+    contact: { at: { lat: 60.1, lon: 19.9, confirmedFor: [a] } }
+`);
+  expect(listed.diagnostics.map((d) => d.code)).toEqual(["invalid-value"]);
   // A contact form's model may not link to other records: visitors would pick among them.
   const linked = validateSpec({
     path: "smithable.yml",

@@ -1,5 +1,12 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { payLinksExplained, privacyReviews } from "@smithable/adapter-tanstack";
 import {
   ASK_FILE,
@@ -18,6 +25,8 @@ import {
   importOffer,
   initialsOf,
   LANGUAGES,
+  MAP_FOLDER,
+  MAP_MAX_BYTES,
   mapOf,
   mapSourceFindings,
   mapSources,
@@ -291,14 +300,25 @@ export function loadSpec(
  */
 const readText = treeText;
 
-/** A project file as the map's source check reads it (core's ReadFile), or none when absent. */
+/**
+ * A map file as the source check reads it (core's ReadFile): only a plain file that is really in
+ * the project's map folder (no link out of it), and none over the cut's ceiling, which is
+ * reported by its size alone so its stale manifest says why. Unreadable is absent.
+ */
 export const projectFile =
   (dir: string) =>
   (file: string): ReadFile | undefined => {
-    const at = join(dir, file);
-    if (!existsSync(at) || !statSync(at).isFile()) return undefined;
-    const bytes = readFileSync(at);
-    return { text: bytes.toString("utf8"), bytes: bytes.length, sha256: sha256(bytes) };
+    try {
+      const folder = realpathSync(join(dir, MAP_FOLDER));
+      const at = realpathSync(join(dir, file));
+      if (!at.startsWith(folder + sep) || !statSync(at).isFile()) return undefined;
+      const size = statSync(at).size;
+      if (size > MAP_MAX_BYTES) return { text: "", bytes: size, sha256: "" };
+      const bytes = readFileSync(at);
+      return { text: bytes.toString("utf8"), bytes: bytes.length, sha256: sha256(bytes) };
+    } catch {
+      return undefined;
+    }
   };
 
 export function projectTranslations(dir: string): Record<string, string> {
