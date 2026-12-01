@@ -44,20 +44,18 @@ pages:
       footer:
   services:
     route: /services
-    landing:
+    sections:                           # a page of parts, in the site's frame (the ux file)
       hero: { button: about }
       features:                         # each service, and who it is for
       contact: { form: Message }        # book a meeting where the services are read
-      footer:
   about:
     route: /about
-    landing:
+    sections:
       hero:
       office: { mediaText: true }       # the office, as text
       features:                         # how working together starts
       faq:
       callToAction: { button: services }
-      footer:
   people:                               # public: the people, each with a page, not on the landing page
     crud: Employee
     sortable: [order, name]
@@ -74,4 +72,4 @@ pages:
     route: /privacy
     legal: privacy
 
-navigation: [services, about, messages, people, team]
+navigation: [messages, people, team]

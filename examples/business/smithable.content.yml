@@ -102,13 +102,6 @@ pages:
       email: office@northbay.example
       hours: |
         Monday to Friday 8–16.30
-    footer:
-      text: Northbay Accounting Ab · Storagatan 12, Mariehamn
-      items:
-        - { label: Services, link: /services }
-        - { label: About us, link: /about }
-        - { label: Our people, link: /people }
-        - { label: Email us, link: "mailto:office@northbay.example" }
   about:
     title: About us
     description: A small accounting office in Mariehamn, how working with us starts and the questions we are asked most.
@@ -144,13 +137,6 @@ pages:
     callToAction:
       title: See what we can take off your desk
       button: Our services
-    footer:
-      text: Northbay Accounting Ab · Storagatan 12, Mariehamn
-      items:
-        - { label: Services, link: /services }
-        - { label: About us, link: /about }
-        - { label: Our people, link: /people }
-        - { label: Email us, link: "mailto:office@northbay.example" }
   people:
     title: Our people
     subtitle: The accountants and advisors you work with.
