@@ -269,6 +269,12 @@ async function shoot(browser, starter, change) {
     await page.waitForTimeout(1000);
     const yml = page.locator(".cm-editor", { has: page.getByLabel("smithable.yml") });
     const line = yml.locator(".cm-line", { hasText: change.line }).first();
+    // The editor draws only the lines near what it shows: go down until the new one is there.
+    const scroller = yml.locator(".cm-scroller").first();
+    for (let i = 0; i < 40 && !(await line.count()); i++) {
+      await scroller.evaluate((e) => e.scrollBy(0, e.clientHeight / 2));
+      await page.waitForTimeout(200);
+    }
     await line.evaluate((e) => e.scrollIntoView({ block: "center" }));
     await line.click();
     await page.keyboard.press("Home");
