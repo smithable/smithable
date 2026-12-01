@@ -21,15 +21,18 @@ const VERBS: Record<string, string> = {
  * A change in the words of the Builder's summary ("Customers: added a website (a web
  * address)"), for the change list and proposals, instead of the operation's own description
  * ("Add field website (url) to Customer"). Undefined where the operation's description is
- * already plain, or the change no longer fits the app (e.g. its model is gone).
+ * already plain, or the change no longer fits the app (e.g. its model is gone). A proposal
+ * (`proposed`) says what it will do, not what it did: "add", not "added".
  */
 export function describeChange(
   op: string,
   args: Record<string, unknown>,
   ir: SpecIR,
   content?: ContentIR,
+  proposed = false,
 ): string | undefined {
   const w = wordsFor(ir, content);
+  const v = (done: string, will: string) => (proposed ? will : done);
   const str = (key: string) => (typeof args[key] === "string" ? (args[key] as string) : "");
   const model = ir.models.find((m) => m.name === str("model"));
   const fieldText = (m: ModelIR, name: string) => {
@@ -52,7 +55,7 @@ export function describeChange(
   switch (op) {
     case "addField": {
       const line = model && item(model, str("field"), str("type"));
-      return line && `${w.pluralLabel(model)}: added ${line}`;
+      return line && `${w.pluralLabel(model)}: ${v("added", "add")} ${line}`;
     }
     case "changeField": {
       // The same values in another order changes only the default, the first: said so, or
@@ -72,32 +75,35 @@ export function describeChange(
         before.values[0] !== after.value.type.values[0]
       ) {
         const label = (v: string) => w.choice(model, field, v);
-        return `${w.pluralLabel(model)}: ${label(after.value.type.values[0] as string)} is now the ${fieldText(model, str("field"))}'s default (it was ${label(before.values[0] as string)})`;
+        return `${w.pluralLabel(model)}: ${label(after.value.type.values[0] as string)} ${v("is now", "becomes")} the ${fieldText(model, str("field"))}'s default (it was ${label(before.values[0] as string)})`;
       }
       const line = model && item(model, str("field"), str("type"));
-      return line && `${w.pluralLabel(model)}: now ${line}`;
+      return line && `${w.pluralLabel(model)}: ${v("now", "make it")} ${line}`;
     }
     case "removeField":
-      return model && `${w.pluralLabel(model)}: removed the ${fieldText(model, str("field"))}`;
+      return (
+        model &&
+        `${w.pluralLabel(model)}: ${v("removed", "remove")} the ${fieldText(model, str("field"))}`
+      );
     case "renameField":
       return (
         model &&
-        `${w.pluralLabel(model)}: the ${fieldText(model, str("from"))} is now called ${humanize(str("to")).toLowerCase()}`
+        `${w.pluralLabel(model)}: the ${fieldText(model, str("from"))} ${v("is now called", "becomes")} ${humanize(str("to")).toLowerCase()}`
       );
     case "addModel": {
       const plural = model ? w.pluralLabel(model) : humanize(str("model"));
-      return `Added a new kind of record: ${plural.toLowerCase()}`;
+      return `${v("Added", "Add")} a new kind of record: ${plural.toLowerCase()}`;
     }
     case "addPage":
-      return `Added the ${humanize(str("page"))} page${model ? `, listing ${w.pluralLabel(model).toLowerCase()}` : ""}`;
+      return `${v("Added", "Add")} the ${humanize(str("page"))} page${model ? `, listing ${w.pluralLabel(model).toLowerCase()}` : ""}`;
     case "removePage":
-      return `Removed the ${humanize(str("page"))} page`;
+      return `${v("Removed", "Remove")} the ${humanize(str("page"))} page`;
     case "addLandingPage":
-      return `Added the ${humanize(str("page"))} page, a landing page for visitors`;
+      return `${v("Added", "Add")} the ${humanize(str("page"))} page, a landing page for visitors`;
     case "addSection":
-      return `Added a ${humanize(str("section")).toLowerCase()} section to the ${humanize(str("page"))} page`;
+      return `${v("Added", "Add")} a ${humanize(str("section")).toLowerCase()} section to the ${humanize(str("page"))} page`;
     case "removeSection":
-      return `Removed the ${humanize(str("section")).toLowerCase()} section from the ${humanize(str("page"))} page`;
+      return `${v("Removed", "Remove")} the ${humanize(str("section")).toLowerCase()} section from the ${humanize(str("page"))} page`;
     case "grant": {
       // The operation's own words are plain ("sales may add orders"); the status shows them too.
       const operation = findOperation("grant");
@@ -106,7 +112,7 @@ export function describeChange(
     case "nameRecords": {
       const one = str("one").trim();
       const several = str("several").trim() || plural(one);
-      return `${humanize(str("model"))} records are now called ${several.toLowerCase()} (one ${one.toLowerCase()})`;
+      return `${humanize(str("model"))} records ${v("are now called", "become")} ${several.toLowerCase()} (one ${one.toLowerCase()})`;
     }
     case "setText": {
       // Which text, from its path: a page's title, a field's label, a kind of record's name.
@@ -125,8 +131,8 @@ export function describeChange(
               ? `the ${records}' ${humanize(key).toLowerCase()}`
               : "a text";
       return str("text")
-        ? `Changed ${where} to “${str("text")}”`
-        : `Put back ${where === "a text" ? "a text's" : `${where}'s`} default`;
+        ? `${v("Changed", "Change")} ${where} to “${str("text")}”`
+        : `${v("Put back", "Put back")} ${where === "a text" ? "a text's" : `${where}'s`} default`;
     }
   }
   return undefined;

@@ -35,4 +35,20 @@ describe("describeChange", () => {
     );
     expect(text([], "x")).toBe("Changed a text to “x”");
   });
+  it("a proposal says what it will do, not what it did", () => {
+    if (!ir) throw new Error("no spec");
+    const both = (op: string, args: Record<string, unknown>) => [
+      describeChange(op, args, ir),
+      describeChange(op, args, ir, undefined, true),
+    ];
+    expect(both("addField", { model: "Message", field: "website", type: "url" })).toEqual([
+      "Messages: added a website (a web address)",
+      "Messages: add a website (a web address)",
+    ]);
+    expect(both("removeField", { model: "Message", field: "sender" })).toEqual([
+      "Messages: removed the sender",
+      "Messages: remove the sender",
+    ]);
+    expect(both("addPage", { page: "inbox" })[1]).toBe("Add the Inbox page");
+  });
 });

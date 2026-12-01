@@ -85,7 +85,7 @@ function AddByWizard({
 }: {
   kind: WizardKind;
   run: Run;
-  words: (op: string, args: Record<string, unknown>) => string | undefined;
+  words: (op: string, args: Record<string, unknown>, proposed?: boolean) => string | undefined;
   models: ModelIR[];
 }) {
   const [open, setOpen] = useState(false);
@@ -169,8 +169,8 @@ export function NoCode({
   );
   // A record's value picked in the preview: its field says where the value comes from.
   const [picked, setPicked] = useState(place.selection);
-  const words = (op: string, args: Record<string, unknown>) =>
-    spec.ir ? describeChange(op, args, spec.ir, spec.content) : undefined;
+  const words = (op: string, args: Record<string, unknown>, proposed?: boolean) =>
+    spec.ir ? describeChange(op, args, spec.ir, spec.content, proposed) : undefined;
   flush.current = () => {
     const next = pending.current;
     if (!next || !following || followingBlocked || edits.pending()) return;
