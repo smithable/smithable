@@ -1585,9 +1585,15 @@ async function kioskLandingFlow(dir, base) {
     // Its shortcuts are its tiles, not round icons under it as well.
     if (await page.locator('[data-part="shortcut"]').count())
       throw new Error("the shortcuts are drawn as round icons too");
-    for (const i of [0, 1])
-      if (!(await tiles.nth(i).locator("img").count()))
-        throw new Error(`tile ${i + 1} has no picture`);
+    // Each picture there and loaded: an <img> whose file is missing has no natural width.
+    for (const i of [0, 1]) {
+      const img = tiles.nth(i).locator("img");
+      await img.scrollIntoViewIfNeeded({ timeout: 10000 * P });
+      for (let n = 0; !(await img.evaluate((e) => e.complete && e.naturalWidth > 0)); n++) {
+        if (n === 40 * P) throw new Error(`tile ${i + 1}'s picture did not load`);
+        await page.waitForTimeout(250);
+      }
+    }
     // The stops' picture taken out of the content by hand, then put back.
     const content = join(dir, "smithable.content.yml");
     const texts = readFileSync(content, "utf8");
@@ -1599,7 +1605,11 @@ async function kioskLandingFlow(dir, base) {
       if (made.status !== 0) throw new Error(`${made.stdout}${made.stderr}`);
       for (let i = 0; ; i++) {
         await open(page, `${base}/where`).catch(() => {});
-        await tiles.first().waitFor({ timeout: 10000 * P });
+        // The stops tile itself first: a missing tile has no picture either.
+        await tiles
+          .nth(1)
+          .getByRole("link")
+          .waitFor({ timeout: 10000 * P });
         if ((await tiles.nth(1).locator("img").count()) === pictures) return;
         if (i === 40 * P) throw new Error(`the stops tile does not draw ${pictures} picture(s)`);
         await page.waitForTimeout(500);
