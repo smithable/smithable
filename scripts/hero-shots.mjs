@@ -143,16 +143,25 @@ async function shoot(browser, starter, change) {
           has: page.getByRole("heading", { name: "Preview" }),
         })
         .waitFor({ state: "detached", timeout: 90000 });
-      await openPreviewAddress(page);
-      await page.getByLabel("Preview address").fill(change.route);
-      await page.getByLabel("Preview address", { exact: true }).press("Enter");
-      await page.waitForTimeout(6000);
-      // A preview that still compiles reloads its page, and a sign-in pressed then is lost.
+      const go = async (path) => {
+        await openPreviewAddress(page);
+        await page.getByLabel("Preview address").fill(path);
+        await page.getByLabel("Preview address", { exact: true }).press("Enter");
+      };
+      // Signed in on the sign-in page first, then to the record's page, as record-undo.mjs does.
+      await go("/sign-in");
       const admin = frame.contentFrame().getByRole("button", { name: "Sign in as admin" });
-      for (let tries = 0; tries < 6 && (await admin.isVisible()); tries++) {
+      if (
+        await admin.waitFor({ timeout: 30000 }).then(
+          () => true,
+          () => false,
+        )
+      ) {
         await admin.click();
         await page.waitForTimeout(8000);
       }
+      await go(change.route);
+      await page.waitForTimeout(6000);
       await frame.contentFrame().getByLabel(/\S/).first().waitFor({ timeout: 90000 });
       const at = new URL(
         page
