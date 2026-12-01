@@ -84,7 +84,7 @@ function spawned(command: string, args: string[]): [string, string[], { shell?: 
 /** Runs a command and shows its output only when it fails (a tool that talks while it works). */
 export function execQuiet(command: string, args: string[], cwd: string): number {
   const [run, given, shell] = spawned(command, args);
-  const result = spawnSync(run, given, { ...shell, ...childOptions(), cwd, encoding: "utf8" });
+  const result = spawnSync(run, given, { ...childOptions(), cwd, encoding: "utf8", ...shell });
   if (result.status !== 0) process.stderr.write(`${result.stdout ?? ""}${result.stderr ?? ""}`);
   return result.status ?? 1;
 }
@@ -92,6 +92,6 @@ export function execQuiet(command: string, args: string[], cwd: string): number 
 /** Runs a command with inherited output. Returns its exit code. */
 export function exec(command: string, args: string[], cwd: string): number {
   const [run, given, shell] = spawned(command, args);
-  const result = spawnSync(run, given, { ...shell, ...childOptions(), cwd, stdio: childStdio });
+  const result = spawnSync(run, given, { ...childOptions(), cwd, stdio: childStdio, ...shell });
   return result.status ?? 1;
 }

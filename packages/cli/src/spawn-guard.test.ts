@@ -11,7 +11,12 @@ import { expect, it } from "vitest";
 // its line: move it with the code). What it does not see: .tsx and .js files, other packages the
 // command line calls into, a spawn inside a template literal's ${}, and child processes started
 // by other means than node:child_process (execa, cross-spawn, node-pty and the like).
-const ALLOWED: Record<string, string> = {};
+const ALLOWED: Record<string, string> = {
+  "io.ts:87":
+    "the spread after childOptions() is spawned()'s { shell?: boolean }, typed to carry nothing else",
+  "io.ts:95":
+    "the spread after childOptions() is spawned()'s { shell?: boolean }, typed to carry nothing else",
+};
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NAMED = /import\s*\{([^}]*)\}\s*from\s*"node:child_process";?/g;
@@ -131,7 +136,8 @@ export function spawnsWithout(file: string, text: string): string[] {
     if (/\bdefault\b|["']/.test(m[1] ?? ""))
       found.push(`${file}:${lineOf(m.index ?? 0)} child_process reached another way`);
   for (const name of new Set(names)) {
-    const plain = name.replace(/\$/g, "\\$");
+    if (!name) continue;
+    const plain = name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
     for (const m of rest.matchAll(
       new RegExp(`(?<![\\w.$])${plain}(?![\\w$])(\\s*(?:\\?\\.)?\\s*\\()?`, "g"),
     )) {
