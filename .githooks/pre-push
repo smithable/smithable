@@ -2,6 +2,7 @@
 # Guards a push (T1509). It is on only in the maintainers' clones (scripts/git-hooks.mjs); an outside
 # contributor's clone and CI never run it. It refuses only on what is fast and deterministic:
 #
+#   0. No file over 100 MB in the commits the remote does not have yet (GitHub refuses it).
 #   1. The secret scan: gitleaks, with main's rules, over the commits the remote does not have yet.
 #      It needs Docker.
 #   2. Lint must have passed on the pushed tree, recorded by scripts/verify.sh (--lint for lint
@@ -50,6 +51,13 @@ merge_of_main() { # $1 head, $2 the remote's old head: 0 when $1 only brings mai
 
 while read -r _ lsha _ rsha; do
   [ "$lsha" = "$zero" ] && continue # a branch deleted
+  # GitHub refuses a file over 100 MB, and the refusal comes after the upload; the commit that added it
+  # must be rewritten, so it is cheaper to stop here (T2118). PRE_PUSH_MAX_BYTES is for the test.
+  big=$(git rev-list --objects "$lsha" --not --remotes="$remote" |
+    git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' |
+    awk -v max="${PRE_PUSH_MAX_BYTES:-104857600}" '$1 == "blob" && $2 > max { print $3 }' | head -3)
+  [ -z "$big" ] || refuse "a file is over 100 MB, which GitHub refuses: $(echo $big)." \
+    "remove it from the commits (a new commit is not enough; a file this size does not belong in the repository), then push again"
   docker info >/dev/null 2>&1 ||
     refuse "the secret scan needs Docker, which is not running." "start Docker, then push again"
   rules=$(mktemp)

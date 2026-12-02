@@ -29,6 +29,7 @@ jobs:
   seed:
     if: github.repository == 'smithable/smithable'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       seed: ${{ steps.seed.outputs.seed }}
       scale: ${{ steps.seed.outputs.scale }}
@@ -116,6 +117,7 @@ jobs:
     needs: [seed, properties]
     if: always() && github.repository == 'smithable/smithable' && (needs.seed.result == 'failure' || needs.seed.result == 'cancelled' || needs.properties.result == 'failure' || needs.properties.result == 'cancelled')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions: { contents: read, actions: read, issues: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

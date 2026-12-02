@@ -57,6 +57,7 @@ jobs:
     # (fixes/README.md).
     if: github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps' || github.event.label.name == 'no-fix-file'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions: { contents: read, actions: read }
     outputs:
       full: ${{ steps.scope.outputs.full }}
@@ -159,6 +160,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.basics == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     # pull-requests: read, for the fix-file rule's labels as they are now.
     permissions: { contents: read, pull-requests: read }
     steps:
@@ -203,6 +205,7 @@ jobs:
           || contains(needs.scope.outputs.changed, 'examples/kiosk/')
           || contains(needs.scope.outputs.changed, 'examples/invoicing/')
           || contains(needs.scope.outputs.changed, 'scripts/typecheck-app.sh')
+          || contains(needs.scope.outputs.changed, 'scripts/stack-release-age.mjs')
           || contains(needs.scope.outputs.changed, '.github/workflows/ci.yml'))
         run: scripts/typecheck-app.sh
         timeout-minutes: 8
@@ -221,6 +224,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.studio == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -343,6 +347,7 @@ jobs:
     needs: [lint-build-units, full]
     if: github.event_name == 'schedule' && needs.lint-build-units.result == 'success' && needs.full.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions: {}
     # A lapsed token must not turn main's scheduled run red (scope then fails the next runs on an
     # unchanged main): the job shows yellow with a line in the summary, and the fallbacks release.
@@ -375,6 +380,7 @@ jobs:
     needs: [scope, lint-build-units, studio-smoke, full]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Every job passed
