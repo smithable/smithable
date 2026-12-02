@@ -16,3 +16,4 @@ source for anyone who asks. hero.webp was made with an image model for Smithable
 - samples/market-table-chairs-1.webp: https://commons.wikimedia.org/wiki/File:Wooden_table_and_chairs_(Unsplash).jpg (Breather breather, CC0, fetched 2026-10-25)
 - samples/market-toys-1.webp: https://commons.wikimedia.org/wiki/File:Wooden_toys_with_wheels.jpg (LakshanaRamasamy, CC0, fetched 2026-10-25)
 - samples/market-turntable-1.webp: https://commons.wikimedia.org/wiki/File:HMV_Record_Player.jpg (Amitbalani, CC0, fetched 2026-10-25)
+- `logo.webp`: Torget's monogram, a letter T
