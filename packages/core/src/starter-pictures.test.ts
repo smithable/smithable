@@ -94,8 +94,10 @@ describe("starter pictures", () => {
             ([, f]) => isPictures(f),
           )?.[0];
           if (!model || !field) continue;
-          for (const row of sampleRows(s.name, model))
-            if (!Array.isArray(row[field]) || row[field].length === 0)
+          const rows = sampleRows(s.name, model);
+          if (rows.length === 0) bare.push(`${s.name}: ${model} has no sample records`);
+          for (const row of rows)
+            if (!Array.isArray(row[field]) || !row[field].some((photo: Obj) => photo?.file))
               bare.push(`${s.name}: ${model} "${row.title ?? row.name}"`);
         }
       }
