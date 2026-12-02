@@ -36,6 +36,7 @@ interface Confirm {
   text: string;
   /** The changes undone, newest first; or a milestone moved here. */
   ids: string[];
+  undoConfirmation?: string;
   move?: { id: string; name: string };
   /** The history's newest change when it was asked: moved since, it is asked again. */
   head: string;
@@ -79,7 +80,7 @@ export function useHistoryFlow({
     setBusy(true);
     const check = await api
       .undoCheck(first)
-      .catch((e: Error) => ({ ok: false, output: e.message }));
+      .catch((e: Error) => ({ ok: false, output: e.message, undoPreview: undefined }));
     setBusy(false);
     const group = grouped(entries).find((g) => g.some((e) => e.id === first)) ?? [entry];
     if (!check.ok) {
@@ -100,7 +101,7 @@ export function useHistoryFlow({
           .slice(0, 3)
           .map(label)
           .join("; ")}${later.length > 3 ? `; and ${later.length - 3} more` : ""}.`;
-    const lost = /It deletes [^.]*\./.exec(check.output)?.[0] ?? "";
+    const lost = check.undoPreview?.warning ?? /It deletes [^.]*\./.exec(check.output)?.[0] ?? "";
     const what =
       ids.length > 1 && ids.every((id) => group.some((g) => g.id === id))
         ? label(group)
@@ -113,6 +114,7 @@ export function useHistoryFlow({
       request,
       text: `Undo ${what}? It puts back ${back}.${stay}${lost ? ` ${lost}` : ""}`,
       ids,
+      undoConfirmation: check.undoPreview?.confirmation,
       head: entries[0]?.id ?? "",
       ...(after ? { after } : {}),
     });
@@ -312,7 +314,8 @@ export function useHistoryFlow({
     if (!c) return;
     setConfirm(undefined);
     // The history moved since the confirmation was shown: it is void, checked and asked again.
-    if ((entries[0]?.id ?? "") !== c.head) return take(c.request);
+    if (c.head && entries[0]?.id !== c.head)
+      return c.move ? take(c.request) : ask(c.request, c.ids, c.after);
     setBusy(true);
     if (c.move) {
       const result = await api
@@ -324,10 +327,27 @@ export function useHistoryFlow({
     }
     const undid: string[] = [];
     let refused = "";
-    for (const id of c.ids) {
+    for (const [at, id] of c.ids.entries()) {
       const result = await api
-        .undoChange(id, true)
-        .catch((e: Error) => ({ ok: false, output: e.message }));
+        .undoChange(id, true, at === 0 ? c.undoConfirmation : undefined)
+        .catch((e: Error) => ({
+          ok: false,
+          output: e.message,
+          needsConfirm: false,
+          undoPreview: undefined,
+        }));
+      if (result.needsConfirm && result.undoPreview) {
+        setConfirm({
+          ...c,
+          text: `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
+          ids: c.ids.slice(at),
+          undoConfirmation: result.undoPreview.confirmation,
+          head: "",
+        });
+        setBusy(false);
+        if (undid.length) onDone?.();
+        return;
+      }
       if (!result.ok) {
         refused = result.output.trim();
         break;

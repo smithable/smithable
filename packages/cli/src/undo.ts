@@ -1,8 +1,15 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateSpec } from "@smithable/core";
-import { databasePath, hasSnapshot, restoreDatabase } from "./database.js";
+import {
+  databasePath,
+  hasSnapshot,
+  restoreDatabase,
+  type SnapshotRows,
+  snapshotRows,
+} from "./database.js";
 import { git, nextChangeNumber, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { isManaged, showAt, validateManaged } from "./managed.js";
@@ -24,6 +31,23 @@ interface Change {
   op?: string;
   /** It applied a version that deleted values (its recorded `lost`). */
   lost?: true;
+}
+
+export interface UndoPreview extends SnapshotRows {
+  change: string;
+  subject: string;
+  added: number;
+  confirmation: string;
+  warning: string;
+}
+
+interface UndoFlags {
+  check?: boolean;
+  yes?: boolean;
+  requirePreview?: boolean;
+  confirmation?: string;
+  onPreview?: (preview: UndoPreview) => void;
+  onRestored?: () => void;
 }
 
 /** The changes that are a person's own and not undone, newest first. */
@@ -81,7 +105,7 @@ export async function undoNumbers(
   dir: string,
   io: Io,
   numbers: string,
-  flags: { check?: boolean; yes?: boolean } = {},
+  flags: UndoFlags = {},
 ): Promise<number> {
   const range = /^#?(\d+)(?:\.\.#?(\d+))?$/.exec(numbers);
   if (!range) {
@@ -143,7 +167,7 @@ export async function undoChange(
   dir: string,
   io: Io,
   change: string,
-  flags: { check?: boolean; yes?: boolean } = {},
+  flags: UndoFlags = {},
 ): Promise<number> {
   if (!ownRepository(dir)) {
     io.err("There is nothing to undo: this project has no history yet.\n");
@@ -163,12 +187,11 @@ export async function undoChange(
     return 1;
   }
   const forward = forwardOnly(dir, target);
-  if (target.sha === changes[0]?.sha && !forward) {
-    if (flags.check) {
-      io.out(`Safe to undo "${target.subject}": it is the newest change.\n`);
-      return 0;
-    }
-    return undo(dir, io);
+  if (target.sha === changes[0]?.sha && !forward)
+    return undo(dir, io, undefined, flags, target.sha);
+  if (flags.confirmation !== undefined) {
+    io.err("The change to undo is no longer the newest. Review it again.\n");
+    return 1;
   }
   // The files as they would be with the change taken out: each spec file three-way merged, what
   // the change left as the base, what it started from as the other side, the file now as ours.
@@ -294,14 +317,10 @@ function forwardOnly(dir: string, change: Change): boolean {
  * `smithable undo` with nothing named: the newest change, as `undo` takes it back, or forward
  * when it applied a version whose database copy is gone (forwardOnly).
  */
-export async function undoLatest(
-  dir: string,
-  io: Io,
-  flags: { yes?: boolean } = {},
-): Promise<number> {
+export async function undoLatest(dir: string, io: Io, flags: UndoFlags = {}): Promise<number> {
   const newest = ownRepository(dir) ? undoableChanges(dir)[0] : undefined;
   if (newest && forwardOnly(dir, newest)) return undoChange(dir, io, newest.sha, flags);
-  return undo(dir, io);
+  return undo(dir, io, undefined, flags);
 }
 
 /**
@@ -313,6 +332,8 @@ export function undo(
   dir: string,
   io: Io,
   guard?: { change: string; revision: string; onResult?: (revision: string) => void },
+  flags: UndoFlags = {},
+  expectedChange?: string,
 ): number {
   try {
     return withProjectMutationSync(dir, (root) => {
@@ -320,8 +341,8 @@ export function undo(
         io.err("Another change came between. The look picker's changes were left in history.\n");
         return 1;
       }
-      const result = undoLocked(root, io, guard?.change);
-      if (result === 0) guard?.onResult?.(projectRevision(root));
+      const result = undoLocked(root, io, flags, guard?.change ?? expectedChange);
+      if (result === 0 && !flags.check) guard?.onResult?.(projectRevision(root));
       return result;
     });
   } catch (error) {
@@ -331,7 +352,7 @@ export function undo(
   }
 }
 
-function undoLocked(dir: string, io: Io, expectedChange?: string): number {
+function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: string): number {
   if (!ownRepository(dir)) {
     io.err("There is nothing to undo: this project has no history yet.\n");
     return 1;
@@ -341,28 +362,61 @@ function undoLocked(dir: string, io: Io, expectedChange?: string): number {
     io.err(refused);
     return 1;
   }
-  const log = git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
-    .out.split("\x1e")
-    .filter((e) => e.trim());
-  const reverted = new Set<string>();
-  let target: { sha: string; subject: string; snapshot?: string } | undefined;
-  for (const entry of log) {
-    const [sha = "", subject = "", body = ""] = entry.trim().split("\x1f");
-    for (const match of body.matchAll(/This reverts commit ([0-9a-f]{40})/g))
-      reverted.add(match[1] ?? "");
-    if (!subject.startsWith("smithable: ") || subject === "smithable: start of history") continue;
-    // A change that set the project up for its owner (op --setup) is not the owner's to undo.
-    if (reverted.has(sha) || trailer(body, "Smithable-Setup")) continue;
-    const snapshot = trailer(body, "Smithable-Snapshot");
-    target = { sha, subject, ...(snapshot && snapshot !== "none" ? { snapshot } : {}) };
-    break;
-  }
+  const target = undoableChanges(dir)[0];
   if (!target) {
     io.err("There is no operation to undo.\n");
     return 1;
   }
   if (expectedChange !== undefined && target.sha !== expectedChange) {
-    io.err("Another change came between. Only the look picker's own change can be undone here.\n");
+    io.err("Another change came between. Review the newest change before undoing it.\n");
+    return 1;
+  }
+  let preview: UndoPreview | undefined;
+  try {
+    const rows = target.snapshot ? snapshotRows(dir, target.snapshot) : undefined;
+    if (rows && (rows.tables.length || rows.unknown.length)) {
+      const added = rows.tables.reduce((total, table) => total + table.added, 0);
+      const confirmation = createHash("sha256")
+        .update(JSON.stringify([target.sha, target.snapshot, rows]))
+        .digest("hex");
+      const warning = [
+        added
+          ? `Undo also drops ${added} ${added === 1 ? "record" : "records"} added since the snapshot (${rows.tables.map(({ table, added }) => `${table}: ${added}`).join(", ")}).`
+          : "",
+        rows.unknown.length ? `Could not count added records in ${rows.unknown.join(", ")}.` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      preview = {
+        ...rows,
+        change: target.sha,
+        subject: target.subject,
+        added,
+        confirmation,
+        warning,
+      };
+      flags.onPreview?.(preview);
+    }
+  } catch {
+    io.err("Cannot compare the current database with the undo snapshot. Nothing was undone.\n");
+    return 1;
+  }
+  if (flags.check) {
+    io.out(
+      `Safe to undo "${target.subject}": it is the newest change.${preview ? ` ${preview.warning}` : ""}\n`,
+    );
+    return 0;
+  }
+  if (flags.confirmation !== undefined && !preview) {
+    io.err("The undo preview changed. Review the undo again.\n");
+    return 1;
+  }
+  if (
+    preview &&
+    (!flags.yes || flags.requirePreview) &&
+    flags.confirmation !== preview.confirmation
+  ) {
+    io.err(`${preview.warning}\nRun again with --yes to undo anyway.\n`);
     return 1;
   }
   // Git's own message for the revert, with the change number its commit takes like any other.
@@ -373,7 +427,7 @@ function undoLocked(dir: string, io: Io, expectedChange?: string): number {
   if (!revert.ok) {
     git(dir, ["revert", "--abort"]);
     io.err(
-      `Cannot undo "${target.subject.slice(11)}": a later change edited the same part. Undo that one first.\n`,
+      `Cannot undo "${target.subject}": a later change edited the same part. Undo that one first.\n`,
     );
     return 1;
   }
@@ -385,8 +439,9 @@ function undoLocked(dir: string, io: Io, expectedChange?: string): number {
       io.err("Reinstalling the packages failed: run pnpm install.\n");
   }
   const restored = target.snapshot ? restoreDatabase(dir, target.snapshot) : false;
+  if (restored) flags.onRestored?.();
   io.out(
-    `Undid: ${target.subject.slice(11)}.${restored ? " The dev database is back as it was before." : ""}\n` +
+    `Undid: ${target.subject}.${restored ? " The dev database is back as it was before." : ""}\n` +
       (restored ? "Restart the dev server if it is running.\n" : ""),
   );
   return 0;

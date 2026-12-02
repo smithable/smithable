@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { answerCall } from "./as-project.js";
 
 const HOME: Record<string, () => Promise<unknown>> = {
+  snapshotRows: () => import("./database.js"),
   snapshotDatabase: () => import("./database.js"),
   restoreDatabase: () => import("./database.js"),
   pruneSnapshots: () => import("./database.js"),

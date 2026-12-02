@@ -138,7 +138,7 @@ import {
 } from "./studio-picture-styles.js";
 import { translate } from "./translate.js";
 import { changeTree } from "./tree-files.js";
-import { undo, undoChange, undoLatest } from "./undo.js";
+import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
 import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
@@ -2332,6 +2332,7 @@ export async function studio(
           change,
           check,
           confirm,
+          undoConfirmation,
           expectedChange,
           expectedRevision,
           lookProject: expectedProject,
@@ -2366,26 +2367,39 @@ export async function studio(
           return json({ ...result, revision });
         }
         const packages = installed();
-        // One change by its id (studio-v3.md §3): the newest as before, an earlier one reversed
-        // as a new change, or refused; `check` only asks.
-        if (typeof change === "string") {
-          const timing = timeChange("undo");
-          const result = await undoing(timing, () =>
-            capture((io) =>
-              undoChange(dir, io, change, { check: check === true, yes: confirm === true }),
-            ),
-          );
-          const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
-          if (result.ok && !check) {
-            undoResult(changed({ description: result.output }, timing));
-          }
-          return json({ ...result, needsConfirm });
-        }
+        let undoPreview: UndoPreview | undefined;
+        let restoredSnapshot = false;
+        const flags = {
+          check: check === true,
+          requirePreview: true,
+          ...(typeof undoConfirmation === "string" ? { confirmation: undoConfirmation } : {}),
+          onPreview: (value: UndoPreview) => {
+            undoPreview = value;
+          },
+          onRestored: () => {
+            restoredSnapshot = true;
+          },
+        };
+        // One change by id can also be undone forward, with the ordinary change confirmation.
         const timing = timeChange("undo");
-        const result = await undoing(timing, () => capture((io) => undoLatest(dir, io)));
-        // The database went back to its snapshot: the preview reopens it, then the result is kept.
-        if (result.ok) undoResult(restored(packages, timing));
-        return json(result);
+        const result = await undoing(timing, () =>
+          capture((io) =>
+            typeof change === "string"
+              ? undoChange(dir, io, change, {
+                  ...flags,
+                  yes: confirm === true && !undoConfirmation,
+                })
+              : undoLatest(dir, io, flags),
+          ),
+        );
+        const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
+        if (result.ok && !check)
+          undoResult(
+            restoredSnapshot || typeof change !== "string"
+              ? restored(packages, timing)
+              : changed({ description: result.output }, timing),
+          );
+        return json({ ...result, needsConfirm, undoPreview });
       }
       // The Studio app itself; unknown paths get index.html (a single-page app).
       const path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");

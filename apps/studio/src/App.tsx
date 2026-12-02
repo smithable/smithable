@@ -116,6 +116,7 @@ interface Pending {
   impact: string;
   /** An undo of these changes that loses data, asked first like any change. */
   undo?: string[];
+  undoConfirmation?: string;
 }
 
 /**
@@ -1010,13 +1011,29 @@ export function App() {
     },
   );
 
-  const undo = inTurn(async () => {
+  const undo = inTurn(async (confirmation?: string) => {
     // What is undone: the newest change that is still in place.
     const last = project?.trace.find((e) => !e.undone && !e.isUndo)?.operation;
     const plain =
       last && spec.ir ? describeChange(last.op, last.args, spec.ir, spec.content) : undefined;
     setBusy(true);
-    const result = await api.undo().catch((e: Error) => ({ ok: false, output: e.message }));
+    const result = await api.undo(confirmation).catch((e: Error) => ({
+      ok: false,
+      output: e.message,
+      needsConfirm: false,
+      undoPreview: undefined,
+    }));
+    if (result.needsConfirm && result.undoPreview) {
+      setPending({
+        name: "undo",
+        args: {},
+        impact: `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
+        undoConfirmation: result.undoPreview.confirmation,
+      });
+      setBusy(false);
+      return;
+    }
+    setPending(undefined);
     if (result.ok) await catchUp();
     setBusy(false);
     setMessage({
@@ -1028,7 +1045,7 @@ export function App() {
   // The Changes window's X: these changes undone, the newest first (studio-v3.md §3). An earlier
   // change is reversed as a new change, or refused in the validator's words when a later one
   // depends on it; one that loses data asks first.
-  const undoChanges = inTurn(async (ids: string[], confirm?: boolean) => {
+  const undoChanges = inTurn(async (ids: string[], confirm?: boolean, confirmation?: string) => {
     setBusy(true);
     setMessage(undefined);
     let said = "";
@@ -1037,14 +1054,21 @@ export function App() {
       const entry = project?.trace.find((t) => t.id === id);
       // The confirmation is for the change that asked (the first left), not the ones after it.
       const result = await api
-        .undoChange(id, confirm === true && at === 0)
-        .catch((e: Error) => ({ ok: false, output: e.message, needsConfirm: false }));
+        .undoChange(id, confirm === true && at === 0, at === 0 ? confirmation : undefined)
+        .catch((e: Error) => ({
+          ok: false,
+          output: e.message,
+          needsConfirm: false,
+          undoPreview: undefined,
+        }));
       if (result.needsConfirm) {
         setPending({
           name: "undo",
           args: {},
-          impact: result.output.replace(/\n?Run again with --yes.*$/s, ""),
-          undo: ids.slice(ids.indexOf(id)),
+          impact:
+            result.undoPreview?.warning ?? result.output.replace(/\n?Run again with --yes.*$/s, ""),
+          undo: ids.slice(at),
+          undoConfirmation: result.undoPreview?.confirmation,
         });
         ok = false;
         break;
@@ -2149,8 +2173,10 @@ export function App() {
                   disabled={busy}
                   onClick={() =>
                     pending.undo
-                      ? undoChanges(pending.undo, true)
-                      : run(pending.name, pending.args, true)
+                      ? undoChanges(pending.undo, true, pending.undoConfirmation)
+                      : pending.undoConfirmation
+                        ? undo(pending.undoConfirmation)
+                        : run(pending.name, pending.args, true)
                   }
                 >
                   Apply anyway

@@ -273,6 +273,15 @@ export interface Result {
   diagnostics?: import("@smithable/core").Diagnostic[];
   /** A change that loses data: ask, then send it again confirmed. */
   needsConfirm?: boolean;
+  undoPreview?: {
+    change: string;
+    subject: string;
+    tables: { table: string; added: number }[];
+    unknown: string[];
+    added: number;
+    confirmation: string;
+    warning: string;
+  };
   /** A failure whose report can be offered. */
   report?: "offer";
   /** For an editSpec: the newest change's id after it (grown or new), for the editor to grow. */
@@ -597,7 +606,7 @@ export const api = {
   customize: (page: string) => changing(call<Result>("/api/customize", { page })),
   /** The language's empty texts drafted by the configured model (smithable translate). */
   translate: (language: string) => changing(call<Result>("/api/translate", { language })),
-  undo: () => changing(call<Result>("/api/undo", {})),
+  undo: (undoConfirmation?: string) => changing(call<Result>("/api/undo", { undoConfirmation })),
   /** Opens a held fix's version on its own branch (A 245). */
   openFix: (id: string) =>
     call<{ ok: boolean; branch?: string; newer?: true; replaced?: true; message?: string }>(
@@ -605,11 +614,10 @@ export const api = {
       { id },
     ),
   /** One change undone by its id (studio-v3.md §3): an earlier one as a new change, or refused. */
-  undoChange: (change: string, confirm = false) =>
-    changing(call<Result>("/api/undo", { change, confirm })),
+  undoChange: (change: string, confirm = false, undoConfirmation?: string) =>
+    changing(call<Result>("/api/undo", { change, confirm, undoConfirmation })),
   /** Whether undoing it is safe, in the check's words; nothing is changed (ask-flows.md §8). */
-  undoCheck: (change: string) =>
-    call<{ ok: boolean; output: string }>("/api/undo", { change, check: true }),
+  undoCheck: (change: string) => call<Result>("/api/undo", { change, check: true }),
   redo: () => changing(call<Result>("/api/redo", {})),
   /** Names a change as a milestone, renames it, or (an empty name) unnames it (A 232). */
   milestone: (change: string, name: string) =>
