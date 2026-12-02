@@ -17,10 +17,12 @@ const released = Object.fromEntries(
   await Promise.all(
     Object.entries(pins).map(async ([name, version]) => {
       try {
-        const doc = await (
-          await fetch(`https://registry.npmjs.org/${name}`, { signal: AbortSignal.timeout(30_000) })
-        ).json();
-        return [`${name}@${version}`, doc.time?.[version]];
+        const res = await fetch(`https://registry.npmjs.org/${name}`, {
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!res.ok) return [`${name}@${version}`, undefined];
+        const doc = await res.json();
+        return [`${name}@${version}`, doc?.time?.[version]];
       } catch {
         return [`${name}@${version}`, undefined];
       }

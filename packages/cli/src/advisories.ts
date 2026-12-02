@@ -304,13 +304,19 @@ export const RELEASE_AGE_MS = DAY;
  */
 export function youngPins(
   pins: Record<string, string>,
-  released: Record<string, string | undefined>,
+  released: Record<string, unknown>,
   now: number,
 ): string[] {
   return Object.entries(pins).flatMap(([name, version]) => {
     if (!parts(version)) return [];
-    const at = Date.parse(released[`${name}@${version}`] ?? "");
-    if (Number.isNaN(at)) return [`${name}@${version}: its release time could not be read`];
+    const time = released[`${name}@${version}`];
+    // Only the registry's own form (2026-12-01T22:35:30.123Z); anything else counts as unread.
+    const at =
+      typeof time === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(time)
+        ? Date.parse(time)
+        : Number.NaN;
+    if (Number.isNaN(at) || at > now)
+      return [`${name}@${version}: its release time could not be read`];
     const hours = (now - at) / 3_600_000;
     return now - at < RELEASE_AGE_MS
       ? [

@@ -323,4 +323,18 @@ describe("youngPins (T2110)", () => {
       "c@3.0.0: its release time could not be read",
     ]);
   });
+  test("a release time not in the registry's form, or in the future, counts as unread", () => {
+    const young = youngPins(
+      { a: "1.0.0", b: "1.0.0", c: "1.0.0", d: "1.0.0" },
+      {
+        "a@1.0.0": 12345,
+        "b@1.0.0": "2020-01-01",
+        "c@1.0.0": { at: 1 },
+        "d@1.0.0": "2027-01-01T00:00:00Z",
+      },
+      now,
+    );
+    expect(young).toHaveLength(4);
+    expect(young.every((y) => y.endsWith("could not be read"))).toBe(true);
+  });
 });
