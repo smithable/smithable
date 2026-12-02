@@ -133,6 +133,22 @@ retarget_stacked() {
     else echo "Could not retarget #$n, which is based on $head: set its base to $base by hand."; fi
   done
 }
+# A pull request labelled `release-fix` starts main's full check once it is merged (ci.yml's own
+# workflow_dispatch, with this session's own gh login: no new token or permission), so a fix the
+# release waits for is checked at once instead of at the next scheduled run, which then skips a
+# head that already has a green or running full check. Nothing else starts it. A failure to start
+# it fails nothing: the merge is done.
+start_full() {
+  local info
+  info=$(gh pr view "$pr" "${repo[@]}" --json baseRefName,labels -q '.baseRefName + " " + ([.labels[].name] | join(" "))') || {
+    echo "Could not read #$pr's labels: if it carries release-fix, start ci.yml on main by hand (Run workflow)."; return 0; }
+  case " $info " in *" release-fix "*) ;; *) return 0 ;; esac
+  # A fix merged into another branch is not on main: nothing to check there.
+  [ "${info%% *}" = main ] || { echo "#$pr carries release-fix but was merged into ${info%% *}, not main: no full check started."; return 0; }
+  if gh workflow run ci.yml "${repo[@]}" --ref main >/dev/null; then echo "Started main's full check (label release-fix)."
+  else echo "Could not start main's full check: run ci.yml on main by hand (Run workflow)."; fi
+}
+after_merge() { retarget_stacked; start_full; }
 refuse() {
   if gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1; then to_disarm=""; fi
   echo "Not merging #$pr: $1"
@@ -184,7 +200,7 @@ if plain_docs; then
   # The head that was read is the head that is merged.
   gh pr merge "$pr" "${repo[@]}" --admin --merge --match-head-commit "$head" >/dev/null
   merged || refuse "GitHub did not merge it."
-  retarget_stacked
+  after_merge
   echo "Merged #$pr (plain documents: no check to wait for)."
   exit 0
 fi
@@ -303,7 +319,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     case "$rollup" in
       *"$(printf 'check\tCOMPLETED\tSUCCESS')"*|*"$(printf 'check\tCOMPLETED\tFAILURE')"*) break ;;
     esac
-    merged && { echo "Merged #$pr."; retarget_stacked; exit 0; }
+    merged && { echo "Merged #$pr."; after_merge; exit 0; }
     if [ -n "$rollup" ] && [ "$(printf '%s\n' "$rollup" | grep -c -v "$(printf '\tCOMPLETED\t')")" != 0 ]; then
       [ $((i % 5)) = 0 ] && echo "#$pr: its checks are still running"
       sleep 60
@@ -335,7 +351,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   wait "$watcher" || watched=$?
   watcher=""
   if [ "$watched" != 0 ]; then
-    merged && { echo "Merged #$pr."; retarget_stacked; exit 0; }
+    merged && { echo "Merged #$pr."; after_merge; exit 0; }
     gh pr checks "$pr" "${repo[@]}" || true
     refuse "a check failed."
   fi
@@ -343,7 +359,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # auto-merge not armed, the script merges it now.
   [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge >/dev/null 2>&1 || true
   for _ in $(seq 24); do
-    merged && { echo "Merged #$pr."; retarget_stacked; exit 0; }
+    merged && { echo "Merged #$pr."; after_merge; exit 0; }
     sleep 5
   done
   echo "#$pr is green but not merged (behind main again?): going round again."
