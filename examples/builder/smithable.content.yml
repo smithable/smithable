@@ -39,6 +39,11 @@ pages:
       title: Built to last by the sea
       subtitle: A small joinery for renovations, extensions, decks and saunas. Look through our projects and ask for an estimate on one like yours.
       button: See our projects
+      image:
+        src: images/hero/hero-workshop-b.webp
+        alt: A carpenter's workshop with a workbench, hand tools on the wall and sawdust in the light
+        generated: true
+        kind: ai-realistic
     services:
       eyebrow: What we do
       title: Our services
