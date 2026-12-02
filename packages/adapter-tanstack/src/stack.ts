@@ -21,7 +21,7 @@ export const STACK_PROFILE = {
     react: "19.3.1",
     "react-dom": "19.3.1",
     srvx: "1.0.8",
-    "tailwind-merge": "3.7.3",
+    "tailwind-merge": "3.7.2",
     tailwindcss: "4.3.5",
     zod: "4.6.7",
   },
