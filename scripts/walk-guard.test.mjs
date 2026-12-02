@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { heavyRunning, startsFewFiles, walkRunning } from "./walk-guard.mjs";
+import { fullRunRunning, heavyRunning, startsFewFiles, walkRunning } from "./walk-guard.mjs";
 
 const folder = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-walk-guard-"));
@@ -132,6 +132,44 @@ test("every script that starts a browser asks the guard", () => {
       );
     });
   assert.deepEqual(without, [], "call walkGuard() from ./walk-guard.mjs");
+});
+
+test("a full unit run is refused beside a gate in any step or a smoke outside the queue, not for its own", async (t) => {
+  const home = folder(t);
+  const proc = folder(t);
+  const asked = (env = {}, self) =>
+    fullRunRunning({ env: { GATE_HOME: home, ...env }, proc, self });
+  assert.equal(asked(), undefined, "no lock file at all");
+  writeFileSync(join(home, ".gate-lock"), "");
+  writeFileSync(join(home, ".gate-lock.who"), "a in /tmp/wt since 12:00\n");
+  assert.equal(asked(), undefined, "its lock free");
+
+  const holder = spawn("bash", [
+    "-c",
+    'exec 9>>"$0"; flock 9; echo locked; read -r _',
+    join(home, ".gate-lock"),
+  ]);
+  t.after(() => holder.kill());
+  await new Promise((done) => holder.stdout.once("data", done));
+  for (const step of ["lint", "units", "apps", "job"]) {
+    writeFileSync(join(home, ".gate-lock.step"), `${step}\n`);
+    assert.match(asked(), new RegExp(`full unit run.*step ${step}.*a in /tmp/wt`), step);
+  }
+  assert.equal(asked({ GATE_OWN: "1" }), undefined, "the gate's own checks");
+  holder.kill();
+  await new Promise((done) => holder.once("exit", done));
+  assert.equal(asked(), undefined, "the gate ended");
+
+  const process_ = (pid, ...args) => {
+    mkdirSync(join(proc, String(pid)));
+    writeFileSync(join(proc, String(pid), "cmdline"), `${args.join("\0")}\0`);
+    writeFileSync(join(proc, String(pid), "stat"), `${pid} (x) S 1 1 1`);
+  };
+  process_(40, "node", "other.mjs");
+  assert.equal(asked({}, 20), undefined, "an unrelated process");
+  process_(41, "/usr/bin/node", "/tmp/wt/scripts/test-apps-one.mjs");
+  assert.match(asked({}, 20), /test-apps-one\.mjs runs outside the queue \(pid 41\)/);
+  assert.equal(asked({}, 41), undefined, "the smoke itself");
 });
 
 test("refused while a walk started outside a gate runs, but not for its own children", (t) => {
