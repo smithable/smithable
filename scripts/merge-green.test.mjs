@@ -41,6 +41,8 @@ case "$a" in
     [ -e "$d/listed" ] && exit 1
     touch "$d/listed"; printf 'check\\tpass\\t1m\\thttps://example.invalid\\n' ;;
   "run list"*) echo 1 ;;
+  *"--json labels"*) printf '%s' "$LABELS" ;;
+  "workflow run"*) touch "$d/dispatched" ;;
   *"--json statusCheckRollup"*) printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
@@ -257,4 +259,17 @@ test("a rejected push puts the branch back where it was", () => {
   const run = mergeMain("rejected");
   assert.match(run.stdout, /the push of the merge failed/);
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
+});
+
+test("a merged pull request labelled release-fix starts main's full check once; an unlabelled one starts nothing (T2132)", () => {
+  const labelled = mergeGreen({ LABELS: "release-fix\nfull-ci\n" });
+  assert.equal(labelled.run.status, 0, labelled.run.stdout + labelled.run.stderr);
+  assert.match(labelled.run.stdout, /Started main's full check/);
+  const calls = readFileSync(join(labelled.dir, "calls"), "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("workflow run"));
+  assert.deepEqual(calls, ["workflow run ci.yml --repo o/r --ref main"]);
+  const plain = mergeGreen({ LABELS: "full-ci\n" });
+  assert.equal(plain.run.status, 0, plain.run.stdout + plain.run.stderr);
+  assert.ok(!existsSync(join(plain.dir, "dispatched")));
 });
