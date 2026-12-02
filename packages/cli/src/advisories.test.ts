@@ -8,7 +8,9 @@ import {
   inRange,
   lockedVersions,
   newerPatch,
+  RELEASE_AGE_MS,
   readAdvisories,
+  youngPins,
 } from "./advisories.js";
 import { published } from "./security.js";
 import { tempDir } from "./test-dir.js";
@@ -303,4 +305,36 @@ test("the lists are kept a day on the machine, so a second read asks GitHub noth
   expect(first.unread).toEqual([]);
   expect(second.unread).toEqual([]);
   expect(github).toBe(1);
+});
+
+describe("youngPins (T2110)", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  test("a pin released under a day ago, or with no known time, is named; older ones and ranges are not", () => {
+    const young = youngPins(
+      { a: "1.0.0", b: "2.0.0", c: "3.0.0", d: "^4.0.0" },
+      {
+        "a@1.0.0": new Date(now - RELEASE_AGE_MS - 1000).toISOString(),
+        "b@2.0.0": "2026-12-01T22:35:30Z",
+      },
+      now,
+    );
+    expect(young).toEqual([
+      "b@2.0.0: released 13.4 h ago, under the 24 h an install accepts",
+      "c@3.0.0: its release time could not be read",
+    ]);
+  });
+  test("a release time not in the registry's form, or in the future, counts as unread", () => {
+    const young = youngPins(
+      { a: "1.0.0", b: "1.0.0", c: "1.0.0", d: "1.0.0" },
+      {
+        "a@1.0.0": 12345,
+        "b@1.0.0": "2020-01-01",
+        "c@1.0.0": { at: 1 },
+        "d@1.0.0": "2027-01-01T00:00:00Z",
+      },
+      now,
+    );
+    expect(young).toHaveLength(4);
+    expect(young.every((y) => y.endsWith("could not be read"))).toBe(true);
+  });
 });

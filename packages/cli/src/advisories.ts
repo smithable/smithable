@@ -291,6 +291,41 @@ export const advisoriesCacheDir = (): string =>
 
 const DAY = 86_400_000;
 
+/**
+ * How old a release must be before an app's install takes it: pnpm 12's own minimumReleaseAge
+ * default, one day. A pin younger than that fails every workspace's install (T2110: a patch bump
+ * merged 18 h after its release stopped every workspace on beta).
+ */
+export const RELEASE_AGE_MS = DAY;
+
+/**
+ * The exact pins released less than RELEASE_AGE_MS before `now`, and those whose release time is
+ * not known (fail closed). `released` maps "name@version" to its registry time; a range is skipped.
+ */
+export function youngPins(
+  pins: Record<string, string>,
+  released: Record<string, unknown>,
+  now: number,
+): string[] {
+  return Object.entries(pins).flatMap(([name, version]) => {
+    if (!parts(version)) return [];
+    const time = released[`${name}@${version}`];
+    // Only the registry's own form (2026-12-01T22:35:30.123Z); anything else counts as unread.
+    const at =
+      typeof time === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(time)
+        ? Date.parse(time)
+        : Number.NaN;
+    if (Number.isNaN(at) || at > now)
+      return [`${name}@${version}: its release time could not be read`];
+    const hours = (now - at) / 3_600_000;
+    return now - at < RELEASE_AGE_MS
+      ? [
+          `${name}@${version}: released ${hours.toFixed(1)} h ago, under the ${RELEASE_AGE_MS / 3_600_000} h an install accepts`,
+        ]
+      : [];
+  });
+}
+
 /** The newest release with the same first two numbers (a patch), when it is newer; pre-releases never. */
 export function newerPatch(version: string, released: string[]): string | undefined {
   const mine = parts(version);
