@@ -276,3 +276,13 @@ test("a file over 100 MB is refused before the scan, a smaller one is not", () =
   const ok = run("git push -q origin c/x", { PRE_PUSH_MAX_BYTES: "3000", FAKE_DOWN: "1" });
   assert.match(ok.stderr, /needs Docker/, "past the size check, the scan is next");
 });
+
+test("a tag that points straight at a big blob is refused too", () => {
+  const { run } = scratch();
+  run("head -c 2000 /dev/zero | git hash-object -w --stdin > /dev/null");
+  const blob = run("head -c 2000 /dev/zero | git hash-object -w --stdin").stdout.trim();
+  run(`git tag -a bigtag -m t ${blob} && git push -q origin c/x 2>/dev/null; true`);
+  const r = run("git push -q origin bigtag", { PRE_PUSH_MAX_BYTES: "1000" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /a file is over 100 MB/);
+});

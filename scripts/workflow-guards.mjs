@@ -5,7 +5,8 @@
 //      A renamed job leaves the required name with nothing to report, and no pull request merges.
 // REQUIRED is what branch protection asks for; `--live` reads it from GitHub (needs a token that
 // may read protection) and fails when it differs, so a change to the protection is noticed.
-// Exits 1 with each finding.
+// Only a workflow that runs on pull requests counts for a required check, and a job with a name
+// reports that name, not its id. Exits 1 with each finding.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -21,9 +22,15 @@ export function findings(files, required = REQUIRED) {
   const names = new Set();
   const out = [];
   for (const [file, text] of Object.entries(files)) {
-    for (const [id, job] of Object.entries(parse(text)?.jobs ?? {})) {
-      names.add(id);
-      if (job?.name && !String(job.name).includes("${{")) names.add(job.name);
+    const doc = parse(text);
+    const on = doc?.on ?? doc?.true; // YAML 1.1 reads a bare `on` as true
+    const runsOnPullRequests = [on]
+      .flat()
+      .some((e) => e === "pull_request" || (e && typeof e === "object" && "pull_request" in e));
+    for (const [id, job] of Object.entries(doc?.jobs ?? {})) {
+      // GitHub reports the job's name when it has one, else its id; an expression stands for none.
+      const shown = job?.name === undefined ? id : String(job.name);
+      if (runsOnPullRequests && !shown.includes("${{")) names.add(shown);
       if (!job?.uses && job?.["timeout-minutes"] === undefined) {
         out.push(`${file}: job ${id} has no timeout-minutes`);
       }

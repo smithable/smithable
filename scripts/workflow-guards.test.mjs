@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { findings } from "./workflow-guards.mjs";
 
-const wf = (jobs) => `on: push\njobs:\n${jobs}`;
+const wf = (jobs, on = "pull_request") => `on: ${on}\njobs:\n${jobs}`;
 
 test("a job without timeout-minutes is named", () => {
   const out = findings(
@@ -17,10 +17,23 @@ test("a job that calls a reusable workflow needs none", () => {
   assert.deepEqual(findings({ "a.yml": wf("  one:\n    uses: ./x.yml\n") }, []), []);
 });
 
-test("a required check needs a job id or a plain name", () => {
-  const files = { "a.yml": wf("  one:\n    name: shown\n    timeout-minutes: 1\n") };
-  assert.deepEqual(findings(files, ["one", "shown"]), []);
-  assert.deepEqual(findings(files, ["gone"]), ['required check "gone" has no job in any workflow']);
+test("a required check is the job's name when it has one, else its id", () => {
+  const named = { "a.yml": wf("  one:\n    name: shown\n    timeout-minutes: 1\n") };
+  assert.deepEqual(findings(named, ["shown"]), []);
+  assert.deepEqual(findings(named, ["one"]), ['required check "one" has no job in any workflow']);
+  const plain = { "a.yml": wf("  two:\n    timeout-minutes: 1\n") };
+  assert.deepEqual(findings(plain, ["two"]), []);
+});
+
+test("a workflow that does not run on pull requests supplies no required check", () => {
+  for (const on of ["push", "{ schedule: [{ cron: '1 1 * * *' }] }"]) {
+    const files = { "a.yml": wf("  one:\n    timeout-minutes: 1\n", on) };
+    assert.equal(findings(files, ["one"]).length, 1, on);
+  }
+  const files = {
+    "a.yml": wf("  one:\n    timeout-minutes: 1\n", "{ pull_request: { branches: [main] } }"),
+  };
+  assert.deepEqual(findings(files, ["one"]), []);
 });
 
 test("a name with an expression never stands for a required check", () => {

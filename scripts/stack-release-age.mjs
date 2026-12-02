@@ -46,6 +46,10 @@ if (lockFile) {
   const pairs = [...lockedVersions(readFileSync(lockFile, "utf8"))].flatMap(([name, versions]) =>
     versions.map((version) => [name, version]),
   );
+  if (pairs.length === 0) {
+    console.error(`${lockFile}: no locked versions were read.`);
+    process.exit(1);
+  }
   const released = await releaseTimes(pairs);
   const young = pairs.flatMap(([name, version]) =>
     youngPins({ [name]: version }, released, Date.now()),

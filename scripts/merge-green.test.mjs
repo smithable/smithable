@@ -158,7 +158,13 @@ test("a head whose only checks are commit statuses has checks", () => {
 test("no merge passes the checks by: a failed check never reaches --admin, a green one merges by auto-merge (T2118)", () => {
   const failed = mergeGreen({ FAIL_WATCH: "1" });
   assert.equal(failed.run.status, 1, failed.run.stdout + failed.run.stderr);
-  assert.doesNotMatch(readFileSync(join(failed.dir, "calls"), "utf8"), /--admin/);
+  const failedCalls = readFileSync(join(failed.dir, "calls"), "utf8").split("\n");
+  assert.equal(failedCalls.filter((l) => /--admin/.test(l)).length, 0);
+  // The only merge calls arm or disarm auto-merge; a plain merge would land the pull request.
+  assert.equal(
+    failedCalls.filter((l) => l.startsWith("pr merge") && !/--(auto|disable-auto)/.test(l)).length,
+    0,
+  );
   const green = mergeGreen();
   assert.equal(green.run.status, 0, green.run.stdout + green.run.stderr);
   const calls = readFileSync(join(green.dir, "calls"), "utf8");

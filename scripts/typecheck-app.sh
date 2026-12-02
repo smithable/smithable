@@ -29,7 +29,8 @@ for example; do
     node "$repo/packages/cli/dist/bin.js" new "$dir/$example" --starter "$example" --admin owner@acme.dev
   fi
   [ $lock_only = yes ] || (cd "$dir/$example" && pnpm typecheck)
-  if [ "$example" = "$first" ] && [ -f "$dir/$example/pnpm-lock.yaml" ]; then
+  if [ "$example" = "$first" ]; then
+    [ -f "$dir/$example/pnpm-lock.yaml" ] || { echo "typecheck-app: $example has no pnpm-lock.yaml to read." >&2; exit 1; }
     node "$repo/scripts/stack-release-age.mjs" --lock "$dir/$example/pnpm-lock.yaml"
   fi
 done
