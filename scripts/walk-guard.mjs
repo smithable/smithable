@@ -115,6 +115,37 @@ export function heavyRunning(options = {}) {
   return `A heavy job holds the queue: ${holder(lock) || "holder unknown"}. A browser run or a full unit run does not start beside it: wait for it to end (scripts/gate.sh --queue), or take a turn with SESSION=<name> GATE_RUN='<command>' scripts/gate.sh. A run whose file filters match at most ${NAMED} test files passes, as in \`pnpm exec vitest run packages/<name>/src/<file>.test.ts\`; the word after -u or --update is that option's value, not a filter, so -u goes last.`;
 }
 
+const NOT_BESIDE = (what) =>
+  `A full unit run does not start beside other heavy work (${what}). Never a second full suite: wait for it to end (scripts/gate.sh --queue), or name at most 3 test files.`;
+
+/** Why a full unit run (no filter, or more than NAMED files) may not start now: a second full suite beside heavy work (T2094). */
+export function fullRunRunning({ env = process.env, proc = "/proc", self = process.pid } = {}) {
+  const lock = askedLock(env);
+  if (!lock) return;
+  if (held(lock)) {
+    const step = read(`${lock}.step`).trim();
+    const who = holder(lock);
+    return `${NOT_BESIDE(`a gate holds the queue${step ? ` (step ${step})` : ""}${who ? `: ${who}` : ""}`)}`;
+  }
+  let names;
+  try {
+    names = readdirSync(proc);
+  } catch {
+    return;
+  }
+  const own = ancestors(proc, self);
+  for (const name of names) {
+    if (!/^\d+$/.test(name) || own.has(Number(name))) continue;
+    const [command = "", ...args] = read(join(proc, name, "cmdline")).split("\0");
+    const script = args.find((a) => a && !a.startsWith("-"));
+    if (
+      basename(command) === "node" &&
+      /(^|\/)scripts\/test-(studio|apps)[\w-]*\.mjs$/.test(script ?? "")
+    )
+      return NOT_BESIDE(`${basename(script)} runs outside the queue (pid ${name})`);
+  }
+}
+
 const NAMED = 3;
 
 /**
@@ -133,7 +164,7 @@ export async function startsFewFiles(project, args) {
 
 /** Vitest's global setup: the run fails with the reason. */
 export default async function setup(project) {
-  const full = heavyRunning();
+  const full = heavyRunning() ?? fullRunRunning();
   // Nothing to refuse: the command line is not read (an editor's runner has flags of its own).
   if (!full) return;
   const few = await startsFewFiles(project, process.argv.slice(2)).catch(() => false);
