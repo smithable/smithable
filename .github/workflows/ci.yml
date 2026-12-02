@@ -206,6 +206,14 @@ jobs:
           || contains(needs.scope.outputs.changed, '.github/workflows/ci.yml'))
         run: scripts/typecheck-app.sh
         timeout-minutes: 8
+      # Every exact pin at least a day old (T2110): younger, every app's install refuses it.
+      - name: Stack pins old enough to install
+        if: >-
+          github.event_name == 'pull_request' && (needs.scope.outputs.changed == ''
+          || contains(needs.scope.outputs.changed, 'packages/adapter-tanstack/src/stack.ts')
+          || contains(needs.scope.outputs.changed, 'scripts/stack-release-age.mjs'))
+        run: node scripts/stack-release-age.mjs
+        timeout-minutes: 3
       - run: pnpm test
       - run: pnpm site
 
