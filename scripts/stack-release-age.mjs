@@ -27,7 +27,7 @@ async function releaseTimes(pairs) {
     while (next < names.length) {
       const name = names[next++];
       try {
-        const res = await fetch(`${registry}/${name.replace("/", "%2F")}`, {
+        const res = await fetch(`${registry}/${name.replaceAll("/", "%2F")}`, {
           signal: AbortSignal.timeout(30_000),
         });
         times.set(name, res.ok ? ((await res.json())?.time ?? {}) : undefined);
