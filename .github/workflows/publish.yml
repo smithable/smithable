@@ -24,6 +24,7 @@ concurrency:
 jobs:
   pack:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     # The inputs reach the shell as variables, never pasted into a command.
@@ -48,6 +49,7 @@ jobs:
     needs: pack
     if: github.ref == 'refs/heads/main' || inputs.dry_run == true
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       id-token: write
       contents: read

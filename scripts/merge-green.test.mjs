@@ -12,6 +12,7 @@ import { test } from "node:test";
 // an hour").
 const fakeGh = `#!/usr/bin/env bash
 d="$FAKE_GH"; a="$*"
+echo "$a" >> "$d/calls"
 head() { [ -e "$d/updated" ] && echo new || echo old; }
 case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
@@ -152,6 +153,23 @@ test("a head whose only checks are commit statuses has checks", () => {
   const { run } = mergeGreen({ STATUS_ONLY: "1" });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /Merged #587\./);
+});
+
+test("no merge passes the checks by: a failed check never reaches --admin, a green one merges by auto-merge (T2118)", () => {
+  const failed = mergeGreen({ FAIL_WATCH: "1" });
+  assert.equal(failed.run.status, 1, failed.run.stdout + failed.run.stderr);
+  const failedCalls = readFileSync(join(failed.dir, "calls"), "utf8").split("\n");
+  assert.equal(failedCalls.filter((l) => /--admin/.test(l)).length, 0);
+  // The only merge calls arm or disarm auto-merge; a plain merge would land the pull request.
+  assert.equal(
+    failedCalls.filter((l) => l.startsWith("pr merge") && !/--(auto|disable-auto)/.test(l)).length,
+    0,
+  );
+  const green = mergeGreen();
+  assert.equal(green.run.status, 0, green.run.stdout + green.run.stderr);
+  const calls = readFileSync(join(green.dir, "calls"), "utf8");
+  assert.doesNotMatch(calls, /--admin/);
+  assert.match(calls, /--auto/);
 });
 
 // merge_generated alone, on a real repository: main changed a generated file, and the branch

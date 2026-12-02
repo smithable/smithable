@@ -402,7 +402,13 @@ else
       timed build pnpm build && { [ "$studio" = no ] || timed site pnpm site; }
     fi
   }
-  basics &&
+  # The versions an app's install pulls in, read against their release times (T2118): only when
+  # the adapter changed, which is where a pin or a template's dependency comes from.
+  lockage() {
+    changes | grep -q '^packages/adapter-tanstack/' || return 0
+    timed lockage scripts/typecheck-app.sh --lock-only
+  }
+  basics && lockage &&
     case $apps in
       all) timed apps pnpm test:apps ;;
       none) true ;;
