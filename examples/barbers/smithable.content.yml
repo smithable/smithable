@@ -15,6 +15,11 @@ pages:
       title: A good haircut, at a time that suits you
       subtitle: Two barbers, two chairs, a short walk from the western harbour. Choose a service and a barber, then a free time. We confirm by mail, usually within the hour on a working day.
       button: Book a time
+      image:
+        src: images/hero/hero-salon-b.webp
+        alt: A hair salon with mirrors, chairs and plants in daylight
+        generated: true
+        kind: ai-realistic
     services:
       eyebrow: What we do
       title: Services
