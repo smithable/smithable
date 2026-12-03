@@ -91,12 +91,19 @@ const results = await limited(examples.map((example, i) => () => run(example, po
 // An app that failed is generated and tested once more, alone, after the rest (T2195): green the
 // second time passes and is named below; a real failure fails twice and still stops the gate.
 const firstFailed = results.filter((r) => r.code !== 0).map((r) => r.example);
+// Only a few: a fault every app shares would run them all again one by one and tell nothing new.
+const MOST_RETRIED = 2;
 const second = new Set();
-for (const example of firstFailed) {
-  console.log(`\nRunning ${example} once more by itself (it failed the first time).`);
-  const again = await run(example, ports[examples.indexOf(example)], `${example} (2nd)`);
-  if (again.code === 0) second.add(example);
-}
+if (firstFailed.length > MOST_RETRIED)
+  console.log(
+    `\nNo second run was made: ${firstFailed.length} apps failed (more than ${MOST_RETRIED}), so it is no flake.`,
+  );
+else
+  for (const example of firstFailed) {
+    console.log(`\nRunning ${example} once more by itself (it failed the first time).`);
+    const again = await run(example, ports[examples.indexOf(example)], `${example} (2nd)`);
+    if (again.code === 0) second.add(example);
+  }
 const failed = firstFailed.filter((e) => !second.has(e));
 const secondNote = second.size
   ? `\nPassed on a second run (a flake to fix, not a pass to trust): ${[...second].join(", ")}`
