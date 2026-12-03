@@ -33,6 +33,21 @@ test("a yoga studio gets the yoga hero; a café the café hero and barista", () 
   expect(cafe.hero?.id).toBe("hero-cafe");
 });
 
+test("a sample website hero needs a subject tag from the primary offering", () => {
+  const incidental = entry("hero-coast", "hero", ["hero", "coast", "outdoor", "repair"]);
+  const suitable = entry("hero-tyre", "hero", ["hero", "bicycle-wheel", "workshop"]);
+  const description = "A shop on the coast with gallery and outdoor items";
+  const entries = [...index, incidental, suitable];
+  expect(pickPictures(entries, { description }).hero?.id).toBe("hero-coast");
+  expect(pickPictures(entries, { description, heroSubject: "Bicycle repair" }).hero?.id).toBe(
+    "hero-tyre",
+  );
+  expect(
+    pickPictures([...index, incidental], { description, heroSubject: "Bicycle repair" }).hero?.id,
+  ).toBe("hero-abstract-calm");
+  expect(pickPictures([incidental], { description, heroSubject: "" }).hero).toBeUndefined();
+});
+
 test("a sample the library marks fit for a hero may be the hero", () => {
   const harbour = {
     ...entry("harbour-boats", "sample", ["sample", "harbour", "boats"]),

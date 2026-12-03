@@ -687,12 +687,26 @@ export function visitorFlaws(files: ProjectFiles): string[] {
   return flawsOf(files).map((d) => d.message);
 }
 
-function flawsOf(files: ProjectFiles, requireLanding = false): { code: string; message: string }[] {
+function flawsOf(
+  files: ProjectFiles,
+  requireLanding = false,
+  requireHeroTarget = false,
+): { code: string; message: string }[] {
   const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
   if (!ir) return [];
+  const { auth, diagnostics } = validateAuth(
+    { path: "smithable.auth.yml", text: files.auth ?? "" },
+    ir,
+  );
+  const landings = ir.pages.filter((page) => page.pattern.kind === "landing");
+  const home = landings.find((page) => page.route === "/") ?? landings[0];
+  const button = home?.sections.find((section) => section.kind === "hero")?.button;
+  const target = ir.pages.find((page) => page.id === button && page !== home);
+  const publicTarget =
+    target && auth && (auth.signIn === "none" || pageAccess(target, auth).public);
   const english = untranslated(files);
   return [
-    ...(requireLanding && !ir.pages.some((page) => page.pattern.kind === "landing")
+    ...(requireLanding && !home
       ? [
           {
             code: "missing-landing",
@@ -701,9 +715,16 @@ function flawsOf(files: ProjectFiles, requireLanding = false): { code: string; m
           },
         ]
       : []),
-    ...validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir).diagnostics.filter(
-      (d) => d.severity === "warning" && VISITOR_FLAWS.has(d.code),
-    ),
+    ...(requireHeroTarget && !publicTarget
+      ? [
+          {
+            code: "missing-hero-target",
+            message:
+              "Give the home hero an explicit local target for the primary visitor action. Add a public page for that action if needed and point to it with setHeroButtons.",
+          },
+        ]
+      : []),
+    ...diagnostics.filter((d) => d.severity === "warning" && VISITOR_FLAWS.has(d.code)),
     ...(english
       ? [
           {
@@ -809,6 +830,8 @@ export async function draftProjectByOperations(options: {
   language?: Language;
   preserveSourceCopy?: boolean;
   fullWebsiteImport?: boolean;
+  /** A sample website with a primary visitor action needs an explicit public hero destination. */
+  requireHeroTarget?: boolean;
   providers: Provider[];
   /** The closest starter (clarify's choice): the example of shape, and the access default. */
   starter?: { name: string; files: SpecFiles };
@@ -852,7 +875,9 @@ export async function draftProjectByOperations(options: {
     const wording = languageNote(options.description, language, options.preserveSourceCopy);
     const landing = options.fullWebsiteImport
       ? "\nThe result needs a landing page with the source home page's content. Start it with addLandingPage."
-      : "";
+      : options.requireHeroTarget
+        ? "\nGive the home hero an explicit local target for the primary visitor action. Use setHeroButtons to point to a public page that serves that purpose."
+        : "";
     let prompt = `${options.attempt ? `(${options.attempt}.) ` : ""}Description: ${options.description}${wording}${landing}${done.length ? `\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}` : ""}${shape}`;
     let round = 0;
     let assumptions: Assumption[] = [];
@@ -954,7 +979,7 @@ export async function draftProjectByOperations(options: {
         ];
         if (done.length > 0) {
           files = mended(files, done);
-          const found = flawsOf(files, options.fullWebsiteImport);
+          const found = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
           const score = weigh(found);
           const eligible =
             !options.fullWebsiteImport ||
