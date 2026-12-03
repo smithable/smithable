@@ -57,6 +57,15 @@ test("a change needs Studio's header, JSON and no other site's origin", () => {
   ).toBe(403);
 });
 
+test("Studio tells you how to start a project in an empty folder", async () => {
+  const dir = tempDir("studio-empty-");
+  const io = captureIo();
+  expect(await studio(dir, io, 4999)).toBe(1);
+  expect(io.stderr).toBe(
+    `No spec found at ${join(dir, "smithable.yml")}.\nTo create a project, run \`smithable new my-app\`, then run \`smithable studio\` inside \`my-app\`.\n`,
+  );
+});
+
 test("on the network, Studio does not start without a token unless told to run open", async () => {
   const saved = process.env.SMITHABLE_STUDIO_TOKEN;
   delete process.env.SMITHABLE_STUDIO_TOKEN;

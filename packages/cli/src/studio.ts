@@ -657,8 +657,14 @@ export async function studio(
     );
     return 1;
   }
-  const { ir } = loadSpec(dir, io);
-  if (!ir) return 1;
+  const { ir, path } = loadSpec(dir, io);
+  if (!ir) {
+    if (!existsSync(path))
+      io.err(
+        "To create a project, run `smithable new my-app`, then run `smithable studio` inside `my-app`.\n",
+      );
+    return 1;
+  }
   if (!existsSync(join(STUDIO, "index.html"))) {
     io.err("The Studio app is not built: run `pnpm build` in the Smithable repository.\n");
     return 1;
