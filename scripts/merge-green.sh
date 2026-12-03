@@ -140,11 +140,12 @@ retarget_stacked() {
 # it fails nothing: the merge is done.
 start_full() {
   local info
-  info=$(gh pr view "$pr" "${repo[@]}" --json baseRefName,labels -q '.baseRefName + " " + ([.labels[].name] | join(" "))') || {
+  info=$(gh pr view "$pr" "${repo[@]}" --json baseRefName,labels -q '.baseRefName, .labels[].name') || {
     echo "Could not read #$pr's labels: if it carries release-fix, start ci.yml on main by hand (Run workflow)."; return 0; }
-  case " $info " in *" release-fix "*) ;; *) return 0 ;; esac
+  # One name per line: a label is matched whole, so "defer release-fix" is not release-fix.
+  printf '%s\n' "$info" | tail -n +2 | grep -qxF release-fix || return 0
   # A fix merged into another branch is not on main: nothing to check there.
-  [ "${info%% *}" = main ] || { echo "#$pr carries release-fix but was merged into ${info%% *}, not main: no full check started."; return 0; }
+  [ "$(printf '%s\n' "$info" | head -n 1)" = main ] || { echo "#$pr carries release-fix but was merged into $(printf '%s\n' "$info" | head -n 1), not main: no full check started."; return 0; }
   if gh workflow run ci.yml "${repo[@]}" --ref main >/dev/null; then echo "Started main's full check (label release-fix)."
   else echo "Could not start main's full check: run ci.yml on main by hand (Run workflow)."; fi
 }
