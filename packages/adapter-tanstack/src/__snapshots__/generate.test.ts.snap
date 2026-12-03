@@ -13756,16 +13756,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -14271,7 +14274,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "f86b9a3c generated",
+  "tests/smoke.spec.ts": "d6952a8b generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -21564,16 +21567,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -22080,7 +22086,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "9d49aac4 generated",
+  "tests/smoke.spec.ts": "cafcddef generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -36839,16 +36845,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -37519,7 +37528,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "7876df74 generated",
+  "tests/smoke.spec.ts": "c7a886db generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -44938,16 +44947,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -45432,7 +45444,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "ea5992fe generated",
+  "tests/smoke.spec.ts": "338a9171 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -50491,16 +50503,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -50933,7 +50948,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "116a0b8b generated",
+  "tests/smoke.spec.ts": "f8b2b586 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -60400,16 +60415,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -60910,7 +60928,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "e1f53c0a generated",
+  "tests/smoke.spec.ts": "b4a70f1d generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -70637,16 +70655,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -71183,7 +71204,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "06b39eb2 generated",
+  "tests/smoke.spec.ts": "c1856b95 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -82121,16 +82142,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -82688,7 +82712,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "820cee3e generated",
+  "tests/smoke.spec.ts": "45a2a6b9 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -87683,16 +87707,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -88140,7 +88167,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "27726359 generated",
+  "tests/smoke.spec.ts": "d42c64aa generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -94524,16 +94551,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -94992,7 +95022,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "d34e2603 generated",
+  "tests/smoke.spec.ts": "9dff540a generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -98719,16 +98749,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -99108,7 +99141,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "881464c7 generated",
+  "tests/smoke.spec.ts": "e921c244 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -105976,16 +106009,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -106445,7 +106481,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "6921c1b0 generated",
+  "tests/smoke.spec.ts": "8055aea1 generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -120464,16 +120500,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -121032,7 +121071,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "9c21d54b generated",
+  "tests/smoke.spec.ts": "88b3902c generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
@@ -128648,16 +128687,19 @@ async function visit(page: Page, route: string) {
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
@@ -129114,7 +129156,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
-  "tests/smoke.spec.ts": "957ec1b6 generated",
+  "tests/smoke.spec.ts": "38446ccb generated",
   "tsconfig.json": "802b1b64 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",

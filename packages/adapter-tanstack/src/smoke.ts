@@ -63,16 +63,19 @@ ${
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
       // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
-      if (attempt === 3) throw error;
+      if (new URL(page.url()).pathname === "/sign-in" || !page.url().startsWith("http")) {
+        if (attempt === 3) throw error;
+        continue;
+      }
+      return;
     }
   }
 }
