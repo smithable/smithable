@@ -592,6 +592,9 @@ export function extractSiteFacts(
   return facts;
 }
 
+/** Generic fact value when the sample projection drops a direct contact link's label. */
+export const UNLABELED_CONTACT_ACTION = "Contact";
+
 /** Main service or product evidence and the strongest action on the first page. */
 export function sampleSiteFocus(facts: SiteFacts) {
   if (facts.ambiguous) return undefined;
@@ -614,12 +617,10 @@ export function sampleSiteFocus(facts: SiteFacts) {
       ? {
           action: {
             ...primary.action,
-            label: primary.value,
-            // Sample projection has already replaced destinations with opaque source handles.
-            ...(primary.action.destination === "page" &&
-            /^https:\/\/source\.invalid\/ref\/\d+$/.test(primary.url ?? "")
-              ? { path: new URL(primary.url as string).pathname }
-              : {}),
+            ...(primary.value === UNLABELED_CONTACT_ACTION &&
+            ["phone", "email"].includes(primary.action.destination)
+              ? {}
+              : { label: primary.value }),
           },
         }
       : {}),

@@ -62,7 +62,6 @@ test("the sample projection keeps the prominent home action and its primary serv
       intent: "contact",
       destination: "page",
       label: "Contact the workshop",
-      path: expect.stringMatching(/^\/ref\/\d+$/),
     },
   });
   expect(result.description).toContain('"primaryPurpose"');
@@ -80,10 +79,47 @@ test("a prominent phone link is a contact action even with a non-English label",
     placement: "lead",
     intent: "contact",
     destination: "phone",
-    label: "Ring oss",
   });
   expect(result.description).not.toContain("+3581812345");
 });
+
+test.each([
+  {
+    label: "fixture-contact@example.test",
+    href: "mailto:fixture-contact@example.test",
+    destination: "email",
+    mapped: true,
+  },
+  { label: "+3581812345", href: "tel:+3581812345", destination: "phone", mapped: true },
+  {
+    label: "Tansy Fixtureford",
+    href: "mailto:fixture-contact@example.test",
+    destination: "email",
+    mapped: false,
+  },
+])(
+  "sample mode keeps the $destination action while protecting its source label",
+  ({ label, href, destination, mapped }) => {
+    const result = siteBundleResult(
+      bundle([
+        `${metadata(business)}<main><header><h1>Workshop</h1><a href="${href}">${label}</a></header></main>`,
+      ]),
+    );
+    const focus = sampleSiteFocus(result.model.facts);
+    expect(focus?.action).toMatchObject({ placement: "lead", intent: "contact", destination });
+    expect(JSON.stringify(result.model.facts)).not.toContain(label);
+    expect(JSON.stringify(focus)).not.toContain(label);
+    expect(result.description).not.toContain(label);
+    const expected = result.personalMap.entries.find(
+      (entry) => entry.original === label,
+    )?.replacement;
+    expect(expected !== undefined).toBe(mapped);
+    expect(focus?.action?.label).toBe(expected);
+    const projected = result.model.facts.fields.find((fact) => fact.kind === "cta");
+    expect(projected?.value).toBe(expected ?? "Contact");
+    expect(result.description).toContain(expected ?? '"intent":"contact","destination":"email"');
+  },
+);
 
 describe("bounded site bundle extraction", () => {
   test("combines one identity with evidence and keeps the complete visible corpus outside context", () => {
