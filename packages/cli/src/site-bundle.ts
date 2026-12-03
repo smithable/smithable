@@ -210,7 +210,9 @@ export function siteBundleResult(
     fields: ambiguous
       ? []
       : unique(
-          readings.flatMap((r) => r.fields),
+          readings.flatMap((r, i) =>
+            i === 0 ? r.fields : r.fields.map(({ action: _action, ...fact }) => fact),
+          ),
           (f) => `${f.kind}|${f.value}|${f.basis}|${f.url ?? ""}`,
         ),
     navigation: ambiguous

@@ -15,6 +15,7 @@ import type { Io } from "./io.js";
 import { templateKitRevision } from "./maintenance.js";
 import { addLibraryPictures, type PlacedPicture } from "./pictures.js";
 import { treeText } from "./secrets.js";
+import { sampleSiteFocus } from "./site-facts.js";
 import {
   isSitePersonNameShape,
   projectSitePersonal,
@@ -43,6 +44,8 @@ export interface WebsiteContext {
   authoritativeAdmin?: string;
   /** The reader-approved organizational identity, never a raw Person-only name. */
   businessName?: string;
+  /** Bounded offering evidence from the sample projection, not the drafted app's wording. */
+  heroSubject?: string;
 }
 const privateProviders = new WeakMap<Provider, string>();
 /** One boundary for every model call, including retries, repair errors and schema keys. */
@@ -862,6 +865,7 @@ export async function prepareWebsiteContext(
         }
       : image;
   });
+  const heroSubject = full ? undefined : sampleSiteFocus(projection.model.facts)?.offering?.subject;
   const businessName = projection.model.facts.fields.find((fact) => fact.kind === "name")?.value;
   return {
     input,
@@ -870,6 +874,7 @@ export async function prepareWebsiteContext(
     interpretations,
     ...common,
     ...(businessName ? { businessName } : {}),
+    ...(heroSubject ? { heroSubject } : {}),
   };
 }
 /** Apply image selection through the same YAML operation layer as owner edits. */
@@ -1054,6 +1059,9 @@ export async function websitePictures(options: {
             files: options.files,
             io: options.io,
             website: true,
+            ...(options.context.contentMode === "sample"
+              ? { heroSubject: options.context.heroSubject ?? "" }
+              : {}),
           }).catch(() => []);
     for (const picture of library) {
       if (!picture.sourceUrl || (!picture.generated && !picture.credit)) continue;

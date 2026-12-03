@@ -6,7 +6,7 @@ import {
   siteBundleResult,
   visibleSourceText,
 } from "./site-bundle.js";
-import { parseSiteFacts } from "./site-facts.js";
+import { parseSiteFacts, sampleSiteFocus } from "./site-facts.js";
 
 const startUrl = "https://business.example/";
 const metadata = (item: object) =>
@@ -43,6 +43,48 @@ function bundle(htmls: string[]): SiteReadBundle {
     },
   };
 }
+test("the sample projection keeps the prominent home action and its primary service", () => {
+  const result = siteBundleResult(
+    bundle([
+      `${metadata(business)}
+<nav><a href="/stock">Shop</a></nav>
+<main><section><h1>Workshop</h1><a href="/book?session=omit-me">Contact the workshop</a></section>
+<section><h2>Services</h2><h3>Instrument repair</h3></section></main>`,
+      `${metadata(business)}<main><section><h1>Stock</h1><a href="/stock/buy">Buy</a></section>
+<section><h2>Products</h2><h3>Used cases</h3></section></main>`,
+    ]),
+  );
+  const focus = sampleSiteFocus(result.model.facts);
+  expect(focus).toEqual({
+    offering: { kind: "service", subject: "Instrument repair" },
+    action: {
+      placement: "lead",
+      intent: "contact",
+      destination: "page",
+      label: "Contact the workshop",
+      path: expect.stringMatching(/^\/ref\/\d+$/),
+    },
+  });
+  expect(result.description).toContain('"primaryPurpose"');
+  expect(result.description).not.toContain("omit-me");
+  expect(result.description).not.toContain("/book");
+});
+
+test("a prominent phone link is a contact action even with a non-English label", () => {
+  const result = siteBundleResult(
+    bundle([
+      `${metadata(business)}<main><section><h1>Verkstad</h1><a href="tel:+3581812345">Ring oss</a></section></main>`,
+    ]),
+  );
+  expect(sampleSiteFocus(result.model.facts)?.action).toEqual({
+    placement: "lead",
+    intent: "contact",
+    destination: "phone",
+    label: "Ring oss",
+  });
+  expect(result.description).not.toContain("+3581812345");
+});
+
 describe("bounded site bundle extraction", () => {
   test("combines one identity with evidence and keeps the complete visible corpus outside context", () => {
     const prose =

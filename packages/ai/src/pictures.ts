@@ -66,6 +66,20 @@ const GENERIC = new Set([
   "nature",
 ]);
 
+// These words describe a business or what it does in general, rather than a picture's subject.
+const GENERIC_OFFERING = new Set([
+  "service",
+  "product",
+  "repair",
+  "part",
+  "work",
+  "workshop",
+  "business",
+  "shop",
+  "sale",
+  "stock",
+]);
+
 /** A word without its plural "s". Words and tags both go through it, or "status" never meets "status". */
 const singular = (w: string) => (w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w);
 
@@ -190,7 +204,14 @@ const modelWords = (model: ModelIR, content?: ContentIR) => {
  */
 export function pickPictures(
   index: readonly PictureEntry[],
-  options: { description: string; ir?: SpecIR; content?: ContentIR; count?: number },
+  options: {
+    description: string;
+    ir?: SpecIR;
+    content?: ContentIR;
+    count?: number;
+    /** A sample website's observed offering. Empty asks for an abstract hero. */
+    heroSubject?: string;
+  },
 ): PickedPictures {
   const count = options.count ?? 6;
   const said = new Map<string, number>();
@@ -214,20 +235,41 @@ export function pickPictures(
    * Of the entries of a kind that fit as well as the best, the one the text's hash picks. A
    * sample a person marked fit for a hero (`uses: [hero]`) is one of the heroes.
    */
-  const fitting = (kind: string, n: number, keep = (_: PictureEntry) => true) => {
+  const fitting = (
+    kind: string,
+    n: number,
+    keep = (_: PictureEntry) => true,
+    ranking = wordSet,
+  ) => {
     const all = index
       .filter((e) => (e.kind === kind || e.uses?.includes(kind)) && keep(e))
-      .sort(byScore(wordSet));
+      .sort(byScore(ranking));
     const best = all[0];
-    const good = best ? all.filter((e) => asGood(e, best, wordSet)) : [];
+    const good = best ? all.filter((e) => asGood(e, best, ranking)) : [];
     return { all, chosen: good[n % (good.length || 1)] };
   };
-  const heroes = fitting("hero", hash(text));
+  const heroSubject = options.heroSubject;
+  const primaryWords = new Set(
+    words(heroSubject ?? "").filter((word) => subject(word) && !GENERIC_OFFERING.has(word)),
+  );
+  const abstract = (e: PictureEntry) => e.id.startsWith("hero-abstract-calm");
+  const heroes = fitting(
+    "hero",
+    hash(text),
+    (e) => heroSubject === undefined || modelFit(e, primaryWords) > 0,
+    heroSubject === undefined
+      ? wordSet
+      : {
+          said: new Map([...primaryWords].map((word) => [word, 1])),
+          spec: new Set<string>(),
+        },
+  );
   const hero =
     heroes.chosen ??
     // The calm abstract one, whatever its file is called after a remake (hero-abstract-calm-b).
-    heroes.all.find((e) => e.id.startsWith("hero-abstract-calm")) ??
-    heroes.all[0];
+    (heroSubject === undefined
+      ? (heroes.all.find(abstract) ?? heroes.all[0])
+      : index.find(abstract));
   // The mark's tie-break is salted and stirred, so it does not follow the hero's. No mark fits:
   // none (2026-11-20; before, an abstract one).
   const n = stir(hash(`logo\n${text}`));

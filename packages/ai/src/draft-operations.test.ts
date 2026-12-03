@@ -1036,6 +1036,40 @@ test("a website import repairs a draft that only created a privacy page", async 
   });
 });
 
+test("a sample site's main action repairs a hero with a private target", async () => {
+  const prompts: string[] = [];
+  const first = answering({
+    operations: [
+      { op: "addLandingPage", args: { page: "home" } },
+      { op: "addLandingPage", args: { page: "staff", public: false } },
+      { op: "setHeroButtons", args: { page: "home", button: "staff" } },
+    ],
+  });
+  const repair = answering({
+    operations: [
+      { op: "addLandingPage", args: { page: "contact" } },
+      { op: "setHeroButtons", args: { page: "home", button: "contact" } },
+    ],
+  });
+  const result = await draftProjectByOperations({
+    description: "An instrument repair workshop. The primary action is to contact the workshop.",
+    requireHeroTarget: true,
+    providers: [
+      {
+        ...first,
+        complete(request) {
+          prompts.push(request.user);
+          return (prompts.length === 1 ? first : repair).complete(request);
+        },
+      },
+    ],
+  });
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("explicit local target for the primary visitor action");
+  expect(prompts[1]).toContain("setHeroButtons");
+  expect(result.kind === "draft" && result.files["smithable.yml"]).toContain("button: contact");
+});
+
 test("a first answer whose list cannot be read is asked for once more, with its shape, and counted (T1718)", async () => {
   const valid = [
     { op: "setApp", args: { name: "Tasks" } },

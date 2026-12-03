@@ -53,6 +53,7 @@ import { exec, type Io, tool } from "./io.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, dropMissingPictures, placePictures } from "./pictures.js";
 import { childOptions } from "./secrets.js";
+import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
 import { STARTER_ASSETS, STARTER_CODE, STARTER_SAMPLES, STARTERS } from "./starters.gen.js";
@@ -291,15 +292,30 @@ export async function create(
   }
   // The kind of app the no-model reader settled, as the questions step and Studio take it; else
   // the starter that shares the most words. A model, when there is one, still picks below.
-  const settled = options.describe ? readDescription(options.describe) : undefined;
+  const focus =
+    privacy?.model.contentMode === "sample" && !options.websiteOwnerDescription
+      ? sampleSiteFocus(privacy.model.facts)
+      : undefined;
+  const purpose = focus?.action
+    ? {
+        book: "Visitors can ask about booking the service.",
+        quote: "Visitors can contact the business for a quote.",
+        contact: "Visitors can contact the business about its services.",
+        shop: "Visitors can browse products for sale.",
+      }[focus.action.intent]
+    : "";
+  const selection = focus
+    ? `A public website for a local business.${focus.offering?.subject ? ` Main ${focus.offering.kind}: ${focus.offering.subject}.` : ""} ${purpose}`
+    : options.describe;
+  const settled = selection ? readDescription(selection) : undefined;
   let name =
     starter ??
     (settled?.read && settled.kind && STARTERS[settled.kind]
       ? settled.kind
-      : options.describe
-        ? closestStarter(options.describe, STARTERS)
+      : selection
+        ? closestStarter(selection, STARTERS)
         : "crm");
-  if (starter === undefined && options.describe) name = starterFor(options.describe, name).name;
+  if (starter === undefined && selection) name = starterFor(selection, name).name;
   if (starter !== undefined && STARTERS[starter] === undefined) {
     io.err(`Unknown starter "${starter}". Available: ${Object.keys(STARTERS).join(", ")}.\n`);
     return 2;
@@ -372,7 +388,8 @@ export async function create(
     if (budgetFailed()) return 1;
     if (asked.starter && starter === undefined) name = asked.starter;
     // Who it is for weighed against a public starter, whoever picked it (T767).
-    if (starter === undefined && description) name = starterFor(description, name).name;
+    if (starter === undefined)
+      name = starterFor(focus ? (selection ?? description) : description, name).name;
     const questions =
       website?.contentMode === "full"
         ? asked.questions
@@ -467,6 +484,7 @@ export async function create(
             language: website?.language,
             preserveSourceCopy: website?.contentMode === "full",
             fullWebsiteImport,
+            requireHeroTarget: Boolean(focus?.action),
             starter: { name, files },
             // The bench's harness switches (backlog Experiments 7); unset, the draft is made as always.
             ...(/^\d+$/.test(process.env.SMITHABLE_REPAIRS ?? "")

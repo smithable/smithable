@@ -150,6 +150,7 @@ export async function addLibraryPictures(options: {
   cacheDir?: string;
   /** A business import uses library illustrations without replacing its identity. */
   website?: boolean;
+  heroSubject?: string;
   /** The library version already read (libraryVersion), so it is read once. */
   version?: LibraryVersion | string;
 }): Promise<PlacedPicture[]> {
@@ -170,6 +171,7 @@ export async function addLibraryPictures(options: {
     description: options.description,
     ir: options.ir,
     ...(options.content ? { content: options.content } : {}),
+    ...(options.heroSubject === undefined ? {} : { heroSubject: options.heroSubject }),
   });
   if (options.website) {
     picked.logo = undefined;
