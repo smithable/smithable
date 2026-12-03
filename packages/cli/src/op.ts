@@ -1218,8 +1218,8 @@ function migrationName(description: string): string {
 
 /**
  * Stops changes the migration could not apply to existing rows: a field becoming required
- * while some rows have no value, or a new required field without a default on a table that
- * already has rows.
+ * while some rows have no value, or a new required column without a default on a table that
+ * already has rows (including a field whose storage changes).
  */
 export function requiredButEmpty(
   dir: string,
@@ -1235,22 +1235,26 @@ export function requiredButEmpty(
   );
   for (const model of after.models) {
     for (const field of model.fields) {
-      if (!field.required || field.default !== undefined || storageOf(field) === "none") continue;
+      const storage = storageOf(field);
+      if (!field.required || field.default !== undefined || storage === "none") continue;
       const name = oldName.get(`${model.name}.${field.name}`) ?? field.name;
       const old = before.models
         .find((m) => m.name === model.name)
         ?.fields.find((f) => f.name === name);
-      if (old?.required) continue;
-      const reference = storageOf(field) === "reference";
+      const reference = storage === "reference";
       const noun = (n: number) =>
         n === 1 ? model.name.toLowerCase() : plural(model.name).toLowerCase();
-      if (!old) {
+      if (!old || storageOf(old) !== storage) {
         const rows = countValues(dir, columnOf(model.name, "id").table, "id")?.total ?? 0;
         if (rows > 0) {
-          return `There ${rows === 1 ? "is" : "are"} already ${rows} ${noun(rows)}, and a new required field needs a value for each. Add ${field.name} as optional first (without "!"), fill it in, then make it required${reference ? "" : ", or give it a default"}.`;
+          const change = old
+            ? `Change ${field.name} to optional first`
+            : `Add ${field.name} as optional first`;
+          return `There ${rows === 1 ? "is" : "are"} already ${rows} ${noun(rows)}, and a new required column needs a value for each. ${change} (without "!"), fill it in, then make it required${reference ? "" : ", or give it a default"}.`;
         }
         continue;
       }
+      if (old.required) continue;
       const { table, column } = columnOf(model.name, name, reference);
       const counts = countValues(dir, table, column);
       const empty = counts ? counts.total - counts.filled : 0;

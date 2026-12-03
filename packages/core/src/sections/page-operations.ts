@@ -1,3 +1,4 @@
+import { validateAuth } from "../auth.js";
 import { conditionArgs, conditionText } from "../condition.js";
 import { sectionTextKeys } from "../content.js";
 import type { YamlEditor, YamlValue } from "../edit.js";
@@ -1282,7 +1283,7 @@ const addSection: Operation<{
   describe: ({ page, section }) => `Add a ${section} section to the ${page} page`,
   destructive: () => false,
   apply(
-    { spec },
+    { spec, auth },
     {
       page,
       section,
@@ -1357,13 +1358,26 @@ const addSection: Operation<{
           `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
         );
       spec.move(path, section, before ? { before } : { after: other });
-      return [];
+    } else {
+      // The footer stays the page's last part: a new section goes above it.
+      const footer = existing.sections.find((s) => s.kind === "footer" && !s.own);
+      if (footer && named !== "footer" && spec.has([...path, footer.name]))
+        spec.move(path, section, { before: footer.name });
     }
-    // The footer stays the page's last part: a new section goes above it.
-    const footer = existing.sections.find((s) => s.kind === "footer" && !s.own);
-    if (footer && named !== "footer" && spec.has([...path, footer.name]))
-      spec.move(path, section, { before: footer.name });
-    return [];
+
+    if (!form || named !== "contact" || !auth) return [];
+    const access = validateAuth({ path: "smithable.auth.yml", text: auth.text }).auth;
+    if (!access || (access.signIn !== "none" && !access.public.pages.includes(page))) return [];
+    const fields = ir.models
+      .find((model) => model.name === form)
+      ?.fields.filter((field) => field.default !== undefined && !field.byApp && !field.formula)
+      .map((field) => field.name);
+    if (!fields?.length) return [];
+    return [
+      {
+        note: `visitors will see fields with defaults (${fields.join(", ")}). Use setFieldRules ${form} <field> --by app to keep a field out of forms`,
+      },
+    ];
   },
 };
 

@@ -154,6 +154,9 @@ export function validateSamples(
         return [];
       }
       const row: Record<string, SampleRecordValue> = {};
+      const title = titles.get(model.name)?.[i]?.trim().split("\n", 1)[0]?.trimEnd();
+      const label = title && title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title;
+      const record = `Record ${i + 1} of ${model.name}${label ? ` ("${label}")` : ""}`;
       // A field given with a wrong value is reported as wrong, not also as missing.
       const given = new Set<string>();
       for (const pair of item.items) {
@@ -195,6 +198,7 @@ export function validateSamples(
           titles,
           content,
           row,
+          record,
         );
         if (value !== undefined) row[field.name] = value;
       }
@@ -383,10 +387,11 @@ function sampleValue(
   titles: Map<string, string[]>,
   content: ContentIR | undefined,
   row: Record<string, SampleRecordValue>,
+  record: string,
 ): SampleRecordValue | undefined {
   const value = isScalar(node) ? node.value : undefined;
   const wrong = (kind: string) => {
-    ctx.error(node, "invalid-value", `"${field.name}" of ${model.name} is ${kind}.`);
+    ctx.error(node, "invalid-value", `${record}: "${field.name}" is ${kind}.`);
     return undefined;
   };
   if (value === null) return null;
@@ -397,7 +402,7 @@ function sampleValue(
       ctx.error(
         node,
         "invalid-value",
-        `"${field.name}" is a person who signs in; leave it empty in samples.`,
+        `${record}: "${field.name}" is a person who signs in; leave it empty in samples.`,
       );
       return undefined;
     }
@@ -428,7 +433,7 @@ function sampleValue(
     ctx.error(
       node,
       "invalid-value",
-      `"${field.name}" of ${model.name} is a document, which sample data does not have: leave it out.`,
+      `${record}: "${field.name}" is a document, which sample data does not have: leave it out.`,
     );
     return undefined;
   }

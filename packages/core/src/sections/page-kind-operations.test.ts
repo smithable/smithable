@@ -192,6 +192,41 @@ test("addSection places a section where asked and adds a calculator", () => {
   ).toMatch(/no section named "nowhere"/);
 });
 
+test("addSection explains which defaults visitors see on a public contact form", () => {
+  const withMessage = spec.replace(
+    "  Profile:\n",
+    `  Message:
+    fields:
+      category: { type: feedback | question, default: question }
+      urgent: bool = false
+      assigned: { type: bool, by: app, default: false }
+      message: text!
+  Profile:
+`,
+  );
+  const auth = `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: shared
+public: { pages: [home], create: [Message] }
+`;
+  const args = { page: "home", section: "contact", form: "Message", after: "hero" };
+  const pub = ok("addSection", args, { spec: withMessage, auth });
+  expect(pub.description).toContain(
+    "visitors will see fields with defaults (category, urgent). Use setFieldRules Message <field> --by app",
+  );
+  expect(pub.files.auth).toBe(auth);
+  const privatePage = ok("addSection", args, {
+    spec: withMessage,
+    auth: auth.replace("pages: [home]", "pages: []"),
+  });
+  expect(privatePage.description).toBe("Add a contact section to the home page");
+  const noSignIn = ok("addSection", args, {
+    spec: withMessage,
+    auth: "smithableAuth: 0.1\nsignIn: none\n",
+  });
+  expect(noSignIn.description).toContain("fields with defaults (category, urgent)");
+});
+
 test("addTile adds a list of what is due and the app's latest changes", () => {
   const due = ok("addTile", {
     page: "overview",

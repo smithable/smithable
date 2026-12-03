@@ -40,6 +40,22 @@ const check = (files: Record<string, string>) =>
     content,
   );
 
+test("invalid sample choices identify the row and its title when present", () => {
+  const { diagnostics } = check({
+    "samples/ClassType.yml": `- { name: First, level: beginner }
+- { level: unknown, name: Second }
+- { level: unknown }
+`,
+  });
+  expect(diagnostics.filter((d) => d.code === "invalid-value")).toMatchObject([
+    {
+      line: 2,
+      message: 'Record 2 of ClassType ("Second"): "level" is one of all, beginner, advanced.',
+    },
+    { line: 3, message: 'Record 3 of ClassType: "level" is one of all, beginner, advanced.' },
+  ]);
+});
+
 test("a model's records: references by title, choices by label, money in cents, pictures by file", () => {
   const { samples, diagnostics } = check({
     "samples/Instructor.yml": "- { name: Emma Lind, bio: Teaches calm. }\n- name: Oskar Berg\n",
@@ -87,7 +103,7 @@ test("mistakes are reported where they are: model, field, kind, required, refere
     'Instructor has no field "age"',
   );
   expect(messages({ "samples/ClassType.yml": "- { name: A, price: cheap }\n" })[0]).toContain(
-    '"price" of ClassType is an amount',
+    'Record 1 of ClassType ("A"): "price" is an amount',
   );
   expect(messages({ "samples/Instructor.yml": "- { bio: Calm. }\n" })[0]).toContain(
     'Record 1 of Instructor needs "name"',
