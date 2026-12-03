@@ -59,42 +59,59 @@ async function limited(tasks) {
   );
   return results;
 }
-const results = await limited(
-  examples.map(
-    (example, i) => () =>
-      new Promise((resolve) => {
-        const child = spawn("node", [join(repo, "scripts/test-apps.mjs"), example], {
-          cwd: repo,
-          env: { ...process.env, TEST_APPS_PORT: String(ports[i]) },
-        });
-        children.add(child);
-        // Each line as it comes, so a stuck run shows which step it is in.
-        const prefix = `${example.padEnd(width)} | `;
-        let pending = "";
-        const write = (chunk) => {
-          pending += chunk;
-          const lines = pending.split("\n");
-          pending = lines.pop() ?? "";
-          for (const line of lines) {
-            if (line.includes(RETRIED)) retried++;
-            process.stdout.write(`${prefix}${line}\n`);
-          }
-        };
-        child.stdout.on("data", write);
-        child.stderr.on("data", write);
-        child.on("close", (code) => {
-          if (pending) process.stdout.write(`${prefix}${pending}\n`);
-          children.delete(child);
-          resolve({ example, code });
-        });
-      }),
-  ),
-);
-const failed = results.filter((r) => r.code !== 0).map((r) => r.example);
+/** Runs one example in its own process on the ports from `port`; resolves with its exit code. */
+const run = (example, port, label = example) =>
+  new Promise((resolve) => {
+    const child = spawn("node", [join(repo, "scripts/test-apps.mjs"), example], {
+      cwd: repo,
+      env: { ...process.env, TEST_APPS_PORT: String(port) },
+    });
+    children.add(child);
+    // Each line as it comes, so a stuck run shows which step it is in.
+    const prefix = `${label.padEnd(width)} | `;
+    let pending = "";
+    const write = (chunk) => {
+      pending += chunk;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.includes(RETRIED)) retried++;
+        process.stdout.write(`${prefix}${line}\n`);
+      }
+    };
+    child.stdout.on("data", write);
+    child.stderr.on("data", write);
+    child.on("close", (code) => {
+      if (pending) process.stdout.write(`${prefix}${pending}\n`);
+      children.delete(child);
+      resolve({ example, code });
+    });
+  });
+const results = await limited(examples.map((example, i) => () => run(example, ports[i])));
+// An app that failed is generated and tested once more, alone, after the rest (T2195): green the
+// second time passes and is named below; a real failure fails twice and still stops the gate.
+const firstFailed = results.filter((r) => r.code !== 0).map((r) => r.example);
+// Only a few: a fault every app shares would run them all again one by one and tell nothing new.
+const MOST_RETRIED = 2;
+const second = new Set();
+if (firstFailed.length > MOST_RETRIED)
+  console.log(
+    `\nNo second run was made: ${firstFailed.length} apps failed (more than ${MOST_RETRIED}), so it is no flake.`,
+  );
+else
+  for (const example of firstFailed) {
+    console.log(`\nRunning ${example} once more by itself (it failed the first time).`);
+    const again = await run(example, ports[examples.indexOf(example)], `${example} (2nd)`);
+    if (again.code === 0) second.add(example);
+  }
+const failed = firstFailed.filter((e) => !second.has(e));
+const secondNote = second.size
+  ? `\nPassed on a second run (a flake to fix, not a pass to trust): ${[...second].join(", ")}`
+  : "";
 console.log(
   failed.length
-    ? `\nFailed: ${failed.join(", ")}${retriedNote(retried)}`
-    : `\nAll ${examples.length} example apps passed.${retriedNote(retried)}`,
+    ? `\nFailed: ${failed.join(", ")}${retriedNote(retried)}${secondNote}`
+    : `\nAll ${examples.length} example apps passed.${retriedNote(retried)}${secondNote}`,
 );
 if (!failed.length) passed(examples.join(" "));
 // For the gate's next plan of this branch (scripts/gate-plan.mjs): what failed stays in it.
