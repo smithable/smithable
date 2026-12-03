@@ -88,8 +88,9 @@ function prepareImportHere(
       refusals.push({ line: 0, message: `There is no file ${effect.source.path}.` });
     } else text = readFileSync(path, "utf8");
   }
+  // The generated TODAY() uses UTC when the app does not set a time zone.
   const today = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: ir.app.timezone,
+    timeZone: ir.app.timezone ?? "UTC",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
