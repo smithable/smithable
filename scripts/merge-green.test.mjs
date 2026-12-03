@@ -41,7 +41,7 @@ case "$a" in
     [ -e "$d/listed" ] && exit 1
     touch "$d/listed"; printf 'check\\tpass\\t1m\\thttps://example.invalid\\n' ;;
   "run list"*) echo 1 ;;
-  *"--json baseRefName,labels"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
+  *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
   *"--json statusCheckRollup"*) printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;

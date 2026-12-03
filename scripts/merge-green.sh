@@ -143,7 +143,7 @@ start_full() {
   info=$(gh pr view "$pr" "${repo[@]}" --json baseRefName,labels -q '.baseRefName, .labels[].name') || {
     echo "Could not read #$pr's labels: if it carries release-fix, start ci.yml on main by hand (Run workflow)."; return 0; }
   # One name per line: a label is matched whole, so "defer release-fix" is not release-fix.
-  printf '%s\n' "$info" | tail -n +2 | grep -qxF release-fix || return 0
+  printf '%s\n' "$info" | tail -n +2 | grep -xF release-fix >/dev/null || return 0
   # A fix merged into another branch is not on main: nothing to check there.
   [ "$(printf '%s\n' "$info" | head -n 1)" = main ] || { echo "#$pr carries release-fix but was merged into $(printf '%s\n' "$info" | head -n 1), not main: no full check started."; return 0; }
   if gh workflow run ci.yml "${repo[@]}" --ref main >/dev/null; then echo "Started main's full check (label release-fix)."
