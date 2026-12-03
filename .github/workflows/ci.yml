@@ -11,7 +11,7 @@
 # `check` to wait for, so scripts/merge-green.sh merges it itself, after reading the same list from
 # main and scanning its commits for secrets.
 # A push to main starts no run: a merge is of a pull request that was checked, or of plain
-# documents. Main itself gets the full check twice a day (05:00 and 13:00 UTC),
+# documents. Main itself gets the full check twice a day (05:11 and 13:11 UTC),
 # which is also where two changes that only clash together show (a pull request is no longer run
 # again when it is merely behind main), and an administrator's merge past the check. It is
 # skipped when main's
@@ -42,13 +42,15 @@ on:
       - "docs/threat-model.md"
       # plain docs: end
   schedule:
-    # 05:00 UTC, not earlier: the maintainers' runner has fewer cores from 23:30 to 07:00 Mariehamn
+    # 05:11 UTC, not earlier: the maintainers' runner has fewer cores from 23:30 to 07:00 Mariehamn
     # time, where a full check takes several times longer and fails on its waits. GitHub starts a
-    # schedule late, never early; a very late 13:00 run can still reach that window.
-    - cron: "0 5,13 * * *"
-    # Back-ups, 2.5 h later (T2102): GitHub dropped scheduled runs on 2026-12-01 and -02. The scope job
+    # schedule late, never early; a very late 13:11 run can still reach that window. Off the hour
+    # on purpose (T2169): GitHub delays and drops events at :00 (nothing came for 05:00 on 2026-12-02
+    # until 11:27, nor for 13:00 and 15:30 that day).
+    - cron: "11 5,13 * * *"
+    # Back-ups, about 2.5 h later (T2102): GitHub dropped scheduled runs on 2026-12-01 and -02. The scope job
     # ends them early when main's head already has a full run that is green or still running.
-    - cron: "30 7,15 * * *"
+    - cron: "37 7,15 * * *"
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.event.label.name != 'all-apps' && github.event.label.name != 'no-fix-file' && format('-{0}', github.run_id) || '' }}
