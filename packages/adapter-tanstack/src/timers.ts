@@ -103,16 +103,27 @@ export function timersModule(ir: SpecIR, t: Texts): string {
 /** ${timer.name}: for each record whose time has come, in the window since \`from\`. */
 const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
   let missed = 0;${prelude}
-  for (const row of ${query}) {
+  const rows = (only?: number) => ${query};
+  const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
+    const row = { at };
+    return ${instant}${shift};
+  };
+  for (const row of rows()) {
     if (row.at == null) continue;
-    const due = ${instant}${shift};
+    const due = dueOf(row.at);
     if (due > now.getTime()) continue;
     const run = { timer: ${JSON.stringify(timer.name)}, record: row.id, due: new Date(due).toISOString() };
     if (due <= from) {
       if (due > late && !ran(run)) missed++;
       continue;
     }
-    await attempt(run, ${JSON.stringify(m.name)}, () => ${camel(timer.name)}Record(row.id));
+    await attempt(run, ${JSON.stringify(m.name)}, () => {
+      // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
+      // fitting since is skipped for this due time (T2187).
+      const again = rows(row.id)[0];
+      if (again?.at == null || dueOf(again.at) !== due) return Promise.resolve("skipped");
+      return ${camel(timer.name)}Record(row.id);
+    });
   }
   return missed;
 };
@@ -131,7 +142,16 @@ const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
     for (const row of await ${n.data}.list(as(${JSON.stringify(timer.name)}))) {${timer.where ? `\n      if (!(${fitsCode(timer.where, "row")})) continue;` : ""}
-      await attempt({ timer: ${JSON.stringify(timer.name)}, record: row.id, due }, ${JSON.stringify(model.name)}, () => ${camel(timer.name)}Record(row.id));
+      await attempt({ timer: ${JSON.stringify(timer.name)}, record: row.id, due }, ${JSON.stringify(model.name)}, ${
+        timer.where
+          ? `async () => {
+        // The condition again on the record as it is at the claimed run (T2187).
+        const again = await ${n.data}.get(as(${JSON.stringify(timer.name)}), row.id);
+        if (!again || !(${fitsCode(timer.where, "again")})) return "skipped";
+        return ${camel(timer.name)}Record(row.id);
+      }`
+          : `() => ${camel(timer.name)}Record(row.id)`
+      });
     }
   },
 };
@@ -211,11 +231,13 @@ const at = (run: Due) => and(eq(runs.timer, run.timer), eq(runs.record, run.reco
 ${record.length ? "const ran = (run: Due) => db.select({ id: runs.id }).from(runs).where(at(run)).get() !== undefined;\n" : ""}
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
- * process that stopped (counted as a failed try). False when it is done, skipped, given up, or
- * running elsewhere.
+ * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
+ * result is written only while the row is still its claim (T2187). Undefined when it is done,
+ * skipped, given up, or running elsewhere.
  */
-function take(run: Due, model: string | undefined): boolean {
-  if (db.insert(runs).values({ ...run, outcome: "running" }).onConflictDoNothing().run().changes === 1) return true;
+function take(run: Due, model: string | undefined): Date | undefined {
+  const claimed = new Date();
+  if (db.insert(runs).values({ ...run, outcome: "running", ranAt: claimed }).onConflictDoNothing().run().changes === 1) return claimed;
   const stale = new Date(Date.now() - STALE);
   // Left running on its last try: given up, as a failing last try is.
   if (
@@ -226,27 +248,34 @@ function take(run: Due, model: string | undefined): boolean {
       .run().changes === 1
   ) {
     audit(db, as(run.timer), { action: "timer given up", model, record: run.record || undefined, details: { error: "left running by a process that stopped" } });
-    return false;
+    return undefined;
   }
-  return (
-    db
-      .update(runs)
-      .set({ outcome: "running", ranAt: new Date(), tries: sql\`\${runs.tries} + case when \${runs.outcome} = 'running' then 1 else 0 end\` })
-      .where(and(at(run), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))))
-      .run().changes === 1
-  );
+  return db
+    .update(runs)
+    .set({ outcome: "running", ranAt: claimed, tries: sql\`\${runs.tries} + case when \${runs.outcome} = 'running' then 1 else 0 end\` })
+    .where(and(at(run), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))))
+    .run().changes === 1
+    ? claimed
+    : undefined;
 }
 
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. */
 async function attempt(run: Due, model: string | undefined, work: () => Promise<string>) {
-  if (!take(run, model)) return;
+  const claimed = take(run, model);
+  if (!claimed) return;
+  // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
+  const mine = and(at(run), eq(runs.outcome, "running"), eq(runs.ranAt, claimed));
   try {
     const outcome = await work();
-    db.update(runs).set({ outcome, ranAt: new Date() }).where(at(run)).run();
+    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+      log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
-    const tries = (db.select({ tries: runs.tries }).from(runs).where(at(run)).get()?.tries ?? 0) + 1;
+    const tries = (db.select({ tries: runs.tries }).from(runs).where(mine).get()?.tries ?? 0) + 1;
     const given = tries >= TRIES;
-    db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(at(run)).run();
+    if (db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(mine).run().changes === 0) {
+      log.error("A timer's run failed after another took it over", { ...run, error });
+      return;
+    }
     log.error("A timer's run failed", { ...run, tries, error });
     if (given)
       audit(db, as(run.timer), {
@@ -361,6 +390,7 @@ function recordQuery(
       ];
   if (bounds.length) drizzle.add("gt").add("lte");
   const conditions = [
+    `only === undefined ? undefined : eq(${table}.id, only)`,
     ...(model.trash ? [`isNull(${table}.deletedAt)`] : []),
     ...(ref && target.trash ? [`isNull(${targetTable}.deletedAt)`] : []),
     ...bounds,
@@ -370,9 +400,7 @@ function recordQuery(
   const join = ref
     ? `.innerJoin(${targetTable}, eq(${table}.${dataKey(ref)}, ${targetTable}.id))`
     : "";
-  const where = conditions.length
-    ? `.where(${conditions.length > 1 ? `and(${conditions.join(", ")})` : conditions[0]})`
-    : "";
+  const where = `.where(and(${conditions.join(", ")}))`;
   return {
     query: `db.select({ id: ${table}.id, at: ${column} }).from(${table})${join}${where}.all()`,
     // A date is its day's start in the app's zone.

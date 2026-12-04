@@ -119,7 +119,7 @@ test("an action sets what a form cannot: a field the app fills", () => {
     'values: taskSettable.partial().parse({\n      status: "done",\n    }),',
   );
   expect(confirm("src/generated/task.server.ts")).toContain(
-    'values: Partial<TaskSettable>, what = "changed"',
+    'values: Partial<TaskSettable> | ((before: typeof schema.tasks.$inferSelect) => Partial<TaskSettable>), what = "changed"',
   );
   // A record an action adds may get the app's fields too.
   const noted = generate(

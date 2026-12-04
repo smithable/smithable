@@ -271,3 +271,59 @@ outgoing:
   expect(outgoing).toContain('letter: String(r.body ?? ""),');
   expect(outgoing).toContain("if (arriving.getStore()?.quiet) return;");
 });
+
+test("an incoming call keeps its id once its record is made, and a reply's thread is checked again after its attachments (T2187)", () => {
+  const threaded = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Harbour Support }
+models:
+  Request:
+    fields: { title: string!, email: email!, body: text, status: new | open | closed, messages: "Message[]" }
+  Message:
+    fields: { request: Request!, from: email, body: text!, direction: in | out, files: files }
+pages:
+  requests: { crud: Request }
+incoming:
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    reply:
+      create: Message
+      fields: { from: from, body: body, attachments: files }
+      set: { direction: in }
+      then: { status: open }
+`,
+  }).ir as SpecIR;
+  const gen = generateApp(threaded, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const route = gen.find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
+  // A hook that fails after the record is committed does not give the id back.
+  expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
+    "afterCommit.set(thrown, id);",
+  );
+  // Whatever a hook throws carries the mark, and the mark is taken once (Astra on #1595).
+  expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
+    "!afterCommit.has(error)",
+  );
+  expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
+    "afterCommit.delete(error);",
+  );
+  expect(route).toContain('import { committed } from "#/generated/hooks";');
+  expect(route).toContain("if (committed(error)) acted = true;");
+  // A reply whose own hook failed answers with the id the hook's mark carries.
+  expect(route).toContain("madeId ??= kept.id as number | undefined;");
+  // The reply is kept from the moment it is made, whatever its record's change does after.
+  expect(route).toContain("madeId = added.id;\n                acted = true;");
+  expect(route).toContain("if (acted) {");
+  // The thread again on the record as it is once the attachments are saved.
+  const saved = route.indexOf("replyFiles = kept;");
+  const again = route.indexOf("const still = await requestData.get(caller, thread);");
+  const joined = route.indexOf("const files = replyFiles;");
+  expect(saved).toBeGreaterThan(-1);
+  expect(again).toBeGreaterThan(saved);
+  expect(joined).toBeGreaterThan(again);
+  expect(route).toContain(
+    "(byTag && !known(address(mail.from), still as Record<string, unknown>, thread))",
+  );
+});

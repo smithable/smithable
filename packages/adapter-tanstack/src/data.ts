@@ -2930,7 +2930,9 @@ ${
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}>, what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
       .from(${n.table})
@@ -2945,18 +2947,20 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     const withOwner = (${(addressOwned(model) || ownerField) && signedIn ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${
       addressOwned(model) && signedIn
         ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
-          `({ ...values, ${owner}: values.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, values.${owner}) })`
+          `({ ...given, ${owner}: given.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, given.${owner}) })`
         : ownerField && signedIn
           ? // A writer (a role that changes everyone's, or the app) names it, or leaves it as it is;
             // anyone else, by a form or an action, keeps the record's own: it never passes to them (T819).
-            `((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...values, ${owner}: ${ownerRequired ? `ownerFor(viewer, values.${owner} ?? current.${owner})` : `values.${owner} === undefined ? current.${owner} : values.${owner}`} } : { ...values, ${owner}: current.${owner} })`
-          : "values"
+            `((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...given, ${owner}: ${ownerRequired ? `ownerFor(viewer, given.${owner} ?? current.${owner})` : `given.${owner} === undefined ? current.${owner} : given.${owner}`} } : { ...given, ${owner}: current.${owner} })`
+          : "given"
     };
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
-        if (!before) throw new AccessDenied(viewer !== null);${
+        if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));${
           signedIn
             ? `
         // The form's write check again, on the record as it is now: it may have changed hands.
@@ -2974,7 +2978,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
         return after;
       });
     } catch (error) {
-      throw ${capacity || holds.length || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
+      throw ${capacity || holds.length || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(given)" : ""});
     }
 ${dropPictures(
   (k) => `changed.${k}?.file`,

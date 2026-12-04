@@ -6584,16 +6584,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -8425,7 +8456,9 @@ export const noteData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<NoteSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<NoteSettable> | ((before: typeof schema.notes.$inferSelect) => Partial<NoteSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<NoteSettable>;
     const row = db
       .select({ ownerId: schema.notes.ownerId, attachment: schema.notes.attachment })
       .from(schema.notes)
@@ -8437,12 +8470,14 @@ export const noteData = {
     if (what === "changed") check(noteAccess.write, viewer, row.ownerId);
     let changed: typeof schema.notes.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.notes.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.notes.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.notes).where(and(eq(schema.notes.id, id), noteData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(noteAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -8456,7 +8491,7 @@ export const noteData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     cleanUploads(() => {
     if (row.attachment && row.attachment.file !== changed.attachment?.file) deleteFile(row.attachment, keepsUpload(row.attachment.file) || !!db.select({ id: schema.notes.id }).from(schema.notes).where(sql\`\${schema.notes.attachment} like \${\`%"file":"\${row.attachment.file}"%\`}\`).get());
@@ -9188,7 +9223,9 @@ export const projectData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ProjectSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ProjectSettable> | ((before: typeof schema.projects.$inferSelect) => Partial<ProjectSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ProjectSettable>;
     const row = db
       .select({ ownerId: schema.projects.ownerId })
       .from(schema.projects)
@@ -9200,12 +9237,14 @@ export const projectData = {
     if (what === "changed") check(projectAccess.write, viewer, row.ownerId);
     let changed: typeof schema.projects.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.projects.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.projects.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.projects).where(and(eq(schema.projects.id, id), projectData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(projectAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -9962,7 +10001,9 @@ export const taskData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<TaskSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<TaskSettable> | ((before: typeof schema.tasks.$inferSelect) => Partial<TaskSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<TaskSettable>;
     const row = db
       .select({ ownerId: schema.tasks.ownerId })
       .from(schema.tasks)
@@ -9974,12 +10015,14 @@ export const taskData = {
     if (what === "changed") check(taskAccess.write, viewer, row.ownerId);
     let changed: typeof schema.tasks.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.tasks.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.tasks.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.tasks).where(and(eq(schema.tasks.id, id), taskData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(taskAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -9993,7 +10036,7 @@ export const taskData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Task", changed, viewer);
     return changed;
@@ -12540,14 +12583,15 @@ export const Route = createFileRoute("/api/v1/notes/$id/$field")({
           }
           const sent = stored as { file: string; receipt: string };
           try {
-            // A field of several as it is now: two sent at once both stay, and the limit holds.
-            const now = field.many
-              ? ((await noteData.get(viewer, row.id)) as Record<string, unknown> | undefined)?.[field.key]
-              : undefined;
-            if (field.many && now === undefined) throw new NotFound("No such note any longer.");
-            const current = Array.isArray(now) ? now : [];
-            if (field.many && current.length >= field.max) throw new BadInput(\`At most \${field.max} here.\`);
-            await noteData.update(viewer, row.id, { [field.key]: field.many ? [...current, sent] : sent } as never);
+            // A field of several as it is in the change's own transaction: two sent at once both
+            // stay, and the limit holds (T2187).
+            await noteData.update(viewer, row.id, (field.many
+              ? (before: Record<string, unknown>) => {
+                  const current = Array.isArray(before[field.key]) ? (before[field.key] as unknown[]) : [];
+                  if (current.length >= field.max) throw new BadInput(\`At most \${field.max} here.\`);
+                  return { [field.key]: [...current, sent] };
+                }
+              : { [field.key]: sent }) as never);
           } catch (error) {
             // The record did not take it: the file it would have had goes again.
             const still = noteData.uses((stored as { file: string }).file);
@@ -14117,7 +14161,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/ask.server.ts": "d1d6d1d5 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "4ab97120 generated",
-  "src/generated/hooks.ts": "d6804a3c generated",
+  "src/generated/hooks.ts": "1435f858 generated",
   "src/generated/keys.server.ts": "0fa3cf33 generated",
   "src/generated/keys.test.ts": "2a71c746 generated",
   "src/generated/mcp.server.ts": "96926378 generated",
@@ -14125,19 +14169,19 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/note.import.server.ts": "7b3f75d9 generated",
   "src/generated/note.import.ts": "13466794 generated",
   "src/generated/note.schema.ts": "a44e751a generated",
-  "src/generated/note.server.ts": "956dea24 generated",
+  "src/generated/note.server.ts": "a0914491 generated",
   "src/generated/note.ts": "bf579f2a generated",
   "src/generated/pages.ts": "3984a4bc generated",
   "src/generated/project.import.server.ts": "a327a846 generated",
   "src/generated/project.import.ts": "972cb779 generated",
   "src/generated/project.schema.ts": "b7c6c8ff generated",
-  "src/generated/project.server.ts": "ae63607f generated",
+  "src/generated/project.server.ts": "130df3d4 generated",
   "src/generated/project.ts": "1c4b37f3 generated",
   "src/generated/roles.ts": "03e26a94 generated",
   "src/generated/task.import.server.ts": "6df64d29 generated",
   "src/generated/task.import.ts": "1c316273 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
-  "src/generated/task.server.ts": "ce62692d generated",
+  "src/generated/task.server.ts": "68f36f6d generated",
   "src/generated/task.ts": "3e2082e7 generated",
   "src/generated/uploads.ts": "4c667ab4 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
@@ -14244,7 +14288,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/admin/tasks/index.tsx": "050d96d7 generated",
   "src/routes/admin/tasks/new.tsx": "0937d919 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
-  "src/routes/api/v1/notes/$id.$field.ts": "39326272 generated",
+  "src/routes/api/v1/notes/$id.$field.ts": "78047370 generated",
   "src/routes/api/v1/notes/$id.ts": "8d8c3986 generated",
   "src/routes/api/v1/notes/imports.$id.ts": "ce608828 generated",
   "src/routes/api/v1/notes/index.ts": "6b48f6f2 generated",
@@ -16206,7 +16250,9 @@ export const appointmentData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<AppointmentSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<AppointmentSettable> | ((before: typeof schema.appointments.$inferSelect) => Partial<AppointmentSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<AppointmentSettable>;
     const row = db
       .select({ ownerId: schema.appointments.ownerId })
       .from(schema.appointments)
@@ -16218,12 +16264,14 @@ export const appointmentData = {
     if (what === "changed") check(appointmentAccess.write, viewer, row.ownerId);
     let changed: typeof schema.appointments.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.appointments.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.appointments.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.appointments).where(and(eq(schema.appointments.id, id), appointmentData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(appointmentAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -16238,7 +16286,7 @@ export const appointmentData = {
         return after;
       });
     } catch (error) {
-      throw error instanceof Conflict ? error : refusal(error, () => missingReference(values));
+      throw error instanceof Conflict ? error : refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Appointment", changed, viewer);
     return changed;
@@ -16778,7 +16826,9 @@ export const barberData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<BarberSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<BarberSettable> | ((before: typeof schema.barbers.$inferSelect) => Partial<BarberSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<BarberSettable>;
     const row = db
       .select({ ownerId: schema.barbers.ownerId, portrait: schema.barbers.portrait })
       .from(schema.barbers)
@@ -16790,12 +16840,14 @@ export const barberData = {
     if (what === "changed") check(barberAccess.write, viewer, row.ownerId);
     let changed: typeof schema.barbers.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.barbers.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.barbers.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.barbers).where(and(eq(schema.barbers.id, id), barberData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(barberAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -17552,16 +17604,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -18127,7 +18210,9 @@ export const serviceData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ServiceSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ServiceSettable> | ((before: typeof schema.services.$inferSelect) => Partial<ServiceSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ServiceSettable>;
     const row = db
       .select({ ownerId: schema.services.ownerId })
       .from(schema.services)
@@ -18139,12 +18224,14 @@ export const serviceData = {
     if (what === "changed") check(serviceAccess.write, viewer, row.ownerId);
     let changed: typeof schema.services.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.services.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.services.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.services).where(and(eq(schema.services.id, id), serviceData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(serviceAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -18699,7 +18786,9 @@ export const timeOffData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<TimeOffSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<TimeOffSettable> | ((before: typeof schema.timeOffs.$inferSelect) => Partial<TimeOffSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<TimeOffSettable>;
     const row = db
       .select({ ownerId: schema.timeOffs.ownerId })
       .from(schema.timeOffs)
@@ -18711,12 +18800,14 @@ export const timeOffData = {
     if (what === "changed") check(timeOffAccess.write, viewer, row.ownerId);
     let changed: typeof schema.timeOffs.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.timeOffs.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.timeOffs.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.timeOffs).where(and(eq(schema.timeOffs.id, id), timeOffData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(timeOffAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -18730,7 +18821,7 @@ export const timeOffData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "TimeOff", changed, viewer);
     return changed;
@@ -21946,16 +22037,16 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/appointment.import.server.ts": "eee34c8a generated",
   "src/generated/appointment.import.ts": "bd211139 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
-  "src/generated/appointment.server.ts": "cde51147 generated",
+  "src/generated/appointment.server.ts": "dd052e33 generated",
   "src/generated/appointment.ts": "1e72ecc9 generated",
   "src/generated/barber.import.server.ts": "ba93731a generated",
   "src/generated/barber.import.ts": "76b4b2ca generated",
   "src/generated/barber.schema.ts": "4548571f generated",
-  "src/generated/barber.server.ts": "aa2e295a generated",
+  "src/generated/barber.server.ts": "75d8205c generated",
   "src/generated/barber.ts": "dcdf162d generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "3818e56e generated",
-  "src/generated/hooks.ts": "199beb1e generated",
+  "src/generated/hooks.ts": "51816cf2 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "ecc3987a generated",
   "src/generated/pages.ts": "efdc3236 generated",
@@ -21963,13 +22054,13 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/service.import.server.ts": "b222252e generated",
   "src/generated/service.import.ts": "647b7017 generated",
   "src/generated/service.schema.ts": "9c839b79 generated",
-  "src/generated/service.server.ts": "7cc04613 generated",
+  "src/generated/service.server.ts": "9c9df43e generated",
   "src/generated/service.ts": "dd2b9287 generated",
   "src/generated/site.ts": "97fb8041 generated",
   "src/generated/time-off.import.server.ts": "2d8ccb72 generated",
   "src/generated/time-off.import.ts": "b7017dfb generated",
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
-  "src/generated/time-off.server.ts": "dd4540f1 generated",
+  "src/generated/time-off.server.ts": "5d6050d2 generated",
   "src/generated/time-off.ts": "94851289 generated",
   "src/generated/uploads.ts": "40a253ac generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -25512,7 +25603,9 @@ export const bookingData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<BookingSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<BookingSettable> | ((before: typeof schema.bookings.$inferSelect) => Partial<BookingSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<BookingSettable>;
     const row = db
       .select({ attendeeId: schema.bookings.attendeeId })
       .from(schema.bookings)
@@ -25524,12 +25617,14 @@ export const bookingData = {
     if (what === "changed") check(bookingAccess.write, viewer, row.attendeeId);
     let changed: typeof schema.bookings.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.bookings.$inferSelect) => ((!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))) ? { ...values, attendeeId: values.attendeeId === undefined ? current.attendeeId : values.attendeeId } : { ...values, attendeeId: current.attendeeId });
+    const withOwner = (current: typeof schema.bookings.$inferSelect) => ((!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))) ? { ...given, attendeeId: given.attendeeId === undefined ? current.attendeeId : given.attendeeId } : { ...given, attendeeId: current.attendeeId });
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.bookings).where(and(eq(schema.bookings.id, id), bookingData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(bookingAccess.write, viewer, before.attendeeId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -25544,7 +25639,7 @@ export const bookingData = {
         return after;
       });
     } catch (error) {
-      throw error instanceof Conflict ? error : refusal(error, () => missingReference(values));
+      throw error instanceof Conflict ? error : refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Booking", changed, viewer);
     return changed;
@@ -26313,7 +26408,9 @@ export const classTypeData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ClassTypeSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ClassTypeSettable> | ((before: typeof schema.classTypes.$inferSelect) => Partial<ClassTypeSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ClassTypeSettable>;
     const row = db
       .select({ ownerId: schema.classTypes.ownerId })
       .from(schema.classTypes)
@@ -26325,12 +26422,14 @@ export const classTypeData = {
     if (what === "changed") check(classTypeAccess.write, viewer, row.ownerId);
     let changed: typeof schema.classTypes.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.classTypes.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.classTypes.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.classTypes).where(and(eq(schema.classTypes.id, id), classTypeData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(classTypeAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -27341,16 +27440,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -27959,7 +28089,9 @@ export const instructorData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<InstructorSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<InstructorSettable> | ((before: typeof schema.instructors.$inferSelect) => Partial<InstructorSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<InstructorSettable>;
     const row = db
       .select({ ownerId: schema.instructors.ownerId, portrait: schema.instructors.portrait })
       .from(schema.instructors)
@@ -27971,12 +28103,14 @@ export const instructorData = {
     if (what === "changed") check(instructorAccess.write, viewer, row.ownerId);
     let changed: typeof schema.instructors.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.instructors.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.instructors.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.instructors).where(and(eq(schema.instructors.id, id), instructorData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(instructorAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -28724,7 +28858,9 @@ export const messageData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<MessageSettable>;
     const row = db
       .select({ ownerId: schema.messages.ownerId })
       .from(schema.messages)
@@ -28736,12 +28872,14 @@ export const messageData = {
     if (what === "changed") check(messageAccess.write, viewer, row.ownerId);
     let changed: typeof schema.messages.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.messages.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.messages.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.messages).where(and(eq(schema.messages.id, id), messageData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(messageAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -29803,7 +29941,9 @@ export const postData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<PostSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<PostSettable> | ((before: typeof schema.posts.$inferSelect) => Partial<PostSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<PostSettable>;
     const row = db
       .select({ ownerId: schema.posts.ownerId, cover: schema.posts.cover })
       .from(schema.posts)
@@ -29815,12 +29955,14 @@ export const postData = {
     if (what === "changed") check(postAccess.write, viewer, row.ownerId);
     let changed: typeof schema.posts.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.posts.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.posts.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.posts).where(and(eq(schema.posts.id, id), postData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(postAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -30691,7 +30833,9 @@ export const sessionData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<SessionSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<SessionSettable> | ((before: typeof schema.sessions.$inferSelect) => Partial<SessionSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<SessionSettable>;
     const row = db
       .select({ ownerId: schema.sessions.ownerId })
       .from(schema.sessions)
@@ -30703,12 +30847,14 @@ export const sessionData = {
     if (what === "changed") check(sessionAccess.write, viewer, row.ownerId);
     let changed: typeof schema.sessions.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.sessions.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.sessions.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.sessions).where(and(eq(schema.sessions.id, id), sessionData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(sessionAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -30723,7 +30869,7 @@ export const sessionData = {
         return after;
       });
     } catch (error) {
-      throw error instanceof Conflict ? error : refusal(error, () => missingReference(values));
+      throw error instanceof Conflict ? error : refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Session", changed, viewer);
     return changed;
@@ -31006,11 +31152,13 @@ const ran = (run: Due) => db.select({ id: runs.id }).from(runs).where(at(run)).g
 
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
- * process that stopped (counted as a failed try). False when it is done, skipped, given up, or
- * running elsewhere.
+ * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
+ * result is written only while the row is still its claim (T2187). Undefined when it is done,
+ * skipped, given up, or running elsewhere.
  */
-function take(run: Due, model: string | undefined): boolean {
-  if (db.insert(runs).values({ ...run, outcome: "running" }).onConflictDoNothing().run().changes === 1) return true;
+function take(run: Due, model: string | undefined): Date | undefined {
+  const claimed = new Date();
+  if (db.insert(runs).values({ ...run, outcome: "running", ranAt: claimed }).onConflictDoNothing().run().changes === 1) return claimed;
   const stale = new Date(Date.now() - STALE);
   // Left running on its last try: given up, as a failing last try is.
   if (
@@ -31021,27 +31169,34 @@ function take(run: Due, model: string | undefined): boolean {
       .run().changes === 1
   ) {
     audit(db, as(run.timer), { action: "timer given up", model, record: run.record || undefined, details: { error: "left running by a process that stopped" } });
-    return false;
+    return undefined;
   }
-  return (
-    db
-      .update(runs)
-      .set({ outcome: "running", ranAt: new Date(), tries: sql\`\${runs.tries} + case when \${runs.outcome} = 'running' then 1 else 0 end\` })
-      .where(and(at(run), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))))
-      .run().changes === 1
-  );
+  return db
+    .update(runs)
+    .set({ outcome: "running", ranAt: claimed, tries: sql\`\${runs.tries} + case when \${runs.outcome} = 'running' then 1 else 0 end\` })
+    .where(and(at(run), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))))
+    .run().changes === 1
+    ? claimed
+    : undefined;
 }
 
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. */
 async function attempt(run: Due, model: string | undefined, work: () => Promise<string>) {
-  if (!take(run, model)) return;
+  const claimed = take(run, model);
+  if (!claimed) return;
+  // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
+  const mine = and(at(run), eq(runs.outcome, "running"), eq(runs.ranAt, claimed));
   try {
     const outcome = await work();
-    db.update(runs).set({ outcome, ranAt: new Date() }).where(at(run)).run();
+    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+      log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
-    const tries = (db.select({ tries: runs.tries }).from(runs).where(at(run)).get()?.tries ?? 0) + 1;
+    const tries = (db.select({ tries: runs.tries }).from(runs).where(mine).get()?.tries ?? 0) + 1;
     const given = tries >= TRIES;
-    db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(at(run)).run();
+    if (db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(mine).run().changes === 0) {
+      log.error("A timer's run failed after another took it over", { ...run, error });
+      return;
+    }
     log.error("A timer's run failed", { ...run, tries, error });
     if (given)
       audit(db, as(run.timer), {
@@ -31079,16 +31234,27 @@ const morningTimer: ClockTimer = {
 /** remind: for each record whose time has come, in the window since \`from\`. */
 const remindTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  for (const row of db.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))))).all()) {
+  const rows = (only?: number) => db.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))))).all();
+  const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
+    const row = { at };
+    return row.at.getTime() - 86400000;
+  };
+  for (const row of rows()) {
     if (row.at == null) continue;
-    const due = row.at.getTime() - 86400000;
+    const due = dueOf(row.at);
     if (due > now.getTime()) continue;
     const run = { timer: "remind", record: row.id, due: new Date(due).toISOString() };
     if (due <= from) {
       if (due > late && !ran(run)) missed++;
       continue;
     }
-    await attempt(run, "Booking", () => remindRecord(row.id));
+    await attempt(run, "Booking", () => {
+      // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
+      // fitting since is skipped for this due time (T2187).
+      const again = rows(row.id)[0];
+      if (again?.at == null || dueOf(again.at) !== due) return Promise.resolve("skipped");
+      return remindRecord(row.id);
+    });
   }
   return missed;
 };
@@ -31104,16 +31270,27 @@ async function remindRecord(id: number): Promise<string> {
 /** publish: for each record whose time has come, in the window since \`from\`. */
 const publishTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  for (const row of db.select({ id: schema.posts.id, at: schema.posts.publishedOn }).from(schema.posts).where(eq(schema.posts.status, "draft")).all()) {
+  const rows = (only?: number) => db.select({ id: schema.posts.id, at: schema.posts.publishedOn }).from(schema.posts).where(and(only === undefined ? undefined : eq(schema.posts.id, only), eq(schema.posts.status, "draft"))).all();
+  const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
+    const row = { at };
+    return instantOf(\`\${row.at}T00:00\`, app.timeZone).getTime();
+  };
+  for (const row of rows()) {
     if (row.at == null) continue;
-    const due = instantOf(\`\${row.at}T00:00\`, app.timeZone).getTime();
+    const due = dueOf(row.at);
     if (due > now.getTime()) continue;
     const run = { timer: "publish", record: row.id, due: new Date(due).toISOString() };
     if (due <= from) {
       if (due > late && !ran(run)) missed++;
       continue;
     }
-    await attempt(run, "Post", () => publishRecord(row.id));
+    await attempt(run, "Post", () => {
+      // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
+      // fitting since is skipped for this due time (T2187).
+      const again = rows(row.id)[0];
+      if (again?.at == null || dueOf(again.at) !== due) return Promise.resolve("skipped");
+      return publishRecord(row.id);
+    });
   }
   return missed;
 };
@@ -37321,28 +37498,28 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "19831a63 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "3335e5f7 generated",
+  "src/generated/booking.server.ts": "a6e0bd3a generated",
   "src/generated/booking.ts": "fc39a336 generated",
   "src/generated/class-type.import.server.ts": "e71ffddd generated",
   "src/generated/class-type.import.ts": "584de0f9 generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
-  "src/generated/class-type.server.ts": "0ad3e2ee generated",
+  "src/generated/class-type.server.ts": "a0a611b8 generated",
   "src/generated/class-type.ts": "ada91c5e generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
   "src/generated/home-estimate-calculator.formulas.test.ts": "485eaa86 generated",
   "src/generated/home-estimate-calculator.formulas.ts": "d1c9ac2f generated",
   "src/generated/home-estimate-calculator.ts": "bbc3bd53 generated",
-  "src/generated/hooks.ts": "dad75c4a generated",
+  "src/generated/hooks.ts": "dd3048e6 generated",
   "src/generated/instructor.import.server.ts": "fccf980a generated",
   "src/generated/instructor.import.ts": "73c07c95 generated",
   "src/generated/instructor.schema.ts": "8a3547d1 generated",
-  "src/generated/instructor.server.ts": "431932c6 generated",
+  "src/generated/instructor.server.ts": "6693b1eb generated",
   "src/generated/instructor.ts": "f02243c8 generated",
   "src/generated/message.import.server.ts": "529f366e generated",
   "src/generated/message.import.ts": "63ded8df generated",
   "src/generated/message.schema.ts": "3ae9ea6f generated",
-  "src/generated/message.server.ts": "9269a145 generated",
+  "src/generated/message.server.ts": "dca0b866 generated",
   "src/generated/message.ts": "f222d475 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "b61401f0 generated",
@@ -37350,7 +37527,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/post.import.server.ts": "779addc6 generated",
   "src/generated/post.import.ts": "d5299966 generated",
   "src/generated/post.schema.ts": "ee860383 generated",
-  "src/generated/post.server.ts": "9ec32b97 generated",
+  "src/generated/post.server.ts": "44f32a3b generated",
   "src/generated/post.ts": "3b8935b4 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
   "src/generated/session.formulas.ts": "26cfcc26 generated",
@@ -37358,10 +37535,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.import.ts": "4b3e59f0 generated",
   "src/generated/session.name.ts": "81a9b22f generated",
   "src/generated/session.schema.ts": "ea859e10 generated",
-  "src/generated/session.server.ts": "6b5298f7 generated",
+  "src/generated/session.server.ts": "57573892 generated",
   "src/generated/session.ts": "e2a3ab62 generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "9e37548f generated",
+  "src/generated/timers.server.ts": "c8721311 generated",
   "src/generated/uploads.ts": "11494e99 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.ts": "f77bb99b generated",
@@ -40140,7 +40317,9 @@ export const enquiryData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<EnquirySettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<EnquirySettable> | ((before: typeof schema.enquiries.$inferSelect) => Partial<EnquirySettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<EnquirySettable>;
     const row = db
       .select({ ownerId: schema.enquiries.ownerId })
       .from(schema.enquiries)
@@ -40152,12 +40331,14 @@ export const enquiryData = {
     if (what === "changed") check(enquiryAccess.write, viewer, row.ownerId);
     let changed: typeof schema.enquiries.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.enquiries.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.enquiries.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.enquiries).where(and(eq(schema.enquiries.id, id), enquiryData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(enquiryAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -40171,7 +40352,7 @@ export const enquiryData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Enquiry", changed, viewer);
     return changed;
@@ -40420,16 +40601,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -40901,7 +41113,9 @@ export const projectData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ProjectSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ProjectSettable> | ((before: typeof schema.projects.$inferSelect) => Partial<ProjectSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ProjectSettable>;
     const row = db
       .select({ ownerId: schema.projects.ownerId, photos: schema.projects.photos })
       .from(schema.projects)
@@ -40913,12 +41127,14 @@ export const projectData = {
     if (what === "changed") check(projectAccess.write, viewer, row.ownerId);
     let changed: typeof schema.projects.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.projects.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.projects.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.projects).where(and(eq(schema.projects.id, id), projectData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(projectAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -40932,7 +41148,7 @@ export const projectData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     cleanUploads(() => {
     for (const p of row.photos ?? []) if (!(changed.photos ?? []).map((p) => p.file).includes(p.file)) deletePicture(p, keepsUpload(p.file) || !!db.select({ id: schema.projects.id }).from(schema.projects).where(sql\`\${schema.projects.photos} like \${\`%"file":"\${p.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.projects.id }).from(schema.projects).where(sql\`\${schema.projects.photos} like \${\`%"file":"\${file}"%\`}\`).get()); else dropCopies(p, (changed.photos ?? []).find((q) => q.file === p.file), (file) => keepsUpload(file) || !!db.select({ id: schema.projects.id }).from(schema.projects).where(sql\`\${schema.projects.photos} like \${\`%"file":"\${file}"%\`}\`).get());
@@ -41493,7 +41709,9 @@ export const serviceData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ServiceSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ServiceSettable> | ((before: typeof schema.services.$inferSelect) => Partial<ServiceSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ServiceSettable>;
     const row = db
       .select({ ownerId: schema.services.ownerId })
       .from(schema.services)
@@ -41505,12 +41723,14 @@ export const serviceData = {
     if (what === "changed") check(serviceAccess.write, viewer, row.ownerId);
     let changed: typeof schema.services.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.services.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.services.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.services).where(and(eq(schema.services.id, id), serviceData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(serviceAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -45317,21 +45537,21 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "a633861c generated",
   "src/generated/enquiry.import.ts": "913f16b7 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
-  "src/generated/enquiry.server.ts": "0aca01af generated",
+  "src/generated/enquiry.server.ts": "b9957b08 generated",
   "src/generated/enquiry.ts": "d7f7fabd generated",
-  "src/generated/hooks.ts": "9ce2a021 generated",
+  "src/generated/hooks.ts": "5476c7df generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "d3e2e1f0 generated",
   "src/generated/project.import.server.ts": "36667ca1 generated",
   "src/generated/project.import.ts": "972cb779 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "a4735ae5 generated",
+  "src/generated/project.server.ts": "23ed2c15 generated",
   "src/generated/project.ts": "6c1b414c generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/service.import.server.ts": "b222252e generated",
   "src/generated/service.import.ts": "647b7017 generated",
   "src/generated/service.schema.ts": "73f0d11e generated",
-  "src/generated/service.server.ts": "a8c848a2 generated",
+  "src/generated/service.server.ts": "9a9cb5ab generated",
   "src/generated/service.ts": "d5f70f14 generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "d2883bc8 generated",
@@ -46989,7 +47209,9 @@ export const employeeData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<EmployeeSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<EmployeeSettable> | ((before: typeof schema.employees.$inferSelect) => Partial<EmployeeSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<EmployeeSettable>;
     const row = db
       .select({ ownerId: schema.employees.ownerId, photo: schema.employees.photo })
       .from(schema.employees)
@@ -47001,12 +47223,14 @@ export const employeeData = {
     if (what === "changed") check(employeeAccess.write, viewer, row.ownerId);
     let changed: typeof schema.employees.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.employees.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.employees.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.employees).where(and(eq(schema.employees.id, id), employeeData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(employeeAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -47248,16 +47472,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -47574,7 +47829,9 @@ export const messageData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<MessageSettable>;
     const row = db
       .select({ ownerId: schema.messages.ownerId })
       .from(schema.messages)
@@ -47586,12 +47843,14 @@ export const messageData = {
     if (what === "changed") check(messageAccess.write, viewer, row.ownerId);
     let changed: typeof schema.messages.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.messages.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.messages.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.messages).where(and(eq(schema.messages.id, id), messageData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(messageAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -50831,13 +51090,13 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/employee.import.server.ts": "066dffae generated",
   "src/generated/employee.import.ts": "21ed7024 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
-  "src/generated/employee.server.ts": "d1dd887a generated",
+  "src/generated/employee.server.ts": "6a971ed4 generated",
   "src/generated/employee.ts": "fc057fb7 generated",
-  "src/generated/hooks.ts": "1c9a6458 generated",
+  "src/generated/hooks.ts": "74e44b3c generated",
   "src/generated/message.import.server.ts": "529f366e generated",
   "src/generated/message.import.ts": "63ded8df generated",
   "src/generated/message.schema.ts": "18dbd80b generated",
-  "src/generated/message.server.ts": "eec9d1f7 generated",
+  "src/generated/message.server.ts": "b4bc8388 generated",
   "src/generated/message.ts": "21a23a08 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "913c179a generated",
@@ -53832,7 +54091,9 @@ export const customerData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<CustomerSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<CustomerSettable> | ((before: typeof schema.customers.$inferSelect) => Partial<CustomerSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<CustomerSettable>;
     const row = db
       .select({ accountManagerId: schema.customers.accountManagerId })
       .from(schema.customers)
@@ -53844,12 +54105,14 @@ export const customerData = {
     if (what === "changed") check(customerAccess.write, viewer, row.accountManagerId);
     let changed: typeof schema.customers.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.customers.$inferSelect) => ((!!viewer && (!!viewer.system || customerAccess.write.roles.includes(viewer.role))) ? { ...values, accountManagerId: values.accountManagerId === undefined ? current.accountManagerId : values.accountManagerId } : { ...values, accountManagerId: current.accountManagerId });
+    const withOwner = (current: typeof schema.customers.$inferSelect) => ((!!viewer && (!!viewer.system || customerAccess.write.roles.includes(viewer.role))) ? { ...given, accountManagerId: given.accountManagerId === undefined ? current.accountManagerId : given.accountManagerId } : { ...given, accountManagerId: current.accountManagerId });
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.customers).where(and(eq(schema.customers.id, id), customerData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(customerAccess.write, viewer, before.accountManagerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -53863,7 +54126,7 @@ export const customerData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Customer", changed, viewer);
     return changed;
@@ -55377,7 +55640,9 @@ export const followUpData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<FollowUpSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<FollowUpSettable> | ((before: typeof schema.followUps.$inferSelect) => Partial<FollowUpSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<FollowUpSettable>;
     const row = db
       .select({ ownerId: schema.followUps.ownerId })
       .from(schema.followUps)
@@ -55389,12 +55654,14 @@ export const followUpData = {
     if (what === "changed") check(followUpAccess.write, viewer, row.ownerId);
     let changed: typeof schema.followUps.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.followUps.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.followUps.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.followUps).where(and(eq(schema.followUps.id, id), followUpData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(followUpAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -55408,7 +55675,7 @@ export const followUpData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "FollowUp", changed, viewer);
     return changed;
@@ -55801,16 +56068,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -56516,7 +56814,9 @@ export const orderData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<OrderSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<OrderSettable> | ((before: typeof schema.orders.$inferSelect) => Partial<OrderSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<OrderSettable>;
     const row = db
       .select({ ownerId: schema.orders.ownerId })
       .from(schema.orders)
@@ -56528,12 +56828,14 @@ export const orderData = {
     if (what === "changed") check(orderAccess.write, viewer, row.ownerId);
     let changed: typeof schema.orders.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.orders.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.orders.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.orders).where(and(eq(schema.orders.id, id), orderData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(orderAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -56547,7 +56849,7 @@ export const orderData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Order", changed, viewer);
     return changed;
@@ -60788,23 +61090,23 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "6460f913 generated",
   "src/generated/customer.import.ts": "53f4b1d0 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "0670ff0a generated",
+  "src/generated/customer.server.ts": "3f41018e generated",
   "src/generated/customer.ts": "8c21bca9 generated",
   "src/generated/dev-door.server.ts": "2011c475 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "747d6cf1 generated",
   "src/generated/follow-up.import.ts": "39b736bf generated",
   "src/generated/follow-up.schema.ts": "a4599e2b generated",
-  "src/generated/follow-up.server.ts": "48c45170 generated",
+  "src/generated/follow-up.server.ts": "b287379d generated",
   "src/generated/follow-up.ts": "6e9b86d6 generated",
-  "src/generated/hooks.ts": "c1f38e86 generated",
+  "src/generated/hooks.ts": "84747a8a generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/order.formulas.test.ts": "e73715fb generated",
   "src/generated/order.formulas.ts": "f74d6edc generated",
   "src/generated/order.import.server.ts": "afc9f15e generated",
   "src/generated/order.import.ts": "efdb6114 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
-  "src/generated/order.server.ts": "58022464 generated",
+  "src/generated/order.server.ts": "e9af098f generated",
   "src/generated/order.ts": "739e757f generated",
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/roles.ts": "1cc6979a generated",
@@ -64092,7 +64394,9 @@ export const businessProfileData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<BusinessProfileSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<BusinessProfileSettable> | ((before: typeof schema.businessProfiles.$inferSelect) => Partial<BusinessProfileSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<BusinessProfileSettable>;
     const row = db
       .select({ ownerId: schema.businessProfiles.ownerId })
       .from(schema.businessProfiles)
@@ -64104,12 +64408,14 @@ export const businessProfileData = {
     if (what === "changed") check(businessProfileAccess.write, viewer, row.ownerId);
     let changed: typeof schema.businessProfiles.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.businessProfiles.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.businessProfiles.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.businessProfiles).where(and(eq(schema.businessProfiles.id, id), businessProfileData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(businessProfileAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -64895,7 +65201,9 @@ export const clientData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ClientSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ClientSettable> | ((before: typeof schema.clients.$inferSelect) => Partial<ClientSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ClientSettable>;
     const row = db
       .select({ ownerId: schema.clients.ownerId })
       .from(schema.clients)
@@ -64907,12 +65215,14 @@ export const clientData = {
     if (what === "changed") check(clientAccess.write, viewer, row.ownerId);
     let changed: typeof schema.clients.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.clients.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.clients.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.clients).where(and(eq(schema.clients.id, id), clientData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(clientAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -65791,16 +66101,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -66624,7 +66965,9 @@ export const invoiceData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<InvoiceSettable>, what = "changed", frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<InvoiceSettable> | ((before: typeof schema.invoices.$inferSelect) => Partial<InvoiceSettable>), what = "changed", frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<InvoiceSettable>;
     const row = db
       .select({ ownerId: schema.invoices.ownerId, contract: schema.invoices.contract })
       .from(schema.invoices)
@@ -66636,12 +66979,14 @@ export const invoiceData = {
     if (what === "changed") check(invoiceAccess.write, viewer, row.ownerId);
     let changed: typeof schema.invoices.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.invoices.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.invoices.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.invoices).where(and(eq(schema.invoices.id, id), invoiceData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(invoiceAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -66656,7 +67001,7 @@ export const invoiceData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     cleanUploads(() => {
     if (row.contract && row.contract.file !== changed.contract?.file) deleteFile(row.contract, keepsUpload(row.contract.file) || !!db.select({ id: schema.invoices.id }).from(schema.invoices).where(sql\`\${schema.invoices.contract} like \${\`%"file":"\${row.contract.file}"%\`}\`).get());
@@ -67438,7 +67783,9 @@ export const invoiceLineData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<InvoiceLineSettable>;
     const row = db
       .select({ ownerId: schema.invoiceLines.ownerId })
       .from(schema.invoiceLines)
@@ -67450,12 +67797,14 @@ export const invoiceLineData = {
     if (what === "changed") check(invoiceLineAccess.write, viewer, row.ownerId);
     let changed: typeof schema.invoiceLines.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.invoiceLines.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.invoiceLines.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.invoiceLines).where(and(eq(schema.invoiceLines.id, id), invoiceLineData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(invoiceLineAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -67469,7 +67818,7 @@ export const invoiceLineData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "InvoiceLine", changed, viewer);
     return changed;
@@ -67955,11 +68304,13 @@ const ran = (run: Due) => db.select({ id: runs.id }).from(runs).where(at(run)).g
 
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
- * process that stopped (counted as a failed try). False when it is done, skipped, given up, or
- * running elsewhere.
+ * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
+ * result is written only while the row is still its claim (T2187). Undefined when it is done,
+ * skipped, given up, or running elsewhere.
  */
-function take(run: Due, model: string | undefined): boolean {
-  if (db.insert(runs).values({ ...run, outcome: "running" }).onConflictDoNothing().run().changes === 1) return true;
+function take(run: Due, model: string | undefined): Date | undefined {
+  const claimed = new Date();
+  if (db.insert(runs).values({ ...run, outcome: "running", ranAt: claimed }).onConflictDoNothing().run().changes === 1) return claimed;
   const stale = new Date(Date.now() - STALE);
   // Left running on its last try: given up, as a failing last try is.
   if (
@@ -67970,27 +68321,34 @@ function take(run: Due, model: string | undefined): boolean {
       .run().changes === 1
   ) {
     audit(db, as(run.timer), { action: "timer given up", model, record: run.record || undefined, details: { error: "left running by a process that stopped" } });
-    return false;
+    return undefined;
   }
-  return (
-    db
-      .update(runs)
-      .set({ outcome: "running", ranAt: new Date(), tries: sql\`\${runs.tries} + case when \${runs.outcome} = 'running' then 1 else 0 end\` })
-      .where(and(at(run), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))))
-      .run().changes === 1
-  );
+  return db
+    .update(runs)
+    .set({ outcome: "running", ranAt: claimed, tries: sql\`\${runs.tries} + case when \${runs.outcome} = 'running' then 1 else 0 end\` })
+    .where(and(at(run), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))))
+    .run().changes === 1
+    ? claimed
+    : undefined;
 }
 
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. */
 async function attempt(run: Due, model: string | undefined, work: () => Promise<string>) {
-  if (!take(run, model)) return;
+  const claimed = take(run, model);
+  if (!claimed) return;
+  // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
+  const mine = and(at(run), eq(runs.outcome, "running"), eq(runs.ranAt, claimed));
   try {
     const outcome = await work();
-    db.update(runs).set({ outcome, ranAt: new Date() }).where(at(run)).run();
+    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+      log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
-    const tries = (db.select({ tries: runs.tries }).from(runs).where(at(run)).get()?.tries ?? 0) + 1;
+    const tries = (db.select({ tries: runs.tries }).from(runs).where(mine).get()?.tries ?? 0) + 1;
     const given = tries >= TRIES;
-    db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(at(run)).run();
+    if (db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(mine).run().changes === 0) {
+      log.error("A timer's run failed after another took it over", { ...run, error });
+      return;
+    }
     log.error("A timer's run failed", { ...run, tries, error });
     if (given)
       audit(db, as(run.timer), {
@@ -68013,16 +68371,27 @@ function seen(timer: string, now: Date): number {
 /** markOverdue: for each record whose time has come, in the window since \`from\`. */
 const markOverdueTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  for (const row of db.select({ id: schema.invoices.id, at: schema.invoices.dueOn }).from(schema.invoices).where(eq(schema.invoices.status, "sent")).all()) {
+  const rows = (only?: number) => db.select({ id: schema.invoices.id, at: schema.invoices.dueOn }).from(schema.invoices).where(and(only === undefined ? undefined : eq(schema.invoices.id, only), eq(schema.invoices.status, "sent"))).all();
+  const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
+    const row = { at };
+    return instantOf(\`\${new Date(Date.parse(\`\${row.at}T00:00:00Z\`) + 604800000).toISOString().slice(0, 10)}T00:00\`, app.timeZone).getTime();
+  };
+  for (const row of rows()) {
     if (row.at == null) continue;
-    const due = instantOf(\`\${new Date(Date.parse(\`\${row.at}T00:00:00Z\`) + 604800000).toISOString().slice(0, 10)}T00:00\`, app.timeZone).getTime();
+    const due = dueOf(row.at);
     if (due > now.getTime()) continue;
     const run = { timer: "markOverdue", record: row.id, due: new Date(due).toISOString() };
     if (due <= from) {
       if (due > late && !ran(run)) missed++;
       continue;
     }
-    await attempt(run, "Invoice", () => markOverdueRecord(row.id));
+    await attempt(run, "Invoice", () => {
+      // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
+      // fitting since is skipped for this due time (T2187).
+      const again = rows(row.id)[0];
+      if (again?.at == null || dueOf(again.at) !== due) return Promise.resolve("skipped");
+      return markOverdueRecord(row.id);
+    });
   }
   return missed;
 };
@@ -71050,34 +71419,34 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/app.ts": "74f19a10 generated",
   "src/generated/ask.server.ts": "991a0923 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
-  "src/generated/business-profile.server.ts": "cf159176 generated",
+  "src/generated/business-profile.server.ts": "87d3a29d generated",
   "src/generated/business-profile.ts": "734f08c4 generated",
   "src/generated/client.import.server.ts": "254b9c3a generated",
   "src/generated/client.import.ts": "343dac71 generated",
   "src/generated/client.schema.ts": "45fa8d56 generated",
-  "src/generated/client.server.ts": "d4609a8c generated",
+  "src/generated/client.server.ts": "2553f9fb generated",
   "src/generated/client.ts": "ef4091ce generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a2aa07de generated",
-  "src/generated/hooks.ts": "f860bab0 generated",
+  "src/generated/hooks.ts": "8716e1a4 generated",
   "src/generated/invoice-line.formulas.test.ts": "f67cb44c generated",
   "src/generated/invoice-line.formulas.ts": "9a593ba5 generated",
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
-  "src/generated/invoice-line.server.ts": "e4cb16a4 generated",
+  "src/generated/invoice-line.server.ts": "ef512ea2 generated",
   "src/generated/invoice-line.ts": "2f4b4010 generated",
   "src/generated/invoice.document.server.ts": "8b530637 generated",
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "5d63bdd7 generated",
   "src/generated/invoice.import.ts": "92bad053 generated",
   "src/generated/invoice.schema.ts": "fc241430 generated",
-  "src/generated/invoice.server.ts": "8d422f56 generated",
+  "src/generated/invoice.server.ts": "e531fd50 generated",
   "src/generated/invoice.ts": "99ac7b80 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "8a4f3007 generated",
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "8ff1c211 generated",
+  "src/generated/timers.server.ts": "2a4d7786 generated",
   "src/generated/uploads.ts": "a6f745ae generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -74421,7 +74790,9 @@ export const cateringEnquiryData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<CateringEnquirySettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<CateringEnquirySettable> | ((before: typeof schema.cateringEnquiries.$inferSelect) => Partial<CateringEnquirySettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<CateringEnquirySettable>;
     const row = db
       .select({ ownerId: schema.cateringEnquiries.ownerId })
       .from(schema.cateringEnquiries)
@@ -74433,12 +74804,14 @@ export const cateringEnquiryData = {
     if (what === "changed") check(cateringEnquiryAccess.write, viewer, row.ownerId);
     let changed: typeof schema.cateringEnquiries.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.cateringEnquiries.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.cateringEnquiries.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.cateringEnquiries).where(and(eq(schema.cateringEnquiries.id, id), cateringEnquiryData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(cateringEnquiryAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -75911,7 +76284,9 @@ export const dishData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<DishSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<DishSettable> | ((before: typeof schema.dishes.$inferSelect) => Partial<DishSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<DishSettable>;
     const row = db
       .select({ ownerId: schema.dishes.ownerId, picture: schema.dishes.picture })
       .from(schema.dishes)
@@ -75923,12 +76298,14 @@ export const dishData = {
     if (what === "changed") check(dishAccess.write, viewer, row.ownerId);
     let changed: typeof schema.dishes.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.dishes.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.dishes.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.dishes).where(and(eq(schema.dishes.id, id), dishData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(dishAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -76243,16 +76620,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -76685,7 +77093,9 @@ export const orderData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<OrderSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<OrderSettable> | ((before: typeof schema.orders.$inferSelect) => Partial<OrderSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<OrderSettable>;
     const row = db
       .select({ ownerId: schema.orders.ownerId })
       .from(schema.orders)
@@ -76697,12 +77107,14 @@ export const orderData = {
     if (what === "changed") check(orderAccess.write, viewer, row.ownerId);
     let changed: typeof schema.orders.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.orders.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.orders.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.orders).where(and(eq(schema.orders.id, id), orderData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(orderAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -77191,7 +77603,9 @@ export const orderLineData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<OrderLineSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<OrderLineSettable> | ((before: typeof schema.orderLines.$inferSelect) => Partial<OrderLineSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<OrderLineSettable>;
     const row = db
       .select({ ownerId: schema.orderLines.ownerId })
       .from(schema.orderLines)
@@ -77203,12 +77617,14 @@ export const orderLineData = {
     if (what === "changed") check(orderLineAccess.write, viewer, row.ownerId);
     let changed: typeof schema.orderLines.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.orderLines.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.orderLines.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.orderLines).where(and(eq(schema.orderLines.id, id), orderLineData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(orderLineAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -77222,7 +77638,7 @@ export const orderLineData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "OrderLine", changed, viewer);
     return changed;
@@ -78031,7 +78447,9 @@ export const stopData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<StopSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<StopSettable> | ((before: typeof schema.stops.$inferSelect) => Partial<StopSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<StopSettable>;
     const row = db
       .select({ ownerId: schema.stops.ownerId, photo: schema.stops.photo })
       .from(schema.stops)
@@ -78043,12 +78461,14 @@ export const stopData = {
     if (what === "changed") check(stopAccess.write, viewer, row.ownerId);
     let changed: typeof schema.stops.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.stops.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.stops.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.stops).where(and(eq(schema.stops.id, id), stopData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(stopAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -82559,26 +82979,26 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/catering-enquiry.import.server.ts": "60679c14 generated",
   "src/generated/catering-enquiry.import.ts": "2cc61e53 generated",
   "src/generated/catering-enquiry.schema.ts": "e10bf0d6 generated",
-  "src/generated/catering-enquiry.server.ts": "8d8755e0 generated",
+  "src/generated/catering-enquiry.server.ts": "0f1b81d9 generated",
   "src/generated/catering-enquiry.ts": "f42fe4ed generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a88b402e generated",
   "src/generated/dish.import.server.ts": "aee46d8b generated",
   "src/generated/dish.import.ts": "44be2252 generated",
   "src/generated/dish.schema.ts": "95d2ee27 generated",
-  "src/generated/dish.server.ts": "c54fc9a1 generated",
+  "src/generated/dish.server.ts": "d93f5e4a generated",
   "src/generated/dish.ts": "3b947d71 generated",
-  "src/generated/hooks.ts": "46a9e23c generated",
+  "src/generated/hooks.ts": "72a30058 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/order-line.formulas.ts": "4cf8a58f generated",
   "src/generated/order-line.schema.ts": "2cf71e78 generated",
-  "src/generated/order-line.server.ts": "73a13b80 generated",
+  "src/generated/order-line.server.ts": "ae5c0bd9 generated",
   "src/generated/order-line.ts": "20d46e5a generated",
   "src/generated/order.formulas.ts": "53904802 generated",
   "src/generated/order.import.server.ts": "c25ea634 generated",
   "src/generated/order.import.ts": "efdb6114 generated",
   "src/generated/order.schema.ts": "cf6bfc1f generated",
-  "src/generated/order.server.ts": "39ad8be0 generated",
+  "src/generated/order.server.ts": "a73c7646 generated",
   "src/generated/order.ts": "db4c9478 generated",
   "src/generated/outgoing.server.ts": "f1653b4c generated",
   "src/generated/pages.ts": "77feee0c generated",
@@ -82588,7 +83008,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.import.server.ts": "5aca6a4a generated",
   "src/generated/stop.import.ts": "1d2a5d38 generated",
   "src/generated/stop.schema.ts": "5a7ccc63 generated",
-  "src/generated/stop.server.ts": "0329c861 generated",
+  "src/generated/stop.server.ts": "1d781999 generated",
   "src/generated/stop.ts": "f8b4b942 generated",
   "src/generated/uploads.ts": "3e6715e1 generated",
   "src/generated/users.server.ts": "fe8c1c63 generated",
@@ -84266,16 +84686,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -84951,7 +85402,9 @@ export const itemData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ItemSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ItemSettable> | ((before: typeof schema.items.$inferSelect) => Partial<ItemSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ItemSettable>;
     const row = db
       .select({ ownerId: schema.items.ownerId, photos: schema.items.photos })
       .from(schema.items)
@@ -84963,12 +85416,14 @@ export const itemData = {
     if (what === "changed") check(itemAccess.write, viewer, row.ownerId);
     let changed: typeof schema.items.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.items.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.items.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.items).where(and(eq(schema.items.id, id), itemData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(itemAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -88039,11 +88494,11 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/ask.server.ts": "c418fc2d generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
-  "src/generated/hooks.ts": "e268b462 generated",
+  "src/generated/hooks.ts": "e9f6bbae generated",
   "src/generated/item.import.server.ts": "0fe6563a generated",
   "src/generated/item.import.ts": "0cb7ece1 generated",
   "src/generated/item.schema.ts": "b554672d generated",
-  "src/generated/item.server.ts": "419536a2 generated",
+  "src/generated/item.server.ts": "8ca98053 generated",
   "src/generated/item.ts": "9051834d generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "85e88911 generated",
@@ -90648,7 +91103,9 @@ export const enquiryData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<EnquirySettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<EnquirySettable> | ((before: typeof schema.enquiries.$inferSelect) => Partial<EnquirySettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<EnquirySettable>;
     const row = db
       .select({ ownerId: schema.enquiries.ownerId })
       .from(schema.enquiries)
@@ -90660,12 +91117,14 @@ export const enquiryData = {
     if (what === "changed") check(enquiryAccess.write, viewer, row.ownerId);
     let changed: typeof schema.enquiries.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.enquiries.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.enquiries.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.enquiries).where(and(eq(schema.enquiries.id, id), enquiryData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(enquiryAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -90679,7 +91138,7 @@ export const enquiryData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Enquiry", changed, viewer);
     return changed;
@@ -90927,16 +91386,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -91280,7 +91770,9 @@ export const jobData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<JobSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<JobSettable> | ((before: typeof schema.jobs.$inferSelect) => Partial<JobSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<JobSettable>;
     const row = db
       .select({ ownerId: schema.jobs.ownerId, photos: schema.jobs.photos, before: schema.jobs.before })
       .from(schema.jobs)
@@ -91292,12 +91784,14 @@ export const jobData = {
     if (what === "changed") check(jobAccess.write, viewer, row.ownerId);
     let changed: typeof schema.jobs.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.jobs.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.jobs.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.jobs).where(and(eq(schema.jobs.id, id), jobData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(jobAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -94903,13 +95397,13 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "0d228f50 generated",
   "src/generated/enquiry.import.ts": "913f16b7 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
-  "src/generated/enquiry.server.ts": "a0278d43 generated",
+  "src/generated/enquiry.server.ts": "8bb7787c generated",
   "src/generated/enquiry.ts": "26b04121 generated",
-  "src/generated/hooks.ts": "8a1f7baf generated",
+  "src/generated/hooks.ts": "ce6afbc5 generated",
   "src/generated/job.import.server.ts": "1cd5fe7e generated",
   "src/generated/job.import.ts": "96b96a57 generated",
   "src/generated/job.schema.ts": "4fde69c0 generated",
-  "src/generated/job.server.ts": "334bef34 generated",
+  "src/generated/job.server.ts": "0398a13b generated",
   "src/generated/job.ts": "2ce0ebd9 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "8c045975 generated",
@@ -96469,16 +96963,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -97056,7 +97581,9 @@ export const itemData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ItemSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ItemSettable> | ((before: typeof schema.items.$inferSelect) => Partial<ItemSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ItemSettable>;
     const row = db
       .select({ ownerId: schema.items.ownerId })
       .from(schema.items)
@@ -97068,12 +97595,14 @@ export const itemData = {
     if (what === "changed") check(itemAccess.write, viewer, row.ownerId);
     let changed: typeof schema.items.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.items.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.items.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.items).where(and(eq(schema.items.id, id), itemData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(itemAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -99033,12 +99562,12 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/ask.server.ts": "ecb33006 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "8d9bb3d1 generated",
-  "src/generated/hooks.ts": "e268b462 generated",
+  "src/generated/hooks.ts": "e9f6bbae generated",
   "src/generated/item.formulas.ts": "8ef8c196 generated",
   "src/generated/item.import.server.ts": "0fe6563a generated",
   "src/generated/item.import.ts": "0cb7ece1 generated",
   "src/generated/item.schema.ts": "0eb30681 generated",
-  "src/generated/item.server.ts": "5656535c generated",
+  "src/generated/item.server.ts": "82ba6721 generated",
   "src/generated/item.ts": "380eeeef generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "e4262913 generated",
@@ -101162,7 +101691,9 @@ export const dishData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<DishSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<DishSettable> | ((before: typeof schema.dishes.$inferSelect) => Partial<DishSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<DishSettable>;
     const row = db
       .select({ ownerId: schema.dishes.ownerId })
       .from(schema.dishes)
@@ -101174,12 +101705,14 @@ export const dishData = {
     if (what === "changed") check(dishAccess.write, viewer, row.ownerId);
     let changed: typeof schema.dishes.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.dishes.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.dishes.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.dishes).where(and(eq(schema.dishes.id, id), dishData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(dishAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -101193,7 +101726,7 @@ export const dishData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Dish", changed, viewer);
     return changed;
@@ -101440,16 +101973,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -101819,7 +102383,9 @@ export const menuData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<MenuSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<MenuSettable> | ((before: typeof schema.menus.$inferSelect) => Partial<MenuSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<MenuSettable>;
     const row = db
       .select({ ownerId: schema.menus.ownerId })
       .from(schema.menus)
@@ -101831,12 +102397,14 @@ export const menuData = {
     if (what === "changed") check(menuAccess.write, viewer, row.ownerId);
     let changed: typeof schema.menus.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.menus.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.menus.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.menus).where(and(eq(schema.menus.id, id), menuData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(menuAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -102471,7 +103039,9 @@ export const serviceHourData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ServiceHourSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ServiceHourSettable> | ((before: typeof schema.serviceHours.$inferSelect) => Partial<ServiceHourSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ServiceHourSettable>;
     const row = db
       .select({ ownerId: schema.serviceHours.ownerId })
       .from(schema.serviceHours)
@@ -102483,12 +103053,14 @@ export const serviceHourData = {
     if (what === "changed") check(serviceHourAccess.write, viewer, row.ownerId);
     let changed: typeof schema.serviceHours.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.serviceHours.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.serviceHours.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.serviceHours).where(and(eq(schema.serviceHours.id, id), serviceHourData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(serviceHourAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -103281,7 +103853,9 @@ export const venueData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<VenueSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<VenueSettable> | ((before: typeof schema.venues.$inferSelect) => Partial<VenueSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<VenueSettable>;
     const row = db
       .select({ ownerId: schema.venues.ownerId })
       .from(schema.venues)
@@ -103293,12 +103867,14 @@ export const venueData = {
     if (what === "changed") check(venueAccess.write, viewer, row.ownerId);
     let changed: typeof schema.venues.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.venues.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.venues.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.venues).where(and(eq(schema.venues.id, id), venueData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(venueAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -106362,13 +106938,13 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/dish.import.server.ts": "76a8902e generated",
   "src/generated/dish.import.ts": "44be2252 generated",
   "src/generated/dish.schema.ts": "bbb03cb1 generated",
-  "src/generated/dish.server.ts": "c56b4fdb generated",
+  "src/generated/dish.server.ts": "0de6cbf9 generated",
   "src/generated/dish.ts": "c4e72faa generated",
-  "src/generated/hooks.ts": "f0f6cf2f generated",
+  "src/generated/hooks.ts": "62b6ea45 generated",
   "src/generated/menu.import.server.ts": "b249159e generated",
   "src/generated/menu.import.ts": "92ea81bd generated",
   "src/generated/menu.schema.ts": "018a735f generated",
-  "src/generated/menu.server.ts": "6d10109c generated",
+  "src/generated/menu.server.ts": "1c736c43 generated",
   "src/generated/menu.ts": "90dc90c2 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "b1c929dd generated",
@@ -106377,13 +106953,13 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.import.ts": "de8e7d9a generated",
   "src/generated/service-hour.name.ts": "9493f747 generated",
   "src/generated/service-hour.schema.ts": "e504a4c4 generated",
-  "src/generated/service-hour.server.ts": "af01c614 generated",
+  "src/generated/service-hour.server.ts": "e44946ed generated",
   "src/generated/service-hour.ts": "4a0d076a generated",
   "src/generated/site.ts": "997347ac generated",
   "src/generated/users.server.ts": "f378fedd generated",
   "src/generated/users.test.ts": "5b234f2d generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
-  "src/generated/venue.server.ts": "46652476 generated",
+  "src/generated/venue.server.ts": "019356a1 generated",
   "src/generated/venue.ts": "813c9669 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -111792,7 +112368,9 @@ export const componentData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ComponentSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<ComponentSettable> | ((before: typeof schema.components.$inferSelect) => Partial<ComponentSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<ComponentSettable>;
     const row = db
       .select({ ownerId: schema.components.ownerId })
       .from(schema.components)
@@ -111804,12 +112382,14 @@ export const componentData = {
     if (what === "changed") check(componentAccess.write, viewer, row.ownerId);
     let changed: typeof schema.components.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.components.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.components.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.components).where(and(eq(schema.components.id, id), componentData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(componentAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -112676,16 +113256,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -113332,7 +113943,9 @@ export const incidentData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<IncidentSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<IncidentSettable> | ((before: typeof schema.incidents.$inferSelect) => Partial<IncidentSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<IncidentSettable>;
     const row = db
       .select({ ownerId: schema.incidents.ownerId })
       .from(schema.incidents)
@@ -113344,12 +113957,14 @@ export const incidentData = {
     if (what === "changed") check(incidentAccess.write, viewer, row.ownerId);
     let changed: typeof schema.incidents.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.incidents.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.incidents.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.incidents).where(and(eq(schema.incidents.id, id), incidentData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(incidentAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -113363,7 +113978,7 @@ export const incidentData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Incident", changed, viewer);
     return changed;
@@ -114152,7 +114767,9 @@ export const incidentUpdateData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<IncidentUpdateSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<IncidentUpdateSettable> | ((before: typeof schema.incidentUpdates.$inferSelect) => Partial<IncidentUpdateSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<IncidentUpdateSettable>;
     const row = db
       .select({ ownerId: schema.incidentUpdates.ownerId })
       .from(schema.incidentUpdates)
@@ -114164,12 +114781,14 @@ export const incidentUpdateData = {
     if (what === "changed") check(incidentUpdateAccess.write, viewer, row.ownerId);
     let changed: typeof schema.incidentUpdates.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.incidentUpdates.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.incidentUpdates.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.incidentUpdates).where(and(eq(schema.incidentUpdates.id, id), incidentUpdateData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(incidentUpdateAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -114183,7 +114802,7 @@ export const incidentUpdateData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "IncidentUpdate", changed, viewer);
     return changed;
@@ -115089,7 +115708,9 @@ export const maintenanceData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<MaintenanceSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<MaintenanceSettable> | ((before: typeof schema.maintenances.$inferSelect) => Partial<MaintenanceSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<MaintenanceSettable>;
     const row = db
       .select({ ownerId: schema.maintenances.ownerId })
       .from(schema.maintenances)
@@ -115101,12 +115722,14 @@ export const maintenanceData = {
     if (what === "changed") check(maintenanceAccess.write, viewer, row.ownerId);
     let changed: typeof schema.maintenances.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.maintenances.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.maintenances.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.maintenances).where(and(eq(schema.maintenances.id, id), maintenanceData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(maintenanceAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -115120,7 +115743,7 @@ export const maintenanceData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     await afterChange("afterUpdate", "Maintenance", changed, viewer);
     return changed;
@@ -119044,6 +119667,7 @@ import { db } from "#/db";
 import { incomingSeen } from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
 import { boundedBody, BodyLimit } from "#/kit/bounded-body";
+import { committed } from "#/generated/hooks";
 import { incidentData } from "#/generated/incident.server";
 import { incidentSchema } from "#/generated/incident.schema";
 import { F } from "#/kit/formula";
@@ -119151,6 +119775,8 @@ export const Route = createFileRoute("/incoming/chatCommand")({
             acted = true;
             return answer(201, { id: made.id });
           } catch (error) {
+            // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
+            if (committed(error)) acted = true;
             if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
@@ -120910,27 +121536,27 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/component.import.server.ts": "25ae311e generated",
   "src/generated/component.import.ts": "53644553 generated",
   "src/generated/component.schema.ts": "8a49641f generated",
-  "src/generated/component.server.ts": "30e8fe38 generated",
+  "src/generated/component.server.ts": "54b98f39 generated",
   "src/generated/component.ts": "59b2f88c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "62de424a generated",
-  "src/generated/hooks.ts": "a654df5e generated",
+  "src/generated/hooks.ts": "27731632 generated",
   "src/generated/incident-update.import.server.ts": "05597fda generated",
   "src/generated/incident-update.import.ts": "2512bea4 generated",
   "src/generated/incident-update.schema.ts": "cc47d218 generated",
-  "src/generated/incident-update.server.ts": "f9a4754d generated",
+  "src/generated/incident-update.server.ts": "b1508b7f generated",
   "src/generated/incident-update.ts": "5bd23744 generated",
   "src/generated/incident.import.server.ts": "f466f13d generated",
   "src/generated/incident.import.ts": "f56f7242 generated",
   "src/generated/incident.schema.ts": "45d7d984 generated",
-  "src/generated/incident.server.ts": "4c6b9fa1 generated",
+  "src/generated/incident.server.ts": "2531351e generated",
   "src/generated/incident.ts": "755dc086 generated",
   "src/generated/keys.server.ts": "50bbd5b3 generated",
   "src/generated/keys.test.ts": "4cef6c7c generated",
   "src/generated/maintenance.import.server.ts": "7f9a3b5d generated",
   "src/generated/maintenance.import.ts": "d0b5690b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
-  "src/generated/maintenance.server.ts": "fa0d4501 generated",
+  "src/generated/maintenance.server.ts": "02b6c307 generated",
   "src/generated/maintenance.ts": "e16bc0e1 generated",
   "src/generated/mcp.server.ts": "f9a1b714 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -121053,7 +121679,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/incidents/$id.tsx": "bf4ecf44 generated",
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
-  "src/routes/incoming/chatCommand.ts": "a2f3f35d generated",
+  "src/routes/incoming/chatCommand.ts": "ea146eda generated",
   "src/routes/index.tsx": "82ce7233 generated",
   "src/routes/maintenance/$id.tsx": "0ad33c2b generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
@@ -123997,16 +124623,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 
@@ -124496,7 +125153,9 @@ export const messageData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable>, what = "changed", _frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", _frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<MessageSettable>;
     const row = db
       .select({ ownerId: schema.messages.ownerId, attachments: schema.messages.attachments })
       .from(schema.messages)
@@ -124508,12 +125167,14 @@ export const messageData = {
     if (what === "changed") check(messageAccess.write, viewer, row.ownerId);
     let changed: typeof schema.messages.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.messages.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.messages.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.messages).where(and(eq(schema.messages.id, id), messageData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(messageAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -124528,7 +125189,7 @@ export const messageData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     cleanUploads(() => {
     for (const p of row.attachments ?? []) if (!(changed.attachments ?? []).map((p) => p.file).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.messages.id }).from(schema.messages).where(sql\`\${schema.messages.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
@@ -125591,7 +126252,9 @@ export const supportCaseData = {
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<SupportCaseSettable>, what = "changed", frees: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<SupportCaseSettable> | ((before: typeof schema.supportCases.$inferSelect) => Partial<SupportCaseSettable>), what = "changed", frees: readonly string[] = []) {
+    let given = (typeof values === "function" ? {} : values) as Partial<SupportCaseSettable>;
     const row = db
       .select({ ownerId: schema.supportCases.ownerId, attachments: schema.supportCases.attachments })
       .from(schema.supportCases)
@@ -125603,12 +126266,14 @@ export const supportCaseData = {
     if (what === "changed") check(supportCaseAccess.write, viewer, row.ownerId);
     let changed: typeof schema.supportCases.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (_current: typeof schema.supportCases.$inferSelect) => values;
+    const withOwner = (_current: typeof schema.supportCases.$inferSelect) => given;
     try {
       changed = db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(schema.supportCases).where(and(eq(schema.supportCases.id, id), supportCaseData.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));
         // The form's write check again, on the record as it is now: it may have changed hands.
         if (what === "changed") check(supportCaseAccess.write, viewer, before.ownerId);
         // An action checked its access on the record as it was read: one that changed hands since
@@ -125623,7 +126288,7 @@ export const supportCaseData = {
         return after;
       });
     } catch (error) {
-      throw refusal(error, () => missingReference(values));
+      throw refusal(error, () => missingReference(given));
     }
     cleanUploads(() => {
     for (const p of row.attachments ?? []) if (!(changed.attachments ?? []).map((p) => p.file).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(sql\`\${schema.supportCases.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
@@ -127851,6 +128516,7 @@ import { db } from "#/db";
 import { incomingSeen, mailThreads } from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
 import { boundedBody, BodyLimit } from "#/kit/bounded-body";
+import { committed } from "#/generated/hooks";
 import { supportCaseData } from "#/generated/support-case.server";
 import { supportCaseSchema } from "#/generated/support-case.schema";
 import * as schema from "#/db/schema";
@@ -128013,9 +128679,20 @@ export const Route = createFileRoute("/incoming/support")({
           // record's own address or one already in its thread; from anyone else it is a new one.
           if (thread !== undefined && byTag && !known(address(mail.from), record as Record<string, unknown>, thread))
             thread = undefined;
+          let replyFiles: StoredFile[] = [];
           if (thread !== undefined) {
-            const files = await saved(mail, "message", "attachments", messageData.uses);
-            if (files instanceof Response) return files;
+            const kept = await saved(mail, "message", "attachments", messageData.uses);
+            if (kept instanceof Response) return kept;
+            replyFiles = kept;
+            // Saving them was awaited: the thread is checked again on the record as it is now (T2187).
+            const still = await supportCaseData.get(caller, thread);
+            if (!still || (byTag && !known(address(mail.from), still as Record<string, unknown>, thread))) {
+              discardUploads(replyFiles, messageData.uses);
+              thread = undefined;
+            }
+          }
+          if (thread !== undefined) {
+            const files = replyFiles;
             const joining = messageSchema.safeParse({
               supportCaseId: thread,
               sender: "customer",
@@ -128028,15 +128705,29 @@ export const Route = createFileRoute("/incoming/support")({
               return answer(422, { error: joining.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
             }
             const to = thread;
+            let madeId: number | undefined;
             try {
               const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
                 const added = await messageData.create(caller, joining.data);
+                // The reply is made: from here the id is kept whatever else fails (T2187).
+                madeId = added.id;
+                acted = true;
                 return added;
               });
-              acted = true;
               keep(to);
               return answer(201, { id: made.id, thread: to });
             } catch (error) {
+              // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
+              const kept = committed(error);
+              if (kept) {
+                madeId ??= kept.id as number | undefined;
+                acted = true;
+              }
+              if (acted) {
+                console.error("A reply was kept, but what followed it failed:", error);
+                keep(to);
+                return answer(201, { id: madeId, thread: to });
+              }
               discardUploads(files, messageData.uses);
               if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
               console.error("Incoming call failed:", error);
@@ -128063,6 +128754,8 @@ export const Route = createFileRoute("/incoming/support")({
             keep(made.id);
             return answer(201, { id: made.id });
           } catch (error) {
+            // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
+            if (committed(error)) acted = true;
             discardUploads(files, supportCaseData.uses);
             if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
@@ -129025,9 +129718,9 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/ask.server.ts": "b033dbac generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "3782a982 generated",
-  "src/generated/hooks.ts": "1260830e generated",
+  "src/generated/hooks.ts": "48998562 generated",
   "src/generated/message.schema.ts": "4261619c generated",
-  "src/generated/message.server.ts": "dcd218ac generated",
+  "src/generated/message.server.ts": "45dea6da generated",
   "src/generated/message.ts": "2a92a5e4 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
@@ -129036,7 +129729,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.import.server.ts": "1d171fe5 generated",
   "src/generated/support-case.import.ts": "84512c28 generated",
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
-  "src/generated/support-case.server.ts": "9bda0b04 generated",
+  "src/generated/support-case.server.ts": "21e62a54 generated",
   "src/generated/support-case.ts": "3f9c46df generated",
   "src/generated/uploads.ts": "8e5fb9e5 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
@@ -129147,7 +129840,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "a851f532 generated",
+  "src/routes/incoming/support.ts": "238c506d generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
