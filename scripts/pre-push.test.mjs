@@ -313,3 +313,16 @@ test("a commit message that names a word on the outside list is refused, unless 
   r = run("git push -q origin c/z", extra);
   assert.equal(r.status, 0, r.stderr);
 });
+
+test("the outside list is read as literal words, and a Names-ok without a reason does not pass", () => {
+  const { run, work } = scratch();
+  const words = join(dirname(work), "words.txt");
+  writeFileSync(words, "zor.lax\n");
+  const extra = { PRE_PUSH_WORDS_FILE: words };
+  run("echo 'export const a = 14;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'zorxlax is not the word' -m 'Names-ok:  '");
+  assert.equal(run("git push -q origin c/x", extra).status, 0, "a dot is not a wildcard");
+  run("echo 'export const a = 15;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'zor.lax said so' -m 'Names-ok:  '");
+  assert.notEqual(run("git push -q origin c/x", extra).status, 0, "a blank reason is no reason");
+});

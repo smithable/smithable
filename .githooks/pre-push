@@ -68,8 +68,8 @@ while read -r _ lsha _ rsha; do
   if [ -r "$words" ]; then
     for sha in $(git rev-list "$lsha" --not --remotes="$remote"); do
       msg=$(git log -1 --format=%B "$sha")
-      grep -qiE '^Names-ok: *[^ ]' <<<"$msg" && continue
-      hit=$(grep -iow -f <(grep -vE '^[[:space:]]*(#|$)' "$words") <<<"$msg" | head -1)
+      grep -qiE '^Names-ok: *[^[:space:]]' <<<"$msg" && continue
+      hit=$(grep -iFow -f <(grep -vE '^[[:space:]]*(#|$)' "$words") <<<"$msg" | head -1)
       [ -z "$hit" ] || refuse "the message of $(git rev-parse --short "$sha") names a reviewer or review tool (\"$hit\"); a public repository says \"a second reviewer\"." \
         "reword it before pushing (git commit --amend on an unpushed commit, or a rebase -i reword), or add a trailer 'Names-ok: <reason>'"
     done
