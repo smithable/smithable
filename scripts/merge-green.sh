@@ -262,9 +262,34 @@ merge_generated() {
 # bounded ones (two minutes at most) ask every 5 s.
 # A push after the read: GitHub checks --match-head-commit when auto-merge is armed, not when it
 # merges, so each look while waiting asks again; refuse (which disarms) when the head moved.
+# A lookup that fails is not a look: five in a row (T2240) refuse too, an unreadable head being no proof it held.
+lookup_fails=0
 still_read_head() {
   local now; now=$(head_sha 2>/dev/null || true)
-  [ -z "$now" ] || [ "$now" = "$read_head" ] || refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
+  if [ -z "$now" ]; then
+    lookup_fails=$((lookup_fails + 1))
+    [ "$lookup_fails" -lt 5 ] || refuse "the head could not be looked up five times in a row while waiting; the read is not known to cover it. Merge again."
+    return 0
+  fi
+  lookup_fails=0
+  [ "$now" = "$read_head" ] && return 0
+  # Already merged (the checks passed and the merge went first): the callers say so, nothing is left to disarm.
+  merged && return 0
+  refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
+}
+# T2240: the read of the head before an update of the branch carries to the head GitHub made, but only
+# when that is a merge commit whose first parent is the read head and whose second is on main.
+carry_read() {
+  local old=$1 new=$2 parents second status
+  has_read "$old" && [ -n "$new" ] && ! has_read "$new" || return 0
+  parents=$(gh api "repos/$nwo/commits/$new" --jq '[.parents[].sha] | join(" ")' 2>/dev/null || true)
+  # shellcheck disable=SC2086
+  set -- $parents
+  [ $# = 2 ] && [ "$1" = "$old" ] || return 0
+  second=$2
+  status=$(gh api "repos/$nwo/compare/main...$second" --jq .status 2>/dev/null || true)
+  case "$status" in identical|behind) ;; *) return 0 ;; esac
+  printf '%s #%s %s merge-green %s carried from %s: main merged in by the branch update\n' "$nwo" "$pr" "$new" "$(date -u +%FT%TZ)" "$old" >> "$reads/$new"
 }
 need_read() {
   read_head=$(head_sha)
@@ -285,6 +310,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
     drop_lock
+    carry_read "$before" "$(head_sha)"
     continue
   fi
   if [ "$merge_state" = BEHIND ]; then
@@ -298,6 +324,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
       sleep 5
     done
     drop_lock
+    carry_read "$before" "$(head_sha)"
     need_read
   fi
   # A head's checks are listed only once a runner takes its job, which can take a long while when
@@ -372,7 +399,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   watched=0
   while kill -0 "$watcher" 2>/dev/null; do
     still_read_head
-    sleep 15
+    sleep 60
   done
   wait "$watcher" || watched=$?
   watcher=""

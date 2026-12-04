@@ -20,7 +20,7 @@ import { test } from "node:test";
 const fakeGh = `#!/usr/bin/env bash
 d="$FAKE_GH"; a="$*"
 echo "$a" >> "$d/calls"
-head() { [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && echo pushed; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && return; [ -e "$d/updated" ] && echo new || echo old; }
+head() { [ -n "$EMPTY_AFTER_ARM" ] && [ -e "$d/armed" ] && return 1; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && echo pushed; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && return; [ -e "$d/updated" ] && echo new || echo old; }
 case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
@@ -37,6 +37,8 @@ case "$a" in
     [ "$n" = 0 ] || [ -n "$STATUS_ONLY" ] && echo 0 || echo 1 ;;
   "api repos/o/r/commits/new/status -q .total_count")
     [ -n "$STATUS_ONLY" ] && [ "$(cat "$d/asked")" != 1 ] && echo 1 || echo 0 ;;
+  "api repos/o/r/commits/new --jq"*) echo "$PARENTS" ;;
+  "api repos/o/r/compare/main..."*) echo "\${COMPARE:-behind}" ;;
   "api repos/o/r/commits/old/"*) echo 1 ;;
   *"--watch"*)
     if [ -n "$HOLD_WATCH" ]; then
@@ -342,4 +344,51 @@ test("the read is asked for after the plain-documents path, which needs none (T2
   assert.ok(src.indexOf("  need_read\n", loop) < src.indexOf("--auto --merge"));
   // After the branch is updated, the new head is asked about again before anything is armed.
   assert.ok(src.indexOf("    need_read\n  fi") < src.indexOf("--auto --merge"));
+});
+
+// T2240: the read of the head before the branch update carries to the head GitHub made only for a merge of main.
+const onlyOld = (env) => {
+  const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  withRead(dir, "old");
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(dir), ...env },
+  });
+  return { run, dir };
+};
+
+test("a read carries across the update of the branch when the new head merges main into the read head (T2240)", () => {
+  const { run, dir } = onlyOld({ PARENTS: "old abc123", COMPARE: "behind" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(join(dir, "calls"), "utf8"), /--auto --merge --match-head-commit new/);
+  assert.match(readFileSync(join(dir, "reads", "o__r", "new"), "utf8"), /carried from old/);
+});
+
+test("a read does not carry when the new head is not a merge of the read head with main (T2240)", () => {
+  for (const env of [
+    { PARENTS: "other abc123", COMPARE: "behind" },
+    { PARENTS: "old abc123", COMPARE: "ahead" },
+    { PARENTS: "old", COMPARE: "behind" },
+    { PARENTS: "old abc123 def456", COMPARE: "behind" },
+    { PARENTS: "", COMPARE: "behind" },
+  ]) {
+    const { run, dir } = onlyOld(env);
+    assert.equal(run.status, 1, JSON.stringify(env) + run.stdout + run.stderr);
+    assert.match(run.stdout + run.stderr, /no second reviewer has read head new/);
+    assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+  }
+});
+
+test("five failed head lookups in a row while waiting refuse and disarm (T2240)", () => {
+  const { run, dir } = mergeGreen({ EMPTY_AFTER_ARM: "1", HOLD_WATCH: "1", FAIL_WATCH: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /could not be looked up five times/);
+  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
+});
+
+test("a head pushed after the read whose pull request is already merged at the next look is merged, not refused (T2240)", () => {
+  const { run } = mergeGreen({ PUSH_AFTER_ARM: "1" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /Merged #587/);
 });
