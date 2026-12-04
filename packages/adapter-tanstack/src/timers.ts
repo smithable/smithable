@@ -54,7 +54,7 @@ export function timersModule(ir: SpecIR, t: Texts): string {
     for (const w of what) set.add(w);
     imports.set(module, set);
   };
-  const drizzle = new Set(["and", "eq", "gte", "lt", "or", "sql"]);
+  const drizzle = new Set(["and", "eq", "gte", "inArray", "lt", "or", "sql"]);
   const action = (name: string | undefined) => ir.actions.find((a) => a.name === name);
   let events = false;
   let zoned = false;
@@ -156,7 +156,12 @@ const ${camel(timer.name)}Timer: ClockTimer = {
         // The condition again on the record as it is at the claimed run (T2187).
         const again = await ${n.data}.get(as(${JSON.stringify(timer.name)}), row.id);
         if (!again || !(${fitsCode(timer.where, "again")})) return "skipped";
-        return ${camel(timer.name)}Record(row.id, owned);
+        // And inside the write itself: a record changed in between no longer acts (T2271). The mail after an action checks the claim only.
+        return ${camel(timer.name)}Record(row.id, (tx) => {
+          owned(tx);
+          const now = tx.select().from(${n.table}).where(eq(${n.table}.id, row.id)).get();
+          if (!now || !(${fitsCode(timer.where, "now")})) throw new NotOurs();
+        }, owned);
       }`
           : `(owned) => ${camel(timer.name)}Record(row.id, owned)`
       });
@@ -277,10 +282,12 @@ async function attempt(run: Due, model: string | undefined, work: (owned: Owned)
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
-  const mine = and(at(run), eq(runs.outcome, "running"), eq(runs.ranAt, claimed));
-  // Called first in the transaction that acts: an attempt taken over since writes nothing (T2245).
+  // "acting" once a write of the run's has committed: such a run is never taken again (T2271).
+  const mine = and(at(run), inArray(runs.outcome, ["running", "acting"]), eq(runs.ranAt, claimed));
+  // Called first in the transaction that acts: an attempt taken over since writes nothing (T2245), and the
+  // run is marked acting in the same commit as its effect, so a process stopping after it cannot run it twice (T2271).
   const owned: Owned = (tx) => {
-    if (!tx.select({ timer: runs.timer }).from(runs).where(mine).get()) throw new NotOurs();
+    if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();
   };
   try {
     const outcome = await work(owned);
@@ -293,8 +300,10 @@ async function attempt(run: Due, model: string | undefined, work: (owned: Owned)
         log.warn("A timer's run stopped: another took it over", { ...run });
       return;
     }
-    const tries = (db.select({ tries: runs.tries }).from(runs).where(mine).get()?.tries ?? 0) + 1;
-    const given = tries >= TRIES;
+    const row = db.select({ tries: runs.tries, outcome: runs.outcome }).from(runs).where(mine).get();
+    const tries = (row?.tries ?? 0) + 1;
+    // Failed after a write of its own committed: trying again would do that write twice, so it is given up (T2271).
+    const given = tries >= TRIES || row?.outcome === "acting";
     if (db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(mine).run().changes === 0) {
       log.error("A timer's run failed after another took it over", { ...run, error });
       return;

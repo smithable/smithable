@@ -82,7 +82,16 @@ outgoing:
     "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still()) throw new NotOurs();\n      }, owned);",
   );
   expect(timers).toContain(
-    "const owned: Owned = (tx) => {\n    if (!tx.select({ timer: runs.timer }).from(runs).where(mine).get()) throw new NotOurs();\n  };",
+    'const owned: Owned = (tx) => {\n    if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();\n  };',
+  );
+  // The run is marked acting in its effect's own commit: a stale acting run is never taken again,
+  // and a failure after acting is given up, not tried again (T2271).
+  expect(timers).toContain(
+    'const mine = and(at(run), inArray(runs.outcome, ["running", "acting"]), eq(runs.ranAt, claimed));',
+  );
+  expect(timers).toContain('const given = tries >= TRIES || row?.outcome === "acting";');
+  expect(timers).toMatch(
+    /or\(eq\(runs\.outcome, "failed"\), and\(eq\(runs\.outcome, "running"\), lt\(runs\.ranAt, stale\)\)\)/,
   );
   expect(timers).toContain("const outcome = await work(owned);");
   // The outgoing entry's transaction checks it first; a run no longer its own counts no failed try.
@@ -97,8 +106,9 @@ outgoing:
     'const again = await invoiceData.get(as("chase"), row.id);\n        if (!again || !(again.status === "sent")) return "skipped";',
   );
   // A result is written only by the attempt whose claim the row still is (T2187).
+  // And inside the write itself (T2271).
   expect(timers).toContain(
-    'const mine = and(at(run), eq(runs.outcome, "running"), eq(runs.ranAt, claimed));',
+    'const now = tx.select().from(schema.invoices).where(eq(schema.invoices.id, row.id)).get();\n          if (!now || !(now.status === "sent")) throw new NotOurs();',
   );
   expect(timers).toContain(".where(mine).run().changes === 0)");
   expect(timers).not.toMatch(/\.where\(at\(run\)\)\.run\(\)/);
