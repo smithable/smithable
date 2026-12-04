@@ -400,7 +400,7 @@ function LandingLayoutView({
               </p>
               <LegalLinks links={site?.legal} />
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
-              <AppearancePicker />
+              <AppearancePicker icon />
             </div>
           </div>
         ) : (
@@ -409,7 +409,7 @@ function LandingLayoutView({
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
-            <AppearancePicker />
+            <AppearancePicker icon />
           </div>
         )}
       </footer>
