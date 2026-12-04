@@ -57,8 +57,12 @@ test("a legacy lock records the current pins on generation and reports a later d
 
   writeFileSync(lock, JSON.stringify({ ...generated, stackPinsHash: "a".repeat(64) }));
   const recordPath = join(dir, ".smithable/files.json");
-  const record = JSON.parse(readFileSync(recordPath, "utf8"));
-  record.files["smithable.lock"] = hashFile(lock);
+  const record = JSON.parse(readFileSync(recordPath, "utf8")) as {
+    files: { path: string; sha256: string }[];
+  };
+  const recordedLock = record.files.find((file) => file.path === "smithable.lock");
+  expect(recordedLock).toBeDefined();
+  if (recordedLock) recordedLock.sha256 = hashFile(lock);
   writeFileSync(recordPath, JSON.stringify(record));
   expect(maintenanceInfo(dir).pinsNotice).toBe("Stack pins changed since this project's lock.");
   const changed = captureIo();
