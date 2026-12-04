@@ -319,10 +319,27 @@ test("the outside list is read as literal words, and a Names-ok without a reason
   const words = join(dirname(work), "words.txt");
   writeFileSync(words, "zor.lax\n");
   const extra = { PRE_PUSH_WORDS_FILE: words };
+  let r;
   run("echo 'export const a = 14;' > code.ts && scripts/mark-verified.sh");
   run("git commit -q -am 'zorxlax is not the word' -m 'Names-ok:  '");
   assert.equal(run("git push -q origin c/x", extra).status, 0, "a dot is not a wildcard");
   run("echo 'export const a = 15;' > code.ts && scripts/mark-verified.sh");
   run("git commit -q -am 'zor.lax said so' -m 'Names-ok:  '");
-  assert.notEqual(run("git push -q origin c/x", extra).status, 0, "a blank reason is no reason");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0, "a blank reason is no reason");
+  assert.match(r.stderr, /names a reviewer or review tool \("zor\.lax"\)/);
+  run("git reset -q --hard HEAD~1");
+  run("echo 'export const a = 16;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'Names-ok: zor.lax in the subject is no trailer' -m 'body'");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0, "a subject is not a trailer");
+  assert.match(r.stderr, /names a reviewer/);
+  run("git reset -q --hard HEAD~1");
+  run(
+    "echo 'export const a = 17;' > code.ts && git commit -qam 'clean' && scripts/mark-verified.sh",
+  );
+  run("chmod 000 ../words.txt");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /cannot be read/);
 });

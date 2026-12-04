@@ -65,10 +65,11 @@ while read -r _ lsha _ rsha; do
   [ -z "$big" ] || refuse "a file is over 100 MB, which GitHub refuses: $(echo $big)." \
     "remove it from the commits (a new commit is not enough; a file this size does not belong in the repository), then push again"
   words=${PRE_PUSH_WORDS_FILE:-$HOME/repos/.session-scripts/commit-words.txt}
-  if [ -r "$words" ]; then
+  if [ -e "$words" ]; then
+    [ -r "$words" ] || refuse "the list of reviewer names ($words) exists and cannot be read." "make it readable, or remove it"
     for sha in $(git rev-list "$lsha" --not --remotes="$remote"); do
       msg=$(git log -1 --format=%B "$sha")
-      grep -qiE '^Names-ok: *[^[:space:]]' <<<"$msg" && continue
+      git interpret-trailers --parse <<<"$msg" | grep -qiE '^Names-ok: *[^[:space:]]' && continue
       hit=$(grep -iFow -f <(grep -vE '^[[:space:]]*(#|$)' "$words") <<<"$msg" | head -1)
       [ -z "$hit" ] || refuse "the message of $(git rev-parse --short "$sha") names a reviewer or review tool (\"$hit\"); a public repository says \"a second reviewer\"." \
         "reword it before pushing (git commit --amend on an unpushed commit, or a rebase -i reword), or add a trailer 'Names-ok: <reason>'"
