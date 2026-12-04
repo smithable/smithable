@@ -234,10 +234,14 @@ const caller: Viewer = { id: "key:incoming-${incoming.name}", name: NAME, email:
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 /** A repeat while the first call is still being handled: asked to come back, never told it is done. */
-const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });${n ? `
+const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });${
+    n
+      ? `
 /** This call's id taken over by a later one (it was pending too long): what this call would write is refused. */
 class ClaimLost extends Error {}
-type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];` : ""}
+type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];`
+      : ""
+  }
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -415,12 +419,16 @@ ${
         // The id is taken before anything is done, in one statement: a second delivery of it, even at the same
         // moment, finds it taken (the index is unique) and is answered as received; one older than a day is forgotten.
         // The time written is this call's mark on the row: only the call that holds it may give it back.
-        const claimedAt = new Date();${n ? `
+        const claimedAt = new Date();${
+          n
+            ? `
         // Run inside the record's own transaction: the id is marked done in the record's commit, and only
         // while this call still holds it, so a stop between the two, or a takeover, cannot make it twice (T2187).
         const claim = (tx: SeenTx) => {
           if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();
-        };` : ""}
+        };`
+            : ""
+        }
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
