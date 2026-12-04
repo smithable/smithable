@@ -623,9 +623,11 @@ const UNCHANGED = `
  * and its plan were worked out on that, and another change meanwhile could make either wrong.
  */
 function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
-  if (!seen || changedFields(now, seen, Object.keys(now)).length > 0)
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
     throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
 }
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 `;
 
 export function standardActionServer(
@@ -1118,7 +1120,12 @@ ${UNCHANGED}
 /** Makes a copy of the ${inert(n.label.toLowerCase())} as the viewer${asked ? ", with what was asked" : ""}; returns the copy's id. */
 export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, asked: z.output<typeof ${a.asks}>` : ""}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void): Promise<number> {
   // The record as stored before it is read: a change from here to the write refuses the copy.
-  const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
+  const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();${lists
+    .map(
+      (l) => `
+  const seen${l.name} = db.select().from(${l.ln.table}).where(eq(${l.ln.table}.${l.back.name}Id, id)).all();`,
+    )
+    .join("")}
   const row = await ${n.data}.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer);
@@ -1146,7 +1153,18 @@ ${lists
     guard?.(tx);
     const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     if (!now) throw new AccessDenied(viewer !== null);
-    unchanged(now, seen);
+    unchanged(now, seen);${lists
+      .map(
+        (l) => `
+    // Each record of its ${inert(l.name)} copied as read: still there, still on this record, unchanged since.
+    for (const item of row.${l.name}) {
+      const was = seen${l.name}.find((r) => r.id === item.id);
+      const still = tx.select().from(${l.ln.table}).where(eq(${l.ln.table}.id, item.id)).get();
+      if (!was || !still || still.${l.back.name}Id !== id) unchanged({}, undefined);
+      else unchanged(still, was);
+    }`,
+      )
+      .join("")}
     // A copy is checked as a new record is (A 153): its rules, capacity and time.
     const created = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(model, n, "values", addressFrom(model, "row"))}${numbered(model, n.table, "values", addressFrom(model, "row"))} }).returning().get();
     audit(tx, viewer, { action: "copied", model: ${JSON.stringify(model.name)}, record: created.id, details: { from: row.id, by: ${JSON.stringify(action.name)} } });${toldAbout(ir, model.name) ? `\n    outgoing(tx, viewer, ${JSON.stringify(model.name)}, "created", created);\n    outgoing(tx, viewer, ${JSON.stringify(model.name)}, ${JSON.stringify(action.name)}, created);` : ""}
