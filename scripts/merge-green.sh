@@ -156,6 +156,13 @@ start_full() {
   else echo "Could not start main's full check: run ci.yml on main by hand (Run workflow)."; fi
 }
 after_merge() { retarget_stacked; start_full; }
+# A merge is reported only for the head that was read: auto-merge checks --match-head-commit when armed, so a push
+# can be merged before any look (T2240).
+done_merged() {
+  local now; now=$(head_sha 2>/dev/null || true)
+  { [ -n "$now" ] && [ "$now" = "$read_head" ]; } || { after_merge; refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."; }
+  echo "Merged #$pr."; after_merge; exit 0
+}
 refuse() {
   if gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1; then to_disarm=""; fi
   echo "Not merging #$pr: $1"
@@ -262,9 +269,43 @@ merge_generated() {
 # bounded ones (two minutes at most) ask every 5 s.
 # A push after the read: GitHub checks --match-head-commit when auto-merge is armed, not when it
 # merges, so each look while waiting asks again; refuse (which disarms) when the head moved.
+# A lookup that fails is not a look: three in a row (T2240) refuse too, an unreadable head being no proof it held.
+lookup_fails=0
 still_read_head() {
   local now; now=$(head_sha 2>/dev/null || true)
-  [ -z "$now" ] || [ "$now" = "$read_head" ] || refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
+  if [ -z "$now" ]; then
+    lookup_fails=$((lookup_fails + 1))
+    [ "$lookup_fails" -lt 3 ] || refuse "the head could not be looked up three times in a row while waiting; the read is not known to cover it. Merge again."
+    return 0
+  fi
+  lookup_fails=0
+  [ "$now" = "$read_head" ] && return 0
+  # GitHub checks --match-head-commit when the merge is armed only: a push can merge before this look.
+  merged && { after_merge; refuse "it was merged with head $now, which nobody read (the read covered $read_head): check what was merged."; }
+  refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
+}
+# T2240: the read of the head before an update of the branch carries to the head GitHub made, but only
+# when that is a merge commit whose first parent is the read head and whose second is on main.
+# A parent list does not bind a tree, so the new head must be a commit made by someone trusted: this
+# script's own merge (its sha passed as $3 and equal to the head asked for), or GitHub's branch update
+# (committer GitHub, signature verified).
+carry_read() {
+  local old=$1 new=$2 own=${3:-} parents second status made
+  has_read "$old" && [ -n "$new" ] && ! has_read "$new" || return 0
+  if [ -n "$own" ]; then
+    [ "$own" = "$new" ] || return 0
+  else
+    made=$(gh api "repos/$nwo/commits/$new" --jq '.commit.committer.email + " " + (.commit.verification.verified | tostring)' 2>/dev/null || true)
+    [ "$made" = "noreply@github.com true" ] || return 0
+  fi
+  parents=$(gh api "repos/$nwo/commits/$new" --jq '[.parents[].sha] | join(" ")' 2>/dev/null || true)
+  # shellcheck disable=SC2086
+  set -- $parents
+  [ $# = 2 ] && [ "$1" = "$old" ] || return 0
+  second=$2
+  status=$(gh api "repos/$nwo/compare/main...$second" --jq .status 2>/dev/null || true)
+  case "$status" in identical|behind) ;; *) return 0 ;; esac
+  printf '%s #%s %s merge-green %s carried from %s: main merged in by the branch update\n' "$nwo" "$pr" "$new" "$(date -u +%FT%TZ)" "$old" >> "$reads/$new"
 }
 need_read() {
   read_head=$(head_sha)
@@ -284,7 +325,9 @@ for attempt in 1 2 3 4 5 6 7 8; do
     take_lock
     before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
+    own_merge=$(git rev-parse HEAD)
     drop_lock
+    carry_read "$before" "$(head_sha)" "$own_merge"
     continue
   fi
   if [ "$merge_state" = BEHIND ]; then
@@ -298,6 +341,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
       sleep 5
     done
     drop_lock
+    carry_read "$before" "$(head_sha)"
     need_read
   fi
   # A head's checks are listed only once a runner takes its job, which can take a long while when
@@ -340,7 +384,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     case "$rollup" in
       *"$(printf 'check\tCOMPLETED\tSUCCESS')"*|*"$(printf 'check\tCOMPLETED\tFAILURE')"*) break ;;
     esac
-    merged && { echo "Merged #$pr."; after_merge; exit 0; }
+    merged && done_merged
     still_read_head
     if [ -n "$rollup" ] && [ "$(printf '%s\n' "$rollup" | grep -c -v "$(printf '\tCOMPLETED\t')")" != 0 ]; then
       [ $((i % 5)) = 0 ] && echo "#$pr: its checks are still running"
@@ -372,12 +416,12 @@ for attempt in 1 2 3 4 5 6 7 8; do
   watched=0
   while kill -0 "$watcher" 2>/dev/null; do
     still_read_head
-    sleep 15
+    sleep 60
   done
   wait "$watcher" || watched=$?
   watcher=""
   if [ "$watched" != 0 ]; then
-    merged && { echo "Merged #$pr."; after_merge; exit 0; }
+    merged && done_merged
     gh pr checks "$pr" "${repo[@]}" || true
     refuse "a check failed."
   fi
@@ -385,7 +429,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # auto-merge not armed, the script merges it now.
   [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
   for _ in $(seq 24); do
-    merged && { echo "Merged #$pr."; after_merge; exit 0; }
+    merged && done_merged
+    still_read_head
     sleep 5
   done
   echo "#$pr is green but not merged (behind main again?): going round again."
