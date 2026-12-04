@@ -287,6 +287,7 @@ pages:
   expect(again).toContain(
     "if (!was || !still || still.sessionId !== id) unchanged({}, undefined);",
   );
+  expect(again).toContain("else unchanged(still, was);");
   // The checks are written once, in the data modules, and create() and update() call them.
   const session = file("src/generated/session.server.ts");
   expect(session).toContain(
