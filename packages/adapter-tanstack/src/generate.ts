@@ -99,7 +99,8 @@ import {
 } from "./shared.js";
 import { smokeTests } from "./smoke.js";
 import { splitActionModule, splitActionServer } from "./split.js";
-import { STACK_INSTALL_INPUTS, STACK_PINS_HASH, STACK_PROFILE } from "./stack.js";
+import { STACK_INSTALL_INPUTS, STACK_PROFILE } from "./stack.js";
+import { STACK_PINS_HASH } from "./stack-pins.js";
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
 import { timersModule } from "./timers.js";

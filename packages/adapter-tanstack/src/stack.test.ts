@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { STACK_INSTALL_INPUTS, STACK_PINS_HASH, STACK_PROFILE, stackPinsHash } from "./stack.js";
+import { STACK_INSTALL_INPUTS, STACK_PROFILE } from "./stack.js";
+import { STACK_PINS_HASH, stackPinsHash } from "./stack-pins.js";
 
 test("the pins fingerprint is stable across input order and excludes profile metadata", () => {
   const inputs = {
