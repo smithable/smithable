@@ -2032,7 +2032,7 @@ try {
       await proposal.getByText("(loses data)").waitFor({ timeout: 30000 * P });
       // What it will do to the records there now, above Apply (change-verified.md §5.2, A 236).
       await proposal
-        .getByRole("region", { name: "What it will do" })
+        .getByRole("region", { name: "What else it touches" })
         .getByText(/notes/)
         .first()
         .waitFor({ timeout: 30000 * P });

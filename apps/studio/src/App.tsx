@@ -874,8 +874,8 @@ export function App() {
     [spec],
   );
   // A change in the words Changes and Smith use ("Customers: added a website").
-  const words = (op: string, args: Record<string, unknown>) =>
-    spec.ir ? describeChange(op, args, spec.ir, spec.content) : undefined;
+  const words = (op: string, args: Record<string, unknown>, proposed?: boolean) =>
+    spec.ir ? describeChange(op, args, spec.ir, spec.content, proposed) : undefined;
   // The pages the preview's address offers: each page's address and title, and sign-in.
   const pages = useMemo(
     (): [string, string][] => [
