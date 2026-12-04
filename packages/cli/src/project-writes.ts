@@ -82,9 +82,12 @@ export class ProjectWrites {
     );
     try {
       changeTree(changes);
-    } finally {
-      finish();
+    } catch (error) {
+      // An exclusive create can lose to an editor while the project worker is starting.
+      if (!(changes.length === 1 && (error as NodeJS.ErrnoException).code === "EEXIST")) finish();
+      throw error;
     }
+    finish();
   }
 
   rollback(): boolean {
@@ -152,6 +155,12 @@ export async function withProjectWrites(
   } catch (error) {
     io.err(`${error instanceof Error ? error.message : String(error)}\n`);
   }
-  if (!writes.rollback()) io.err("Files changed by someone else were left in place.\n");
+  if (writes.changed) {
+    io.err(
+      writes.rollback()
+        ? "The command's file changes were undone.\n"
+        : "Some files could not be put back. Review the working tree before trying again.\n",
+    );
+  }
   return 1;
 }

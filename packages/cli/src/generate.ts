@@ -304,7 +304,12 @@ export async function runTools(
   lap("install");
   if (!ok) return 1;
   if (schema) {
-    const finish = writes?.watch(() => migrationFiles(dir));
+    const journal = join(dir, "drizzle", "meta", "_journal.json");
+    const existing = writes ? new Set(migrationOutputs(dir, journal)) : undefined;
+    const finish = writes?.watch(() => [
+      journal,
+      ...migrationOutputs(dir, journal).filter((path) => !existing?.has(path)),
+    ]);
     try {
       const made = await steps.createMigration(migration);
       if (made === undefined && !migrate(dir, migration, run)) return 1;
@@ -331,21 +336,21 @@ export async function runTools(
   return 0;
 }
 
-function migrationFiles(dir: string): string[] {
-  const drizzle = join(dir, "drizzle");
-  const meta = join(drizzle, "meta");
-  return [
-    ...(existsSync(drizzle)
-      ? readdirSync(drizzle)
-          .filter((name) => /^\d{4}_.+\.sql$/.test(name))
-          .map((name) => join(drizzle, name))
-      : []),
-    ...(existsSync(meta)
-      ? readdirSync(meta)
-          .filter((name) => /^(?:\d{4}_snapshot|_journal)\.json$/.test(name))
-          .map((name) => join(meta, name))
-      : []),
-  ];
+function migrationOutputs(dir: string, journal: string): string[] {
+  try {
+    const entries = (JSON.parse(treeText(journal)) as { entries: { tag: string; idx: number }[] })
+      .entries;
+    return entries.flatMap(({ tag, idx }) =>
+      /^\d+_[\w-]+$/.test(tag) && Number.isSafeInteger(idx) && idx >= 0
+        ? [
+            join(dir, "drizzle", `${tag}.sql`),
+            join(dir, "drizzle", "meta", `${String(idx).padStart(4, "0")}_snapshot.json`),
+          ]
+        : [],
+    );
+  } catch {
+    return [];
+  }
 }
 
 /**
