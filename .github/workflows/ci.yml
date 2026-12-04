@@ -48,10 +48,12 @@ on:
     # a check takes several times longer and fails on its waits). Off the hour on purpose (T2169):
     # GitHub delays and drops events at :00.
     - cron: "11 17 * * *"
-    # One spare, 1.5 h later (T2102): GitHub drops scheduled runs (2026-12-01 to -03). The scope job
-    # ends it early when main's head already has a full run that is green or still running. The
-    # machine's timer (T2219) asks for the check between 19:00 and 22:00 Mariehamn when none came.
-    - cron: "41 18 * * *"
+    # One spare, 1 h later (T2102): GitHub drops scheduled runs (2026-12-01 to -03). The scope job
+    # ends it early when main's head already has a full run that is green or still running. 18:11 UTC
+    # is 20:11 Mariehamn, so a 3 h check still ends by 23:30. The machine's timer (T2219) asks for the
+    # check between 19:30 and 20:30 Mariehamn when none came. Summer time moves all of these an hour
+    # later in Mariehamn; the times are looked at again in March.
+    - cron: "11 18 * * *"
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.event.label.name != 'all-apps' && github.event.label.name != 'no-fix-file' && format('-{0}', github.run_id) || '' }}
