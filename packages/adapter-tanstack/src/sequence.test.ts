@@ -103,7 +103,7 @@ pages:
   expect(copy).toContain(
     'ownerId: personOf(viewer), number: nextInSequence(tx, "Order.number", tx.select({ n: max(schema.orders.number) }).from(schema.orders).get()?.n ?? 0) })',
   );
-  expect(copy).toContain('import { max } from "drizzle-orm";');
+  expect(copy).toContain('import { eq, max } from "drizzle-orm";');
   expect(copy).toContain('import { nextInSequence } from "#/kit/sequence.server";');
   expect(copy).not.toContain("number: row.number");
   const close = file("src/generated/actions/close.server.ts");
