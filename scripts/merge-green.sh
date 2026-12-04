@@ -160,7 +160,7 @@ after_merge() { retarget_stacked; start_full; }
 # can be merged before any look (T2240).
 done_merged() {
   local now; now=$(head_sha 2>/dev/null || true)
-  [ "$now" = "$read_head" ] || refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."
+  { [ -n "$now" ] && [ "$now" = "$read_head" ]; } || refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."
   echo "Merged #$pr."; after_merge; exit 0
 }
 refuse() {
@@ -430,6 +430,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
   for _ in $(seq 24); do
     merged && done_merged
+    still_read_head
     sleep 5
   done
   echo "#$pr is green but not merged (behind main again?): going round again."
