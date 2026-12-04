@@ -75,6 +75,8 @@ export async function afterChange<M extends keyof Rows>(
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
   try {
     for (const source of sources()) {
       // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
@@ -82,9 +84,14 @@ export async function afterChange<M extends keyof Rows>(
       await hook?.(row, viewer);
     }
   } catch (error) {
-    // A hook may throw anything: what is not an object is wrapped, so it can carry the mark.
-    const thrown = error !== null && typeof error === "object" ? error : new Error(String(error));
-    afterCommit.set(thrown, (row as { id?: unknown }).id);
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
     throw thrown;
   }
 }

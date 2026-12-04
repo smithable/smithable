@@ -300,11 +300,11 @@ incoming:
   const route = gen.find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
   // A hook that fails after the record is committed does not give the id back.
   expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
-    "afterCommit.set(thrown, (row as { id?: unknown }).id);",
+    "afterCommit.set(thrown, id);",
   );
   // Whatever a hook throws carries the mark, and the mark is taken once (Astra on #1595).
   expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
-    "new Error(String(error))",
+    "!afterCommit.has(error)",
   );
   expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
     "afterCommit.delete(error);",
