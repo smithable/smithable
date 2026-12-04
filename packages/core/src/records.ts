@@ -40,12 +40,14 @@ const loose = (s: string) => s.toLowerCase().replace(/[\s_-]/g, "");
 /**
  * The records a CSV file holds for `model`, converted, with every value that does not fit and
  * the row it is on. `map` names columns for fields, e.g. { "Company": "name" }.
+ * `today` is the import's day in the app's time zone, supplied by the host for date defaults.
  */
 export function readRecords(
   text: string,
   model: ModelIR,
   content?: ContentIR,
   map: Record<string, string> = {},
+  today?: string,
 ): ImportRecords {
   const refusals: ImportRefusal[] = [];
   const [header = [], ...lines] = parseCsv(text);
@@ -55,6 +57,21 @@ export function readRecords(
     !f.formula &&
     !isUpload(f) &&
     !(f.type.kind === "relation" && (f.type.many || f.type.model === "User"));
+  const fields = model.fields.filter(importable);
+  const dateDefaults = new Map<string, string>();
+  if (today !== undefined) {
+    for (const field of fields) {
+      const formula = field.defaultFormula;
+      if (
+        field.type.kind === "scalar" &&
+        field.type.name === "date" &&
+        formula?.kind === "call" &&
+        formula.name === "TODAY" &&
+        formula.args.length === 0
+      )
+        dateDefaults.set(field.name, today);
+    }
+  }
   const label = (f: FieldIR) => content?.models?.[model.name]?.fields?.[f.name]?.label;
   const columns: { column: string; field: string; at: number }[] = [];
   const ignored: string[] = [];
@@ -88,10 +105,11 @@ export function readRecords(
     }
     columns.push({ column, field: field.name, at });
   });
-  for (const field of model.fields.filter(importable))
+  for (const field of fields)
     if (
       field.required &&
       field.default === undefined &&
+      !dateDefaults.has(field.name) &&
       !columns.some((c) => c.field === field.name)
     )
       refusals.push({
@@ -105,13 +123,13 @@ export function readRecords(
     });
   const rows = lines.slice(0, IMPORT_MAX).map((cells, i) => {
     const line = i + 2;
-    const row: Record<string, ImportValue> = {};
+    const row: Record<string, ImportValue> = Object.fromEntries(dateDefaults);
     for (const { column, field: name, at } of columns) {
       const field = model.fields.find((f) => f.name === name) as FieldIR;
       const cell = (cells[at] ?? "").trim();
       // An empty cell is no value: the field's default, or nothing.
       if (cell === "") {
-        if (field.default !== undefined) continue;
+        if (field.default !== undefined || dateDefaults.has(name)) continue;
         if (field.required) refusals.push({ line, column, message: `"${name}" is required.` });
         row[name] = null;
         continue;
