@@ -168,7 +168,7 @@ An [incoming](incoming.md) entry usually creates or changes a record with `set` 
 $ smithable op addIncoming monitor --custom --as staff
 ```
 
-The stub is `src/custom/incoming/monitor.ts`: `handle(body, caller)` gets the JSON body after the secret or signature was checked, and `caller` is a person with the entry's `as` role, so the data functions apply that role's access. Give it the lowest role that does the job (here staff, not admin); the call is answered `200` when `handle` returns.
+The stub is `src/custom/incoming/monitor.ts`: `handle(body, caller)` gets the JSON body after the secret or signature was checked, and `caller` is a person with the entry's `as` role, so the data functions apply that role's access. Give it the lowest role that does the job (here staff, not admin); the call is answered `200` when `handle` returns. A delivery can come twice: `handle` gets a third argument, `claim`, to pass as the guard of its write (`incidentData.createGuarded(caller, values, (tx) => claim?.(tx))`, or `claim(tx)` first in its own `db.transaction`). The call is then marked done in that write's commit, and a second delivery writes nothing; without it, a call that runs long or is cut off may act twice. A `handle` written before takes two arguments and works as it did.
 
 ## Plugins
 

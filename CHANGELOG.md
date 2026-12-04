@@ -26,6 +26,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- A custom incoming call's `handle` gets a third argument, `claim`, to pass as the guard of its write: the call is then marked done in that write's commit and a second delivery writes nothing; a `handle` with two arguments works as before (fix `incoming-custom-claim`).
 - An incoming call repeated while the first is still being handled is answered 409 with Retry-After instead of as done, an id left pending by a stopped process is taken again after ten minutes, and a record's id is marked done in the record's own commit, only while its call still holds it; `incoming_seen` gains a `done` column (default true), added by the app's next migration (fix `incoming-pending-repeat`).
 - A timer's run does its write at most once for each due time: the run is marked as acting in the same commit as its write, a run left so by a stopped process is not taken again, and one failing after it is given up rather than tried again; a clock timer's condition is checked again inside its write (fix `timer-once-per-occurrence`).
 - Two files sent at once through the API to the same list of pictures or files both stay on the record; the list and its limit are read in the change's own transaction (fix `api-upload-append`).
