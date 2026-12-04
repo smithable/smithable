@@ -3,9 +3,12 @@
 // umask, which the project could not change, a file of the project's it could not overwrite, and
 // a link the project put in the tree would lead its write elsewhere.
 import {
+  closeSync,
   constants,
   cpSync,
+  fchmodSync,
   mkdirSync,
+  openSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -24,6 +27,8 @@ export type TreeChange =
       path: string;
       data: string | Uint8Array | null;
       mode?: number;
+      /** Apply the explicit mode to an existing file as well. */
+      setMode?: boolean;
       append?: boolean;
       /** Only as a new file: the write fails (and the change with it) when one is there. */
       fresh?: boolean;
@@ -42,12 +47,27 @@ export const changeTree = asProject("changeTree", (changes: TreeChange[]): void 
       renameSync(change.from, change.path);
       continue;
     }
-    const { path, data, mode, append, fresh } = change;
+    const { path, data, mode, setMode, append, fresh } = change;
     if (data === null) {
       rmSync(path, { force: true });
       continue;
     }
     mkdirSync(dirname(path), { recursive: true });
+    if (setMode && mode !== undefined) {
+      const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_APPEND, O_TRUNC } = constants;
+      const file = openSync(
+        path,
+        O_WRONLY | O_CREAT | O_NOFOLLOW | (fresh ? O_EXCL : append ? O_APPEND : O_TRUNC),
+        mode,
+      );
+      try {
+        writeFileSync(file, data);
+        fchmodSync(file, mode);
+      } finally {
+        closeSync(file);
+      }
+      continue;
+    }
     writeFileSync(path, data, {
       ...(mode === undefined ? {} : { mode }),
       ...(append ? { flag: "a" } : fresh ? { flag: "wx" } : {}),

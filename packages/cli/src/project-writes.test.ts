@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { runCoder } from "./code.js";
@@ -71,6 +71,21 @@ test("a writer leaves its work visible when Git moves to a different branch at t
   expect(readFileSync(path, "utf8")).toBe("written");
 });
 
+test.skipIf(process.platform === "win32")(
+  "rollback restores a changed file's original mode",
+  () => {
+    const dir = tempDir("smithable-mode-scope-");
+    const path = join(dir, "owned.ts");
+    writeFileSync(path, "original", { mode: 0o644 });
+    ensureRepository(dir);
+    const writes = new ProjectWrites(dir);
+    writes.change([{ path, data: "original", mode: 0o755, setMode: true }]);
+    expect(statSync(path).mode & 0o777).toBe(0o755);
+    expect(writes.rollback()).toBe(true);
+    expect(statSync(path).mode & 0o777).toBe(0o644);
+  },
+);
+
 test("the coder drafts in another directory and keeps a concurrent staged edit out of its commit", async () => {
   const dir = tempDir("smithable-code-scope-");
   const path = "src/custom/example.ts";
@@ -94,7 +109,9 @@ test("the coder drafts in another directory and keeps a concurrent staged edit o
       location: "local",
       async run(draft) {
         expect(draft).not.toBe(dir);
+        expect(git(draft, ["remote"]).out).toBe("");
         writeFileSync(join(draft, path), "written by the coder");
+        if (process.platform !== "win32") chmodSync(join(draft, path), 0o755);
         writeFileSync(join(dir, "other.ts"), "separate staged edit");
         expect(git(dir, ["add", "other.ts"]).ok).toBe(true);
         return {
@@ -119,4 +136,6 @@ test("the coder drafts in another directory and keeps a concurrent staged edit o
   expect(git(dir, ["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]).out).toBe(path);
   expect(git(dir, ["diff", "--cached", "--name-only"]).out).toBe("other.ts");
   expect(readFileSync(join(dir, path), "utf8")).toBe("written by the coder");
+  expect(io.stderr).toContain("other.ts");
+  if (process.platform !== "win32") expect(statSync(join(dir, path)).mode & 0o111).toBe(0o111);
 });

@@ -216,7 +216,12 @@ export async function runCoderLocked(
       return 1;
     }
     writes.change(
-      draft.files.map(({ name, data, mode }) => ({ path: join(dir, name), data, mode })),
+      draft.files.map(({ name, data, mode }) => ({
+        path: join(dir, name),
+        data,
+        mode,
+        setMode: true,
+      })),
     );
     const checks: [string, () => boolean | Promise<boolean>][] = [
       ...(task.after
@@ -266,6 +271,8 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
     const base = git(dir, ["rev-parse", "HEAD"]).out;
     const clone = git(dir, ["clone", "-q", "--no-hardlinks", "--no-checkout", "--", dir, draft]);
     if (!clone.ok) throw new Error(clone.out);
+    const isolated = git(draft, ["remote", "remove", "origin"]);
+    if (!isolated.ok) throw new Error(isolated.out);
     const checkout = git(draft, ["checkout", "-q", "--detach", base]);
     if (!checkout.ok) throw new Error(checkout.out);
     const root = realpathSync(draft);
@@ -302,7 +309,7 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
       files: names.map((name) => {
         const path = join(draft, name);
         const stat = lstatSync(path, { throwIfNoEntry: false });
-        return { name, data: stat ? treeBytes(path) : null, mode: stat?.mode };
+        return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
       }),
     };
   } catch (error) {

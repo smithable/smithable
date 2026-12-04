@@ -1,6 +1,6 @@
 import { lstatSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
-import { git } from "./git.js";
+import { git, uncommitted } from "./git.js";
 import type { Io } from "./io.js";
 import { readTree } from "./secrets.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -98,7 +98,7 @@ export class ProjectWrites {
       try {
         if (same(read(path), after)) {
           if (!same(before, after))
-            changes.push({ path, data: before?.data ?? null, mode: before?.mode });
+            changes.push({ path, data: before?.data ?? null, mode: before?.mode, setMode: true });
         } else restored = false;
       } catch {
         restored = false;
@@ -150,17 +150,24 @@ export async function withProjectWrites(
 ): Promise<number> {
   const writes = new ProjectWrites(dir);
   try {
-    const result = await work(writes);
-    if (result === 0) return 0;
-  } catch (error) {
-    io.err(`${error instanceof Error ? error.message : String(error)}\n`);
+    try {
+      if ((await work(writes)) === 0) return 0;
+    } catch (error) {
+      io.err(`${error instanceof Error ? error.message : String(error)}\n`);
+    }
+    if (writes.changed) {
+      io.err(
+        writes.rollback()
+          ? "The command's file changes were undone.\n"
+          : "Some files could not be put back. Review the working tree before trying again.\n",
+      );
+    }
+    return 1;
+  } finally {
+    const remaining = uncommitted(dir);
+    if (remaining.length)
+      io.err(
+        `Review the files still changed in the project:\n${remaining.map((line) => `  ${line}`).join("\n")}\n`,
+      );
   }
-  if (writes.changed) {
-    io.err(
-      writes.rollback()
-        ? "The command's file changes were undone.\n"
-        : "Some files could not be put back. Review the working tree before trying again.\n",
-    );
-  }
-  return 1;
 }
