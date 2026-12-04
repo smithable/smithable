@@ -115,8 +115,10 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
   if (ctx.diagnostics.length) return ctx.diagnostics;
   const keys = isMap(doc.contents) ? doc.contents.items : [];
   // The contact map was taken out (docs/design/contact-map.md): said once, below, with what to do.
-  const { map: _map, ...json } = doc.toJSON() ?? {};
-  for (const problem of checkJson(CONTEXT_SCHEMA, json, "")) {
+  const data = doc.toJSON() ?? {};
+  const top = isMap(doc.contents) && data && typeof data === "object" && !Array.isArray(data);
+  const { map: _map, ...rest } = top ? data : {};
+  for (const problem of checkJson(CONTEXT_SCHEMA, top ? rest : data, "")) {
     const key = /^"?([^".[]+)/.exec(problem.replace(/^Unknown key /, ""))?.[1];
     const node = keys.find((p) => (p.key as { value?: unknown }).value === key)?.key as
       | { range?: [number, number] }
@@ -139,13 +141,11 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
       `smithable.context.yml: "analytics" names one of ${Object.keys(ANALYTICS).join(", ")}, with its id.`,
     );
   }
-  if (doc.toJSON()?.map !== undefined) {
-    const node = keys.find((p) => (p.key as { value?: unknown }).value === "map")?.key as
-      | { range?: [number, number] }
-      | undefined;
-    ctx.errorAtOffset(
-      node?.range?.[0] ?? 0,
-      "invalid-context",
+  const mapKey = keys.find((p) => (p.key as { value?: unknown }).value === "map")?.key;
+  if (top && mapKey) {
+    ctx.warning(
+      mapKey as Parameters<typeof ctx.warning>[0],
+      "removed-key",
       `smithable.context.yml: "map" is no longer read: a contact section shows its address and a link to a map. Take "map" out.`,
     );
   }

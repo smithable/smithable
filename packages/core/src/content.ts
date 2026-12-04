@@ -897,7 +897,7 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
     // The contact map was taken out (docs/design/contact-map.md): its keys are said with what to do.
     const given = (mapEntries(ctx, entry.value, partWhere) ?? []).filter((e) => {
       if (kind !== "contact" || !MAP_KEYS.includes(e.key)) return true;
-      ctx.error(
+      ctx.warning(
         e.keyNode,
         "removed-key",
         `"${e.key}" of ${partWhere} is no longer read: a contact section shows its address and a link to a map. Take "${e.key}" out.`,

@@ -282,7 +282,7 @@ pages:
     footer: { items: [{ label: Evil, link: "javascript:alert(1)" }] }
 `);
   expect(bad.diagnostics.map((d) => d.code)).toEqual(["invalid-value", "invalid-value"]);
-  // The contact map was taken out: its keys are refused, each named with what to do.
+  // The contact map was taken out: its keys are ignored with a warning naming what to do.
   const old = read(`smithableContent: 0.1
 pages:
   home:

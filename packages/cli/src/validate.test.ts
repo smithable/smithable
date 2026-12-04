@@ -252,11 +252,11 @@ test.each([
   ],
   [
     "smithable.context.yml",
-    'map: { kind: frame, frame: "https://maps.example.com/?q={address}" }\n',
+    'smithableContext: 0.1\nmap: { kind: frame, frame: "https://maps.example.com/?q={address}" }\n',
     ["map"],
   ],
 ])(
-  "an old project whose %s names the contact map is told what to take out",
+  "an old project whose %s names the contact map is warned what to take out and still validates",
   async (file, text, keys) => {
     const dir = tempDir("smithable-contact-map-");
     writeFileSync(
@@ -269,7 +269,8 @@ test.each([
     );
     writeFileSync(join(dir, file), text);
     const io = captureIo();
-    expect(await run(["validate", dir], io)).toBe(1);
-    for (const key of keys) expect(io.stderr).toContain(`Take "${key}" out.`);
+    const code = await run(["validate", dir], io);
+    expect(code).toBe(0);
+    for (const key of keys) expect(io.stderr + io.stdout).toContain(`Take "${key}" out.`);
   },
 );

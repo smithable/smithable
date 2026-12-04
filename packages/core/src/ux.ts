@@ -1803,7 +1803,7 @@ function readSectionLooks(
     const options = (mapEntries(ctx, entry.value, at) ?? []).filter((option) => {
       // The contact map was taken out (docs/design/contact-map.md): said with what to do.
       if (section.kind !== "contact" || option.key !== "map") return true;
-      ctx.error(
+      ctx.warning(
         option.keyNode,
         "removed-key",
         `"map" of ${at} is no longer read: a contact section shows its address and a link to a map. Take "map" out.`,
