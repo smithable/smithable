@@ -114,10 +114,10 @@ export function validateContext(file: { path: string; text: string }): Diagnosti
   rejectUnsafeText(ctx, doc);
   if (ctx.diagnostics.length) return ctx.diagnostics;
   const keys = isMap(doc.contents) ? doc.contents.items : [];
-  for (const problem of checkJson(CONTEXT_SCHEMA, doc.toJSON() ?? {}, "")) {
+  // The contact map was taken out (docs/design/contact-map.md): said once, below, with what to do.
+  const { map: _map, ...json } = doc.toJSON() ?? {};
+  for (const problem of checkJson(CONTEXT_SCHEMA, json, "")) {
     const key = /^"?([^".[]+)/.exec(problem.replace(/^Unknown key /, ""))?.[1];
-    // The contact map was taken out (docs/design/contact-map.md): said once, below, with what to do.
-    if (key === "map") continue;
     const node = keys.find((p) => (p.key as { value?: unknown }).value === key)?.key as
       | { range?: [number, number] }
       | undefined;

@@ -56,3 +56,9 @@ test("a context file that still names a map is told to take it out, once", () =>
     ],
   ]);
 });
+
+test("a key that only starts with map is still refused as unknown", () => {
+  const said = check(`smithableContext: 0.1\n"map.foo": 1\n`);
+  expect(said).toHaveLength(1);
+  expect(said[0]?.[1]).toContain("map.foo");
+});
