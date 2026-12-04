@@ -59,7 +59,7 @@ process.env.INCOMING_SUPPORT_SECRET = "support-secret";
 // And mailThreadFlow's, with the mailbox a reply goes to (mail-threads.md §4).
 process.env.INCOMING_THREADS_SECRET = "threads-secret";
 process.env.INCOMING_THREADS_ADDRESS = "help@studio.example";
-/** Apps under test; removed when everything passes, kept for inspection otherwise. */
+/** Apps under test; removed at the end, kept for inspection only with SMITHABLE_KEEP_FAILED=1. */
 const dirs = [];
 // Apps kept by failed runs, once a day old: each failure keeps its app to look at, and they add up.
 for (const entry of readdirSync(tmpdir()).filter((e) => /^smithable-/.test(e))) {
@@ -11210,7 +11210,14 @@ if (examples.includes("booking")) {
 }
 
 if (failures.length) {
-  console.log(`\n${failures.length} failed. The apps are kept in:\n${dirs.join("\n")}`);
+  if (process.env.SMITHABLE_KEEP_FAILED) {
+    console.log(`\n${failures.length} failed. The apps are kept in:\n${dirs.join("\n")}`);
+  } else {
+    for (const dir of dirs) rmSync(join(dir, ".."), { recursive: true, force: true });
+    console.log(
+      `\n${failures.length} failed. The apps were removed; SMITHABLE_KEEP_FAILED=1 keeps them to look at.`,
+    );
+  }
   process.exit(1);
 }
 for (const dir of dirs) rmSync(join(dir, ".."), { recursive: true, force: true });

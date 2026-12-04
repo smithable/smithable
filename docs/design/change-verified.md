@@ -50,7 +50,7 @@ Core fills what it can (pure, in the browser too); the host fills the rest.
 ```ts
 type CheckState = "passed" | "failed" | "not-run" | "inconclusive" | "not-configured";
 interface Check {
-  id: "spec" | "generate" | "migrate" | "data" | "typecheck" | "tests" | "browser" | "outside";
+  id: "spec" | "generate" | "migrate" | "data" | "dependencies" | "typecheck" | "tests" | "browser" | "outside";
   kind: "deterministic" | "unit" | "end-to-end";
   state: CheckState;
   says: string;          // one plain sentence: "12 of 12 customers kept a phone"
@@ -106,7 +106,7 @@ on the current revision; with uncommitted edits it verifies nothing and says why
 
 - `change` (the default everywhere): spec, generate, migrate, data, outside. Today's cost,
   plus the counts on the columns the effects name.
-- `tests`: adds typecheck and the tests for `changed`. `smithable op … --verify tests`, or
+- `tests`: adds dependency setup, typecheck and the tests for `changed`. `smithable op … --verify tests`, or
   `smithable verify --depth tests` on the current revision.
 - `browser`: adds a sampleusers run for the changed pages. No scenarios, or no sampleusers
   installed: the browser check is not configured.

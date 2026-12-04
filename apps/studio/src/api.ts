@@ -95,9 +95,12 @@ export interface ReleaseReview {
   maintenance: {
     generatedEngine?: string;
     generatedProfile?: string;
+    generatedPins?: string;
     generatedKit?: string;
     currentEngine: string;
     currentProfile: string;
+    currentPins?: string;
+    pinsNotice?: string;
     currentKit: string;
     status: string;
     dependencies: Record<string, string>;

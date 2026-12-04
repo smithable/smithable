@@ -1,9 +1,5 @@
-/**
- * A stack profile: the exact, tested versions of everything a generated app depends on.
- * Security patches within a profile need no regeneration; new profiles arrive with Smithable releases.
- */
-export const STACK_PROFILE = {
-  id: "2026-09",
+/** The managed inputs also used to emit package.json and reconcile workspace overrides. */
+export const STACK_INSTALL_INPUTS = {
   packageManager: "pnpm@12.6.0",
   dependencies: {
     "@tailwindcss/vite": "4.3.5",
@@ -65,16 +61,6 @@ export const STACK_PROFILE = {
     // drizzle-kit stays in production images as an optional peer of better-auth.
     esbuild: "0.28.2",
   },
-  /**
-   * Advisories that name a pinned version and do not reach a generated app, each with why.
-   * `smithable security` and scripts/stack-advisories.mjs show them at every run and do not
-   * fail for them. An advisory with a fixed version is never listed here: the pin moves.
-   */
-  advisories: {
-    // In 1.6.14 and later by the library's own choice, so no version fixes it.
-    "GHSA-fmh4-wcc4-5jm3":
-      "it is in Better Auth's organization plugin, which a generated app does not use",
-  } as Record<string, string>,
   /** Overrides earlier profiles set, which Smithable removes again. */
   retiredOverrides: ["@esbuild-kit/core-utils>esbuild"],
   devDependencies: {
@@ -92,4 +78,20 @@ export const STACK_PROFILE = {
     vite: "8.3.8",
     vitest: "5.0.5",
   },
+} as const;
+
+/** The tested stack profile and the managed pins installed with it. */
+export const STACK_PROFILE = {
+  id: "2026-09",
+  ...STACK_INSTALL_INPUTS,
+  /**
+   * Advisories that name a pinned version and do not reach a generated app, each with why.
+   * `smithable security` and scripts/stack-advisories.mjs show them at every run and do not
+   * fail for them. An advisory with a fixed version is never listed here: the pin moves.
+   */
+  advisories: {
+    // In 1.6.14 and later by the library's own choice, so no version fixes it.
+    "GHSA-fmh4-wcc4-5jm3":
+      "it is in Better Auth's organization plugin, which a generated app does not use",
+  } as Record<string, string>,
 } as const;

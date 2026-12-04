@@ -86,7 +86,8 @@ mkdir -p "$home/.gate-failed"
 chmod g+ws "$home/.gate-failed" 2>/dev/null || true
 # Folders the tests, the apps' checks and the lab left under /tmp: dropped once a day old, so a
 # machine that runs gates all day does not fill up (the tests now remove their own as they end).
-find "${TMPDIR:-/tmp}" -mindepth 1 -maxdepth 1 \( -name 'smithable-*' -o -name 'ui-lab-*' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
+# One that a process still uses is left (scripts/sweep-tmp.sh).
+"$(dirname "${BASH_SOURCE[0]}")/sweep-tmp.sh" >/dev/null 2>&1 || true
 
 # The waiting gates in the order of their turns: "<ticket> <session> <worktree>" a line. A
 # ticket is "<arrival>.<pid>" and holds "session<TAB>worktree"; one whose process is gone is dropped.

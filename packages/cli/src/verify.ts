@@ -30,13 +30,14 @@ import {
 import { findTests } from "@smithable/index";
 import { countValues, databasePath } from "./database.js";
 import { ensureRepository, git, uncommittedRefusal } from "./git.js";
-import { exec, type Io, tool } from "./io.js";
+import { exec, execQuiet, type Io, tool } from "./io.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { childOptions, treeText } from "./secrets.js";
 import { writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
+import { installing } from "./vite-cache.js";
 
 /** Where results are kept: one file per revision and place (change-verified.md §3.2). */
 const KEPT = "data/.smithable/verified";
@@ -75,7 +76,13 @@ export function keep(dir: string, v: Verification, out?: string): void {
 export function readKept(dir: string, revision: string, where: Where): Verification | undefined {
   try {
     const v = JSON.parse(treeText(keptPath(dir, revision, where))) as Verification;
-    return v.revision === revision && v.environment?.where === where ? v : undefined;
+    if (v.revision !== revision || v.environment?.where !== where) return undefined;
+    if (!checkOf(v, "dependencies")) {
+      const position = v.checks.findIndex((check) => check.id === "typecheck");
+      const initial = unverified(v.base, v.environment, v.depth);
+      v.checks.splice(position, 0, checkOf(initial, "dependencies"));
+    }
+    return v;
   } catch {
     return undefined;
   }
@@ -241,9 +248,9 @@ function testFiles(dir: string): string[] {
  * name what changed (all of them when nothing names a change, as `smithable verify` on edits).
  */
 export function runDeeper(dir: string, v: Verification, typecheck = true, out?: string): void {
-  if (typecheck) typecheckCheck(dir, v);
-  if (checkOf(v, "typecheck").state === "failed") return;
   const all = testFiles(dir);
+  if (typecheck && !typecheckCheck(dir, v, all.length > 0)) return;
+  if (checkOf(v, "typecheck").state === "failed") return;
   const concepts = [
     ...v.changed.models.map((m) => `model:${m}`),
     ...v.changed.fields.map((f) => `field:${f}`),
@@ -279,7 +286,7 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
       file,
       ...(named === all ? [] : named),
     ]);
-    const spawned = spawnSync(command, args, {
+    const spawned = spawnSync(command, command === "pnpm" ? verifyPnpmArgs(dir, args) : args, {
       ...childOptions(),
       cwd: dir,
       stdio: "ignore",
@@ -314,19 +321,86 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
   });
 }
 
-/** The app's own type check (`pnpm typecheck`), its output on stderr. */
-export function typecheckCheck(dir: string, v: Verification): boolean {
-  let scripts: Record<string, string> = {};
+// Preparation has its own result, and verification of a committed tree must not create a lockfile.
+function verifyPnpmArgs(dir: string, args: string[]): string[] {
+  const config = ["--config.verify-deps-before-run=false"];
+  if (!existsSync(join(dir, "pnpm-lock.yaml"))) config.push("--config.lockfile=false");
+  return [...config, ...args];
+}
+
+function hasTool(dir: string, name: string): boolean {
+  const bin = process.platform === "win32" ? `${name}.cmd` : name;
+  return existsSync(join(dir, "node_modules", ".bin", bin));
+}
+
+/** Prepares dependencies and runs the app's own type check, if configured. */
+export function typecheckCheck(
+  dir: string,
+  v: Verification,
+  hasTests = testFiles(dir).length > 0,
+): boolean {
+  let pkg: {
+    scripts?: Record<string, string>;
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  } = {};
   try {
-    scripts = JSON.parse(treeText(join(dir, "package.json"))).scripts ?? {};
+    pkg = JSON.parse(treeText(join(dir, "package.json"))) ?? {};
   } catch {}
-  if (!scripts.typecheck) {
+  const script = pkg.scripts?.typecheck;
+  const needsTsc = Boolean(script && /^tsc(?:\s|$)/.test(script));
+  const declaresDependencies =
+    Object.keys(pkg.dependencies ?? {}).length + Object.keys(pkg.devDependencies ?? {}).length > 0;
+  if (needsTsc || hasTests || (script && declaresDependencies)) {
+    const requiredTools = [...(needsTsc ? ["tsc"] : []), ...(hasTests ? ["vitest"] : [])];
+    const needsInstall =
+      requiredTools.some((name) => !hasTool(dir, name)) || !existsSync(join(dir, "node_modules"));
+    if (needsInstall) {
+      const lockMode = existsSync(join(dir, "pnpm-lock.yaml"))
+        ? "--frozen-lockfile"
+        : "--no-lockfile";
+      const code = installing(dir, () => execQuiet("pnpm", ["install", lockMode], dir));
+      if (code !== 0) {
+        setCheck(v, "dependencies", "failed", `The app's dependency setup failed (exit ${code}).`, {
+          reason: "dependency setup failed",
+        });
+        return false;
+      }
+      const missing = requiredTools.filter((name) => !hasTool(dir, name));
+      if (missing.length) {
+        setCheck(
+          v,
+          "dependencies",
+          "failed",
+          `Dependency setup did not provide ${missing.join(", ")}.`,
+          {
+            reason: "missing tools after dependency setup",
+          },
+        );
+        return false;
+      }
+    }
+    setCheck(
+      v,
+      "dependencies",
+      "passed",
+      needsInstall
+        ? "The app's dependencies were prepared."
+        : "The app's dependencies were already available.",
+    );
+  } else {
+    setCheck(v, "dependencies", "not-configured", "No dependencies are needed for verification.");
+  }
+  for (const check of v.checks) {
+    if (check.reason === "blocked by dependencies") delete check.reason;
+  }
+  if (!script) {
     setCheck(v, "typecheck", "not-configured", "The app has no typecheck script.", {
       reason: "no typecheck script",
     });
     return true;
   }
-  const code = exec("pnpm", ["typecheck"], dir);
+  const code = exec("pnpm", verifyPnpmArgs(dir, ["run", "typecheck"]), dir);
   setCheck(
     v,
     "typecheck",
@@ -352,6 +426,7 @@ const LABEL: Record<CheckId, string> = {
   generate: "Generate",
   migrate: "Migration",
   data: "Data",
+  dependencies: "Dependency setup",
   typecheck: "Type check",
   tests: "Tests",
   browser: "Browser flow",

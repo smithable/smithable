@@ -95,7 +95,8 @@ import {
 } from "./shared.js";
 import { smokeTests } from "./smoke.js";
 import { splitActionModule, splitActionServer } from "./split.js";
-import { STACK_PROFILE } from "./stack.js";
+import { STACK_INSTALL_INPUTS, STACK_PROFILE } from "./stack.js";
+import { STACK_PINS_HASH } from "./stack-pins.js";
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
 import { timersModule } from "./timers.js";
@@ -618,7 +619,7 @@ function packageJson(ir: SpecIR, packages: Record<string, string> = {}): string 
     name: appSlug(ir),
     private: true,
     type: "module",
-    packageManager: STACK_PROFILE.packageManager,
+    packageManager: STACK_INSTALL_INPUTS.packageManager,
     imports: { "#/*": "./src/*" },
     scripts: {
       dev: "vite dev --port 3000",
@@ -638,13 +639,13 @@ function packageJson(ir: SpecIR, packages: Record<string, string> = {}): string 
     // not import is not in its build. Only the owner's own packages (setPackage) differ.
     dependencies: Object.fromEntries(
       Object.entries({
-        ...STACK_PROFILE.dependencies,
-        ...STACK_PROFILE.fonts,
-        ...STACK_PROFILE.markdown,
+        ...STACK_INSTALL_INPUTS.dependencies,
+        ...STACK_INSTALL_INPUTS.fonts,
+        ...STACK_INSTALL_INPUTS.markdown,
         ...packages,
       }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     ),
-    devDependencies: STACK_PROFILE.devDependencies,
+    devDependencies: STACK_INSTALL_INPUTS.devDependencies,
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
@@ -656,6 +657,7 @@ function smithableLock(ir: SpecIR, options: GenerateOptions): string {
     spec: ir.specVersion,
     adapter: "tanstack",
     stackProfile: STACK_PROFILE.id,
+    stackPinsHash: STACK_PINS_HASH,
   };
   return `${JSON.stringify(lock, null, 2)}\n`;
 }
