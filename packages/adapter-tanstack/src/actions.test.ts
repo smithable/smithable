@@ -93,14 +93,32 @@ test("a standard action writes only the fields it sets, and frees only those fro
   );
   expect(server).not.toContain("...row,");
   expect(server).toContain(
-    'return taskData.update(viewer, id, one.values, "close", ["status"], guard);',
+    'return taskData.update(viewer, id, one.values, "close", ["status"], (tx) => {',
   );
+});
+
+test("an action and a copy refuse a record changed since they read it: the check and the plan were worked out on it", () => {
+  const close = generate("close", "{ on: Task, set: { status: done } }");
+  const server = close("src/generated/actions/close.server.ts");
+  // Read as stored before the page's read, compared in the write's own transaction.
+  expect(server.indexOf("const seen = db.select()")).toBeLessThan(
+    server.indexOf("await taskData.get(viewer, id)"),
+  );
+  expect(server).toContain(
+    "    guard?.(tx);\n    const now = tx.select().from(schema.tasks).where(eq(schema.tasks.id, id)).get();\n    if (now) unchanged(now, seen);",
+  );
+  expect(server).toContain("changedFields(now, seen, Object.keys(now)).length > 0");
+  // Run on several: each record against what was read of it.
+  expect(server).toContain("plans.push({ ...plan(viewer, row), seen });");
+  const copy = generate("again", "{ on: Task, copy: {} }")("src/generated/actions/again.server.ts");
+  expect(copy).toContain("unchanged(now, seen);");
+  expect(copy).toContain('import { eq } from "drizzle-orm";');
 });
 
 test("the fields freed from their locks are the set's columns, never an asked one", () => {
   const assign = generate("assign", "{ on: Task, set: { status: done, title: } }");
   const server = assign("src/generated/actions/assign.server.ts");
-  expect(server).toContain('"assign", ["status"], guard);');
+  expect(server).toContain('"assign", ["status"], (tx) => {');
 });
 
 test("an action sets what a form cannot: a field the app fills", () => {
