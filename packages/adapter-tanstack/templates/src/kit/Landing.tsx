@@ -2061,9 +2061,13 @@ function ContactView({
       title={title ?? (form ? w.contactUs : undefined)}
       text={text}
     >
-      {/* Details beside the form; a form alone is centred rather than left beside an empty column. */}
+      {/* Details beside the form; a form alone is centred rather than left beside an empty column,
+          while details alone keep to the start, as an address is read. */}
       <div
-        className={cn("grid gap-10", form && hasDetails ? "lg:grid-cols-2" : "mx-auto max-w-2xl")}
+        className={cn(
+          "grid gap-10",
+          form && hasDetails ? "lg:grid-cols-2" : form ? "mx-auto max-w-2xl" : "max-w-2xl",
+        )}
       >
         {details}
         {form &&
