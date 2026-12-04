@@ -127,6 +127,8 @@ async function shoot(browser, starter, change) {
         viewport: { width: 1280, height: 800 },
         deviceScaleFactor: 2,
         colorScheme: "light",
+        // Day first, as the app's own date text: a native date input reads 01/12/2026, not 12/01/2026.
+        locale: "en-GB",
       });
       await page.goto(`http://localhost:${port}/?guide=off`);
       frame = page.locator('iframe[title="App preview"]');
