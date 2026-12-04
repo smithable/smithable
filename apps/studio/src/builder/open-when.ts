@@ -13,8 +13,14 @@ export const leadsTo = (path: Path, target: Path | undefined) =>
 export const openWhen =
   (path: Path, target: Path | undefined) =>
   (node: { open: boolean; dataset: Record<string, string | undefined> } | null) => {
+    if (!node) return;
+    // A target elsewhere forgets the last one, so coming back to it opens the entry again.
+    if (!leadsTo(path, target)) {
+      delete node.dataset.opened;
+      return;
+    }
     const asked = JSON.stringify(target);
-    if (!node || !leadsTo(path, target) || node.dataset.opened === asked) return;
+    if (node.dataset.opened === asked) return;
     node.dataset.opened = asked;
     node.open = true;
   };

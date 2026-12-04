@@ -36,4 +36,15 @@ describe("openWhen", () => {
     openWhen(["models"], ["models", "Vendor"])(models);
     expect(models.open).toBe(true);
   });
+
+  it("opens again when the target comes back after going elsewhere", () => {
+    const models = entry();
+    const target = ["models", "Customer"];
+    openWhen(["models"], target)(models);
+    models.open = false;
+    openWhen(["models"], ["pages", "customers"])(models);
+    expect(models.open).toBe(false);
+    openWhen(["models"], target)(models);
+    expect(models.open).toBe(true);
+  });
 });
