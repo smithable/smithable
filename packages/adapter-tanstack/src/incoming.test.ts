@@ -333,11 +333,69 @@ test("a repeat while the first call is pending is asked to come back; a pending 
   expect(route).toContain(
     "const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();",
   );
+  expect(route).toContain("if (!seen?.done) return pending();");
   expect(route).toContain(
-    'if (seen && !seen.done) return answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });',
+    'const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });',
   );
+  // The id is marked done inside the record's own commit, and only while this call holds it (T2187).
+  expect(route).toContain(
+    "if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();",
+  );
+  expect(route).toMatch(/\.createGuarded\(caller, parsed\.data, claim\)/);
+  expect(route).toContain("if (error instanceof ClaimLost) return pending();");
   expect(route).toMatch(/import \{[^}]*\bor\b[^}]*\} from "drizzle-orm"/);
   // Rows written before the column, and the payments' own ids, count as done.
   const schema = file("src/db/schema.ts")?.content ?? "";
   expect(schema).toContain('done: integer({ mode: "boolean" }).notNull().default(true),');
+});
+
+test("a reply's thread is checked once more inside the reply's own insert; a change between refuses it (T2244)", () => {
+  const threaded = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Harbour Support }
+models:
+  Request:
+    fields: { title: string!, email: email!, body: text, status: new | open | closed, messages: "Message[]" }
+  Message:
+    fields: { request: Request!, from: email, body: text!, direction: in | out, files: files }
+pages:
+  requests: { crud: Request }
+incoming:
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    reply:
+      create: Message
+      fields: { from: from, body: body, attachments: files }
+      set: { direction: in }
+      then: { status: open }
+`,
+  }).ir as SpecIR;
+  const gen = generateApp(threaded, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const route = gen.find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
+  const data = gen.find((f) => f.path === "src/generated/message.server.ts")?.content ?? "";
+  // create runs its guard first, inside the insert's own transaction.
+  expect(data).toMatch(
+    /row = db\.transaction\(\(tx\) => \{\n\s*guard\?\.\(tx\);\n\s*values = messageData\.checkCreate\(tx, viewer, values\);/,
+  );
+  expect(data).toContain(
+    "createGuarded(viewer: Viewer | null, values: MessageSettable, guard: (tx: Tx) => void)",
+  );
+  // The reply's insert reads the thread's record in that transaction, as the caller may read it,
+  // and refuses when it is gone or its sender no longer belongs to it.
+  expect(route).toContain(
+    "const added = await messageData.createGuarded(caller, joining.data, (tx) => {",
+  );
+  expect(route).toContain(
+    "tx.select().from(schema.requests).where(and(eq(schema.requests.id, to), requestData.readable(caller))).get();",
+  );
+  expect(route).toContain(
+    "if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();",
+  );
+  // A refused reply gives its id back with 409, so the service's retry reads the thread afresh.
+  const refused = route.indexOf("if (error instanceof ThreadMoved) return answer(409,");
+  expect(refused).toBeGreaterThan(route.indexOf("if (acted) {"));
+  expect(route).toContain('import * as schema from "#/db/schema";');
 });

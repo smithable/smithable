@@ -144,8 +144,10 @@ async function step(name, fn, shotPage = page) {
       .catch(() => "");
     // A fetch that failed says only "fetch failed": its cause (the socket's error) is the clue.
     const cause = error.cause ? ` (${error.cause.code ?? error.cause.message ?? error.cause})` : "";
+    // Twelve lines: a Playwright timeout says why it waited (hidden, disabled, no such option) only
+    // after the first lines of its call log (T2259).
     console.log(
-      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 3).join("\n    ")}${cause}\n    see ${shot}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}`,
+      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 12).join("\n    ")}${cause}\n    see ${shot}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}`,
     );
     failed = true;
     throw error;
