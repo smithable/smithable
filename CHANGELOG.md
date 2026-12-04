@@ -26,6 +26,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- Two files sent at once through the API to the same list of pictures or files both stay on the record; the list and its limit are read in the change's own transaction (fix `api-upload-append`).
 - Custom action forms compile when they contain text inputs or choose records from models only used by action inputs (fix `custom-action-inputs`).
 
 - **The engine**: two quick clicks, on two filters, on two chips of one filter or on a calendar's next or previous arrow, both count (the second dropped the first). `Filters` gives `onChange` a second argument that works out the change alone from the values in force (fix file `quick-clicks`).
