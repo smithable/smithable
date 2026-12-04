@@ -1,5 +1,6 @@
-import { chmodSync, existsSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { checkOf, setCheck, unverified } from "@smithable/core";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
@@ -168,6 +169,72 @@ test("verify --out writes the result elsewhere, for a project mounted read-only"
   expect(existsSync(join(dir, "data"))).toBe(false);
 });
 
+test.each(["missing dependencies", "linked dependencies", "type errors"] as const)(
+  "verify distinguishes %s",
+  (scenario) => {
+    const dir = project();
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "verify-fixture",
+        packageManager: STACK_PROFILE.packageManager,
+        scripts: { typecheck: "tsc" },
+        devDependencies: { unavailable: "file:./unavailable" },
+      }),
+    );
+    writeFileSync(join(dir, "pnpm-workspace.yaml"), "verifyDepsBeforeRun: install\n");
+    writeFileSync(join(dir, ".gitignore"), "data\nnode_modules\nran\n");
+    const linked = scenario !== "missing dependencies";
+    const compilerExit = scenario === "type errors" ? 9 : 0;
+    const linkCompiler = () => {
+      const shared = tempDir("smithable-linked-deps-");
+      const bin = join(shared, ".bin");
+      mkdirSync(bin);
+      if (process.platform === "win32")
+        writeFileSync(join(bin, "tsc.cmd"), `@type nul > ran\n@exit /b ${compilerExit}\n`);
+      else
+        writeFileSync(join(bin, "tsc"), `#!/bin/sh\ntouch ran\nexit ${compilerExit}\n`, {
+          mode: 0o755,
+        });
+      symlinkSync(shared, join(dir, "node_modules"), "junction");
+    };
+    if (linked) linkCompiler();
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "smithable: a type check and its dependencies"]);
+
+    const io = captureIo();
+    expect(verify(dir, io, { depth: "tests", json: true })).toBe(
+      scenario === "linked dependencies" ? 0 : 1,
+    );
+    const v = JSON.parse(io.stdout);
+    expect(existsSync(join(dir, "ran"))).toBe(linked);
+    expect(existsSync(join(dir, "pnpm-lock.yaml"))).toBe(false);
+    if (linked) {
+      expect(checkOf(v, "dependencies").state).toBe("passed");
+      if (compilerExit)
+        expect(checkOf(v, "typecheck")).toMatchObject({ state: "failed", reason: "type errors" });
+      else expect(checkOf(v, "typecheck").state).toBe("passed");
+    } else {
+      expect(checkOf(v, "dependencies")).toMatchObject({
+        state: "failed",
+        says: expect.stringMatching(/dependency setup failed \(exit \d+\)/),
+      });
+      expect(checkOf(v, "typecheck")).toMatchObject({
+        state: "not-run",
+        reason: "blocked by dependencies",
+      });
+      expect(checkOf(v, "tests").state).toBe("not-run");
+      linkCompiler();
+      const retry = captureIo();
+      expect(verify(dir, retry, { depth: "browser", json: true })).toBe(0);
+      const recovered = JSON.parse(retry.stdout);
+      expect(checkOf(recovered, "typecheck").state).toBe("passed");
+      expect(checkOf(recovered, "browser").reason).toContain("sampleusers");
+      expect(existsSync(join(dir, "pnpm-lock.yaml"))).toBe(false);
+    }
+  },
+);
+
 test("--record reuses a kept result's passed type check and tests", () => {
   const dir = project();
   // A type check that would leave a mark, were it run.
@@ -183,6 +250,7 @@ test("--record reuses a kept result's passed type check and tests", () => {
   setCheck(v, "spec", "passed", "ok");
   setCheck(v, "typecheck", "passed", "ok");
   setCheck(v, "tests", "passed", "ok");
+  v.checks = v.checks.filter((check) => check.id !== "dependencies");
   keep(dir, v);
   const report = join(tempDir("smithable-report-"), "report.json");
   writeFileSync(
