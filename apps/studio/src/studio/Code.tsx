@@ -139,14 +139,23 @@ function SpecEditor({
       } catch {}
     }
   }, [drafts, bases, project.name]);
-  // Opened with no unsaved text, the editor waits for the latest files first: the copy this page
-  // had may be older than the disk (a change made elsewhere just before), and a first edit on it
-  // would meet "changed on disk". Unsaved text is never replaced; its notice stays as it is.
-  const [fresh, setFresh] = useState(() => !refresh || Object.keys(drafts).length > 0);
+  // The editor waits for the latest files when it opens: the copy this page had may be older than
+  // the disk (a change made elsewhere just before), and a first edit on it would meet "changed on
+  // disk". A refresh only updates the files; unsaved text is never replaced and its notice stays as
+  // it is. A daemon that does not answer in a few seconds leaves the editor on what the page has.
+  const [fresh, setFresh] = useState(!refresh);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the editor opens.
   useEffect(() => {
-    if (fresh || !refresh) return;
-    refresh().finally(() => setFresh(true));
+    if (!refresh) return;
+    const open = () => setFresh(true);
+    const late = setTimeout(open, 5000);
+    refresh()
+      .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(late);
+        open();
+      });
+    return () => clearTimeout(late);
   }, []);
   const text = drafts[file] ?? saved;
   const base = bases[file] ?? saved;
