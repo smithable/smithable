@@ -29,6 +29,10 @@
 # 2026-10-11); GitHub's auto-merge merges when they pass. The lock names the pull request,
 # repository, session and time; one untouched for 60 minutes is taken as stale. SESSION names
 # the caller.
+# A change that is not plain documents is merged only when a second reviewer has read its exact head: the reader's script
+# leaves one line per read in ${SMITHABLE_READS:-~/.local/state/smithable-reads}/<owner>__<name>/<head sha> (T2231). There is
+# no override; with none, the run is refused and says how to get a read. A head put on the branch meanwhile (a push, or
+# main merged in) is refused and needs its own read; the merge is armed for the read head only (--match-head-commit). The record is kept by the reader, never by the author.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name]
 set -euo pipefail
 pr="${1:?usage: merge-green.sh <pr-number> [--repo owner/name]}"
@@ -114,6 +118,8 @@ has_checks() {
   statuses=$(gh api "repos/$nwo/commits/$sha/status" -q .total_count 2>/dev/null || true)
   [ $((${runs:-0} + ${statuses:-0})) -gt 0 ] 2>/dev/null
 }
+reads="${SMITHABLE_READS:-$HOME/.local/state/smithable-reads}/${nwo//\//__}"
+has_read() { [ -n "$1" ] && [ -f "$reads/$1" ] && [ -s "$reads/$1" ]; }
 head_sha() { gh pr view "$pr" "${repo[@]}" --json headRefOid -q .headRefOid; }
 merged() { [ "$(gh pr view "$pr" "${repo[@]}" --json state -q .state)" = MERGED ]; }
 # The branch is deleted by GitHub's own "delete head branches" setting, which retargets the pull
@@ -254,7 +260,19 @@ merge_generated() {
 }
 # All sessions share one GitHub API limit (T1972): a long wait asks once a minute; only the short
 # bounded ones (two minutes at most) ask every 5 s.
+# A push after the read: GitHub checks --match-head-commit when auto-merge is armed, not when it
+# merges, so each look while waiting asks again; refuse (which disarms) when the head moved.
+still_read_head() {
+  local now; now=$(head_sha 2>/dev/null || true)
+  [ -z "$now" ] || [ "$now" = "$read_head" ] || refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
+}
+need_read() {
+  read_head=$(head_sha)
+  has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh. A newer push, or an update of the branch, needs a new read."
+}
 for attempt in 1 2 3 4 5 6 7 8; do
+  # Every round asks again: a push or an update of the branch since the last look is a head nobody has read.
+  need_read
   # GitHub says UNKNOWN for a few seconds after a push: wait for a real answer (up to a minute).
   merge_state=UNKNOWN
   for _ in $(seq 12); do
@@ -264,6 +282,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   done
   if [ "$merge_state" = DIRTY ]; then
     take_lock
+    before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
     drop_lock
     continue
@@ -279,6 +298,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
       sleep 5
     done
     drop_lock
+    need_read
   fi
   # A head's checks are listed only once a runner takes its job, which can take a long while when
   # other sessions' runs fill the runners; a workflow run for the head means they are coming.
@@ -300,7 +320,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # check is confirmed green, which is what branch protection asks.
   armed=1
   to_disarm=1
-  gh pr merge "$pr" "${repo[@]}" --auto --merge >/dev/null 2>&1 || armed=0
+  gh pr merge "$pr" "${repo[@]}" --auto --merge --match-head-commit "$read_head" >/dev/null 2>&1 || armed=0
   # The checks branch protection requires, as GitHub's own merge goes by (here `check`, which
   # reports on every job of its run). Others are not asked: a run that a newer one cancelled
   # (a pull request opened with the full-ci label starts two) leaves jobs that read as failed.
@@ -321,6 +341,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
       *"$(printf 'check\tCOMPLETED\tSUCCESS')"*|*"$(printf 'check\tCOMPLETED\tFAILURE')"*) break ;;
     esac
     merged && { echo "Merged #$pr."; after_merge; exit 0; }
+    still_read_head
     if [ -n "$rollup" ] && [ "$(printf '%s\n' "$rollup" | grep -c -v "$(printf '\tCOMPLETED\t')")" != 0 ]; then
       [ $((i % 5)) = 0 ] && echo "#$pr: its checks are still running"
       sleep 60
@@ -349,6 +370,10 @@ for attempt in 1 2 3 4 5 6 7 8; do
   gh pr checks "$pr" "${repo[@]}" --required --watch --fail-fast --interval 60 >/dev/null &
   watcher=$!
   watched=0
+  while kill -0 "$watcher" 2>/dev/null; do
+    still_read_head
+    sleep 15
+  done
   wait "$watcher" || watched=$?
   watcher=""
   if [ "$watched" != 0 ]; then
@@ -358,7 +383,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   fi
   # Green: the merge follows within moments, unless another merge put it behind meanwhile; with
   # auto-merge not armed, the script merges it now.
-  [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge >/dev/null 2>&1 || true
+  [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
   for _ in $(seq 24); do
     merged && { echo "Merged #$pr."; after_merge; exit 0; }
     sleep 5

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,7 +20,7 @@ import { test } from "node:test";
 const fakeGh = `#!/usr/bin/env bash
 d="$FAKE_GH"; a="$*"
 echo "$a" >> "$d/calls"
-head() { [ -e "$d/updated" ] && echo new || echo old; }
+head() { [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && echo pushed; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && return; [ -e "$d/updated" ] && echo new || echo old; }
 case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
@@ -58,8 +65,14 @@ const fakeEnv = (dir) => ({
   PATH: `${dir}:${process.env.PATH}`,
   FAKE_GH: dir,
   MERGE_LOCK: join(dir, "lock"),
+  SMITHABLE_READS: join(dir, "reads"),
   SESSION: "test",
 });
+// The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
+const withRead = (dir, head = "old") => {
+  mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+  writeFileSync(join(dir, "reads", "o__r", head), `o/r #587 ${head} astra 2026-12-04T00:00:00Z\n`);
+};
 
 function mergeGreen(env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "merge-green-"));
@@ -67,6 +80,8 @@ function mergeGreen(env = {}) {
   // The script's sleeps (and the lock's refresher) take no time here.
   writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexec /bin/sleep 0.01\n");
   for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
+  if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
+  delete env.NO_READ;
   if (env.NOT_RUN) return { dir };
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
@@ -282,4 +297,49 @@ test("a merged pull request labelled release-fix starts main's full check once; 
   assert.equal(other.run.status, 0, other.run.stdout + other.run.stderr);
   assert.match(other.run.stdout, /not main: no full check started/);
   assert.ok(!existsSync(join(other.dir, "dispatched")));
+});
+
+// T2231: no merge without a recorded read of the exact head, and no override; a head this script makes itself inherits the read.
+test("a pull request with no recorded read of its head is refused, and nothing is armed (T2231)", () => {
+  const { run, dir } = mergeGreen({ NO_READ: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /no second reviewer has read head old/);
+  assert.match(run.stdout + run.stderr, /read-record\.sh/);
+  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+});
+
+test("a head merge-green did not see read is refused: the update of the branch brings a new head that needs its own read (T2231)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  withRead(dir, "old");
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: fakeEnv(dir),
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /no second reviewer has read head new/);
+  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+});
+
+test("the merge is armed for the read head only (T2231)", () => {
+  const { run, dir } = mergeGreen();
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(join(dir, "calls"), "utf8"), /--auto --merge --match-head-commit new/);
+});
+
+test("a push while the merge is armed and the checks run disarms it and refuses (T2231)", () => {
+  const { run, dir } = mergeGreen({ PUSH_AFTER_ARM: "1", HOLD_WATCH: "1", FAIL_WATCH: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /the head moved from new to pushed while waiting/);
+  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
+});
+
+test("the read is asked for after the plain-documents path, which needs none (T2231)", () => {
+  const src = readFileSync("scripts/merge-green.sh", "utf8");
+  const loop = src.indexOf("for attempt in");
+  assert.ok(src.indexOf("if plain_docs; then") < loop);
+  assert.ok(loop < src.indexOf("  need_read\n", loop));
+  assert.ok(src.indexOf("  need_read\n", loop) < src.indexOf("--auto --merge"));
+  // After the branch is updated, the new head is asked about again before anything is armed.
+  assert.ok(src.indexOf("    need_read\n  fi") < src.indexOf("--auto --merge"));
 });
