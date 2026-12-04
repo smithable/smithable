@@ -31,6 +31,7 @@ import {
   readTree,
   readTreeOrNone,
   releaseSecretsForTests,
+  reopenScratchForCleanup,
   scratchDir,
   sealScratch,
   studioToken,
@@ -88,6 +89,7 @@ test("children may run under a configured uid, with that user's home and name, a
 
 test("a scratch folder is the project group's to enter, and to write only where a child writes", () => {
   const plain = scratchDir("smithable-scratch-test-");
+  reopenScratchForCleanup(plain);
   expect(statSync(plain).mode & 0o7777).toBe(0o700);
   rmSync(plain, { recursive: true });
   if (process.platform !== "linux") return;
@@ -104,6 +106,8 @@ test("a scratch folder is the project group's to enter, and to write only where 
   expect(statSync(written).mode & 0o7777).toBe(0o2770);
   sealScratch(written);
   expect(statSync(written).mode & 0o7777).toBe(0o2750);
+  reopenScratchForCleanup(written);
+  expect(statSync(written).mode & 0o7777).toBe(0o2770);
   rmSync(written, { recursive: true });
 });
 
@@ -231,8 +235,12 @@ test("only the sites whose child writes in it have a writable scratch folder, an
     const text = readFileSync(join(here, f), "utf8");
     expect(text.indexOf("sealScratch(")).toBeGreaterThan(-1);
     expect(text.indexOf("sealScratch(")).toBeLessThan(text.indexOf(take));
-    if (f === "code.ts")
+    if (f === "code.ts") {
       expect(text.indexOf("sealScratch(")).toBeGreaterThan(text.indexOf('"clone"'));
+      expect(text).toMatch(
+        /finally \{\s*reopenScratchForCleanup\(parent\);\s*removeTree\(draft\);\s*rmdirSync\(parent\);/,
+      );
+    }
   }
 });
 

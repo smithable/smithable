@@ -9,7 +9,14 @@ import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
-import { childOptions, scratchDir, sealScratch, treeBytes, treeText } from "./secrets.js";
+import {
+  childOptions,
+  reopenScratchForCleanup,
+  scratchDir,
+  sealScratch,
+  treeBytes,
+  treeText,
+} from "./secrets.js";
 import { copyCoderPackages, removeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 
@@ -317,6 +324,7 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
   } catch (error) {
     throw new Error(`The coder failed: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
+    reopenScratchForCleanup(parent);
     removeTree(draft);
     rmdirSync(parent);
   }
