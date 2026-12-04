@@ -24,7 +24,10 @@ test("the full check is full-result, or full in a run before the hosted check", 
   assert.equal(fullOf([j("full", "skipped"), j("full-result", "success")]).conclusion, "success");
   assert.equal(fullOf([j("full-result", "failure"), j("full", "skipped")]).conclusion, "failure");
   // Before it: only full.
-  assert.equal(fullOf([j("lint-build-units", "success"), j("full", "success")]).conclusion, "success");
+  assert.equal(
+    fullOf([j("lint-build-units", "success"), j("full", "success")]).conclusion,
+    "success",
+  );
   // Nothing ran: skipped, so no completed check; no such job at all: undefined.
   assert.equal(fullOf([j("full", "skipped"), j("full-result", "skipped")]).conclusion, "skipped");
   assert.equal(fullOf([j("scope", "success")]), undefined);
