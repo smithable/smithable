@@ -2904,7 +2904,8 @@ ${
 
 `
     : ""
-}  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}) {
+}  /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
+  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
     check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
 ${
   access.create.public
@@ -2918,6 +2919,7 @@ ${
     try {
       // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
       row = db.transaction((tx) => {
+        guard?.(tx);
         values = ${self}.checkCreate(tx, viewer, values);
         ${insertAudited}
       });
@@ -2926,6 +2928,11 @@ ${
     }
     ${payEntry ? "if (!row.payHeldAt) " : ""}await afterChange("afterCreate", "${model.name}", row, viewer);
     return row;
+  },
+
+  /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
+  createGuarded(viewer: Viewer | null, values: ${n.settableValues}, guard: (tx: Tx) => void) {
+    return ${self}.create(viewer, values${orderPage ? ", undefined" : ""}${payEntry ? ", undefined" : ""}, guard);
   },
 
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */

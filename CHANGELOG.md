@@ -29,6 +29,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - Two files sent at once through the API to the same list of pictures or files both stay on the record; the list and its limit are read in the change's own transaction (fix `api-upload-append`).
 - A timer acts on a record only if it still fits and is still due at that time when its run is taken, and a run taken over after it stalled no longer writes over the newer run's result (fix `timer-occurrence`).
 - An incoming call keeps its id once its record is made, even when the app's hook or a reply's change to its record fails after, so a retry does not make it twice; a reply's thread is checked again once its attachments are saved (fix `incoming-kept-once-made`).
+- A mail's reply is checked against its thread once more inside its own save: a record changed in between refuses it, and the service's retry reads the thread afresh (fix `reply-thread-in-insert`).
 - Custom action forms compile when they contain text inputs or choose records from models only used by action inputs (fix `custom-action-inputs`).
 
 - **The engine**: two quick clicks, on two filters, on two chips of one filter or on a calendar's next or previous arrow, both count (the second dropped the first). `Filters` gives `onChange` a second argument that works out the change alone from the values in force (fix file `quick-clicks`).
