@@ -1956,7 +1956,6 @@ function ContactView({
   hours,
   thanks,
   form,
-  map,
 }: Banded & {
   title?: string;
   text?: string;
@@ -1965,8 +1964,6 @@ function ContactView({
   email?: string;
   hours?: string;
   thanks?: string;
-  /** The provider's map under the details, asked for first (kit ContactFrame). */
-  map?: React.ReactNode;
   /**
    * The form; it calls `sent` once the message is stored, and stores it only when `human()`:
    * a field people never see stays empty, while form-filling bots fill it.
@@ -1978,7 +1975,7 @@ function ContactView({
 }) {
   const [sent, setSent] = useState(false);
   const trap = useRef<HTMLInputElement>(null);
-  const hasDetails = Boolean(address || phone || email || hours || map);
+  const hasDetails = Boolean(address || phone || email || hours);
   const details = Boolean(address || phone || email || hours) && (
     <dl className="space-y-5">
       {address && (
@@ -1991,7 +1988,7 @@ function ContactView({
             <p className="whitespace-pre-line" {...mark(texts, "address")}>
               {address}
             </p>
-            {/* A plain link to Google Maps' search, also beside a drawn map: nothing loads from
+            {/* A plain link to Google Maps' search: nothing loads from
                 Google before the click, so it needs no consent and no CSP entry. */}
             <a
               href={contactHref(
@@ -2068,14 +2065,7 @@ function ContactView({
       <div
         className={cn("grid gap-10", form && hasDetails ? "lg:grid-cols-2" : "mx-auto max-w-2xl")}
       >
-        {map ? (
-          <div className="space-y-6">
-            {details}
-            {map}
-          </div>
-        ) : (
-          details
-        )}
+        {details}
         {form &&
           (sent ? (
             <Card className="p-card">

@@ -1015,14 +1015,15 @@ export const Route = createFileRoute("/api/v1/${path}/$id/$field")({
           }
           const sent = stored as { file: string; receipt: string };
           try {
-            // A field of several as it is now: two sent at once both stay, and the limit holds.
-            const now = field.many
-              ? ((await ${n.data}.get(viewer, row.id)) as Record<string, unknown> | undefined)?.[field.key]
-              : undefined;
-            if (field.many && now === undefined) throw new NotFound("No such ${quotedText(n.label.toLowerCase())} any longer.");
-            const current = Array.isArray(now) ? now : [];
-            if (field.many && current.length >= field.max) throw new BadInput(\`At most \${field.max} here.\`);
-            await ${n.data}.update(viewer, row.id, { [field.key]: field.many ? [...current, sent] : sent } as never);
+            // A field of several as it is in the change's own transaction: two sent at once both
+            // stay, and the limit holds (T2187).
+            await ${n.data}.update(viewer, row.id, (field.many
+              ? (before: Record<string, unknown>) => {
+                  const current = Array.isArray(before[field.key]) ? (before[field.key] as unknown[]) : [];
+                  if (current.length >= field.max) throw new BadInput(\`At most \${field.max} here.\`);
+                  return { [field.key]: [...current, sent] };
+                }
+              : { [field.key]: sent }) as never);
           } catch (error) {
             // The record did not take it: the file it would have had goes again.
             const still = ${n.data}.uses((stored as { file: string }).file);

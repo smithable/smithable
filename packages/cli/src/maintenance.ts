@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { kitSources, STACK_PROFILE } from "@smithable/adapter-tanstack";
+import { kitSources, STACK_PINS_HASH, STACK_PROFILE } from "@smithable/adapter-tanstack";
+import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { git } from "./git.js";
 import { VERSION } from "./version.js";
 export const templateKitRevision = createHash("sha256")
@@ -18,11 +19,12 @@ function json(dir: string, file: string): Record<string, unknown> | undefined {
   }
 }
 export function maintenanceInfo(dir: string) {
-  const lock = json(dir, "smithable.lock"),
+  const lock = readGenerationLock(dir),
     pkg = json(dir, "package.json");
   const generatedEngine = typeof lock?.smithable === "string" ? lock.smithable : undefined;
   const generatedProfile = typeof lock?.stackProfile === "string" ? lock.stackProfile : undefined;
   const generatedKit = typeof lock?.kitRevision === "string" ? lock.kitRevision : undefined;
+  const generatedPins = recordedStackPins(lock);
   const dependencies = Object.fromEntries(
     Object.entries({
       ...((pkg?.dependencies ?? {}) as object),
@@ -61,9 +63,12 @@ export function maintenanceInfo(dir: string) {
     generatedEngine,
     generatedProfile,
     generatedKit,
+    generatedPins,
     currentEngine: VERSION,
     currentProfile: STACK_PROFILE.id,
     currentKit: templateKitRevision,
+    currentPins: STACK_PINS_HASH,
+    pinsNotice: stackPinsNotice(generatedPins),
     status,
     dependencies,
     upgrade,

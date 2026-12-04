@@ -58,8 +58,7 @@ export const SECTION_LOOKS: Partial<
   faq: { ...RHYTHM, layout: ["accordion", "list"], columns: [1, 2], band: BANDS },
   gallery: { ...RHYTHM, ...MEDIA_LOOKS, columns: [3, 2, 4, 5, 6], band: BANDS },
   callToAction: { ...RHYTHM, band: BANDS },
-  // A map of the place, loaded on a click (docs/design/contact-map.md); off unless said.
-  contact: { ...RHYTHM, band: BANDS, map: [false, true] },
+  contact: { ...RHYTHM, band: BANDS },
   footer: { layout: ["standard", "contactBand"] },
   text: { ...RHYTHM, measure: READING_MEASURES, band: BANDS },
   calculator: { ...RHYTHM, band: BANDS },

@@ -7,7 +7,6 @@ import {
   type ProjectFiles,
   parseOperationArgs,
 } from "./apply.js";
-import { confirmationOf } from "./contact-map.js";
 import { validateSpec } from "./spec.js";
 
 const files = {
@@ -1968,81 +1967,4 @@ test("setSectionPicture replaces, keeps the alt of, and removes a section's own 
   expect(picture({ src: "images/logo.svg", alt: "A" }).ok).toBe(false);
   // Only a src left out removes it; an empty one is no file.
   expect(picture({ src: "" }).ok).toBe(false);
-});
-
-test("setContactPlace confirms a contact section's point for its address; none takes it away", () => {
-  const raw = import.meta.glob("../../../examples/barbers/smithable*.yml", {
-    query: "?raw",
-    import: "default",
-    eager: true,
-  }) as Record<string, string>;
-  const at = (name: string) => raw[`../../../examples/barbers/${name}`] as string;
-  const barbers = {
-    spec: at("smithable.yml"),
-    auth: at("smithable.auth.yml"),
-    ux: at("smithable.ux.yml"),
-    content: at("smithable.content.yml"),
-  };
-  const place = { page: "home", section: "contact" };
-  // Only a contact section has a point, and only both numbers make one.
-  expect(
-    applyOperation(barbers, "setContactPlace", {
-      page: "home",
-      section: "services",
-      lat: 1,
-      lon: 2,
-    }),
-  ).toMatchObject({ ok: false });
-  expect(applyOperation(barbers, "setContactPlace", { ...place, lat: 60.1 })).toMatchObject({
-    ok: false,
-  });
-  const set = applyOperation(barbers, "setContactPlace", { ...place, lat: 60.0973, lon: 19.9348 });
-  if (!set.ok) throw new Error(set.message);
-  expect(set.description).toBe(
-    "Confirm 60.0973, 19.9348 as the map point of the contact section of home",
-  );
-  const sum = confirmationOf("Mariehamn, Åland", 60.0973, 19.9348);
-  expect(set.files.content).toContain(`confirmedFor: ${sum}`);
-  const removed = applyOperation({ ...barbers, ...set.files }, "setContactPlace", place);
-  expect(removed.ok && removed.files.content).toBe(barbers.content);
-});
-
-test("a point set for a multi-line address reads back as confirmed (T2008)", async () => {
-  const { isConfirmed } = await import("./contact-map.js");
-  const { validateContent } = await import("./content.js");
-  const raw = import.meta.glob("../../../examples/barbers/smithable*.yml", {
-    query: "?raw",
-    import: "default",
-    eager: true,
-  }) as Record<string, string>;
-  const at = (name: string) => raw[`../../../examples/barbers/${name}`] as string;
-  const content = at("smithable.content.yml").replace(
-    /( +)address: Mariehamn, Åland\n/,
-    (_m, pad: string) => `${pad}address: |\n${pad}  Torggatan 1\n${pad}  Mariehamn, Åland\n`,
-  );
-  expect(content).toContain("Torggatan 1");
-  const files = {
-    spec: at("smithable.yml"),
-    auth: at("smithable.auth.yml"),
-    ux: at("smithable.ux.yml"),
-    content,
-  };
-  const set = applyOperation(files, "setContactPlace", {
-    page: "home",
-    section: "contact",
-    lat: 60.0973,
-    lon: 19.9348,
-  });
-  if (!set.ok) throw new Error(set.message);
-  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir as Parameters<
-    typeof validateContent
-  >[1];
-  const read = validateContent(
-    { path: "smithable.content.yml", text: set.files.content as string },
-    ir,
-  );
-  if (!read.content) throw new Error(JSON.stringify(read.diagnostics.slice(0, 2)));
-  const place = read.content.pages.home?.sections?.contact as Parameters<typeof isConfirmed>[0];
-  expect(place.address).toContain("\n");
-  expect(isConfirmed(place)).toBe(true);
 });

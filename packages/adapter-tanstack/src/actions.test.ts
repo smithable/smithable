@@ -92,13 +92,15 @@ test("a standard action writes only the fields it sets, and frees only those fro
     'values: taskSettable.partial().parse({\n      status: "done",\n    }),',
   );
   expect(server).not.toContain("...row,");
-  expect(server).toContain('return taskData.update(viewer, id, one.values, "close", ["status"]);');
+  expect(server).toContain(
+    'return taskData.update(viewer, id, one.values, "close", ["status"], guard);',
+  );
 });
 
 test("the fields freed from their locks are the set's columns, never an asked one", () => {
   const assign = generate("assign", "{ on: Task, set: { status: done, title: } }");
   const server = assign("src/generated/actions/assign.server.ts");
-  expect(server).toContain('"assign", ["status"]);');
+  expect(server).toContain('"assign", ["status"], guard);');
 });
 
 test("an action sets what a form cannot: a field the app fills", () => {
@@ -119,7 +121,7 @@ test("an action sets what a form cannot: a field the app fills", () => {
     'values: taskSettable.partial().parse({\n      status: "done",\n    }),',
   );
   expect(confirm("src/generated/task.server.ts")).toContain(
-    'values: Partial<TaskSettable>, what = "changed"',
+    'values: Partial<TaskSettable> | ((before: typeof schema.tasks.$inferSelect) => Partial<TaskSettable>), what = "changed"',
   );
   // A record an action adds may get the app's fields too.
   const noted = generate(

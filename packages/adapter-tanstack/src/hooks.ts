@@ -52,16 +52,47 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks${withHooks.map((p) => `, ${p.key.replace(/[^A-Za-z0-9_$]/g, "_")}.hooks`).join("")}];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  // Taken before any hook runs: a hook cannot change which record the mark names.
+  const id = (row as { id?: unknown }).id;
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    // A hook may throw anything. What is not an object, or an object another call already marked
+    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+    const thrown =
+      error !== null && typeof error === "object" && !afterCommit.has(error)
+        ? error
+        : new Error("The change was saved, but what follows it failed.", { cause: error });
+    afterCommit.set(thrown, id);
+    throw thrown;
   }
 }
 

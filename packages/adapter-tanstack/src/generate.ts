@@ -4,13 +4,9 @@ import {
   emptyContent,
   emptyUx,
   formatsOf,
-  frameHost,
   hexOf,
   isUpload,
   kebab,
-  MAP_KEY,
-  mapProblemOf,
-  mapSections,
   partSections,
   resolveLook,
   type SpecIR,
@@ -99,7 +95,8 @@ import {
 } from "./shared.js";
 import { smokeTests } from "./smoke.js";
 import { splitActionModule, splitActionServer } from "./split.js";
-import { STACK_PROFILE } from "./stack.js";
+import { STACK_INSTALL_INPUTS, STACK_PROFILE } from "./stack.js";
+import { STACK_PINS_HASH } from "./stack-pins.js";
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
 import { timersModule } from "./timers.js";
@@ -172,9 +169,6 @@ export function privacyReviews(
 const appSlug = (ir: SpecIR) => kebab(ir.app.name.replace(/[^A-Za-z0-9 -]/g, "")) || "app";
 
 export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFile[] {
-  // Every caller, not only the CLI: a map that is not valid is refused before anything is written.
-  const mapProblem = options.map && mapProblemOf(options.map);
-  if (mapProblem) throw new Error(`smithable.context.yml: ${mapProblem}`);
   // Push and texts go to people who sign in (notifications.md §4, §5): without sign-in an entry
   // keeps its other channels, and one that only pushed or texted is left out.
   const ir =
@@ -625,7 +619,7 @@ function packageJson(ir: SpecIR, packages: Record<string, string> = {}): string 
     name: appSlug(ir),
     private: true,
     type: "module",
-    packageManager: STACK_PROFILE.packageManager,
+    packageManager: STACK_INSTALL_INPUTS.packageManager,
     imports: { "#/*": "./src/*" },
     scripts: {
       dev: "vite dev --port 3000",
@@ -645,13 +639,13 @@ function packageJson(ir: SpecIR, packages: Record<string, string> = {}): string 
     // not import is not in its build. Only the owner's own packages (setPackage) differ.
     dependencies: Object.fromEntries(
       Object.entries({
-        ...STACK_PROFILE.dependencies,
-        ...STACK_PROFILE.fonts,
-        ...STACK_PROFILE.markdown,
+        ...STACK_INSTALL_INPUTS.dependencies,
+        ...STACK_INSTALL_INPUTS.fonts,
+        ...STACK_INSTALL_INPUTS.markdown,
         ...packages,
       }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     ),
-    devDependencies: STACK_PROFILE.devDependencies,
+    devDependencies: STACK_INSTALL_INPUTS.devDependencies,
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
@@ -663,6 +657,7 @@ function smithableLock(ir: SpecIR, options: GenerateOptions): string {
     spec: ir.specVersion,
     adapter: "tanstack",
     stackProfile: STACK_PROFILE.id,
+    stackPinsHash: STACK_PINS_HASH,
   };
   return `${JSON.stringify(lock, null, 2)}\n`;
 }
@@ -916,10 +911,6 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             ),
           ]
         : []),
-      // The map provider's key, from the server's setting when a visitor asks for the map.
-      ...(options.map?.key && mapSections(ux).length
-        ? [generated("src/generated/map-key.ts", mapKeyModule(options.map.key))]
-        : []),
       ...(liveModels(ir, auth).length
         ? [generated("src/routes/events.ts", liveRoute(ir, t, liveModels(ir, auth)))]
         : []),
@@ -938,7 +929,6 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             ...(viewEntries(ir, options.content).length ? ["/d"] : []),
             ...(payEntries(ir, options.content).length ? ["/p"] : []),
           ],
-          (options.map && mapSections(ux).length && frameHost(options.map)) || undefined,
         ),
       ),
       ...(viewEntries(ir, options.content).length
@@ -1136,11 +1126,6 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           Object.values(options.content?.pages ?? {}).some((page) =>
             Object.values(page.sections ?? {}).some((section) => section.image?.film),
           ),
-      },
-      {
-        // A contact section's provider map (contact-map.md §2.1): only where a look asks for one.
-        files: ["src/kit/ContactFrame.tsx"],
-        used: ({ ux, options }) => Boolean(options.map) && mapSections(ux).length > 0,
       },
       {
         // "Contact the owner" on a record's page (marketplace.md §2.4).
@@ -1556,16 +1541,4 @@ function selects(ir: SpecIR, auth: AuthIR): boolean {
     (p) =>
       p.pattern.kind === "crud" && (hasSignIn(auth) || standardActions(p, ir).some((a) => !a.copy)),
   );
-}
-
-/** The map provider's key, read on the server from the setting the context names; never in the files. */
-function mapKeyModule(name: string): string {
-  // Only a MAP_ setting reaches the visitor; another name is refused, never written as code.
-  if (!new RegExp(MAP_KEY).test(name))
-    throw new Error(`The map's key "${name}" is not a MAP_ setting.`);
-  return `${HEADER}import { createServerFn } from "@tanstack/react-start";
-
-/** The provider's key for the contact map, or "" when the server has none (the map then says so). */
-export const mapKey = createServerFn().handler(async () => process.env.${name} ?? "");
-`;
 }
