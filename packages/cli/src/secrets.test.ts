@@ -219,16 +219,20 @@ test("only the sites whose child writes in it have a writable scratch folder, an
   const writable = sites.filter((f) =>
     /scratchDir\([^)]*, true\)/.test(readFileSync(join(here, f), "utf8")),
   );
-  expect(writable.sort()).toEqual(["backup.ts", "pitr.ts", "theme-lab.ts"]);
+  expect(writable.sort()).toEqual(["backup.ts", "code.ts", "pitr.ts", "theme-lab.ts"]);
   // The lab's folder is its app, changed by the generator's child for as long as the lab runs.
-  // Each locks it before it takes the child's files.
+  // The coder seals the parent as soon as Git creates the draft. The coder writes inside it.
+  // Each seals its scratch folder before it reads the child's changes.
   for (const [f, take] of [
     ["backup.ts", "takeBack("],
+    ["code.ts", "await coder.run("],
     ["pitr.ts", "copyBack("],
   ] as const) {
     const text = readFileSync(join(here, f), "utf8");
     expect(text.indexOf("sealScratch(")).toBeGreaterThan(-1);
     expect(text.indexOf("sealScratch(")).toBeLessThan(text.indexOf(take));
+    if (f === "code.ts")
+      expect(text.indexOf("sealScratch(")).toBeGreaterThan(text.indexOf('"clone"'));
   }
 });
 
