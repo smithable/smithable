@@ -160,7 +160,7 @@ after_merge() { retarget_stacked; start_full; }
 # can be merged before any look (T2240).
 done_merged() {
   local now; now=$(head_sha 2>/dev/null || true)
-  { [ -n "$now" ] && [ "$now" = "$read_head" ]; } || refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."
+  { [ -n "$now" ] && [ "$now" = "$read_head" ]; } || { after_merge; refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."; }
   echo "Merged #$pr."; after_merge; exit 0
 }
 refuse() {
@@ -281,7 +281,7 @@ still_read_head() {
   lookup_fails=0
   [ "$now" = "$read_head" ] && return 0
   # GitHub checks --match-head-commit when the merge is armed only: a push can merge before this look.
-  merged && refuse "it was merged with head $now, which nobody read (the read covered $read_head): check what was merged."
+  merged && { after_merge; refuse "it was merged with head $now, which nobody read (the read covered $read_head): check what was merged."; }
   refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
 }
 # T2240: the read of the head before an update of the branch carries to the head GitHub made, but only
