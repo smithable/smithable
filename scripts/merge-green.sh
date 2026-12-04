@@ -260,6 +260,12 @@ merge_generated() {
 }
 # All sessions share one GitHub API limit (T1972): a long wait asks once a minute; only the short
 # bounded ones (two minutes at most) ask every 5 s.
+# A push after the read: GitHub checks --match-head-commit when auto-merge is armed, not when it
+# merges, so each look while waiting asks again; refuse (which disarms) when the head moved.
+still_read_head() {
+  local now; now=$(head_sha 2>/dev/null || true)
+  [ -z "$now" ] || [ "$now" = "$read_head" ] || refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
+}
 need_read() {
   read_head=$(head_sha)
   has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh. A newer push, or an update of the branch, needs a new read."
@@ -335,6 +341,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
       *"$(printf 'check\tCOMPLETED\tSUCCESS')"*|*"$(printf 'check\tCOMPLETED\tFAILURE')"*) break ;;
     esac
     merged && { echo "Merged #$pr."; after_merge; exit 0; }
+    still_read_head
     if [ -n "$rollup" ] && [ "$(printf '%s\n' "$rollup" | grep -c -v "$(printf '\tCOMPLETED\t')")" != 0 ]; then
       [ $((i % 5)) = 0 ] && echo "#$pr: its checks are still running"
       sleep 60
@@ -363,6 +370,10 @@ for attempt in 1 2 3 4 5 6 7 8; do
   gh pr checks "$pr" "${repo[@]}" --required --watch --fail-fast --interval 60 >/dev/null &
   watcher=$!
   watched=0
+  while kill -0 "$watcher" 2>/dev/null; do
+    still_read_head
+    sleep 15
+  done
   wait "$watcher" || watched=$?
   watcher=""
   if [ "$watched" != 0 ]; then

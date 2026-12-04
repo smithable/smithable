@@ -20,7 +20,7 @@ import { test } from "node:test";
 const fakeGh = `#!/usr/bin/env bash
 d="$FAKE_GH"; a="$*"
 echo "$a" >> "$d/calls"
-head() { [ -e "$d/updated" ] && echo new || echo old; }
+head() { [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && echo pushed; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && return; [ -e "$d/updated" ] && echo new || echo old; }
 case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
@@ -325,6 +325,13 @@ test("the merge is armed for the read head only (T2231)", () => {
   const { run, dir } = mergeGreen();
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(readFileSync(join(dir, "calls"), "utf8"), /--auto --merge --match-head-commit new/);
+});
+
+test("a push while the merge is armed and the checks run disarms it and refuses (T2231)", () => {
+  const { run, dir } = mergeGreen({ PUSH_AFTER_ARM: "1", HOLD_WATCH: "1", FAIL_WATCH: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /the head moved from new to pushed while waiting/);
+  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
 });
 
 test("the read is asked for after the plain-documents path, which needs none (T2231)", () => {
