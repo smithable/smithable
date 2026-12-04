@@ -37,8 +37,11 @@ export function Code({
   onLook,
   jumpTo,
   onJumped,
+  refresh,
 }: {
   project: Project;
+  /** Loads the project from the daemon: the editor opens on the latest files (T2185). */
+  refresh?: () => Promise<void>;
   spec: Spec;
   run: Run;
   /** Opens the top-bar Look for themes and app-wide settings. */
@@ -79,6 +82,7 @@ export function Code({
         file={place.file ?? "smithable.yml"}
         onFile={(file) => onPlace({ file })}
         onLook={onLook}
+        refresh={refresh}
       />
     </section>
   );
@@ -98,6 +102,7 @@ function SpecEditor({
   file,
   onFile: setFile,
   onLook,
+  refresh,
 }: {
   project: Project;
   spec: Spec;
@@ -108,6 +113,7 @@ function SpecEditor({
   file: EditableFile;
   onFile: (file: EditableFile) => void;
   onLook: () => void;
+  refresh?: () => Promise<void>;
 }) {
   const offered = (Object.keys(EDITABLE_FILES) as EditableFile[]).filter(
     (f) => project.files[EDITABLE_FILES[f]] !== undefined || emptyFile(f) !== undefined,
@@ -133,6 +139,15 @@ function SpecEditor({
       } catch {}
     }
   }, [drafts, bases, project.name]);
+  // Opened with no unsaved text, the editor waits for the latest files first: the copy this page
+  // had may be older than the disk (a change made elsewhere just before), and a first edit on it
+  // would meet "changed on disk". Unsaved text is never replaced; its notice stays as it is.
+  const [fresh, setFresh] = useState(() => !refresh || Object.keys(drafts).length > 0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the editor opens.
+  useEffect(() => {
+    if (fresh || !refresh) return;
+    refresh().finally(() => setFresh(true));
+  }, []);
   const text = drafts[file] ?? saved;
   const base = bases[file] ?? saved;
   const edited = text !== base;
@@ -367,30 +382,34 @@ function SpecEditor({
           onClose={() => setWizard(undefined)}
         />
       )}
-      <Suspense fallback={<p className="flex-1 p-3 text-xs text-quiet">Opening the editor…</p>}>
-        <SpecText
-          key={file}
-          label={file}
-          value={text}
-          onChange={(next) => {
-            typed.current = true;
-            setText(next);
-          }}
-          onLeave={leave}
-          onWizard={setWizard}
-          problems={shown.filter((d) => d.file === file)}
-          select={jump?.file === file ? select : undefined}
-          kept={`smithable:editor:${project.name}:${file}`}
-          assist
-          ask={ask}
-          onNothing={() => setNothing(true)}
-          known={{
-            ...(roles ? { roles } : {}),
-            spec: drafts["smithable.yml"] ?? project.files.spec ?? "",
-            themes: project.ownThemes.map((t) => t.name),
-          }}
-        />
-      </Suspense>
+      {!fresh ? (
+        <p className="flex-1 p-3 text-xs text-quiet">Opening the editor…</p>
+      ) : (
+        <Suspense fallback={<p className="flex-1 p-3 text-xs text-quiet">Opening the editor…</p>}>
+          <SpecText
+            key={file}
+            label={file}
+            value={text}
+            onChange={(next) => {
+              typed.current = true;
+              setText(next);
+            }}
+            onLeave={leave}
+            onWizard={setWizard}
+            problems={shown.filter((d) => d.file === file)}
+            select={jump?.file === file ? select : undefined}
+            kept={`smithable:editor:${project.name}:${file}`}
+            assist
+            ask={ask}
+            onNothing={() => setNothing(true)}
+            known={{
+              ...(roles ? { roles } : {}),
+              spec: drafts["smithable.yml"] ?? project.files.spec ?? "",
+              themes: project.ownThemes.map((t) => t.name),
+            }}
+          />
+        </Suspense>
+      )}
       {edited && saved !== base && saved !== text && (
         <p
           role="status"
