@@ -2,14 +2,13 @@
 // for one that changed since its review, the parts that changed, by comparing its description
 // now with the one the project's files gave at the change that recorded the review. No stored
 // copy: the facts as reviewed are computed again from that change's files.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { privacyReviews } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
   analyticsOf,
   type ContentIR,
-  mapOf,
   paymentProviderOf,
   type SpecIR,
   type UxIR,
@@ -81,11 +80,9 @@ function reviewsOf(files: Files) {
 export function contextFacts(context: string | undefined) {
   const analytics = context ? analyticsOf(context) : undefined;
   const paymentProvider = paymentProviderOf(context);
-  const map = mapOf(context);
   return {
     ...(analytics ? { analytics } : {}),
     ...(paymentProvider ? { paymentProvider } : {}),
-    ...(map ? { map } : {}),
   };
 }
 

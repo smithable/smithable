@@ -325,8 +325,6 @@ export interface SectionLook {
   columns?: number;
   highlight?: string;
   band?: Band;
-  /** A contact section shows a map of its place, loaded on a click (docs/design/contact-map.md). */
-  map?: boolean;
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
   /** A cover or photo hero's wash over its picture: the brand's, or a dark scrim (look-gap §4). */
@@ -1802,7 +1800,16 @@ function readSectionLooks(
     const allowed = SECTION_LOOKS[section.kind] ?? {};
     const at = `the look of ${entry.key} on ${where}`;
     const look: SectionLook = {};
-    const options = mapEntries(ctx, entry.value, at) ?? [];
+    const options = (mapEntries(ctx, entry.value, at) ?? []).filter((option) => {
+      // The contact map was taken out (docs/design/contact-map.md): said with what to do.
+      if (section.kind !== "contact" || option.key !== "map") return true;
+      ctx.error(
+        option.keyNode,
+        "removed-key",
+        `"map" of ${at} is no longer read: a contact section shows its address and a link to a map. Take "map" out.`,
+      );
+      return false;
+    });
     for (const option of checkKeys(ctx, options, at, {
       allowed: Object.keys(allowed),
     })) {

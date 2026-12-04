@@ -1,5 +1,4 @@
 import { parse, stringify } from "yaml";
-import { confirmationOf } from "../contact-map.js";
 import {
   ASSET_ID,
   ASSISTANT_TEXTS,
@@ -1148,67 +1147,7 @@ const setItems: Operation<{
   },
 };
 
-/**
- * A contact section's point for its map, confirmed by the owner for the address it shows
- * (docs/design/contact-map.md §2): Studio's Confirm point and the CLI's coordinate pair. The
- * confirmation is written here only, so a changed address or point asks for it again.
- */
-const setContactPlace: Operation<{ page: string; section: string; lat?: number; lon?: number }> = {
-  name: "setContactPlace",
-  sets: ["smithable.content.yml:pages.*.*.at"],
-  summary:
-    "Set and confirm a contact section's point for its map (lat and lon, as the owner placed it at the entrance); none takes it away.",
-  schema: {
-    type: "object",
-    required: ["page", "section"],
-    additionalProperties: false,
-    properties: {
-      page: refTo({ ref: "page", label: "Page" }),
-      section: refTo({ ref: "section", page: "page", label: "Section" }),
-      lat: { type: "number", minimum: -90, maximum: 90, description: "Latitude in degrees." },
-      lon: { type: "number", minimum: -180, maximum: 180, description: "Longitude in degrees." },
-    },
-  },
-  positional: ["page", "section", "lat", "lon"],
-  describe: ({ page, section, lat, lon }) =>
-    lat === undefined
-      ? `Take away the map point of the ${section} section of ${page}`
-      : `Confirm ${lat}, ${lon} as the map point of the ${section} section of ${page}`,
-  destructive: () => false,
-  apply({ content }, { page, section, lat, lon }, ir) {
-    const found = ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section);
-    if (!found) throw new OperationError(`The ${page} page has no section named "${section}".`);
-    if (found.kind !== "contact")
-      throw new OperationError(
-        `Only a contact section has a map point; ${section} is a ${found.kind} section.`,
-      );
-    const path = ["pages", page, section, "at"];
-    if (lat === undefined && lon === undefined) {
-      if (!content.has(path)) throw new OperationError(`The ${section} section has no map point.`);
-      content.remove(path);
-      return [];
-    }
-    if (
-      typeof lat !== "number" ||
-      typeof lon !== "number" ||
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lon) ||
-      Math.abs(lat) > 90 ||
-      Math.abs(lon) > 180
-    )
-      throw new OperationError("Give both lat (-90 to 90) and lon (-180 to 180).");
-    const address = content.get(["pages", page, section, "address"]);
-    if (typeof address !== "string" || !address.trim())
-      throw new OperationError(
-        `The ${section} section has no address: write it first, so the point is confirmed for it.`,
-      );
-    put(content, path, { lat, lon, confirmedFor: confirmationOf(address, lat, lon) });
-    return [];
-  },
-};
-
 export const contentOperations: AnyOperation[] = [
-  setContactPlace,
   reviewPrivacyPage,
   setText,
   setTexts,

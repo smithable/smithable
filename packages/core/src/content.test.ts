@@ -282,30 +282,17 @@ pages:
     footer: { items: [{ label: Evil, link: "javascript:alert(1)" }] }
 `);
   expect(bad.diagnostics.map((d) => d.code)).toEqual(["invalid-value", "invalid-value"]);
-  const sum = "a".repeat(64);
-  const placed = read(`smithableContent: 0.1
+  // The contact map was taken out: its keys are refused, each named with what to do.
+  const old = read(`smithableContent: 0.1
 pages:
   home:
-    contact: { address: "Storagatan 1", at: { lat: 60.1, lon: 19.9, confirmedFor: ${sum} } }
+    contact: { address: "Storagatan 1", at: { lat: 60.1, lon: 19.9 }, mapShow: Show }
 `);
-  expect(placed.content?.pages.home?.sections?.contact?.at).toEqual({
-    lat: 60.1,
-    lon: 19.9,
-    confirmedFor: sum,
-  });
-  const unsure = read(`smithableContent: 0.1
-pages:
-  home:
-    contact: { at: { lat: 60.1, lon: 19.9, confirmedFor: yes } }
-`);
-  expect(unsure.diagnostics.map((d) => d.code)).toEqual(["invalid-value"]);
-  // A list is no confirmation either, not one taken as absent.
-  const listed = read(`smithableContent: 0.1
-pages:
-  home:
-    contact: { at: { lat: 60.1, lon: 19.9, confirmedFor: [a] } }
-`);
-  expect(listed.diagnostics.map((d) => d.code)).toEqual(["invalid-value"]);
+  expect(old.diagnostics.map((d) => [d.code, d.message])).toEqual([
+    ["removed-key", expect.stringContaining('"at" of')],
+    ["removed-key", expect.stringContaining('"mapShow" of')],
+  ]);
+  expect(old.diagnostics[0]?.message).toContain('Take "at" out.');
   // A contact form's model may not link to other records: visitors would pick among them.
   const linked = validateSpec({
     path: "smithable.yml",

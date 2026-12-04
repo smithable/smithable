@@ -1,27 +1,13 @@
-import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  readSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join, sep } from "node:path";
-import { payLinksExplained, privacyReviews } from "@smithable/adapter-tanstack";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { payLinksExplained } from "@smithable/adapter-tanstack";
 import {
   ASK_FILE,
   type AskIR,
   type AuthIR,
   actionAccess,
-  analyticsOf,
   type ContentIR,
   cardCover,
-  contactMapProblems,
   type Diagnostic,
   DUE_WITHIN,
   formatDiagnostic,
@@ -30,21 +16,13 @@ import {
   importOffer,
   initialsOf,
   LANGUAGES,
-  MAP_FOLDER,
-  MAP_MAX_BYTES,
-  mapOf,
-  mapSourceFindings,
-  mapSources,
-  mapSourcesExplained,
   modelAccess,
   PEOPLE_FILE,
   type PersonIR,
   pageModel,
   parseTheme,
-  paymentProviderOf,
   paymentsProviderNote,
   privacyCheck,
-  type ReadFile,
   recordPicture,
   recordSummary,
   resolveLook,
@@ -263,27 +241,6 @@ export function loadSpec(
     text: existsSync(contextPath) ? readText(contextPath) : undefined,
   });
   if (providerNote) print([providerNote]);
-  // A section's map needs its place and its source (contact-map.md §2.1); refused otherwise.
-  const mapProblems = contactMapProblems(
-    ux,
-    content,
-    mapOf(existsSync(contextPath) ? readText(contextPath) : ""),
-    join(dirname(path), "smithable.ux.yml"),
-  );
-  print(mapProblems);
-  if (mapProblems.length) return failed(path, mapProblems);
-  // A section with no frame draws a local cut, or shows the link alone and says why (§2).
-  print(
-    mapSourceFindings(
-      mapSources(
-        ux,
-        content,
-        mapOf(existsSync(contextPath) ? readText(contextPath) : ""),
-        projectFile(dirname(path)),
-      ),
-      join(dirname(path), "smithable.content.yml"),
-    ),
-  );
   return {
     ir,
     auth,
@@ -304,41 +261,6 @@ export function loadSpec(
  * readTreeText): what is parsed here reaches Studio's page. As readFileSync when it is not there.
  */
 const readText = treeText;
-
-/**
- * A map file as the source check reads it (core's ReadFile): only a plain file that is really in
- * the project's map folder (no link out of it), and none over the cut's ceiling, which is
- * reported by its size alone so its stale manifest says why. Unreadable is absent.
- */
-export const projectFile =
-  (dir: string) =>
-  (file: string): ReadFile | undefined => {
-    try {
-      const root = realpathSync(dir);
-      const folder = realpathSync(join(dir, MAP_FOLDER));
-      if (!folder.startsWith(root + sep)) return undefined;
-      const at = realpathSync(join(dir, file));
-      if (!at.startsWith(folder + sep)) return undefined;
-      // The file as opened (no link followed) is the one checked and read, never past the ceiling.
-      const fd = openSync(at, constants.O_RDONLY | constants.O_NOFOLLOW);
-      try {
-        const stat = fstatSync(fd);
-        if (!stat.isFile()) return undefined;
-        if (stat.size > MAP_MAX_BYTES) return { text: "", bytes: stat.size, sha256: "" };
-        const buffer = Buffer.alloc(MAP_MAX_BYTES + 1);
-        let length = 0;
-        for (let n = 1; n > 0 && length < buffer.length; length += n)
-          n = readSync(fd, buffer, length, buffer.length - length, null);
-        if (length > MAP_MAX_BYTES) return { text: "", bytes: length, sha256: "" };
-        const bytes = buffer.subarray(0, length);
-        return { text: bytes.toString("utf8"), bytes: length, sha256: sha256(bytes) };
-      } finally {
-        closeSync(fd);
-      }
-    } catch {
-      return undefined;
-    }
-  };
 
 export function projectTranslations(dir: string): Record<string, string> {
   return Object.fromEntries(
@@ -442,17 +364,6 @@ export function validate(
       `\n${explainSpec(shown.ir, shown.auth, shown.ux, content?.language, content?.initials)}`,
     );
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
-    const dir = dirname(path);
-    const contextFile = join(dir, "smithable.context.yml");
-    for (const line of mapSourcesExplained(
-      mapSources(
-        shown.ux,
-        content,
-        mapOf(existsSync(contextFile) ? readText(contextFile) : ""),
-        projectFile(dir),
-      ),
-    ))
-      io.out(`${line}\n`);
     for (const line of sampleOwnersExplained(shown.ir, samples)) io.out(`${line}\n`);
     io.out(
       `${badgeExplained(isDirectory(target) ? target : dirname(target), shown.ux?.aiBadge)}\n`,

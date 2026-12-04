@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
@@ -239,61 +239,37 @@ pages:
   expect(io.stdout).toContain("home team: in people's order (sort order); second line role (line)");
 });
 
-test("validate says why a map shows the link alone, and --explain names each map's source (T2008)", async () => {
-  const dir = tempDir("smithable-contact-map-");
-  writeFileSync(
-    join(dir, "smithable.yml"),
-    `smithable: 0.1
-app: { name: Shop }
-models:
-  Message:
-    fields: { name: string!, text: text! }
-pages:
-  home:
-    route: /
-    landing:
-      contact: { form: Message }
-`,
-  );
-  writeFileSync(
-    join(dir, "smithable.ux.yml"),
+test.each([
+  [
+    "smithable.ux.yml",
     "smithableUx: 0.1\npages:\n  home:\n    sections:\n      contact: { map: true }\n",
-  );
-  writeFileSync(
-    join(dir, "smithable.content.yml"),
-    'smithableContent: 0.1\npages:\n  home:\n    contact: { address: "Storgatan 1", at: { lat: 60.1, lon: 19.9 } }\n',
-  );
-  writeFileSync(
-    join(dir, "smithable.auth.yml"),
-    "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home] }\n",
-  );
-  const io = captureIo();
-  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
-  expect(io.stderr).toContain(
-    "warning  The map of contact on home shows the address and its link alone: its point is not confirmed.",
-  );
-  expect(io.stdout).toContain(
-    "Map of contact on home: the address and its link alone, because its point is not confirmed; to show the map, confirm the point (setContactPlace <page> <section> <lat> <lon>).",
-  );
-});
-
-test("a map file is read only inside the project's map folder, and not past the ceiling (T2008)", async () => {
-  const { projectFile } = await import("./validate.js");
-  const dir = tempDir("smithable-map-files-");
-  const outside = tempDir("smithable-map-outside-");
-  writeFileSync(join(outside, "secret.json"), "{}");
-  mkdirSync(join(dir, "assets/maps/contact"), { recursive: true });
-  writeFileSync(join(dir, "assets/maps/contact/a.json"), "{}");
-  symlinkSync(join(outside, "secret.json"), join(dir, "assets/maps/contact/b.json"));
-  writeFileSync(join(dir, "assets/maps/contact/big.json"), Buffer.alloc(4 * 1024 * 1024 + 1));
-  const read = projectFile(dir);
-  expect(read("assets/maps/contact/a.json")).toMatchObject({ text: "{}", bytes: 2 });
-  expect(read("assets/maps/contact/b.json")).toBeUndefined();
-  expect(read("assets/maps/contact/../../../smithable.yml")).toBeUndefined();
-  expect(read("assets/maps/contact/big.json")).toEqual({
-    text: "",
-    bytes: 4 * 1024 * 1024 + 1,
-    sha256: "",
-  });
-  expect(read("assets/maps/contact/none.json")).toBeUndefined();
-});
+    ["map"],
+  ],
+  [
+    "smithable.content.yml",
+    'smithableContent: 0.1\npages:\n  home:\n    contact: { address: "Storgatan 1", at: { lat: 60.1, lon: 19.9 }, mapShow: Show }\n',
+    ["at", "mapShow"],
+  ],
+  [
+    "smithable.context.yml",
+    'map: { kind: frame, frame: "https://maps.example.com/?q={address}" }\n',
+    ["map"],
+  ],
+])(
+  "an old project whose %s names the contact map is told what to take out",
+  async (file, text, keys) => {
+    const dir = tempDir("smithable-contact-map-");
+    writeFileSync(
+      join(dir, "smithable.yml"),
+      "smithable: 0.1\napp: { name: Shop }\npages:\n  home:\n    route: /\n    landing:\n      contact: {}\n",
+    );
+    writeFileSync(
+      join(dir, "smithable.auth.yml"),
+      "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home] }\n",
+    );
+    writeFileSync(join(dir, file), text);
+    const io = captureIo();
+    expect(await run(["validate", dir], io)).toBe(1);
+    for (const key of keys) expect(io.stderr).toContain(`Take "${key}" out.`);
+  },
+);
