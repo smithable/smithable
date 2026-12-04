@@ -11,7 +11,7 @@
 # `check` to wait for, so scripts/merge-green.sh merges it itself, after reading the same list from
 # main and scanning its commits for secrets.
 # A push to main starts no run: a merge is of a pull request that was checked, or of plain
-# documents. Main itself gets the full check twice a day (05:11 and 13:11 UTC),
+# documents. Main itself gets the full check once a day, in the evening (17:11 UTC, about 19:00 Mariehamn),
 # which is also where two changes that only clash together show (a pull request is no longer run
 # again when it is merely behind main), and an administrator's merge past the check. It is
 # skipped when main's
@@ -42,15 +42,18 @@ on:
       - "docs/threat-model.md"
       # plain docs: end
   schedule:
-    # 05:11 UTC, not earlier: the maintainers' runner has fewer cores from 23:30 to 07:00 Mariehamn
-    # time, where a full check takes several times longer and fails on its waits. GitHub starts a
-    # schedule late, never early; a very late 13:11 run can still reach that window. Off the hour
-    # on purpose (T2169): GitHub delays and drops events at :00 (nothing came for 05:00 on 2026-12-02
-    # until 11:27, nor for 13:00 and 15:30 that day).
-    - cron: "11 5,13 * * *"
-    # Back-ups, about 2.5 h later (T2102): GitHub dropped scheduled runs on 2026-12-01 and -02. The scope job
-    # ends them early when main's head already has a full run that is green or still running.
-    - cron: "37 7,15 * * *"
+    # Once a day, in the evening (Johan, H336, 2026-12-04): 17:11 UTC is 19:11 Mariehamn in winter and
+    # 20:11 in summer, after the working day, so the full check (up to 3 h) never loads the machine
+    # while sessions work, and ends before the runner has fewer cores (from 23:30 Mariehamn, where
+    # a check takes several times longer and fails on its waits). Off the hour on purpose (T2169):
+    # GitHub delays and drops events at :00.
+    - cron: "11 17 * * *"
+    # One spare, 1 h later (T2102): GitHub drops scheduled runs (2026-12-01 to -03). The scope job
+    # ends it early when main's head already has a full run that is green or still running. 18:11 UTC
+    # is 20:11 Mariehamn, so a 3 h check still ends by 23:30. The machine's timer (T2219) asks for the
+    # check between 19:30 and 20:30 Mariehamn when none came. Summer time moves all of these an hour
+    # later in Mariehamn; the times are looked at again in March.
+    - cron: "11 18 * * *"
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.event.label.name != 'all-apps' && github.event.label.name != 'no-fix-file' && format('-{0}', github.run_id) || '' }}
