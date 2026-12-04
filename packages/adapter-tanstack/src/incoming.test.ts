@@ -87,7 +87,7 @@ test("twice is once: the id is taken on a unique index before the call acts, and
   expect(route).toContain("let acted = false;\n        try {");
   expect(route).toContain("acted = true;\n            return answer(201, { id: made.id });");
   expect(route).toContain(
-    "const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;\n          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();\n          else if (mine) db.delete(incomingSeen).where(mine).run();",
+    "const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;\n          if (mine && !acted) db.delete(incomingSeen).where(mine).run();",
   );
   // The mark's name is no local of the route's: a form call reads the body with its own `at`.
   const chat = file("src/routes/incoming/chatCommand.ts")?.content ?? "";
@@ -135,6 +135,11 @@ test("a custom, signed call: an HMAC of the body, and a stub of the project's ow
   // replay is a repeat whatever Idempotency-Key it comes with.
   expect(route).toContain("const key = `sig:${given}`;");
   expect(route).not.toContain('request.headers.get("idempotency-key")');
+  // No record, so no transaction of the kit's: the project's handler done marks the id after it (T2187).
+  expect(route).toContain(
+    "if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();",
+  );
+  expect(route).not.toContain("class ClaimLost");
 });
 
 test("signed with an id: the id is the call's, and a body without it is known by its signature", () => {

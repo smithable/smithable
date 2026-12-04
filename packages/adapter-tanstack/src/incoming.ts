@@ -495,11 +495,15 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
   2,
 )}
         } finally {
-          // Acted on: the id is done (a record's, already in its own commit), and a repeat is answered as received.
+          // Acted on: the id is done${n ? ", marked in the record's own commit" : ""}, and a repeat is answered as received.
           // Not acted on: the id is given back.
           const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
-          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
-          else if (mine) db.delete(incomingSeen).where(mine).run();
+${
+  n
+    ? "          if (mine && !acted) db.delete(incomingSeen).where(mine).run();"
+    : `          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
+          else if (mine) db.delete(incomingSeen).where(mine).run();`
+}
         }
       },
     },

@@ -120214,11 +120214,10 @@ export const Route = createFileRoute("/incoming/chatCommand")({
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
           }
         } finally {
-          // Acted on: the id is done (a record's, already in its own commit), and a repeat is answered as received.
+          // Acted on: the id is done, marked in the record's own commit, and a repeat is answered as received.
           // Not acted on: the id is given back.
           const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
-          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
-          else if (mine) db.delete(incomingSeen).where(mine).run();
+          if (mine && !acted) db.delete(incomingSeen).where(mine).run();
         }
       },
     },
@@ -122115,7 +122114,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/incidents/$id.tsx": "bf4ecf44 generated",
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
-  "src/routes/incoming/chatCommand.ts": "af96eacf generated",
+  "src/routes/incoming/chatCommand.ts": "d8c15e0b generated",
   "src/routes/index.tsx": "82ce7233 generated",
   "src/routes/maintenance/$id.tsx": "0ad33c2b generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
@@ -129248,11 +129247,10 @@ export const Route = createFileRoute("/incoming/support")({
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
           }
         } finally {
-          // Acted on: the id is done (a record's, already in its own commit), and a repeat is answered as received.
+          // Acted on: the id is done, marked in the record's own commit, and a repeat is answered as received.
           // Not acted on: the id is given back.
           const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
-          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
-          else if (mine) db.delete(incomingSeen).where(mine).run();
+          if (mine && !acted) db.delete(incomingSeen).where(mine).run();
         }
       },
     },
@@ -130330,7 +130328,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "bfeffba3 generated",
+  "src/routes/incoming/support.ts": "80074477 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
