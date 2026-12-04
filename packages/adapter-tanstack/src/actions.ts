@@ -763,7 +763,7 @@ ${
     ? `  // One transaction: the change and the records it adds, or nothing.
   const written = db.transaction((tx) => {
     guard?.(tx);
-    return ${writes("one")};
+    ${writes("one").slice(1, -1).trim()}
   });
 ${hooks("written")}
   return written.changed;`

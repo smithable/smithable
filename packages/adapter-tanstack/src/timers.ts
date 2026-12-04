@@ -126,10 +126,11 @@ const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
       };
       if (!still()) return Promise.resolve("skipped");
       // Inside the action's write as well: the claim still this attempt's, the record still due then (T2245).
+      // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return ${camel(timer.name)}Record(row.id, (tx) => {
         owned(tx);
         if (!still()) throw new NotOurs();
-      });
+      }, owned);
     });
   }
   return missed;
@@ -481,7 +482,10 @@ function recordRun(
   if (!row) return "gone";
   // A record its action's condition does not fit is skipped, and Activity says so.
   if (!${a.fits}(row, ${actor})) {
-    audit(db, ${actor}, { action: "timer skipped", model: ${JSON.stringify(model.name)}, record: id, details: { action: ${JSON.stringify(run.name)} } });
+    db.transaction((tx) => {
+      owned(tx);
+      audit(tx, ${actor}, { action: "timer skipped", model: ${JSON.stringify(model.name)}, record: id, details: { action: ${JSON.stringify(run.name)} } });
+    });
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
@@ -489,12 +493,12 @@ function recordRun(
   }
   if (told)
     steps.push(`  db.transaction((tx) => {
-    owned(tx);
+    ${run ? "claim" : "owned"}(tx);
     const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     if (now) outgoing(tx, ${actor}, ${JSON.stringify(model.name)}, ${JSON.stringify(`timer:${timer.name}`)}, now);
   });`);
   return `
-async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned): Promise<string> {
+async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned${run && told ? ", claim: Owned = owned" : ""}): Promise<string> {
 ${steps.join("\n")}
   return "done";
 }

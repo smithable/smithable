@@ -79,7 +79,7 @@ outgoing:
   expect(timers).toContain('if (!still()) return Promise.resolve("skipped");');
   // And inside the action's own write: the claim still this attempt's, the record still due then (T2245).
   expect(timers).toContain(
-    "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still()) throw new NotOurs();\n      });",
+    "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still()) throw new NotOurs();\n      }, owned);",
   );
   expect(timers).toContain(
     "const owned: Owned = (tx) => {\n    if (!tx.select({ timer: runs.timer }).from(runs).where(mine).get()) throw new NotOurs();\n  };",

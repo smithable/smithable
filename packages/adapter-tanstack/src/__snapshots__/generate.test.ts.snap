@@ -31376,10 +31376,11 @@ const remindTimer: RecordTimer = async (now, from, late) => {
       };
       if (!still()) return Promise.resolve("skipped");
       // Inside the action's write as well: the claim still this attempt's, the record still due then (T2245).
+      // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return remindRecord(row.id, (tx) => {
         owned(tx);
         if (!still()) throw new NotOurs();
-      });
+      }, owned);
     });
   }
   return missed;
@@ -31420,10 +31421,11 @@ const publishTimer: RecordTimer = async (now, from, late) => {
       };
       if (!still()) return Promise.resolve("skipped");
       // Inside the action's write as well: the claim still this attempt's, the record still due then (T2245).
+      // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return publishRecord(row.id, (tx) => {
         owned(tx);
         if (!still()) throw new NotOurs();
-      });
+      }, owned);
     });
   }
   return missed;
@@ -31434,7 +31436,10 @@ async function publishRecord(id: number, owned: Owned): Promise<string> {
   if (!row) return "gone";
   // A record its action's condition does not fit is skipped, and Activity says so.
   if (!publishFits(row, as("publish"))) {
-    audit(db, as("publish"), { action: "timer skipped", model: "Post", record: id, details: { action: "publish" } });
+    db.transaction((tx) => {
+      owned(tx);
+      audit(tx, as("publish"), { action: "timer skipped", model: "Post", record: id, details: { action: "publish" } });
+    });
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
@@ -37673,7 +37678,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "7e31234e generated",
   "src/generated/session.ts": "e2a3ab62 generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "f4bcd2df generated",
+  "src/generated/timers.server.ts": "259febbe generated",
   "src/generated/uploads.ts": "11494e99 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.ts": "f77bb99b generated",
@@ -68640,10 +68645,11 @@ const markOverdueTimer: RecordTimer = async (now, from, late) => {
       };
       if (!still()) return Promise.resolve("skipped");
       // Inside the action's write as well: the claim still this attempt's, the record still due then (T2245).
+      // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return markOverdueRecord(row.id, (tx) => {
         owned(tx);
         if (!still()) throw new NotOurs();
-      });
+      }, owned);
     });
   }
   return missed;
@@ -68654,7 +68660,10 @@ async function markOverdueRecord(id: number, owned: Owned): Promise<string> {
   if (!row) return "gone";
   // A record its action's condition does not fit is skipped, and Activity says so.
   if (!markOverdueFits(row, as("markOverdue"))) {
-    audit(db, as("markOverdue"), { action: "timer skipped", model: "Invoice", record: id, details: { action: "markOverdue" } });
+    db.transaction((tx) => {
+      owned(tx);
+      audit(tx, as("markOverdue"), { action: "timer skipped", model: "Invoice", record: id, details: { action: "markOverdue" } });
+    });
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
@@ -71700,7 +71709,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "e2973970 generated",
+  "src/generated/timers.server.ts": "f963a512 generated",
   "src/generated/uploads.ts": "a6f745ae generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -108571,8 +108580,7 @@ export async function runIdentified(viewer: Viewer | null, id: number, guard?: (
   // One transaction: the change and the records it adds, or nothing.
   const written = db.transaction((tx) => {
     guard?.(tx);
-    return {
-      const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
+    const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       const checked = incidentData.checkUpdate(tx, viewer, one.id, one.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, one.id)).returning().get();
@@ -108582,7 +108590,6 @@ export async function runIdentified(viewer: Viewer | null, id: number, guard?: (
       ] as const;
       audit(tx, viewer, { action: "created", model: "IncidentUpdate", record: inserted[0].id, details: { by: "identified" } });
       return { changed, inserted };
-    };
   });
   await afterChange("afterUpdate", "Incident", written.changed, viewer);
   await afterChange("afterCreate", "IncidentUpdate", written.inserted[0], viewer);
@@ -108710,8 +108717,7 @@ export async function runMonitoring(viewer: Viewer | null, id: number, guard?: (
   // One transaction: the change and the records it adds, or nothing.
   const written = db.transaction((tx) => {
     guard?.(tx);
-    return {
-      const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
+    const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       const checked = incidentData.checkUpdate(tx, viewer, one.id, one.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, one.id)).returning().get();
@@ -108721,7 +108727,6 @@ export async function runMonitoring(viewer: Viewer | null, id: number, guard?: (
       ] as const;
       audit(tx, viewer, { action: "created", model: "IncidentUpdate", record: inserted[0].id, details: { by: "monitoring" } });
       return { changed, inserted };
-    };
   });
   await afterChange("afterUpdate", "Incident", written.changed, viewer);
   await afterChange("afterCreate", "IncidentUpdate", written.inserted[0], viewer);
@@ -108850,8 +108855,7 @@ export async function runResolve(viewer: Viewer | null, id: number, guard?: (tx:
   // One transaction: the change and the records it adds, or nothing.
   const written = db.transaction((tx) => {
     guard?.(tx);
-    return {
-      const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
+    const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       const checked = incidentData.checkUpdate(tx, viewer, one.id, one.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, one.id)).returning().get();
@@ -108861,7 +108865,6 @@ export async function runResolve(viewer: Viewer | null, id: number, guard?: (tx:
       ] as const;
       audit(tx, viewer, { action: "created", model: "IncidentUpdate", record: inserted[0].id, details: { by: "resolve" } });
       return { changed, inserted };
-    };
   });
   await afterChange("afterUpdate", "Incident", written.changed, viewer);
   await afterChange("afterCreate", "IncidentUpdate", written.inserted[0], viewer);
@@ -121922,11 +121925,11 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/db/schema.ts": "f5302946 generated",
   "src/db/seed.ts": "a04b6693 generated",
   "src/generated/access.test.ts": "1d025385 generated",
-  "src/generated/actions/identified.server.ts": "f8610e75 generated",
+  "src/generated/actions/identified.server.ts": "b6dcfd1a generated",
   "src/generated/actions/identified.ts": "08a14f22 generated",
-  "src/generated/actions/monitoring.server.ts": "d80f9f17 generated",
+  "src/generated/actions/monitoring.server.ts": "437846c0 generated",
   "src/generated/actions/monitoring.ts": "bcd8c8b0 generated",
-  "src/generated/actions/resolve.server.ts": "a310c18a generated",
+  "src/generated/actions/resolve.server.ts": "c5b3869b generated",
   "src/generated/actions/resolve.ts": "ff4366e0 generated",
   "src/generated/activity.server.ts": "dc01d286 generated",
   "src/generated/api.server.ts": "612331e0 generated",
