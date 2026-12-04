@@ -156,6 +156,13 @@ start_full() {
   else echo "Could not start main's full check: run ci.yml on main by hand (Run workflow)."; fi
 }
 after_merge() { retarget_stacked; start_full; }
+# A merge is reported only for the head that was read: auto-merge checks --match-head-commit when armed, so a push
+# can be merged before any look (T2240).
+done_merged() {
+  local now; now=$(head_sha 2>/dev/null || true)
+  [ "$now" = "$read_head" ] || refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."
+  echo "Merged #$pr."; after_merge; exit 0
+}
 refuse() {
   if gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1; then to_disarm=""; fi
   echo "Not merging #$pr: $1"
@@ -377,7 +384,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     case "$rollup" in
       *"$(printf 'check\tCOMPLETED\tSUCCESS')"*|*"$(printf 'check\tCOMPLETED\tFAILURE')"*) break ;;
     esac
-    merged && { echo "Merged #$pr."; after_merge; exit 0; }
+    merged && done_merged
     still_read_head
     if [ -n "$rollup" ] && [ "$(printf '%s\n' "$rollup" | grep -c -v "$(printf '\tCOMPLETED\t')")" != 0 ]; then
       [ $((i % 5)) = 0 ] && echo "#$pr: its checks are still running"
@@ -414,7 +421,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   wait "$watcher" || watched=$?
   watcher=""
   if [ "$watched" != 0 ]; then
-    merged && { echo "Merged #$pr."; after_merge; exit 0; }
+    merged && done_merged
     gh pr checks "$pr" "${repo[@]}" || true
     refuse "a check failed."
   fi
@@ -422,7 +429,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # auto-merge not armed, the script merges it now.
   [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
   for _ in $(seq 24); do
-    merged && { echo "Merged #$pr."; after_merge; exit 0; }
+    merged && done_merged
     sleep 5
   done
   echo "#$pr is green but not merged (behind main again?): going round again."
