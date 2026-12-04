@@ -17,6 +17,7 @@ export type CheckId =
   | "generate"
   | "migrate"
   | "data"
+  | "dependencies"
   | "typecheck"
   | "tests"
   | "browser"
@@ -73,6 +74,7 @@ export const CHECKS: readonly { id: CheckId; kind: CheckKind }[] = [
   { id: "generate", kind: "deterministic" },
   { id: "migrate", kind: "deterministic" },
   { id: "data", kind: "deterministic" },
+  { id: "dependencies", kind: "deterministic" },
   { id: "typecheck", kind: "deterministic" },
   { id: "tests", kind: "unit" },
   { id: "browser", kind: "end-to-end" },
@@ -82,13 +84,24 @@ export const CHECKS: readonly { id: CheckId; kind: CheckKind }[] = [
 /** The checks a depth runs; each depth includes the one before (§3.3). */
 export const DEPTH_CHECKS: Record<Depth, readonly CheckId[]> = {
   change: ["spec", "generate", "migrate", "data", "outside"],
-  tests: ["spec", "generate", "migrate", "data", "outside", "typecheck", "tests"],
-  browser: ["spec", "generate", "migrate", "data", "outside", "typecheck", "tests", "browser"],
+  tests: ["spec", "generate", "migrate", "data", "outside", "dependencies", "typecheck", "tests"],
+  browser: [
+    "spec",
+    "generate",
+    "migrate",
+    "data",
+    "outside",
+    "dependencies",
+    "typecheck",
+    "tests",
+    "browser",
+  ],
 };
 
 export const DEPTHS: readonly Depth[] = ["change", "tests", "browser"];
 
 const DEEPER: Partial<Record<CheckId, Depth>> = {
+  dependencies: "tests",
   typecheck: "tests",
   tests: "tests",
   browser: "browser",

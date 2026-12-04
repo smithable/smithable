@@ -935,7 +935,8 @@ async function applyAndCheckpoint(
     if (data.state === "failed") return fail(`The data check failed: ${data.says}`);
     // The app's own code failing its type check is the person's to fix, not a failure to report.
     if (depth !== "change" && !typecheckCheck(dir, v)) {
-      fail("The app's type check failed.");
+      const setup = checkOf(v, "dependencies");
+      fail(setup.state === "failed" ? setup.says : "The app's type check failed.");
       return 1;
     }
     lap("data and type check");

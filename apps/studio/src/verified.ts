@@ -9,6 +9,7 @@ export const LABEL: Record<CheckId, string> = {
   generate: "Generate",
   migrate: "Migration",
   data: "Data",
+  dependencies: "Dependency setup",
   typecheck: "Type check",
   tests: "Tests",
   browser: "Browser flow",
