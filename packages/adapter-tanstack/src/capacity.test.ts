@@ -166,9 +166,9 @@ test("a reference to a record that is not there is bad input naming its field, n
     'if (values.sessionId != null && !db.select({ id: schema.sessions.id }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId as never)).get()) return "Session";',
   );
   // On an add and a change; a delete keeps "still used by other records".
-  expect(
-    booking.match(/refusal\(error, \(\) => missingReference\((?:values|given)\)\)/g),
-  ).toHaveLength(2);
+  // The add with what it was given, the change with what it is in its transaction (T2187).
+  expect(booking.match(/refusal\(error, \(\) => missingReference\(values\)\)/g)).toHaveLength(1);
+  expect(booking.match(/refusal\(error, \(\) => missingReference\(given\)\)/g)).toHaveLength(1);
   const log = file("src/kit/log.server.ts");
   expect(log).toContain('if (!missing) return new Conflict("in-use");');
   expect(log).toContain("return new BadInput(field ? w.notThere(field) : w.someNotThere);");
