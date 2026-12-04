@@ -2959,7 +2959,8 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
-        if (typeof values === "function") given = values(before);${
+        // A copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values({ ...before });${
           signedIn
             ? `
         // The form's write check again, on the record as it is now: it may have changed hands.

@@ -70,11 +70,11 @@ outgoing:
     'db.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all()',
   );
   expect(timers).toContain(
-    'const dueOf = (row: { at: NonNullable<ReturnType<typeof rows>[number]["at"]> }) => row.at.getTime() - 86400000;',
+    'const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {\n    const row = { at };\n    return row.at.getTime() - 86400000;\n  };',
   );
   // Read again at the claimed run, after earlier runs were awaited: moved or no longer fitting is skipped (T2187).
   expect(timers).toContain(
-    'const again = rows(row.id)[0];\n      if (again?.at == null || dueOf(again) !== due) return Promise.resolve("skipped");\n      return remindRecord(row.id);',
+    'const again = rows(row.id)[0];\n      if (again?.at == null || dueOf(again.at) !== due) return Promise.resolve("skipped");\n      return remindRecord(row.id);',
   );
   // A clock timer's condition, again on the record as it is at the claimed run (T2187).
   expect(timers).toContain(

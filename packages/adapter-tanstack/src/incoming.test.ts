@@ -300,12 +300,19 @@ incoming:
   const route = gen.find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
   // A hook that fails after the record is committed does not give the id back.
   expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
-    'if (error !== null && typeof error === "object") afterCommit.add(error);',
+    "afterCommit.set(thrown, (row as { id?: unknown }).id);",
   );
-  expect(route).toContain('import { afterCommit } from "#/generated/hooks";');
-  expect(route).toContain(
-    'if (error !== null && typeof error === "object" && afterCommit.has(error)) acted = true;',
+  // Whatever a hook throws carries the mark, and the mark is taken once (Astra on #1595).
+  expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
+    "new Error(String(error))",
   );
+  expect(gen.find((f) => f.path === "src/generated/hooks.ts")?.content).toContain(
+    "afterCommit.delete(error);",
+  );
+  expect(route).toContain('import { committed } from "#/generated/hooks";');
+  expect(route).toContain("if (committed(error)) acted = true;");
+  // A reply whose own hook failed answers with the id the hook's mark carries.
+  expect(route).toContain("madeId ??= kept.id as number | undefined;");
   // The reply is kept from the moment it is made, whatever its record's change does after.
   expect(route).toContain("madeId = added.id;\n                acted = true;");
   expect(route).toContain("if (acted) {");

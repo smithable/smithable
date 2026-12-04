@@ -104,10 +104,13 @@ export function timersModule(ir: SpecIR, t: Texts): string {
 const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
   let missed = 0;${prelude}
   const rows = (only?: number) => ${query};
-  const dueOf = (row: { at: NonNullable<ReturnType<typeof rows>[number]["at"]> }) => ${instant}${shift};
+  const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
+    const row = { at };
+    return ${instant}${shift};
+  };
   for (const row of rows()) {
     if (row.at == null) continue;
-    const due = dueOf(row);
+    const due = dueOf(row.at);
     if (due > now.getTime()) continue;
     const run = { timer: ${JSON.stringify(timer.name)}, record: row.id, due: new Date(due).toISOString() };
     if (due <= from) {
@@ -118,7 +121,7 @@ const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
       const again = rows(row.id)[0];
-      if (again?.at == null || dueOf(again) !== due) return Promise.resolve("skipped");
+      if (again?.at == null || dueOf(again.at) !== due) return Promise.resolve("skipped");
       return ${camel(timer.name)}Record(row.id);
     });
   }

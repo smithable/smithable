@@ -56,7 +56,18 @@ const sources = (): Hooks[] => [custom.hooks${withHooks.map((p) => `, ${p.key.re
  * Errors a hook threw after its change was committed: the change stands, so a caller that must
  * not do it twice (an incoming call's id, T2187) keeps it as done.
  */
-export const afterCommit = new WeakSet<object>();
+const afterCommit = new WeakMap<object, unknown>();
+
+/**
+ * The id of the record a hook failed after, when this error is one (Astra on #1595): taken once,
+ * so an error object a hook throws again on a later call is not read as that call's.
+ */
+export function committed(error: unknown): { id: unknown } | undefined {
+  if (error === null || typeof error !== "object" || !afterCommit.has(error)) return undefined;
+  const id = afterCommit.get(error);
+  afterCommit.delete(error);
+  return { id };
+}
 
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
@@ -71,8 +82,10 @@ export async function afterChange<M extends keyof Rows>(
       await hook?.(row, viewer);
     }
   } catch (error) {
-    if (error !== null && typeof error === "object") afterCommit.add(error);
-    throw error;
+    // A hook may throw anything: what is not an object is wrapped, so it can carry the mark.
+    const thrown = error !== null && typeof error === "object" ? error : new Error(String(error));
+    afterCommit.set(thrown, (row as { id?: unknown }).id);
+    throw thrown;
   }
 }
 

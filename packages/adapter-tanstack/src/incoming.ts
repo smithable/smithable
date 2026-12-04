@@ -204,7 +204,7 @@ import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt } from "
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
-import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? '\nimport { afterCommit } from "#/generated/hooks";' : ""}
+import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
 ${
   n && model
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
@@ -447,7 +447,7 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
           return answer(201, { id: made.id });
         } catch (error) {
           // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
-          if (error !== null && typeof error === "object" && afterCommit.has(error)) acted = true;
+          if (committed(error)) acted = true;
 ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
           console.error("Incoming call failed:", error);
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
@@ -568,7 +568,11 @@ ${update.map((l) => `                  ${l}`).join("\n")}
             return answer(201, { id: made.id, thread: to });
           } catch (error) {
             // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
-            if (error !== null && typeof error === "object" && afterCommit.has(error)) acted = true;
+            const kept = committed(error);
+            if (kept) {
+              madeId ??= kept.id as number | undefined;
+              acted = true;
+            }
             if (acted) {
               console.error("A reply was kept, but what followed it failed:", error);
               keep(to);
