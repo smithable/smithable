@@ -31,8 +31,8 @@
 # the caller.
 # A change that is not plain documents is merged only when a second reviewer has read its exact head: the reader's script
 # leaves one line per read in ${SMITHABLE_READS:-~/.local/state/smithable-reads}/<owner>__<name>/<head sha> (T2231). There is
-# no override; with none, the run is refused and says how to get a read. When this script itself puts a new head on the
-# branch (main merged in), the read carries over to that head. The record is kept by the reader, never by the author.
+# no override; with none, the run is refused and says how to get a read. A head put on the branch meanwhile (a push, or
+# main merged in) is refused and needs its own read; the merge is armed for the read head only (--match-head-commit). The record is kept by the reader, never by the author.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name]
 set -euo pipefail
 pr="${1:?usage: merge-green.sh <pr-number> [--repo owner/name]}"
@@ -119,12 +119,7 @@ has_checks() {
   [ $((${runs:-0} + ${statuses:-0})) -gt 0 ] 2>/dev/null
 }
 reads="${SMITHABLE_READS:-$HOME/.local/state/smithable-reads}/${nwo//\//__}"
-has_read() { [ -s "$reads/$1" ]; }
-# The branch got a head from this script (main merged in): the read of the head before it counts for the new one.
-carry_read() {
-  [ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ] && has_read "$1" || return 0
-  { cat "$reads/$1"; printf '%s #%s %s carried-from-%s %s\n' "$nwo" "$pr" "$2" "${1:0:12}" "$(date -u +%FT%TZ)"; } >> "$reads/$2"
-}
+has_read() { [ -n "$1" ] && [ -f "$reads/$1" ] && [ -s "$reads/$1" ]; }
 head_sha() { gh pr view "$pr" "${repo[@]}" --json headRefOid -q .headRefOid; }
 merged() { [ "$(gh pr view "$pr" "${repo[@]}" --json state -q .state)" = MERGED ]; }
 # The branch is deleted by GitHub's own "delete head branches" setting, which retargets the pull
@@ -216,7 +211,6 @@ if plain_docs; then
   echo "Merged #$pr (plain documents: no check to wait for)."
   exit 0
 fi
-has_read "$(head_sha)" || refuse "no second reviewer has read head $(head_sha) (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh. A newer push needs a new read."
 # Conflicts in generated files alone (see the top): 0 when they were resolved and pushed, 1 when
 # the pull request is refused as before. During a merge "theirs" is main; the build and the
 # snapshot tests then put the branch's lines back.
@@ -266,7 +260,13 @@ merge_generated() {
 }
 # All sessions share one GitHub API limit (T1972): a long wait asks once a minute; only the short
 # bounded ones (two minutes at most) ask every 5 s.
+need_read() {
+  read_head=$(head_sha)
+  has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh. A newer push, or an update of the branch, needs a new read."
+}
 for attempt in 1 2 3 4 5 6 7 8; do
+  # Every round asks again: a push or an update of the branch since the last look is a head nobody has read.
+  need_read
   # GitHub says UNKNOWN for a few seconds after a push: wait for a real answer (up to a minute).
   merge_state=UNKNOWN
   for _ in $(seq 12); do
@@ -278,7 +278,6 @@ for attempt in 1 2 3 4 5 6 7 8; do
     take_lock
     before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
-    carry_read "$before" "$(git rev-parse HEAD)"
     drop_lock
     continue
   fi
@@ -292,8 +291,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
       [ "$(head_sha)" != "$before" ] && break
       sleep 5
     done
-    carry_read "$before" "$(head_sha)"
     drop_lock
+    need_read
   fi
   # A head's checks are listed only once a runner takes its job, which can take a long while when
   # other sessions' runs fill the runners; a workflow run for the head means they are coming.
@@ -315,7 +314,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # check is confirmed green, which is what branch protection asks.
   armed=1
   to_disarm=1
-  gh pr merge "$pr" "${repo[@]}" --auto --merge >/dev/null 2>&1 || armed=0
+  gh pr merge "$pr" "${repo[@]}" --auto --merge --match-head-commit "$read_head" >/dev/null 2>&1 || armed=0
   # The checks branch protection requires, as GitHub's own merge goes by (here `check`, which
   # reports on every job of its run). Others are not asked: a run that a newer one cancelled
   # (a pull request opened with the full-ci label starts two) leaves jobs that read as failed.
@@ -373,7 +372,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   fi
   # Green: the merge follows within moments, unless another merge put it behind meanwhile; with
   # auto-merge not armed, the script merges it now.
-  [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge >/dev/null 2>&1 || true
+  [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
   for _ in $(seq 24); do
     merged && { echo "Merged #$pr."; after_merge; exit 0; }
     sleep 5

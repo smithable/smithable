@@ -80,7 +80,7 @@ function mergeGreen(env = {}) {
   // The script's sleeps (and the lock's refresher) take no time here.
   writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexec /bin/sleep 0.01\n");
   for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
-  if (!env.NO_READ) withRead(dir);
+  if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
   delete env.NO_READ;
   if (env.NOT_RUN) return { dir };
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
@@ -308,24 +308,31 @@ test("a pull request with no recorded read of its head is refused, and nothing i
   assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
 });
 
-test("a read of another head does not count, and the head merge-green puts on the branch inherits the read (T2231)", () => {
-  const stale = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
-  withRead(stale.dir, "older");
-  const refused = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+test("a head merge-green did not see read is refused: the update of the branch brings a new head that needs its own read (T2231)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  withRead(dir, "old");
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
     timeout: 60_000,
-    env: fakeEnv(stale.dir),
+    env: fakeEnv(dir),
   });
-  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /no second reviewer has read head new/);
+  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+});
+
+test("the merge is armed for the read head only (T2231)", () => {
   const { run, dir } = mergeGreen();
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  const carried = readFileSync(join(dir, "reads", "o__r", "new"), "utf8");
-  assert.match(carried, / astra /);
-  assert.match(carried, /carried-from-old/);
+  assert.match(readFileSync(join(dir, "calls"), "utf8"), /--auto --merge --match-head-commit new/);
 });
 
 test("the read is asked for after the plain-documents path, which needs none (T2231)", () => {
   const src = readFileSync("scripts/merge-green.sh", "utf8");
-  assert.ok(src.indexOf("if plain_docs; then") < src.indexOf('has_read "$(head_sha)" ||'));
-  assert.ok(src.indexOf('has_read "$(head_sha)" ||') < src.indexOf("--auto --merge"));
+  const loop = src.indexOf("for attempt in");
+  assert.ok(src.indexOf("if plain_docs; then") < loop);
+  assert.ok(loop < src.indexOf("  need_read\n", loop));
+  assert.ok(src.indexOf("  need_read\n", loop) < src.indexOf("--auto --merge"));
+  // After the branch is updated, the new head is asked about again before anything is armed.
+  assert.ok(src.indexOf("    need_read\n  fi") < src.indexOf("--auto --merge"));
 });
