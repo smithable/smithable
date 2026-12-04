@@ -206,11 +206,12 @@ export async function checkCompactLook(browser, base, pictures) {
     const iframe = dialog.locator("iframe[data-frame]").first();
     const frame = await (await iframe.elementHandle()).contentFrame();
     assert.ok(await frame.locator("#sm-theme").count(), "connected preview has no draft style");
-    assert.equal(
-      await frame.locator("html").getAttribute("data-appearance"),
-      "light",
-      "Light choice was not applied to the dark-system preview",
-    );
+    // The draft style lands before its appearance on a busy machine: wait for it, do not read once.
+    await frame
+      .waitForFunction(() => document.documentElement.dataset.appearance === "light", null, {
+        timeout: 30000,
+      })
+      .catch(() => assert.fail("Light choice was not applied to the dark-system preview"));
     await dialog.getByRole("button", { name: "Dark", exact: true }).click();
     await frame.waitForFunction(() => document.documentElement.dataset.appearance === "dark");
     await dialog.getByRole("button", { name: "Light", exact: true }).click();
