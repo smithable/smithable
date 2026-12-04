@@ -40,6 +40,8 @@ export const INCOMING_SEEN_TABLE = `export const incomingSeen = sqliteTable(
     name: text().notNull(),
     key: text().notNull(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    /** False while the first call is still being handled: a repeat then is asked to come back, not told it is done (T2187). Rows from before were all done. */
+    done: integer({ mode: "boolean" }).notNull().default(true),
   },
   (t) => [uniqueIndex("incoming_seen_key").on(t.name, t.key)],
 );`;
@@ -200,7 +202,7 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt } from "drizzle-orm";
+import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
@@ -213,7 +215,9 @@ import { ${n.schema} } from "#/generated/${kebab(model.name)}.schema";`
 }${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
 
 const NAME = ${JSON.stringify(incoming.name)};
-const DAY = 86_400_000;${
+const DAY = 86_400_000;
+/** A first call still pending after this long was left by a process that stopped: its id may be taken again. */
+const PENDING = 10 * 60_000;${
     saves
       ? `
 /** At most this many attachments on one mail. */
@@ -227,8 +231,8 @@ const BODY_MAX = 1_000_000;`
 /** The call acts as this role; nothing it adds is anyone's own (a "key:" id owns nothing, as a key's). */
 const caller: Viewer = { id: "key:incoming-${incoming.name}", name: NAME, email: "", role: ${JSON.stringify(incoming.as)} };
 
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -410,8 +414,14 @@ ${
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt }, setWhere: lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)) }).run();
-          if (taken.changes === 0) return answer(200, { received: true, repeat: true });
+          // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          if (taken.changes === 0) {
+            // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
+            const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
+            if (seen && !seen.done) return answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });
+            return answer(200, { received: true, repeat: true });
+          }
         }
         // A call not acted on after all (refused, failed) gives its id back, so the service's retry is not a repeat.
         let acted = false;
@@ -465,7 +475,10 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
   2,
 )}
         } finally {
-          if (key && !acted) db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run();
+          // Acted on: the id is done, and a repeat is answered as received. Not acted on: the id is given back.
+          const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
+          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
+          else if (mine) db.delete(incomingSeen).where(mine).run();
         }
       },
     },

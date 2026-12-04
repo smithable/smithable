@@ -26,6 +26,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- An incoming call repeated while the first is still being handled is answered 409 with Retry-After instead of as done, and an id left pending by a stopped process is taken again after ten minutes; `incoming_seen` gains a `done` column (default true), added by the app's next migration (fix `incoming-pending-repeat`).
 - Two files sent at once through the API to the same list of pictures or files both stay on the record; the list and its limit are read in the change's own transaction (fix `api-upload-append`).
 - A timer acts on a record only if it still fits and is still due at that time when its run is taken, and a run taken over after it stalled no longer writes over the newer run's result (fix `timer-occurrence`).
 - An incoming call keeps its id once its record is made, even when the app's hook or a reply's change to its record fails after, so a retry does not make it twice; a reply's thread is checked again once its attachments are saved (fix `incoming-kept-once-made`).

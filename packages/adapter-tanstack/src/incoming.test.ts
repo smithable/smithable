@@ -73,11 +73,9 @@ test("twice is once: the id is taken on a unique index before the call acts, and
   // One statement, not a read and then a write: a second delivery at the same moment finds the
   // row and changes nothing (a row older than a day is taken over).
   expect(route).toContain(
-    "const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt }, setWhere: lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)) }).run();",
+    "const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();",
   );
-  expect(route).toContain(
-    "if (taken.changes === 0) return answer(200, { received: true, repeat: true });",
-  );
+  expect(route).toContain("return answer(200, { received: true, repeat: true });");
   expect(route).not.toContain(".select().from(incomingSeen)");
   // Ids older than a month go on each claim: the table stays bounded.
   expect(route).toContain(
@@ -89,7 +87,7 @@ test("twice is once: the id is taken on a unique index before the call acts, and
   expect(route).toContain("let acted = false;\n        try {");
   expect(route).toContain("acted = true;\n            return answer(201, { id: made.id });");
   expect(route).toContain(
-    "} finally {\n          if (key && !acted) db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run();",
+    "const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;\n          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();\n          else if (mine) db.delete(incomingSeen).where(mine).run();",
   );
   // The mark's name is no local of the route's: a form call reads the body with its own `at`.
   const chat = file("src/routes/incoming/chatCommand.ts")?.content ?? "";
@@ -326,4 +324,20 @@ incoming:
   expect(route).toContain(
     "(byTag && !known(address(mail.from), still as Record<string, unknown>, thread))",
   );
+});
+
+test("a repeat while the first call is pending is asked to come back; a pending row left by a stopped process is taken again (T2187)", () => {
+  const route = file("src/routes/incoming/monitorDown.ts")?.content ?? "";
+  expect(route).toContain("const PENDING = 10 * 60_000;");
+  // Not taken: the row's state decides, pending answers 409 with Retry-After, done answers as received.
+  expect(route).toContain(
+    "const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();",
+  );
+  expect(route).toContain(
+    'if (seen && !seen.done) return answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });',
+  );
+  expect(route).toMatch(/import \{[^}]*\bor\b[^}]*\} from "drizzle-orm"/);
+  // Rows written before the column, and the payments' own ids, count as done.
+  const schema = file("src/db/schema.ts")?.content ?? "";
+  expect(schema).toContain('done: integer({ mode: "boolean" }).notNull().default(true),');
 });
