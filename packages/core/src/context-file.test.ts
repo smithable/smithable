@@ -45,7 +45,7 @@ test("an operation cannot leave smithable.context.yml invalid", () => {
   });
 });
 
-test("a context file that still names a map is told to take it out, once", () => {
+test("a context file that still names a map is warned to take it out, once", () => {
   const said = check(
     'smithableContext: 0.1\nmap: { kind: frame, frame: "https://maps.example.com/?q={pluscode}" }\n',
   );
@@ -55,6 +55,17 @@ test("a context file that still names a map is told to take it out, once", () =>
       'smithable.context.yml: "map" is no longer read: a contact section shows its address and a link to a map. Take "map" out.',
     ],
   ]);
+  const [warned] = validateContext({
+    path: "smithable.context.yml",
+    text: "smithableContext: 0.1\nmap: {}\n",
+  });
+  expect([warned?.severity, warned?.code]).toEqual(["warning", "removed-key"]);
+});
+
+test("a context file that is a list, not a mapping, keeps the schema's own message", () => {
+  const said = validateContext({ path: "smithable.context.yml", text: "- map\n" });
+  expect(said.map((d) => d.severity)).toEqual(["error"]);
+  expect(said[0]?.message).not.toContain("no longer read");
 });
 
 test("a key that only starts with map is still refused as unknown", () => {
