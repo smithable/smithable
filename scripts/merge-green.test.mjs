@@ -394,6 +394,15 @@ test("three failed head lookups in a row while waiting refuse and disarm (T2240)
 test("a pull request merged with a head pushed after the read is reported as such, never as a clean merge (T2240)", () => {
   const { run } = mergeGreen({ PUSH_AFTER_ARM: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(run.stdout + run.stderr, /merged with head pushed, which nobody read|it is merged, but with head pushed/);
+  assert.match(
+    run.stdout + run.stderr,
+    /merged with head pushed, which nobody read|it is merged, but with head pushed/,
+  );
+  assert.doesNotMatch(run.stdout, /^Merged #587/m);
+});
+
+test("a merged pull request whose head cannot be looked up is not reported as merged (T2240)", () => {
+  const { run } = mergeGreen({ EMPTY_AFTER_ARM: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.doesNotMatch(run.stdout, /^Merged #587/m);
 });
