@@ -7,12 +7,24 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { walkFiles, walkRecord } from "./walk-record.mjs";
+
+/** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
+const made = [];
+function scratchDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
 
 // The push guard (.githooks/pre-push, scripts/mark-verified.sh) in a scratch clone with a bare
 // origin. A stand-in docker answers for the scan: FAKE_DOWN makes Docker absent, FAKE_LEAK a finding.
@@ -27,7 +39,7 @@ const ci = `on:
 `;
 
 function scratch() {
-  const dir = mkdtempSync(join(tmpdir(), "pre-push-"));
+  const dir = scratchDir("pre-push-");
   const bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(
@@ -167,7 +179,7 @@ test("a branch is deleted without the checks", () => {
 test("prepare turns the hook on only on the maintainers' machine and never in CI", () => {
   const { work, run } = scratch();
   run("git config --unset core.hooksPath");
-  const home = mkdtempSync(join(tmpdir(), "home-"));
+  const home = scratchDir("home-");
   const prepare = (extra) =>
     spawnSync("node", [join(repoRoot, "scripts", "git-hooks.mjs")], {
       cwd: work,
@@ -245,7 +257,7 @@ test("the walks' files are what their entries import, without the support they s
 });
 
 test("a walk outside a Git clone passes without a note", () => {
-  const dir = mkdtempSync(join(tmpdir(), "walk-"));
+  const dir = scratchDir("walk-");
   writeFileSync(join(dir, "walk.mjs"), "");
   const before = process.env.GIT_CEILING_DIRECTORIES;
   process.env.GIT_CEILING_DIRECTORIES = tmpdir();
