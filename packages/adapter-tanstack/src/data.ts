@@ -2938,7 +2938,7 @@ ${
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = []) {
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void) {
     let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
@@ -2963,6 +2963,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     };
     try {
       changed = db.transaction((tx) => {
+        guard?.(tx);
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);

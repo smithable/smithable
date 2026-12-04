@@ -117,12 +117,19 @@ const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
       if (due > late && !ran(run)) missed++;
       continue;
     }
-    await attempt(run, ${JSON.stringify(m.name)}, () => {
+    await attempt(run, ${JSON.stringify(m.name)}, (owned) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
-      const again = rows(row.id)[0];
-      if (again?.at == null || dueOf(again.at) !== due) return Promise.resolve("skipped");
-      return ${camel(timer.name)}Record(row.id);
+      const still = () => {
+        const again = rows(row.id)[0];
+        return again?.at != null && dueOf(again.at) === due;
+      };
+      if (!still()) return Promise.resolve("skipped");
+      // Inside the action's write as well: the claim still this attempt's, the record still due then (T2245).
+      return ${camel(timer.name)}Record(row.id, (tx) => {
+        owned(tx);
+        if (!still()) throw new NotOurs();
+      });
     });
   }
   return missed;
@@ -144,13 +151,13 @@ const ${camel(timer.name)}Timer: ClockTimer = {
     for (const row of await ${n.data}.list(as(${JSON.stringify(timer.name)}))) {${timer.where ? `\n      if (!(${fitsCode(timer.where, "row")})) continue;` : ""}
       await attempt({ timer: ${JSON.stringify(timer.name)}, record: row.id, due }, ${JSON.stringify(model.name)}, ${
         timer.where
-          ? `async () => {
+          ? `async (owned) => {
         // The condition again on the record as it is at the claimed run (T2187).
         const again = await ${n.data}.get(as(${JSON.stringify(timer.name)}), row.id);
         if (!again || !(${fitsCode(timer.where, "again")})) return "skipped";
-        return ${camel(timer.name)}Record(row.id);
+        return ${camel(timer.name)}Record(row.id, owned);
       }`
-          : `() => ${camel(timer.name)}Record(row.id)`
+          : `(owned) => ${camel(timer.name)}Record(row.id, owned)`
       });
     }
   },
@@ -259,17 +266,32 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
+/** Thrown inside a timer's write when its run is no longer its own (T2245). */
+class NotOurs extends Error {}
+/** The check a timer's write makes first, inside its own transaction. */
+type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
+
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. */
-async function attempt(run: Due, model: string | undefined, work: () => Promise<string>) {
+async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
   const mine = and(at(run), eq(runs.outcome, "running"), eq(runs.ranAt, claimed));
+  // Called first in the transaction that acts: an attempt taken over since writes nothing (T2245).
+  const owned: Owned = (tx) => {
+    if (!tx.select({ timer: runs.timer }).from(runs).where(mine).get()) throw new NotOurs();
+  };
   try {
-    const outcome = await work();
+    const outcome = await work(owned);
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
+    if (error instanceof NotOurs) {
+      // Its run taken over, or its record no longer due then: nothing was written, nothing to count.
+      if (db.update(runs).set({ outcome: "skipped", ranAt: new Date() }).where(mine).run().changes === 0)
+        log.warn("A timer's run stopped: another took it over", { ...run });
+      return;
+    }
     const tries = (db.select({ tries: runs.tries }).from(runs).where(mine).get()?.tries ?? 0) + 1;
     const given = tries >= TRIES;
     if (db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(mine).run().changes === 0) {
@@ -462,15 +484,17 @@ function recordRun(
     audit(db, ${actor}, { action: "timer skipped", model: ${JSON.stringify(model.name)}, record: id, details: { action: ${JSON.stringify(run.name)} } });
     return "skipped";
   }
-  await ${a.run}(${actor}, id);`);
+  // The claim and the due time checked again inside the action's own write (T2245).
+  await ${a.run}(${actor}, id, owned);`);
   }
   if (told)
     steps.push(`  db.transaction((tx) => {
+    owned(tx);
     const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     if (now) outgoing(tx, ${actor}, ${JSON.stringify(model.name)}, ${JSON.stringify(`timer:${timer.name}`)}, now);
   });`);
   return `
-async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number): Promise<string> {
+async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned): Promise<string> {
 ${steps.join("\n")}
   return "done";
 }

@@ -74,7 +74,23 @@ outgoing:
   );
   // Read again at the claimed run, after earlier runs were awaited: moved or no longer fitting is skipped (T2187).
   expect(timers).toContain(
-    'const again = rows(row.id)[0];\n      if (again?.at == null || dueOf(again.at) !== due) return Promise.resolve("skipped");\n      return remindRecord(row.id);',
+    "const again = rows(row.id)[0];\n        return again?.at != null && dueOf(again.at) === due;",
+  );
+  expect(timers).toContain('if (!still()) return Promise.resolve("skipped");');
+  // And inside the action's own write: the claim still this attempt's, the record still due then (T2245).
+  expect(timers).toContain(
+    "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still()) throw new NotOurs();\n      });",
+  );
+  expect(timers).toContain(
+    "const owned: Owned = (tx) => {\n    if (!tx.select({ timer: runs.timer }).from(runs).where(mine).get()) throw new NotOurs();\n  };",
+  );
+  expect(timers).toContain("const outcome = await work(owned);");
+  // The outgoing entry's transaction checks it first; a run no longer its own counts no failed try.
+  expect(timers).toMatch(
+    /db\.transaction\(\(tx\) => \{\n\s*owned\(tx\);\n\s*const now = tx\.select\(\)/,
+  );
+  expect(timers).toContain(
+    'if (error instanceof NotOurs) {\n      // Its run taken over, or its record no longer due then: nothing was written, nothing to count.\n      if (db.update(runs).set({ outcome: "skipped", ranAt: new Date() }).where(mine).run().changes === 0)',
   );
   // A clock timer's condition, again on the record as it is at the claimed run (T2187).
   expect(timers).toContain(
@@ -94,7 +110,7 @@ outgoing:
     "instantOf(`${new Date(Date.parse(`${row.at}T00:00:00Z`) + 604800000).toISOString().slice(0, 10)}T00:00`, app.timeZone).getTime()",
   );
   expect(timers).toContain('if (!markOverdueFits(row, as("markOverdue"))) {');
-  expect(timers).toContain('await runMarkOverdue(as("markOverdue"), id);');
+  expect(timers).toContain('await runMarkOverdue(as("markOverdue"), id, owned);');
   // A retry, or a run a stopped process left running, is taken by one tick only.
   expect(timers).toContain(
     'lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))',
