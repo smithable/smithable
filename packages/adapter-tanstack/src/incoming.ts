@@ -547,7 +547,12 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
           let madeId: number | undefined;
           try {
             const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
-              const added = await ${rn.data}.create(caller, joining.data);
+              // The thread once more inside the reply's own insert: a change to the record since
+              // (its owner, its address) refuses the reply instead of letting it join (T2244).
+              const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
+                const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
+                if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();
+              });
               // The reply is made: from here the id is kept whatever else fails (T2187).
               madeId = added.id;
               acted = true;${
@@ -578,7 +583,9 @@ ${update.map((l) => `                  ${l}`).join("\n")}
               keep(to);
               return answer(201, { id: madeId, thread: to });
             }
-${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
+${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            // Its id given back: the service's retry reads the thread afresh and makes a new record if it is no longer one.
+            if (error instanceof ThreadMoved) return answer(409, { error: "The record this mail answers changed; send it again." });
+            if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
           }
@@ -586,10 +593,13 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
 `;
   const ownerFrom = incoming.mail?.from;
   const replyFrom = reply.mail.from;
-  const imports = `${replyFrom ? `\n${SCHEMA_IMPORT}` : ""}
+  const imports = `\n${SCHEMA_IMPORT}
 import { ${rn.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${rn.schema} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
   const helpers = `
+/** A reply's thread that changed between its check and its insert (T2244). */
+class ThreadMoved extends Error {}
+
 /** Whether a sender is the record's own address, or one that already wrote in its thread. */
 function known(sender: string, record: Record<string, unknown>, thread: number): boolean {
   const s = sender.toLowerCase();

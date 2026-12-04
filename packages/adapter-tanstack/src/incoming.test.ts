@@ -327,3 +327,54 @@ incoming:
     "(byTag && !known(address(mail.from), still as Record<string, unknown>, thread))",
   );
 });
+
+test("a reply's thread is checked once more inside the reply's own insert; a change between refuses it (T2244)", () => {
+  const threaded = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Harbour Support }
+models:
+  Request:
+    fields: { title: string!, email: email!, body: text, status: new | open | closed, messages: "Message[]" }
+  Message:
+    fields: { request: Request!, from: email, body: text!, direction: in | out, files: files }
+pages:
+  requests: { crud: Request }
+incoming:
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    reply:
+      create: Message
+      fields: { from: from, body: body, attachments: files }
+      set: { direction: in }
+      then: { status: open }
+`,
+  }).ir as SpecIR;
+  const gen = generateApp(threaded, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const route = gen.find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
+  const data = gen.find((f) => f.path === "src/generated/message.server.ts")?.content ?? "";
+  // create runs its guard first, inside the insert's own transaction.
+  expect(data).toMatch(
+    /row = db\.transaction\(\(tx\) => \{\n\s*guard\?\.\(tx\);\n\s*values = messageData\.checkCreate\(tx, viewer, values\);/,
+  );
+  expect(data).toContain(
+    "createGuarded(viewer: Viewer | null, values: MessageSettable, guard: (tx: Tx) => void)",
+  );
+  // The reply's insert reads the thread's record in that transaction, as the caller may read it,
+  // and refuses when it is gone or its sender no longer belongs to it.
+  expect(route).toContain(
+    "const added = await messageData.createGuarded(caller, joining.data, (tx) => {",
+  );
+  expect(route).toContain(
+    "tx.select().from(schema.requests).where(and(eq(schema.requests.id, to), requestData.readable(caller))).get();",
+  );
+  expect(route).toContain(
+    "if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();",
+  );
+  // A refused reply gives its id back with 409, so the service's retry reads the thread afresh.
+  const refused = route.indexOf("if (error instanceof ThreadMoved) return answer(409,");
+  expect(refused).toBeGreaterThan(route.indexOf("if (acted) {"));
+  expect(route).toContain('import * as schema from "#/db/schema";');
+});

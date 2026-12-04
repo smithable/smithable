@@ -2904,7 +2904,8 @@ ${
 
 `
     : ""
-}  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}) {
+}  /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
+  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
     check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
 ${
   access.create.public
@@ -2918,6 +2919,7 @@ ${
     try {
       // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
       row = db.transaction((tx) => {
+        guard?.(tx);
         values = ${self}.checkCreate(tx, viewer, values);
         ${insertAudited}
       });
@@ -2928,10 +2930,15 @@ ${
     return row;
   },
 
+  /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
+  createGuarded(viewer: Viewer | null, values: ${n.settableValues}, guard: (tx: Tx) => void) {
+    return ${self}.create(viewer, values${orderPage ? ", undefined" : ""}${payEntry ? ", undefined" : ""}, guard);
+  },
+
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = []) {
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void) {
     let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
@@ -2956,6 +2963,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     };
     try {
       changed = db.transaction((tx) => {
+        guard?.(tx);
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
