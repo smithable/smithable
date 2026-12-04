@@ -87,23 +87,30 @@ const run = (example, port, label = example) =>
       resolve({ example, code });
     });
   });
-const results = await limited(examples.map((example, i) => () => run(example, ports[i])));
-// An app that failed is generated and tested once more, alone, after the rest (T2195): green the
-// second time passes and is named below; a real failure fails twice and still stops the gate.
-const firstFailed = results.filter((r) => r.code !== 0).map((r) => r.example);
-// Only a few: a fault every app shares would run them all again one by one and tell nothing new.
+// An app that failed is generated and tested once more (T2195): green the second time passes and is
+// named below; a real failure fails twice and still stops the gate. The second run takes the same
+// slot at once (T2242), so it runs beside the others and not one by one after them.
+// Only a few: a fault every app shares would run them all again and tell nothing new.
 const MOST_RETRIED = 2;
+const firstFailed = [];
 const second = new Set();
+let secondRuns = 0;
+await limited(
+  examples.map((example, i) => async () => {
+    const first = await run(example, ports[i]);
+    if (first.code === 0) return;
+    firstFailed.push(example);
+    if (secondRuns >= MOST_RETRIED) return;
+    secondRuns++;
+    console.log(`\nRunning ${example} once more (it failed the first time).`);
+    const again = await run(example, ports[i], `${example} (2nd)`);
+    if (again.code === 0) second.add(example);
+  }),
+);
 if (firstFailed.length > MOST_RETRIED)
   console.log(
-    `\nNo second run was made: ${firstFailed.length} apps failed (more than ${MOST_RETRIED}), so it is no flake.`,
+    `\nNo second run for ${firstFailed.length - MOST_RETRIED} of ${firstFailed.length} failed apps (more than ${MOST_RETRIED}): that is no flake.`,
   );
-else
-  for (const example of firstFailed) {
-    console.log(`\nRunning ${example} once more by itself (it failed the first time).`);
-    const again = await run(example, ports[examples.indexOf(example)], `${example} (2nd)`);
-    if (again.code === 0) second.add(example);
-  }
 const failed = firstFailed.filter((e) => !second.has(e));
 const secondNote = second.size
   ? `\nPassed on a second run (a flake to fix, not a pass to trust): ${[...second].join(", ")}`
