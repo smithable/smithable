@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { walkFiles, walkRecord } from "./walk-record.mjs";
 
@@ -285,4 +285,31 @@ test("a tag that points straight at a big blob is refused too", () => {
   const r = run("git push -q origin bigtag", { PRE_PUSH_MAX_BYTES: "1000" });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /a file is over 100 MB/);
+});
+
+test("a commit message that names a word on the outside list is refused, unless it carries Names-ok", () => {
+  const { run, work } = scratch();
+  const words = join(dirname(work), "words.txt");
+  writeFileSync(words, "# a comment\n\nzorblax\n");
+  const extra = { PRE_PUSH_WORDS_FILE: words };
+  run(
+    "echo 'export const a = 11;' > code.ts && git commit -qam 'read by Zorblax, fixed' && scripts/mark-verified.sh",
+  );
+  let r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /names a reviewer or review tool \("Zorblax"\)/);
+  assert.equal(
+    run("git push -q origin c/x", { PRE_PUSH_WORDS_FILE: join(work, "none.txt") }).status,
+    0,
+  );
+  run(
+    "git switch -q -c c/y main && echo 'export const a = 12;' > code.ts && git commit -qam 'zorblaxes are fine' && scripts/mark-verified.sh",
+  );
+  assert.equal(run("git push -q origin c/y", extra).status, 0, "a longer word is not the word");
+  run(
+    "git switch -q -c c/z main && echo 'export const a = 13;' > code.ts && scripts/mark-verified.sh",
+  );
+  run("git commit -q -am 'zorblax said so' -m 'Names-ok: the product has a zorblax feature'");
+  r = run("git push -q origin c/z", extra);
+  assert.equal(r.status, 0, r.stderr);
 });
