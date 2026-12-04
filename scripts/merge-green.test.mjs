@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -58,8 +65,14 @@ const fakeEnv = (dir) => ({
   PATH: `${dir}:${process.env.PATH}`,
   FAKE_GH: dir,
   MERGE_LOCK: join(dir, "lock"),
+  SMITHABLE_READS: join(dir, "reads"),
   SESSION: "test",
 });
+// The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
+const withRead = (dir, head = "old") => {
+  mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+  writeFileSync(join(dir, "reads", "o__r", head), `o/r #587 ${head} astra 2026-12-04T00:00:00Z\n`);
+};
 
 function mergeGreen(env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "merge-green-"));
@@ -67,6 +80,8 @@ function mergeGreen(env = {}) {
   // The script's sleeps (and the lock's refresher) take no time here.
   writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexec /bin/sleep 0.01\n");
   for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
+  if (!env.NO_READ) withRead(dir);
+  delete env.NO_READ;
   if (env.NOT_RUN) return { dir };
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
@@ -282,4 +297,35 @@ test("a merged pull request labelled release-fix starts main's full check once; 
   assert.equal(other.run.status, 0, other.run.stdout + other.run.stderr);
   assert.match(other.run.stdout, /not main: no full check started/);
   assert.ok(!existsSync(join(other.dir, "dispatched")));
+});
+
+// T2231: no merge without a recorded read of the exact head, and no override; a head this script makes itself inherits the read.
+test("a pull request with no recorded read of its head is refused, and nothing is armed (T2231)", () => {
+  const { run, dir } = mergeGreen({ NO_READ: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /no second reviewer has read head old/);
+  assert.match(run.stdout + run.stderr, /read-record\.sh/);
+  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+});
+
+test("a read of another head does not count, and the head merge-green puts on the branch inherits the read (T2231)", () => {
+  const stale = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  withRead(stale.dir, "older");
+  const refused = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: fakeEnv(stale.dir),
+  });
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  const { run, dir } = mergeGreen();
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const carried = readFileSync(join(dir, "reads", "o__r", "new"), "utf8");
+  assert.match(carried, / astra /);
+  assert.match(carried, /carried-from-old/);
+});
+
+test("the read is asked for after the plain-documents path, which needs none (T2231)", () => {
+  const src = readFileSync("scripts/merge-green.sh", "utf8");
+  assert.ok(src.indexOf("if plain_docs; then") < src.indexOf('has_read "$(head_sha)" ||'));
+  assert.ok(src.indexOf('has_read "$(head_sha)" ||') < src.indexOf("--auto --merge"));
 });
