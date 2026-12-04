@@ -37,6 +37,7 @@ case "$a" in
     [ "$n" = 0 ] || [ -n "$STATUS_ONLY" ] && echo 0 || echo 1 ;;
   "api repos/o/r/commits/new/status -q .total_count")
     [ -n "$STATUS_ONLY" ] && [ "$(cat "$d/asked")" != 1 ] && echo 1 || echo 0 ;;
+  "api repos/o/r/commits/new --jq .commit"*) echo "\${MADE-noreply@github.com true}" ;;
   "api repos/o/r/commits/new --jq"*) echo "$PARENTS" ;;
   "api repos/o/r/compare/main..."*) echo "\${COMPARE:-behind}" ;;
   "api repos/o/r/commits/old/"*) echo 1 ;;
@@ -372,6 +373,9 @@ test("a read does not carry when the new head is not a merge of the read head wi
     { PARENTS: "old", COMPARE: "behind" },
     { PARENTS: "old abc123 def456", COMPARE: "behind" },
     { PARENTS: "", COMPARE: "behind" },
+    // A parent list binds no tree: a head GitHub did not make and sign is no carried read.
+    { PARENTS: "old abc123", COMPARE: "behind", MADE: "someone@example.invalid false" },
+    { PARENTS: "old abc123", COMPARE: "behind", MADE: "noreply@github.com false" },
   ]) {
     const { run, dir } = onlyOld(env);
     assert.equal(run.status, 1, JSON.stringify(env) + run.stdout + run.stderr);
@@ -380,15 +384,16 @@ test("a read does not carry when the new head is not a merge of the read head wi
   }
 });
 
-test("five failed head lookups in a row while waiting refuse and disarm (T2240)", () => {
+test("three failed head lookups in a row while waiting refuse and disarm (T2240)", () => {
   const { run, dir } = mergeGreen({ EMPTY_AFTER_ARM: "1", HOLD_WATCH: "1", FAIL_WATCH: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(run.stdout + run.stderr, /could not be looked up five times/);
+  assert.match(run.stdout + run.stderr, /could not be looked up three times/);
   assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
 });
 
-test("a head pushed after the read whose pull request is already merged at the next look is merged, not refused (T2240)", () => {
+test("a pull request merged with a head pushed after the read is reported as such, never as a clean merge (T2240)", () => {
   const { run } = mergeGreen({ PUSH_AFTER_ARM: "1" });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.match(run.stdout, /Merged #587/);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /merged with head pushed, which nobody read/);
+  assert.doesNotMatch(run.stdout, /^Merged #587/m);
 });
