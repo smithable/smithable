@@ -74,5 +74,11 @@ test("a real failure fails twice and stops; more than two failures get no second
   const many = runner(["bad-a", "bad-b", "bad-c", "ok-d"]);
   assert.notEqual(many.code, 0);
   assert.match(many.out, /No second run for 1 of 3 failed apps/);
-  assert.match(many.out, /Failed: bad-a, bad-b, bad-c/);
+  // Completion order varies with two slots: compare the names, and count the second runs.
+  const failed = many.out
+    .match(/Failed: (.*)/)[1]
+    .split(", ")
+    .sort();
+  assert.deepEqual(failed, ["bad-a", "bad-b", "bad-c"]);
+  assert.equal(many.log.filter((l) => l.endsWith(" 2")).length, 2);
 });
