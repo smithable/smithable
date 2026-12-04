@@ -2472,6 +2472,7 @@ export function App() {
                               onPlace={codePlace}
                               jumpTo={codeJump}
                               onJumped={forgetJump}
+                              refresh={refresh}
                               onLook={() => {
                                 setEditingLook({ project, path: keptPage() });
                               }}

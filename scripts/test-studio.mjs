@@ -3351,6 +3351,9 @@ try {
       // the page), for reading and for setting the whole text.
       const editor = page.getByLabel("smithable.yml", { exact: true });
       const text = await editor.evaluate((e) => e.value);
+      // Opened just after the undo above (through the API), it shows the files as they are now (T2185).
+      if (text.includes("walkPhone"))
+        throw new Error("the editor opened on a copy older than the disk");
       const startCount = await changeCount();
       const settled = () =>
         page.getByText("Saved", { exact: true }).waitFor({ timeout: 60000 * P });

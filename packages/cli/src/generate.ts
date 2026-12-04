@@ -17,6 +17,7 @@ import {
 import { mapProblemIn, YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
+import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { templateKitRevision } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
@@ -66,12 +67,8 @@ export interface GenerateFlags {
 
 /** The stack profile the project was last generated with, from smithable.lock. */
 export function projectProfile(dir: string): string | undefined {
-  try {
-    return (JSON.parse(treeText(join(dir, "smithable.lock"))) as { stackProfile?: string })
-      .stackProfile;
-  } catch {
-    return undefined;
-  }
+  const profile = readGenerationLock(dir)?.stackProfile;
+  return typeof profile === "string" ? profile : undefined;
 }
 
 export interface MigrationPlan {
@@ -98,8 +95,11 @@ export function generateProject(dir: string, io: Io, flags: GenerateFlags): Prom
 export async function generate(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
   // A new stack profile changes libraries and the kit under custom code: only through
   // `smithable upgrade`, which checks the app and can be undone as one change.
-  const profile = projectProfile(dir);
-  if (profile && profile !== STACK_PROFILE.id && !flags.upgrade) {
+  const lock = readGenerationLock(dir);
+  const profile = lock?.stackProfile;
+  const notice = stackPinsNotice(recordedStackPins(lock));
+  if (notice) io.out(`${notice}\n`);
+  if (typeof profile === "string" && profile && profile !== STACK_PROFILE.id && !flags.upgrade) {
     io.err(
       `This app uses stack profile ${profile}; this Smithable generates ${STACK_PROFILE.id}. Run "smithable upgrade" to move it: it checks the app and can be undone.\n`,
     );
