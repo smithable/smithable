@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   copyKeptColumns,
   dropTakenColumn,
@@ -14,7 +14,7 @@ import {
   renameModelSql,
   STACK_PROFILE,
 } from "@smithable/adapter-tanstack";
-import { mapProblemIn, YamlEditor } from "@smithable/core";
+import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
@@ -105,12 +105,6 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   }
   const contextPath = join(dir, "smithable.context.yml");
   const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
-  // A map that is not valid stops here with validate's words, rather than vanishing from the app.
-  const mapProblem = mapProblemIn(contextText);
-  if (mapProblem) {
-    io.err(`smithable.context.yml: ${mapProblem}\n`);
-    return 1;
-  }
   const files = generateApp(ir, {
     smithableVersion: VERSION,
     kitRevision: templateKitRevision,

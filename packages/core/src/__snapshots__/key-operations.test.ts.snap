@@ -1,13 +1,3 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`the keys left to editSpec, as reviewed: every other key has its operation 1`] = `
-[
-  "smithable.context.yml:map",
-  "smithable.context.yml:map.frame",
-  "smithable.context.yml:map.key",
-  "smithable.context.yml:map.kind",
-  "smithable.ux.yml:pages.*.sections",
-  "smithable.ux.yml:pages.*.sections.*",
-  "smithable.ux.yml:pages.*.sections.*.map",
-]
-`;
+exports[`the keys left to editSpec, as reviewed: every other key has its operation 1`] = `[]`;

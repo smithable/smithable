@@ -212,13 +212,6 @@ export const w = {
   less: "Less",
   loading: "Loading…",
   makeAKey: "Make a key",
-  mapFailed: "The map could not be loaded. The address above is all you need.",
-  mapHide: "Hide map",
-  mapNotice: (host: string) =>
-    `The map is drawn by ${host}. Showing it sends them your address on the net and this page's address, and they may set cookies.`,
-  mapOf: (place: string) => `Map: ${place}`,
-  mapShow: "Show map",
-  mapSkip: "Carry on with the address",
   menu: "Menu",
   message: "Message",
   messageKept: "Your message is in the preview's outbox, not sent: the preview sends no mail.",
