@@ -25,6 +25,7 @@ import { conditionContext, conditionTreeReady } from "./condition-paths";
 import { DateSetting } from "./DateExpression";
 import { dateControl, dateTreeReady } from "./date-expression";
 import { NumberBox } from "./NumberBox";
+import { openWhen } from "./open-when";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
 import { type CreateReference, ReferenceCreation } from "./reference-creation";
@@ -284,8 +285,6 @@ const Tools = createContext<(path: Path) => React.ReactNode>(() => undefined);
 const Opened = createContext<Path | undefined>(undefined);
 /** Whether the file is the content file, whose entries are named by other files (A 168). */
 const InContent = createContext(false);
-const leadsTo = (path: Path, target: Path | undefined) =>
-  target !== undefined && path.length <= target.length && path.every((p, i) => p === target[i]);
 
 /**
  * The spec's files as a form from their schemas. `parts` are the files shown: Behavior shows
@@ -770,7 +769,7 @@ function Value({
               key={name}
               data-path={JSON.stringify([...path, name])}
               className="rounded-md border border-line"
-              open={leadsTo([...path, name], opened) || undefined}
+              ref={openWhen([...path, name], opened)}
             >
               <summary className="cursor-pointer px-2 py-1 font-medium">
                 {entryHeading(name, inContent)}
@@ -1429,7 +1428,7 @@ function Key({
         className="rounded-md border border-line"
         data-key={name}
         data-path={JSON.stringify(path)}
-        open={leadsTo(path, opened) || undefined}
+        ref={openWhen(path, opened)}
       >
         <summary
           className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-medium"
