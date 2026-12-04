@@ -2,7 +2,16 @@
 // (as-project.ts). Not here as this process: a file it wrote would be its own, 0644 under the usual
 // umask, which the project could not change, a file of the project's it could not overwrite, and
 // a link the project put in the tree would lead its write elsewhere.
-import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  constants,
+  cpSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { asProject } from "./as-project.js";
 
@@ -55,6 +64,18 @@ export function writeTreeFile(path: string, data: string | Uint8Array, mode?: nu
 export const removeTree = asProject("removeTree", (path: string): void => {
   rmSync(path, { recursive: true, force: true });
 });
+
+/** Copies installed packages into a coder's own directory, preserving relative package links. */
+export const copyCoderPackages = asProject(
+  "copyCoderPackages",
+  (from: string, to: string): void => {
+    cpSync(realpathSync(from), to, {
+      recursive: true,
+      verbatimSymlinks: true,
+      mode: constants.COPYFILE_FICLONE,
+    });
+  },
+);
 
 /**
  * Marks a file of the tree as changed now, for a watcher (a dev server), when it is there. Setting

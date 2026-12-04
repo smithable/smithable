@@ -8,10 +8,8 @@
 // minutes (an hour unless said), or on Ctrl+C.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { providersFor } from "./ask.js";
-import { generate } from "./generate.js";
+import { prepareDevApp } from "./dev.js";
 import { type Io, tool } from "./io.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { type FeedLine, sampleRunner } from "./sample-run.js";
@@ -49,10 +47,7 @@ export async function preview(
   io: Io,
   options: { live: boolean; fast: boolean; everything?: boolean; minutes: number; port: number },
 ): Promise<number> {
-  const code = await generate(dir, io, {
-    tools: !existsSync(join(dir, "node_modules")),
-    force: false,
-  });
+  const code = await prepareDevApp(dir, io);
   if (code !== 0) return code;
   const base = `http://localhost:${options.port}`;
   const secret = doorSecret(process.env);

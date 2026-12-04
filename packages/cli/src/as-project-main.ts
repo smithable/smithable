@@ -20,6 +20,7 @@ const HOME: Record<string, () => Promise<unknown>> = {
   reseedPictures: () => import("./picture-style.js"),
   sync: () => import("./replace.js"),
   removeTree: () => import("./tree-files.js"),
+  copyCoderPackages: () => import("./tree-files.js"),
   changeTree: () => import("./tree-files.js"),
   markChanged: () => import("./tree-files.js"),
   keepMediaOutOfGit: () => import("./media-cache.js"),

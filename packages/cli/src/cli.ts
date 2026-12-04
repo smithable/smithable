@@ -21,7 +21,7 @@ import { detach } from "./detach.js";
 import { runDev } from "./dev.js";
 import { affectedCommand, fixesCommand } from "./fixes.js";
 import { readPageCommand } from "./from-page.js";
-import { generate } from "./generate.js";
+import { generateProject } from "./generate.js";
 import { COMMANDS, commandHelp, help, operationHelp } from "./help.js";
 import { hostedLevel } from "./hosted-level.js";
 import { inspect, test } from "./inspect.js";
@@ -334,7 +334,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         values.write === true,
       );
     case "generate":
-      return generate(dir, io, { tools: true, force: values.force === true });
+      return generateProject(dir, io, { tools: true, force: values.force === true });
     case "card":
       return card(dir, io, {
         ...(values.format ? { format: values.format } : {}),
