@@ -204,7 +204,7 @@ import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt } from "
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
-import { boundedBody, BodyLimit } from "#/kit/bounded-body";
+import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? '\nimport { afterCommit } from "#/generated/hooks";' : ""}
 ${
   n && model
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
@@ -446,6 +446,8 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
           acted = true;${reply ? "\n          keep(made.id);" : ""}
           return answer(201, { id: made.id });
         } catch (error) {
+          // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
+          if (error !== null && typeof error === "object" && afterCommit.has(error)) acted = true;
 ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
           console.error("Incoming call failed:", error);
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
@@ -518,23 +520,37 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) 
         // record's own address or one already in its thread; from anyone else it is a new one.
         if (thread !== undefined && byTag && !known(address(mail.from), record as Record<string, unknown>, thread))
           thread = undefined;
-        if (thread !== undefined) {
 ${
   files
-    ? `          const files = await saved(mail, ${JSON.stringify(kebab(model.name))}, ${JSON.stringify(reply.mail.attachments)}, ${rn.data}.uses);
-          if (files instanceof Response) return files;
+    ? `        let replyFiles: StoredFile[] = [];
+        if (thread !== undefined) {
+          const kept = await saved(mail, ${JSON.stringify(kebab(model.name))}, ${JSON.stringify(reply.mail.attachments)}, ${rn.data}.uses);
+          if (kept instanceof Response) return kept;
+          replyFiles = kept;
+          // Saving them was awaited: the thread is checked again on the record as it is now (T2187).
+          const still = await ${on.data}.get(caller, thread);
+          if (!still || (byTag && !known(address(mail.from), still as Record<string, unknown>, thread))) {
+            discardUploads(replyFiles, ${rn.data}.uses);
+            thread = undefined;
+          }
+        }
 `
     : ""
-}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${rn.schema}.safeParse({
+}        if (thread !== undefined) {
+${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${rn.schema}.safeParse({
 ${lines.map((l) => `            ${l}`).join("\n")}
           });
           if (!joining.success) {
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            return answer(422, { error: joining.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
           }
           const to = thread;
+          let madeId: number | undefined;
           try {
             const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
-              const added = await ${rn.data}.create(caller, joining.data);${
+              const added = await ${rn.data}.create(caller, joining.data);
+              // The reply is made: from here the id is kept whatever else fails (T2187).
+              madeId = added.id;
+              acted = true;${
                 update.length
                   ? `
               // What a reply changes on its record (then), unless it is an automatic one.
@@ -548,10 +564,16 @@ ${update.map((l) => `                  ${l}`).join("\n")}
               }
               return added;
             });
-            acted = true;
             keep(to);
             return answer(201, { id: made.id, thread: to });
           } catch (error) {
+            // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
+            if (error !== null && typeof error === "object" && afterCommit.has(error)) acted = true;
+            if (acted) {
+              console.error("A reply was kept, but what followed it failed:", error);
+              keep(to);
+              return answer(201, { id: madeId, thread: to });
+            }
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });

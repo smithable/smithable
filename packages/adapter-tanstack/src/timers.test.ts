@@ -84,7 +84,7 @@ outgoing:
   expect(timers).toContain(
     'const mine = and(at(run), eq(runs.outcome, "running"), eq(runs.ranAt, claimed));',
   );
-  expect(timers).toContain('.where(mine).run().changes === 0)');
+  expect(timers).toContain(".where(mine).run().changes === 0)");
   expect(timers).not.toMatch(/\.where\(at\(run\)\)\.run\(\)/);
   // The event for outgoing, in the record's own transaction.
   expect(timers).toContain('outgoing(tx, as("remind"), "Booking", "timer:remind", now)');

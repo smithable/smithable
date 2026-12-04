@@ -52,16 +52,27 @@ export interface Hooks {
 // which import this file.
 const sources = (): Hooks[] => [custom.hooks${withHooks.map((p) => `, ${p.key.replace(/[^A-Za-z0-9_$]/g, "_")}.hooks`).join("")}];
 
+/**
+ * Errors a hook threw after its change was committed: the change stands, so a caller that must
+ * not do it twice (an incoming call's id, T2187) keeps it as done.
+ */
+export const afterCommit = new WeakSet<object>();
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-    await hook?.(row, viewer);
+  try {
+    for (const source of sources()) {
+      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+      await hook?.(row, viewer);
+    }
+  } catch (error) {
+    if (error !== null && typeof error === "object") afterCommit.add(error);
+    throw error;
   }
 }
 
