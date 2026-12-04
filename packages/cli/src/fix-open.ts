@@ -6,6 +6,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { restoreDatabase, snapshotDatabase } from "./database.js";
 import { git } from "./git.js";
+import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 
 const record = (dir: string) => join(dir, "data", ".smithable", "fix-open.json");
@@ -38,6 +39,17 @@ export function rememberBeforeFix(dir: string, branch: string): void {
  * Returns whether it did.
  */
 export function backFromFix(dir: string): boolean {
+  if (!keptFor(dir)) return false;
+  try {
+    return withProjectMutationSync(dir, backFromFixLocked);
+  } catch (error) {
+    // Keep serving project reads. The next one can restore once the writer has finished.
+    if (error instanceof ProjectBusyError) return false;
+    throw error;
+  }
+}
+
+function backFromFixLocked(dir: string): boolean {
   const kept = keptFor(dir);
   if (!kept) return false;
   const now = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();

@@ -276,6 +276,7 @@ export interface Result {
   diagnostics?: import("@smithable/core").Diagnostic[];
   /** A change that loses data: ask, then send it again confirmed. */
   needsConfirm?: boolean;
+  confirmation?: { digest: string; impact: string };
   /** A failure whose report can be offered. */
   report?: "offer";
   /** For an editSpec: the newest change's id after it (grown or new), for the editor to grow. */
@@ -285,6 +286,12 @@ export interface Result {
   /** A proposal whose base moved: not applied, its consequences worked out again (§4.1). */
   stale?: boolean;
   verification?: Verification;
+}
+
+export interface OperationEnvelope {
+  expectedRevision?: string;
+  lookProject?: string;
+  confirmationDigest?: string;
 }
 
 export interface PictureStyles {
@@ -497,7 +504,7 @@ export const api = {
     args: Record<string, unknown>,
     confirm = false,
     file?: { path: string; data: string },
-    expectedRevision?: string,
+    envelope: OperationEnvelope = {},
   ) =>
     changing(
       call<Result>("/api/op", {
@@ -505,7 +512,7 @@ export const api = {
         args,
         confirm,
         file,
-        ...(expectedRevision ? { expectedRevision } : {}),
+        ...envelope,
       }),
     ),
   /**

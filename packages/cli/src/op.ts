@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
@@ -115,6 +116,16 @@ export interface OpFlags {
   requestId?: string;
   /** Confirms a destructive operation. */
   yes: boolean;
+  /** Studio binds a confirmation to the operation, project revision and impact it showed. */
+  confirmation?: {
+    project: string;
+    digest?: string;
+    /** A direct media choice in Look already showed the affected slots at this revision. */
+    mediaChoice: boolean;
+    offer: (digest: string, impact: string) => void;
+  };
+  /** Studio's formatting-only check runs on the same revision as a text save. */
+  skipUnchanged?: (root: string) => boolean;
   /** Called through MCP: messages name the tools instead of CLI commands. */
   mcp?: boolean;
   /**
@@ -388,6 +399,15 @@ async function applyAndCheckpoint(
     io.err("batch needs operations: a list of { op, args }.\n");
     return 2;
   }
+  const wholeFile = (op: string, input: OperationArgs) =>
+    op === "editSpec" && typeof input?.text === "string";
+  const replacesFile =
+    !!flags.confirmation &&
+    (wholeFile(name, args) || !!batch?.some((step) => wholeFile(step?.op, step?.args)));
+  if (replacesFile && !flags.expectedRevision) {
+    io.err("Saving a whole file requires the project revision the draft was opened on.\n");
+    return 1;
+  }
   let operation = given || batch ? undefined : findOperation(name, plugins);
   if (!given && !batch && !operation) {
     io.err(`Unknown operation "${name}".\n`);
@@ -464,6 +484,10 @@ async function applyAndCheckpoint(
     );
     return 1;
   }
+  if (flags.skipUnchanged?.(dir)) {
+    io.out("Nothing to change.\n");
+    return 0;
+  }
   if (typeof given === "function") {
     const built = given(dir);
     if (typeof built === "string") {
@@ -480,6 +504,10 @@ async function applyAndCheckpoint(
   // first, so the person may see that conflict before this recovery's message: retrying works.
   const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
   if (recovered) io.err(recovered);
+  if (replacesFile && recovered && projectRevision(dir) !== flags.expectedRevision) {
+    io.err("The project changed during recovery. Reload the file before saving.\n");
+    return 1;
+  }
   const own = ownRepository(dir);
   const refused = own
     ? uncommittedRefusal(dir, "so the operation can be undone on its own")
@@ -574,12 +602,17 @@ async function applyAndCheckpoint(
     .ir as SpecIR;
   const v = verifyBefore();
   result.verification = v;
+  const consequences = flags.confirmation ? v.consequences.map((entry) => ({ ...entry })) : [];
   countConsequences(dir, before, result.effects, v.consequences);
 
   lap("apply and validate");
   // A plan's data loss: the stored fields the files no longer have.
   const lost = plan ? (plan.lost ?? lostFields(before, after)) : [];
   const destructive = plan ? lost.length > 0 : result.destructive;
+  const reviewedRevision =
+    flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
+      ? projectRevision(dir)
+      : undefined;
   const required = requiredButEmpty(dir, before, after, result.effects);
   // A required field over empty values is a consequence too, still refused (§4).
   if (required) v.consequences.push({ about: "records", says: required, undo: "full" });
@@ -666,7 +699,14 @@ async function applyAndCheckpoint(
     io.err(`${AI_BADGE_OFF_REFUSAL}\n`);
     return 1;
   }
-  if (destructive && !flags.yes) {
+  const confirmation = flags.confirmation;
+  if (reviewedRevision && projectRevision(dir) !== reviewedRevision) {
+    io.err(
+      "The project changed while this change was prepared. Review the current project before retrying.\n",
+    );
+    return 1;
+  }
+  if ((destructive && (confirmation || !flags.yes)) || confirmation?.digest !== undefined) {
     // A stored file taken out of its place (media-storage.md §2): each place named; the photo
     // library keeps the file, and undo puts it back.
     const places = (result.lostMedia ?? []).map(slotName);
@@ -675,10 +715,55 @@ async function applyAndCheckpoint(
       : "";
     // The operation's own loss is said whenever it has one, a stored file's beside it.
     const data = plan || !result.mediaOnly;
-    io.err(
-      `${result.description}: ${[data ? (plan ? `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.` : dataImpact(dir, result.effects, args)) : "", media].filter(Boolean).join(" ")}\nRun again with ${flags.mcp ? "confirm: true" : "--yes"} to apply it.\n`,
-    );
-    return 1;
+    const effect = destructive
+      ? [
+          data
+            ? plan
+              ? `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`
+              : dataImpact(dir, result.effects, args)
+            : "",
+          media,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
+    const impact = effect ? `${result.description}: ${effect}` : result.description;
+    const pictureChoice =
+      name === "setSectionPicture" || batch?.every((step) => step.op === "setSectionPicture");
+    const alreadyShown =
+      flags.yes &&
+      confirmation?.digest === undefined &&
+      confirmation?.mediaChoice &&
+      result.mediaOnly &&
+      pictureChoice &&
+      !plan;
+    if (confirmation && !alreadyShown) {
+      countConsequences(dir, before, result.effects, consequences);
+      const shown = [impact, ...consequences.map((entry) => entry.says)].join("\n");
+      const digest = createHash("sha256")
+        .update(
+          JSON.stringify([
+            confirmation.project,
+            reviewedRevision,
+            name,
+            canonical(args),
+            shown,
+            (flags.files ?? []).map(({ path, bytes }) => [
+              path,
+              createHash("sha256").update(bytes).digest("hex"),
+            ]),
+          ]),
+        )
+        .digest("hex");
+      if (!flags.yes || digest !== confirmation.digest) {
+        confirmation.offer(digest, shown);
+        io.err(`${shown}\n`);
+        return 1;
+      }
+    } else if (!flags.yes) {
+      io.err(`${impact}\nRun again with ${flags.mcp ? "confirm: true" : "--yes"} to apply it.\n`);
+      return 1;
+    }
   }
 
   if (flags.projectCheck && !flags.projectCheck()) {

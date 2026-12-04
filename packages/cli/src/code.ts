@@ -1,23 +1,24 @@
 import { spawn } from "node:child_process";
-import {
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { allowedBy, type Location, parsePolicy, type Usage } from "@smithable/ai";
 import { buildContext } from "@smithable/index";
 import { usageLine } from "./ask.js";
-import { discardChanges, ensureRepository, git, uncommittedRefusal } from "./git.js";
+import { ensureRepository, git, uncommittedRefusal } from "./git.js";
 import { exec, type Io } from "./io.js";
+import { projectCommand } from "./project-command.js";
+import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
-import { childOptions, treeText } from "./secrets.js";
+import {
+  childOptions,
+  reopenScratchForCleanup,
+  scratchDir,
+  sealScratch,
+  treeBytes,
+  treeText,
+} from "./secrets.js";
+import { copyCoderPackages, removeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
-import { installing } from "./vite-cache.js";
 
 /**
  * Something that writes code in a project, given instructions: Claude Code, or a command
@@ -163,17 +164,28 @@ function customFile(concept: string): string | undefined {
  * regenerating), the type check and the tests; any failure undoes everything. The result is
  * one commit that `smithable undo` reverts.
  */
-export async function runCoder(
+interface CoderTask {
+  prompt: string;
+  area: string;
+  request: string;
+  subject: string;
+  after?: (writes: ProjectWrites) => number | Promise<number>;
+}
+
+export function runCoder(
   dir: string,
   io: Io,
   coder: Coder | undefined,
-  task: {
-    prompt: string;
-    area: string;
-    request: string;
-    subject: string;
-    after?: () => number | Promise<number>;
-  },
+  task: CoderTask,
+): Promise<number> {
+  return projectCommand(dir, io, (root) => runCoderLocked(root, io, coder, task));
+}
+
+export async function runCoderLocked(
+  dir: string,
+  io: Io,
+  coder: Coder | undefined,
+  task: CoderTask,
 ): Promise<number> {
   if (!coder) {
     io.err(
@@ -191,106 +203,131 @@ export async function runCoder(
     return 1;
   }
   ensureRepository(dir);
-  // Undoing also clears ignored files the coder may have left in its folder.
-  const discard = () => {
-    discardChanges(dir);
-    git(dir, ["clean", "-fdxq", "--", task.area]);
-  };
   const refused = uncommittedRefusal(dir);
   if (refused) {
     io.err(refused);
     return 1;
   }
   const started = Date.now();
-  let usage: Usage;
-  // Outside the area, or in it as a link or by a path that leads out of it.
-  const root = realpathSync(dir);
-  const areaRoot = resolve(root, task.area);
-  const outsideArea = (path: string) => {
-    if (path !== task.area && !path.startsWith(`${task.area}/`)) return true;
-    const full = join(dir, path);
-    if (lstatSync(full, { throwIfNoEntry: false })?.isSymbolicLink()) return true;
-    if (!existsSync(full)) return false;
-    const real = realpathSync(full);
-    return real !== areaRoot && !real.startsWith(`${areaRoot}${sep}`);
-  };
-  // Git's config and hooks are not in the diff: on any failure they are put back as they were.
-  const restoreGitConfig = saveGitConfig(dir);
-  try {
-    const before = watched(dir);
-    usage = await coder.run(dir, task.prompt, task.area);
-    const after = watched(dir);
-    // Ignored files, installed packages, build output, the dev database and Git's config/hooks are not
-    // in the diff: they must not change either.
-    const touched = [...after]
-      .filter(([path, stamp]) => before.get(path) !== stamp)
-      .map(([p]) => p);
-    touched.push(...[...before.keys()].filter((path) => !after.has(path)));
-    const strays = touched.filter(outsideArea);
-    if (strays.length) {
-      const repaired = repair(dir, strays);
-      throw new Error(`it changed ${strays.slice(0, 5).join(", ")}${repaired}`);
-    }
-  } catch (error) {
-    restoreGitConfig();
-    discard();
-    io.err(
-      `The coder failed: ${error instanceof Error ? error.message : String(error)}\nNothing was changed.\n`,
-    );
-    return 1;
-  }
-  // What the coder used is reported whatever happens next.
-  io.out(`${usageLine([usage])}\n`);
-  const changed = changedFiles(dir);
-  const outside = changed.filter(outsideArea);
-  if (outside.length > 0) {
-    discard();
-    io.err(
-      `The coder changed files outside ${task.area}/, so every change was undone:\n${outside.map((p) => `  ${p}\n`).join("")}`,
-    );
-    return 1;
-  }
-  if (changed.length === 0) {
-    io.err("The coder changed nothing.\n");
-    return 1;
-  }
-  const checks: [string, () => boolean | Promise<boolean>][] = [
-    ...(task.after
-      ? [
-          ["Smithable", async () => (await task.after?.()) === 0] as [
-            string,
-            () => Promise<boolean>,
-          ],
-        ]
-      : []),
-    ["The type check", () => exec("pnpm", ["typecheck"], dir) === 0],
-    ["The tests", () => exec("pnpm", ["test"], dir) === 0],
-  ];
-  for (const [what, check] of checks) {
-    if (!(await check())) {
-      discard();
-      io.err(`${what} failed with the new code, so everything was undone.\n`);
+  return withProjectWrites(dir, io, async (writes) => {
+    const draft = await draftCode(dir, coder, task);
+    io.out(`${usageLine([draft.usage])}\n`);
+    if (draft.files.length === 0) {
+      io.err("The coder changed nothing.\n");
       return 1;
     }
+    const names = draft.files.map(({ name }) => name);
+    const touched = git(dir, ["status", "--porcelain", "--", ...names.map(literalPath)]);
+    if (!touched.ok || touched.out) {
+      io.err("The files the coder prepared changed in the project. Its draft was not applied.\n");
+      return 1;
+    }
+    writes.change(
+      draft.files.map(({ name, data, mode }) => ({
+        path: join(dir, name),
+        data,
+        mode,
+        setMode: true,
+      })),
+    );
+    const checks: [string, () => boolean | Promise<boolean>][] = [
+      ...(task.after
+        ? [
+            ["Smithable", async () => (await task.after?.(writes)) === 0] as [
+              string,
+              () => Promise<boolean>,
+            ],
+          ]
+        : []),
+      ["The type check", () => exec("pnpm", ["typecheck"], dir) === 0],
+      ["The tests", () => exec("pnpm", ["test"], dir) === 0],
+    ];
+    for (const [what, check] of checks) {
+      if (!(await check())) {
+        io.err(`${what} failed with the new code.\n`);
+        return 1;
+      }
+    }
+    const usage = draft.usage;
+    const trailer = `Smithable-AI: ${JSON.stringify({
+      request: task.request,
+      tier: usage.tier,
+      model: usage.model,
+      tokens: usage.inputTokens + usage.outputTokens,
+      cost: Number(usage.cost.toFixed(6)),
+      currency: usage.currency,
+    })}`;
+    const message = `smithable: ${task.subject}\n\nSmithable-Code: ${JSON.stringify({ files: names })}\nSmithable-Duration: ${Date.now() - started} ms\n${trailer}\n`;
+    const commit = writes.commit(message);
+    if (!commit.ok) {
+      io.err(`Could not commit: ${commit.out}\n`);
+      return 1;
+    }
+    io.out(`Wrote ${names.join(", ")}; the type check and tests pass. Undo with: smithable undo\n`);
+    return 0;
+  });
+}
+
+const literalPath = (name: string) => `:(top,literal)${name}`;
+
+/** The coder works in a copy so its edits can be attributed before touching the live project. */
+async function draftCode(dir: string, coder: Coder, task: CoderTask) {
+  const parent = scratchDir("smithable-coder-", true);
+  const draft = join(parent, "app");
+  try {
+    const base = git(dir, ["rev-parse", "HEAD"]).out;
+    const clone = git(dir, ["clone", "-q", "--no-hardlinks", "--no-checkout", "--", dir, draft]);
+    // The Git child creates app; the coder only needs write access inside it.
+    sealScratch(parent);
+    if (!clone.ok) throw new Error(clone.out);
+    const isolated = git(draft, ["remote", "remove", "origin"]);
+    if (!isolated.ok) throw new Error(isolated.out);
+    const checkout = git(draft, ["checkout", "-q", "--detach", base]);
+    if (!checkout.ok) throw new Error(checkout.out);
+    const root = realpathSync(draft);
+    const deps = join(dir, "node_modules");
+    if (existsSync(deps)) copyCoderPackages(deps, join(draft, "node_modules"));
+    const before = watched(draft);
+    const usage = await coder.run(draft, task.prompt, task.area);
+    if (git(draft, ["rev-parse", "HEAD"]).out !== base)
+      throw new Error("the coder changed Git history");
+    const after = watched(draft);
+    const touched = new Set([
+      ...[...after].filter(([name, stamp]) => before.get(name) !== stamp).map(([name]) => name),
+      ...[...before.keys()].filter((name) => !after.has(name)),
+    ]);
+    const result = git(draft, ["status", "--porcelain", "-z", "--no-renames", "-uall"]);
+    if (!result.ok) throw new Error(result.out);
+    const names = result.out
+      .split("\0")
+      .filter(Boolean)
+      .map((line) => line.replace(/^\s*\S{1,2} /, ""));
+    const areaRoot = resolve(root, task.area);
+    for (const name of new Set([...names, ...touched])) {
+      const file = join(root, name);
+      const real = existsSync(file) ? realpathSync(file) : file;
+      if (
+        !name.startsWith(`${task.area}/`) ||
+        !real.startsWith(`${areaRoot}${sep}`) ||
+        lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()
+      )
+        throw new Error(`the coder changed a path outside its editable files: ${name}`);
+    }
+    return {
+      usage,
+      files: names.map((name) => {
+        const path = join(draft, name);
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
+      }),
+    };
+  } catch (error) {
+    throw new Error(`The coder failed: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    reopenScratchForCleanup(parent);
+    removeTree(draft);
+    rmdirSync(parent);
   }
-  git(dir, ["add", "-A"]);
-  const trailer = `Smithable-AI: ${JSON.stringify({
-    request: task.request,
-    tier: usage.tier,
-    model: usage.model,
-    tokens: usage.inputTokens + usage.outputTokens,
-    cost: Number(usage.cost.toFixed(6)),
-    currency: usage.currency,
-  })}`;
-  const message = `smithable: ${task.subject}\n\nSmithable-Code: ${JSON.stringify({ files: changed })}\nSmithable-Duration: ${Date.now() - started} ms\n${trailer}\n`;
-  const commit = git(dir, ["commit", "-q", "-m", message]);
-  if (!commit.ok) {
-    discard();
-    io.err(`Could not commit: ${commit.out}\n`);
-    return 1;
-  }
-  io.out(`Wrote ${changed.join(", ")}; the type check and tests pass. Undo with: smithable undo\n`);
-  return 0;
 }
 
 /**
@@ -343,76 +380,25 @@ function watched(dir: string): Map<string, string> {
 }
 
 /**
- * Puts back what Git cannot: build output goes (it is rebuilt), packages are installed again;
- * a changed dev database is only named. Returns what it did, for the message.
- */
-function repair(dir: string, changed: string[]): string {
-  const done: string[] = [];
-  if (changed.some((p) => p.startsWith("dist/"))) {
-    rmSync(join(dir, "dist"), { recursive: true, force: true });
-    done.push("the build output was removed");
-  }
-  if (changed.some((p) => p.startsWith("node_modules/")))
-    done.push(
-      installing(dir, () => exec("pnpm", ["install", "--force", "--frozen-lockfile"], dir)) === 0
-        ? "the packages were installed again"
-        : "reinstall the packages with pnpm install --force",
-    );
-  if (changed.some((p) => p.startsWith("data/")))
-    done.push("check the dev database, or restore it from data/.smithable/snapshots");
-  return done.length ? `; ${done.join("; ")}` : "";
-}
-
-/** Git's hooks and config as they are now; the function returned puts them back exactly so. */
-function saveGitConfig(dir: string): () => void {
-  const hooks = join(dir, ".git", "hooks");
-  const savedHooks = new Map(
-    existsSync(hooks)
-      ? readdirSync(hooks).map((h) => [h, readFileSync(join(hooks, h))] as const)
-      : [],
-  );
-  const readGit = (path: string) =>
-    existsSync(join(dir, path)) ? readFileSync(join(dir, path)) : null;
-  const savedConfig = readGit(".git/config");
-  const savedAttrs = readGit(".git/info/attributes");
-  const savedExclude = readGit(".git/info/exclude");
-
-  return () => {
-    if (existsSync(hooks)) {
-      for (const h of readdirSync(hooks))
-        if (!savedHooks.has(h)) rmSync(join(hooks, h), { force: true });
-      for (const [h, content] of savedHooks) writeFileSync(join(hooks, h), content);
-    }
-    const writeGit = (path: string, content: Buffer | null) =>
-      content ? writeFileSync(join(dir, path), content) : rmSync(join(dir, path), { force: true });
-    writeGit(".git/config", savedConfig);
-    writeGit(".git/info/attributes", savedAttrs);
-    writeGit(".git/info/exclude", savedExclude);
-  };
-}
-
-/** Every changed file, one by one (also inside new folders); a rename counts as both names. */
-function changedFiles(dir: string): string[] {
-  return (
-    git(dir, ["status", "--porcelain", "-uall"])
-      .out.split("\n")
-      .filter(Boolean)
-      // "XY path": the status letters, then the path (the helper trims the first line's space).
-      .flatMap((line) => line.replace(/^\s*\S{1,2}\s+/, "").split(" -> "))
-      .map((path) => path.replace(/^"|"$/g, ""))
-  );
-}
-
-/**
  * Has a coder write the custom code of a concept (ARCHITECTURE §9.1): only files in
  * src/custom/ may change, then the type check and the tests must pass.
  */
-export async function writeCode(
+export function writeCode(
   dir: string,
   io: Io,
   concept: string,
   instructions: string,
   coder: Coder | undefined = coderFromEnv(),
+): Promise<number> {
+  return projectCommand(dir, io, (root) => writeCodeLocked(root, io, concept, instructions, coder));
+}
+
+async function writeCodeLocked(
+  dir: string,
+  io: Io,
+  concept: string,
+  instructions: string,
+  coder: Coder | undefined,
 ): Promise<number> {
   const { ir, auth } = loadSpec(dir, io);
   if (!ir || !auth) return 1;
@@ -463,7 +449,7 @@ Rules:
 ${examplesRule}- Finish when "pnpm typecheck" passes; Smithable runs the tests afterwards.
 
 ${context.text}`;
-  return runCoder(dir, io, coder, {
+  return runCoderLocked(dir, io, coder, {
     prompt,
     area: "src/custom",
     request: instructions,

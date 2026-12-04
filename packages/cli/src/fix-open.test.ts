@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { databasePath, pruneSnapshots } from "./database.js";
 import { backFromFix, rememberBeforeFix } from "./fix-open.js";
 import { git } from "./git.js";
+import { withProjectMutation } from "./project-mutation.js";
 import { tempDir } from "./test-dir.js";
 
 const commit = (dir: string, message: string) => {
@@ -27,7 +28,7 @@ const tables = (dir: string) => {
   }
 };
 
-test("a held fix's migrations do not stay on today's dev data once the owner leaves its branch", () => {
+test("a held fix's migrations do not stay on today's dev data once the owner leaves its branch", async () => {
   const dir = tempDir("fix-open-");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
@@ -52,6 +53,10 @@ test("a held fix's migrations do not stay on today's dev data once the owner lea
   expect(tables(dir)).toContain("held_only");
   // Back on main: the database as it was before, the held version's tables and columns gone.
   expect(git(dir, ["checkout", "-q", "main"]).ok).toBe(true);
+  await withProjectMutation(dir, async () => {
+    expect(backFromFix(dir)).toBe(false);
+    expect(tables(dir)).toContain("held_only");
+  });
   expect(backFromFix(dir)).toBe(true);
   expect(tables(dir)).toEqual(["customers"]);
   const back = new DatabaseSync(databasePath(dir));
