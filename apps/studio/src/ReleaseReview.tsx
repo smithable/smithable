@@ -262,6 +262,11 @@ export function ReleaseReview({
           {review.maintenance.currentProfile}.
         </p>
         <p>Recorded template kit: {review.maintenance.generatedKit ?? "unknown"}.</p>
+        {review.maintenance.pinsNotice ? (
+          <p>{review.maintenance.pinsNotice}</p>
+        ) : !review.maintenance.generatedPins ? (
+          <p>Recorded stack pins are unknown.</p>
+        ) : null}
         <p>
           Last recorded tested upgrade:{" "}
           {review.maintenance.upgrade
