@@ -1745,7 +1745,8 @@ export function ProposalView({
   const custom =
     proposal.kind === "change" ? proposal.operations.flatMap((o) => customFile(o.op, o.args)) : [];
   const all = proposal.kind === "change" ? (proposal.verification?.consequences ?? []) : [];
-  const code = all.some((c) => c.about === "custom-code");
+  const codes = all.filter((c) => c.about === "custom-code");
+  const code = codes.length > 0;
   const consequences = [
     ...all.filter((c) => c.about !== "custom-code"),
     ...(code
@@ -1753,7 +1754,8 @@ export function ProposalView({
           {
             about: "custom-code",
             says: "Code written for this app uses what changes; check it still works afterwards.",
-            undo: "full",
+            // The strictest undo of the grouped entries, so "cannot be undone" is never lost.
+            undo: codes.some((c) => c.undo === "none") ? "none" : codes[0]?.undo,
           },
         ]
       : []),

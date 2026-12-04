@@ -50,5 +50,13 @@ describe("describeChange", () => {
       "Messages: remove the sender",
     ]);
     expect(both("addPage", { page: "inbox" })[1]).toBe("Add the Inbox page");
+    const [done, will] = both("changeField", {
+      model: "Message",
+      field: "sender",
+      type: "agent | customer",
+    });
+    expect(done).toContain("(it was ");
+    expect(will).toContain("(now ");
+    expect(will).toContain(" becomes ");
   });
 });

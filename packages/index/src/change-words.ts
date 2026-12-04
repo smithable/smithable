@@ -75,7 +75,7 @@ export function describeChange(
         before.values[0] !== after.value.type.values[0]
       ) {
         const label = (v: string) => w.choice(model, field, v);
-        return `${w.pluralLabel(model)}: ${label(after.value.type.values[0] as string)} ${v("is now", "becomes")} the ${fieldText(model, str("field"))}'s default (it was ${label(before.values[0] as string)})`;
+        return `${w.pluralLabel(model)}: ${label(after.value.type.values[0] as string)} ${v("is now", "becomes")} the ${fieldText(model, str("field"))}'s default (${v("it was", "now")} ${label(before.values[0] as string)})`;
       }
       const line = model && item(model, str("field"), str("type"));
       return line && `${w.pluralLabel(model)}: ${v("now", "make it")} ${line}`;
