@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { walkFiles, walkRecord } from "./walk-record.mjs";
 
@@ -285,4 +285,61 @@ test("a tag that points straight at a big blob is refused too", () => {
   const r = run("git push -q origin bigtag", { PRE_PUSH_MAX_BYTES: "1000" });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /a file is over 100 MB/);
+});
+
+test("a commit message that names a word on the outside list is refused, unless it carries Names-ok", () => {
+  const { run, work } = scratch();
+  const words = join(dirname(work), "words.txt");
+  writeFileSync(words, "# a comment\n\nzorblax\n");
+  const extra = { PRE_PUSH_WORDS_FILE: words };
+  run(
+    "echo 'export const a = 11;' > code.ts && git commit -qam 'read by Zorblax, fixed' && scripts/mark-verified.sh",
+  );
+  let r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /names a reviewer or review tool \("Zorblax"\)/);
+  assert.equal(
+    run("git push -q origin c/x", { PRE_PUSH_WORDS_FILE: join(work, "none.txt") }).status,
+    0,
+  );
+  run(
+    "git switch -q -c c/y main && echo 'export const a = 12;' > code.ts && git commit -qam 'zorblaxes are fine' && scripts/mark-verified.sh",
+  );
+  assert.equal(run("git push -q origin c/y", extra).status, 0, "a longer word is not the word");
+  run(
+    "git switch -q -c c/z main && echo 'export const a = 13;' > code.ts && scripts/mark-verified.sh",
+  );
+  run("git commit -q -am 'zorblax said so' -m 'Names-ok: the product has a zorblax feature'");
+  r = run("git push -q origin c/z", extra);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("the outside list is read as literal words, and a Names-ok without a reason does not pass", () => {
+  const { run, work } = scratch();
+  const words = join(dirname(work), "words.txt");
+  writeFileSync(words, "zor.lax\n");
+  const extra = { PRE_PUSH_WORDS_FILE: words };
+  let r;
+  run("echo 'export const a = 14;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'zorxlax is not the word' -m 'Names-ok:  '");
+  assert.equal(run("git push -q origin c/x", extra).status, 0, "a dot is not a wildcard");
+  run("echo 'export const a = 15;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'zor.lax said so' -m 'Names-ok:  '");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0, "a blank reason is no reason");
+  assert.match(r.stderr, /names a reviewer or review tool \("zor\.lax"\)/);
+  run("git reset -q --hard HEAD~1");
+  run("echo 'export const a = 16;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'Names-ok: zor.lax in the subject is no trailer' -m 'body'");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0, "a subject is not a trailer");
+  assert.match(r.stderr, /names a reviewer/);
+  run("git reset -q --hard HEAD~1");
+  run(
+    "echo 'export const a = 17;' > code.ts && git commit -qam 'clean' && scripts/mark-verified.sh",
+  );
+  run("chmod 000 ../words.txt");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /cannot be read/);
 });

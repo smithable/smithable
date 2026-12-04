@@ -3,6 +3,12 @@
 # contributor's clone and CI never run it. It refuses only on what is fast and deterministic:
 #
 #   0. No file over 100 MB in the commits the remote does not have yet (GitHub refuses it).
+#
+#   0b. No commit message names a reviewer or a review tool (T2264). The public repository says "a second
+#      reviewer", never who. The names are not in the repository: the list is a file outside it, one word
+#      per line (default ~/repos/.session-scripts/commit-words.txt; PRE_PUSH_WORDS_FILE for the test),
+#      and with no file the check is off. A commit that has to say one anyway carries a trailer
+#      "Names-ok: <reason>".
 #   1. The secret scan: gitleaks, with main's rules, over the commits the remote does not have yet.
 #      It needs Docker.
 #   2. Lint must have passed on the pushed tree, recorded by scripts/verify.sh (--lint for lint
@@ -58,6 +64,17 @@ while read -r _ lsha _ rsha; do
     awk -v max="${PRE_PUSH_MAX_BYTES:-104857600}" '$1 == "blob" && $2 > max { print ($4 != "" ? $4 : $3) }' | head -3)
   [ -z "$big" ] || refuse "a file is over 100 MB, which GitHub refuses: $(echo $big)." \
     "remove it from the commits (a new commit is not enough; a file this size does not belong in the repository), then push again"
+  words=${PRE_PUSH_WORDS_FILE:-$HOME/repos/.session-scripts/commit-words.txt}
+  if [ -e "$words" ]; then
+    [ -r "$words" ] || refuse "the list of reviewer names ($words) exists and cannot be read." "make it readable, or remove it"
+    for sha in $(git rev-list "$lsha" --not --remotes="$remote"); do
+      msg=$(git log -1 --format=%B "$sha")
+      git interpret-trailers --parse <<<"$msg" | grep -qiE '^Names-ok: *[^[:space:]]' && continue
+      hit=$(grep -iFow -f <(grep -vE '^[[:space:]]*(#|$)' "$words") <<<"$msg" | head -1)
+      [ -z "$hit" ] || refuse "the message of $(git rev-parse --short "$sha") names a reviewer or review tool (\"$hit\"); a public repository says \"a second reviewer\"." \
+        "reword it before pushing (git commit --amend on an unpushed commit, or a rebase -i reword), or add a trailer 'Names-ok: <reason>'"
+    done
+  fi
   docker info >/dev/null 2>&1 ||
     refuse "the secret scan needs Docker, which is not running." "start Docker, then push again"
   rules=$(mktemp)
