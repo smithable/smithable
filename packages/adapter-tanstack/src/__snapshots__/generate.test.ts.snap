@@ -31386,7 +31386,7 @@ const remindTimer: RecordTimer = async (now, from, late) => {
   return missed;
 };
 
-async function remindRecord(id: number, owned: Owned): Promise<string> {
+async function remindRecord(id: number, owned: Owned, _claim: Owned = owned): Promise<string> {
   db.transaction((tx) => {
     owned(tx);
     const now = tx.select().from(schema.bookings).where(eq(schema.bookings.id, id)).get();
@@ -31431,7 +31431,7 @@ const publishTimer: RecordTimer = async (now, from, late) => {
   return missed;
 };
 
-async function publishRecord(id: number, owned: Owned): Promise<string> {
+async function publishRecord(id: number, owned: Owned, _claim: Owned = owned): Promise<string> {
   const row = await postData.get(as("publish"), id);
   if (!row) return "gone";
   // A record its action's condition does not fit is skipped, and Activity says so.
@@ -37678,7 +37678,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "7e31234e generated",
   "src/generated/session.ts": "e2a3ab62 generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "259febbe generated",
+  "src/generated/timers.server.ts": "983c1d70 generated",
   "src/generated/uploads.ts": "11494e99 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.ts": "f77bb99b generated",
@@ -68655,7 +68655,7 @@ const markOverdueTimer: RecordTimer = async (now, from, late) => {
   return missed;
 };
 
-async function markOverdueRecord(id: number, owned: Owned): Promise<string> {
+async function markOverdueRecord(id: number, owned: Owned, _claim: Owned = owned): Promise<string> {
   const row = await invoiceData.get(as("markOverdue"), id);
   if (!row) return "gone";
   // A record its action's condition does not fit is skipped, and Activity says so.
@@ -71709,7 +71709,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "f963a512 generated",
+  "src/generated/timers.server.ts": "fe27871e generated",
   "src/generated/uploads.ts": "a6f745ae generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",

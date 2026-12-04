@@ -498,7 +498,7 @@ function recordRun(
     if (now) outgoing(tx, ${actor}, ${JSON.stringify(model.name)}, ${JSON.stringify(`timer:${timer.name}`)}, now);
   });`);
   return `
-async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned${run && told ? ", claim: Owned = owned" : ""}): Promise<string> {
+async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned, ${run && told ? "claim" : "_claim"}: Owned = ${steps.length ? "owned" : "_owned"}): Promise<string> {
 ${steps.join("\n")}
   return "done";
 }
