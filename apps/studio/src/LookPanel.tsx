@@ -293,7 +293,12 @@ export function LookPanel({
     >
       <div className="flex shrink-0 items-start justify-between gap-2 px-4 pt-4">
         <div>
-          <h2 ref={heading} id={`${id}-title`} tabIndex={-1} className="text-lg font-semibold outline-none">
+          <h2
+            ref={heading}
+            id={`${id}-title`}
+            tabIndex={-1}
+            className="text-lg font-semibold outline-none"
+          >
             Look
           </h2>
           <p className="text-sm text-muted">Whole app</p>
