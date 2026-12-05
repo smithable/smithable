@@ -130,7 +130,10 @@ const ${fn} = createServerFn().handler(async () => {
     imports.add("#/kit/AppShell", "PageHeader");
     return `${HEADER}${imports.render()}${optionImports}${server}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () => ${fn}(),
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
+  loader: () => ${fn}(),
   component: ${component},
 });
 
@@ -844,7 +847,10 @@ const getHistory = createServerFn()
 `
     : ""
 }export const Route = createFileRoute(${JSON.stringify(join(page.route, "$id"))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  loader: async ({ params }) => {
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
+  loader: async ({ params }) => {
     const found = await ${n.get}({ data: Number(params.id) });
     if (!found) throw notFound();
     return { ...found${options ? `, options: ${options.expr}` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: Number(params.id) })" : ""} };
