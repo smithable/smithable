@@ -84,3 +84,21 @@ test("Reset gives every field back, and is open while a field is missing (T2367)
     text: "",
   });
 });
+
+test("Reset on a list mail leaves its settings alone; on a record it turns the list off on Save (T2367)", () => {
+  const listMail = entry({
+    name: "daily_bookings",
+    list: { columns: ["guest"] },
+  } as Partial<OutgoingIR>);
+  const words = resetWords(listMail, model);
+  expect(
+    saveSteps({
+      entry: "daily_bookings",
+      texts: { subject: words.subject },
+      dropList: words.text !== "",
+      show: undefined,
+    }),
+  ).toEqual([["setTexts", { texts: { "outgoing.daily_bookings.subject": "Daily bookings" } }]]);
+  const record = resetWords(entry({ show: ["guest"] }), model);
+  expect(record.text !== "").toBe(true);
+});

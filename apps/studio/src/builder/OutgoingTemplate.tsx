@@ -337,7 +337,9 @@ export function OutgoingTemplate({
   const reset = () => {
     edit("subject", all.subject);
     edit("text", all.text);
-    setDropList(true);
+    // Only a text that carries the details takes the list's place (not a list mail's, nor a
+    // custom action's).
+    setDropList(all.text !== "");
   };
   const chip = (p: string) => {
     const example = value(p);
@@ -482,7 +484,7 @@ export function OutgoingTemplate({
                     .join("\n")}
                 </p>
               )}
-              {!list && !startsGenerated && listed.length > 0 && (
+              {!list && !startsGenerated && !pendingList && listed.length > 0 && (
                 <p className="text-muted">
                   {listed.map((n) => `${humanize(n)}: ${value(n) ?? ""}`).join("\n")}
                 </p>
