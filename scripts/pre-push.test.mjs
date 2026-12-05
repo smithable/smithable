@@ -115,8 +115,12 @@ test("a code change is refused until lint and the units are marked on its tree",
 
 test("a run before an amend does not stand for the amended tree", () => {
   const { run } = scratch();
-  run("echo 'export const a = 11;' > code.ts && git commit -qam change && scripts/mark-verified.sh");
-  run("echo 'export const a = 12;' > code.ts && git commit -qa --amend --no-edit && scripts/mark-verified.sh --lint");
+  run(
+    "echo 'export const a = 11;' > code.ts && git commit -qam change && scripts/mark-verified.sh",
+  );
+  run(
+    "echo 'export const a = 12;' > code.ts && git commit -qa --amend --no-edit && scripts/mark-verified.sh --lint",
+  );
   const r = run("git push -q origin c/x");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /the unit tests have no passing run/);
@@ -124,7 +128,9 @@ test("a run before an amend does not stand for the amended tree", () => {
 
 test("lint is enough while a gate runs or waits for this worktree on the pushed tree", () => {
   const { work, run } = scratch();
-  run("echo 'export const a = 13;' > code.ts && git commit -qam change && scripts/mark-verified.sh --lint");
+  run(
+    "echo 'export const a = 13;' > code.ts && git commit -qam change && scripts/mark-verified.sh --lint",
+  );
   // A live process's ticket, as scripts/gate.sh writes it.
   const ticket = join(work, "..", "gate", ".gate-queue", `1.${process.pid}`);
   writeFileSync(ticket, `a\t${work}-other\n`);
@@ -139,10 +145,15 @@ test("lint is enough while a gate runs or waits for this worktree on the pushed 
 
 test("the units' record is asked only of a branch with an open pull request that is not a draft", () => {
   const { run } = scratch();
-  run("echo 'export const a = 14;' > code.ts && git commit -qam change && scripts/mark-verified.sh --lint");
+  run(
+    "echo 'export const a = 14;' > code.ts && git commit -qam change && scripts/mark-verified.sh --lint",
+  );
   assert.notEqual(run("git push -q origin c/x").status, 0);
   assert.notEqual(run("git push -q origin c/x", { GH_DRAFTS: "true\nfalse" }).status, 0);
-  for (const [branch, env] of [["c/none", { GH_DRAFTS: "" }], ["c/draft", { GH_DRAFTS: "true" }]]) {
+  for (const [branch, env] of [
+    ["c/none", { GH_DRAFTS: "" }],
+    ["c/draft", { GH_DRAFTS: "true" }],
+  ]) {
     const r = run(`git push -q origin c/x:${branch}`, env);
     assert.equal(r.status, 0, r.stderr);
     assert.doesNotMatch(r.stderr, /warning/);
@@ -225,7 +236,9 @@ test("a merge of main into a pushed head needs no new marker; other merges do", 
   run(`git switch -q -c c/y main~1 && echo y > y.ts && git add -A && git commit -qm y &&
     scripts/mark-verified.sh --lint && git merge -q --no-edit main`);
   assert.notEqual(run("git push -q origin c/y").status, 0);
-  run("scripts/mark-verified.sh --lint && git reset -q --hard HEAD~1 && scripts/mark-verified.sh && git merge -q --no-edit main");
+  run(
+    "scripts/mark-verified.sh --lint && git reset -q --hard HEAD~1 && scripts/mark-verified.sh && git merge -q --no-edit main",
+  );
   r = run("git push -q origin c/y");
   assert.equal(r.status, 0, r.stderr);
 });
