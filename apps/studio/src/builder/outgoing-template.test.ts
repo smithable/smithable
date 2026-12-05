@@ -25,7 +25,7 @@ test("a template starts from a text with the record's details as placeholders (T
   expect(defaultWords(entry({ show: "none" }), model).text).toBe(
     "Guest: {guest}\nDate: {date}\nNotes: {notes}",
   );
-  // A custom action's template has no record: its name as subject, no text.
+  // A custom action's or a list mail's template has no record: its name as subject, no text.
   expect(defaultWords(entry({ name: "weekly_note" }), undefined)).toEqual({
     subject: "Weekly note",
     text: "",

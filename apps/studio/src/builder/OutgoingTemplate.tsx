@@ -85,8 +85,8 @@ export function defaultWords(
   entry: OutgoingIR,
   model: ModelIR | undefined,
 ): Record<"subject" | "text", string> {
-  if (!model || entry.list)
-    return { subject: model ? `${humanize(model.name)}: {title}` : humanize(entry.name), text: "" };
+  // A list mail and a custom action's have no record: the entry's name, no placeholder.
+  if (!model || entry.list) return { subject: humanize(entry.name), text: "" };
   const fields = model.fields.filter(sendable).map((f) => f.name);
   const listed =
     Array.isArray(entry.show) && !entry.show.includes("default")
@@ -220,7 +220,11 @@ export function OutgoingTemplate({
     (field) => (words[field] ?? "") !== (saved[field] ?? ""),
   );
   const conflicted = dirty.some((field) => draft[field]?.base !== saved[field]);
-  usePendingEdit(saving || dirty.length > 0 || previousDirty);
+  // The list's removal waits for Save, through a failed one too.
+  const pendingList =
+    (dropList || (startsGenerated && dirty.includes("text"))) && o?.show !== "none";
+  const unsaved = dirty.length > 0 || previousDirty || pendingList;
+  usePendingEdit(saving || unsaved);
   if (!o) return null;
   const edit = (field: "subject" | "text", text: string) => {
     setFailed(false);
@@ -235,8 +239,18 @@ export function OutgoingTemplate({
     try {
       const steps = saveSteps({
         entry,
-        texts: Object.fromEntries(dirty.map((field) => [field, words[field] ?? ""])),
-        dropList: dropList || (startsGenerated && dirty.includes("text")),
+        // With the list going, the text carrying the details is saved too, even when it was only
+        // shown (generated) and never saved.
+        texts: Object.fromEntries(
+          (["subject", "text"] as const)
+            .filter(
+              (f) =>
+                dirty.includes(f) ||
+                (f === "text" && pendingList && (own.text ?? "") !== (words.text ?? "")),
+            )
+            .map((field) => [field, words[field] ?? ""]),
+        ),
+        dropList: pendingList,
         show: o?.show,
         previous: previousDirty ? previous : undefined,
       });
@@ -309,8 +323,10 @@ export function OutgoingTemplate({
     });
   };
   const reset = () => {
-    edit("subject", generated.subject);
-    edit("text", generated.text);
+    // Reset gives back every detail, whatever list was saved before.
+    const all = defaultWords({ ...o, show: undefined }, model);
+    edit("subject", all.subject);
+    edit("text", all.text);
     setDropList(true);
   };
   const chip = (p: string) => {
@@ -489,17 +505,14 @@ export function OutgoingTemplate({
           </Button>
           <Button variant="ghost" disabled={saving} onClick={onClose}>
             {fromOutbox
-              ? dirty.length || previousDirty
+              ? unsaved
                 ? "Discard and return to Mail"
                 : "Back to Mail"
-              : dirty.length || previousDirty
+              : unsaved
                 ? "Discard and close"
                 : "Close"}
           </Button>
-          <Button
-            disabled={saving || conflicted || !(dirty.length || previousDirty)}
-            onClick={() => void save()}
-          >
+          <Button disabled={saving || conflicted || !unsaved} onClick={() => void save()}>
             {saving ? "Saving…" : "Save template"}
           </Button>
         </div>
