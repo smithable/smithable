@@ -1906,41 +1906,70 @@ try {
       // A page that had its stylesheet never said otherwise before this step.
       if (before) throw new Error(`the preview was started again ${before} times for no reason`);
       // As the preview editor says it when the theme's variables are missing once the page loaded.
+      // Run in the page, waiting out a frame that is between two pages; any other error is
+      // the step's own and fails it at once.
+      const between = /Timeout|context was destroyed|detached|Target closed|navigat/i;
+      const inPage = async (fn, what) => {
+        for (const deadline = Date.now() + 120000 * P; ; ) {
+          if (Date.now() > deadline) throw new Error(what);
+          const done = await preview
+            .locator("body")
+            .evaluate(fn, undefined, { timeout: 2000 })
+            .then(() => true)
+            .catch((e) => {
+              if (!between.test(String(e?.message ?? e))) throw e;
+              return false;
+            });
+          if (done) return;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      };
       const say = () =>
-        preview
-          .locator("body")
-          .evaluate(() =>
-            window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*"),
-          );
+        inPage(
+          () => window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*"),
+          "the preview could not say it is unstyled",
+        );
+      // Marks the page and says it in one evaluation, so the page waited away is the one that spoke.
+      const markAndSay = () =>
+        inPage(() => {
+          window.smOldPage = true;
+          window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*");
+        }, "the preview could not say it is unstyled");
       // The undo before reloads the preview (without a restart, a second later): until Studio
       // has had its "changed" the undo is the change under way, and a frame still loading is
       // about:blank, whose messages carry Studio's own origin and are rightly not the preview's.
       await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
       await preview.locator("body[data-hydrated]").waitFor({ timeout: 120000 * P });
       // The first time the page is only loaded again: the server may have been rebuilding.
-      await preview.locator("body").evaluate(() => {
-        window.smOldPage = true;
-      });
-      await say();
-      for (const deadline = Date.now() + 120000 * P; ; ) {
-        const fresh = await preview
-          .locator("body")
-          .evaluate((body) => !window.smOldPage && body.dataset.hydrated === "true", undefined, {
-            timeout: 2000,
-          })
-          .catch(() => false);
-        if (fresh) break;
-        if (Date.now() > deadline) throw new Error("the unstyled page was not loaded again");
-        await new Promise((r) => setTimeout(r, 500));
-      }
+      // A page that is not the one marked before: the old page still says it is hydrated while
+      // its replacement loads, and a frame between the two has no body for a while.
+      const freshPage = async (what) => {
+        for (const deadline = Date.now() + 120000 * P; ; ) {
+          if (Date.now() > deadline) throw new Error(what);
+          const fresh = await preview
+            .locator("body")
+            .evaluate((body) => !window.smOldPage && body.dataset.hydrated === "true", undefined, {
+              timeout: 2000,
+            })
+            .catch((e) => {
+              if (!between.test(String(e?.message ?? e))) throw e;
+              return false;
+            });
+          if (fresh) return;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      };
+      await markAndSay();
+      await freshPage("the unstyled page was not loaded again");
       if ((await unstyled()) !== before) throw new Error("the first unstyled page restarted");
-      await say();
+      await markAndSay();
       for (const deadline = Date.now() + 30000 * P; (await unstyled()) === before; ) {
         if (Date.now() > deadline) throw new Error("the preview was not started again");
         await new Promise((r) => setTimeout(r, 500));
       }
-      // It comes back; said again without a change in between, it is not started again.
-      await preview.locator("body[data-hydrated]").waitFor({ timeout: 120000 * P });
+      // It comes back as a new page; said again without a change in between, it is not started
+      // again.
+      await freshPage("the restarted preview did not come back");
       await say();
       await say();
       await new Promise((r) => setTimeout(r, 2000));

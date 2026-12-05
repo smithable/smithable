@@ -11983,6 +11983,9 @@ import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/admin/notes/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getNote({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -12174,6 +12177,9 @@ import { ModelTable } from "#/kit/ModelTable";
 
 export const Route = createFileRoute("/admin/projects/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getProject({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -12386,6 +12392,9 @@ import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/admin/tasks/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getTask({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -14359,13 +14368,13 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/admin/activity.tsx": "225b605d generated",
   "src/routes/admin/ask.tsx": "0430add2 generated",
   "src/routes/admin/index.tsx": "e9f3b1b5 generated",
-  "src/routes/admin/notes/$id.tsx": "3eddfc4b generated",
+  "src/routes/admin/notes/$id.tsx": "206c1a2b generated",
   "src/routes/admin/notes/index.tsx": "54d57aec generated",
   "src/routes/admin/notes/new.tsx": "6d8a3ab3 generated",
-  "src/routes/admin/projects/$id.tsx": "e5d12f9e generated",
+  "src/routes/admin/projects/$id.tsx": "f424f11e generated",
   "src/routes/admin/projects/index.tsx": "e88da81e generated",
   "src/routes/admin/projects/new.tsx": "c08aa83c generated",
-  "src/routes/admin/tasks/$id.tsx": "b7f3472e generated",
+  "src/routes/admin/tasks/$id.tsx": "05cabbee generated",
   "src/routes/admin/tasks/index.tsx": "050d96d7 generated",
   "src/routes/admin/tasks/new.tsx": "0937d919 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
@@ -20200,6 +20209,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/appointments/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["appointments"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getAppointment({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -20551,6 +20563,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/barbers/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["barbers"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getBarber({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -21074,6 +21089,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/services/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["services"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getService({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -21468,6 +21486,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/time-off/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["time-off"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getTimeOff({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -22330,10 +22351,10 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "8d600986 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/appointments/$id.tsx": "226bc844 generated",
+  "src/routes/appointments/$id.tsx": "350de784 generated",
   "src/routes/appointments/index.tsx": "b27e4cd4 generated",
   "src/routes/appointments/new.tsx": "cf4771c5 generated",
-  "src/routes/barbers/$id.tsx": "ba6c59da generated",
+  "src/routes/barbers/$id.tsx": "94ca678a generated",
   "src/routes/barbers/index.tsx": "a318eada generated",
   "src/routes/barbers/new.tsx": "49d2cb83 generated",
   "src/routes/day/index.tsx": "d7a12fe7 generated",
@@ -22345,12 +22366,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "6d5bab36 generated",
   "src/routes/privacy/index.tsx": "9fcb262e generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
-  "src/routes/services/$id.tsx": "ad62eeeb generated",
+  "src/routes/services/$id.tsx": "166aa1ab generated",
   "src/routes/services/index.tsx": "88c4917f generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
-  "src/routes/time-off/$id.tsx": "eb7939dd generated",
+  "src/routes/time-off/$id.tsx": "d4a3949d generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "6b874d2d kit",
@@ -33228,6 +33249,9 @@ import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/admin/bookings/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getBooking({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -33409,6 +33433,9 @@ import { ModelTable } from "#/kit/ModelTable";
 
 export const Route = createFileRoute("/admin/class-types/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getClassType({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -33698,6 +33725,9 @@ import { ModelTable } from "#/kit/ModelTable";
 
 export const Route = createFileRoute("/admin/instructors/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getInstructor({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -33896,6 +33926,9 @@ import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/admin/messages/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getMessage({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -34079,6 +34112,9 @@ import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/admin/posts/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getPost({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -34280,6 +34316,9 @@ import { ModelTable } from "#/kit/ModelTable";
 
 export const Route = createFileRoute("/admin/sessions/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getSession({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -34726,6 +34765,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/bookings/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["bookings"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getBooking({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -35021,6 +35063,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/class-types/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["class-types"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getClassType({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -35456,6 +35501,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/instructors/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["instructors"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getInstructor({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -35718,6 +35766,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/messages/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["messages"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getMessage({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -35959,6 +36010,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/my-bookings/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["my-bookings"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getBooking({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -36230,6 +36284,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/posts/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["posts"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getPost({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -36717,6 +36774,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/sessions/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["sessions"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getSession({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -37964,33 +38024,33 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "07a47e68 generated",
   "src/routes/about/index.tsx": "43aa18d2 generated",
   "src/routes/admin/activity.tsx": "dc7f9a31 generated",
-  "src/routes/admin/bookings/$id.tsx": "1d0ae19e generated",
+  "src/routes/admin/bookings/$id.tsx": "712503ee generated",
   "src/routes/admin/bookings/index.tsx": "3cede361 generated",
   "src/routes/admin/bookings/new.tsx": "9b91aaca generated",
-  "src/routes/admin/class-types/$id.tsx": "07f21fe1 generated",
+  "src/routes/admin/class-types/$id.tsx": "0e86d749 generated",
   "src/routes/admin/class-types/index.tsx": "8db2bc16 generated",
   "src/routes/admin/class-types/new.tsx": "15a01d89 generated",
   "src/routes/admin/index.tsx": "f64b4832 generated",
-  "src/routes/admin/instructors/$id.tsx": "4e1454b8 generated",
+  "src/routes/admin/instructors/$id.tsx": "cfd79e68 generated",
   "src/routes/admin/instructors/index.tsx": "a34071e2 generated",
   "src/routes/admin/instructors/new.tsx": "f43b4446 generated",
-  "src/routes/admin/messages/$id.tsx": "9b857b28 generated",
+  "src/routes/admin/messages/$id.tsx": "ded7ac70 generated",
   "src/routes/admin/messages/index.tsx": "98129097 generated",
   "src/routes/admin/messages/new.tsx": "1e824aae generated",
-  "src/routes/admin/posts/$id.tsx": "1d449434 generated",
+  "src/routes/admin/posts/$id.tsx": "ea6d45d4 generated",
   "src/routes/admin/posts/index.tsx": "27da3624 generated",
   "src/routes/admin/posts/new.tsx": "2131bd64 generated",
-  "src/routes/admin/sessions/$id.tsx": "8beb38c4 generated",
+  "src/routes/admin/sessions/$id.tsx": "c9bfa404 generated",
   "src/routes/admin/sessions/index.tsx": "c4703df1 generated",
   "src/routes/admin/sessions/new.tsx": "bdc24b1c generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
   "src/routes/blog/index.tsx": "9ff11305 generated",
-  "src/routes/bookings/$id.tsx": "435e544b generated",
+  "src/routes/bookings/$id.tsx": "b8f3a8f3 generated",
   "src/routes/bookings/index.tsx": "64cdab3f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
-  "src/routes/class-types/$id.tsx": "f529c04f generated",
+  "src/routes/class-types/$id.tsx": "e185cca7 generated",
   "src/routes/class-types/index.tsx": "6d9262c6 generated",
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
@@ -37999,23 +38059,23 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8141551e generated",
-  "src/routes/instructors/$id.tsx": "756a8943 generated",
+  "src/routes/instructors/$id.tsx": "9bb18b03 generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
-  "src/routes/messages/$id.tsx": "e98ffcc7 generated",
+  "src/routes/messages/$id.tsx": "d0395547 generated",
   "src/routes/messages/index.tsx": "ba6a9a3f generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/my-bookings/$id.tsx": "498c4531 generated",
+  "src/routes/my-bookings/$id.tsx": "c074f809 generated",
   "src/routes/my-bookings/-my-bookings-parts.tsx": "c178be52 generated",
   "src/routes/my-bookings/index.tsx": "126a117f generated",
   "src/routes/my-bookings/new.tsx": "574871aa generated",
-  "src/routes/posts/$id.tsx": "3e2102d6 generated",
+  "src/routes/posts/$id.tsx": "217ae626 generated",
   "src/routes/posts/index.tsx": "2a76bccf generated",
   "src/routes/posts/new.tsx": "7be9f470 generated",
   "src/routes/privacy/index.tsx": "6236ed29 generated",
   "src/routes/robots[.]txt.ts": "2d5317f1 generated",
   "src/routes/schedule/index.tsx": "13c4f62f generated",
-  "src/routes/sessions/$id.tsx": "b396fd2a generated",
+  "src/routes/sessions/$id.tsx": "2465912a generated",
   "src/routes/sessions/index.tsx": "8a8de37b generated",
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
@@ -43843,6 +43903,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/enquiries/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["enquiries"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getEnquiry({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -44435,6 +44498,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/projects/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["projects"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getProject({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -44770,6 +44836,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/services/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["services"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getService({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -46104,7 +46173,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "4968221e generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/enquiries/$id.tsx": "92e907f8 generated",
+  "src/routes/enquiries/$id.tsx": "cfb68250 generated",
   "src/routes/enquiries/index.tsx": "7b3042e4 generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -46113,11 +46182,11 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "16096104 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
-  "src/routes/projects/$id.tsx": "6f170c1f generated",
+  "src/routes/projects/$id.tsx": "c58fe2ef generated",
   "src/routes/projects/index.tsx": "8e19c5ac generated",
   "src/routes/projects/new.tsx": "747fcb9b generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
-  "src/routes/services/$id.tsx": "9181b53c generated",
+  "src/routes/services/$id.tsx": "71645054 generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
@@ -50034,6 +50103,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/messages/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["messages"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getMessage({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -50359,6 +50431,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/people/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["people"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getEmployee({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -51704,10 +51779,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "e8a677dc generated",
-  "src/routes/messages/$id.tsx": "ca7dba1a generated",
+  "src/routes/messages/$id.tsx": "3768292a generated",
   "src/routes/messages/index.tsx": "b86fb47c generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/people/$id.tsx": "c90195c2 generated",
+  "src/routes/people/$id.tsx": "5233e872 generated",
   "src/routes/people/index.tsx": "5662a505 generated",
   "src/routes/people/new.tsx": "b284d877 generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
@@ -59370,6 +59445,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/customers/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["customers"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getCustomer({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -59866,6 +59944,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/follow-ups/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["followUps"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getFollowUp({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -60297,6 +60378,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/orders/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["orders"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getOrder({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -61759,18 +61843,18 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/__root.tsx": "52aba507 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/customers/$id.tsx": "e81c8c85 generated",
+  "src/routes/customers/$id.tsx": "a9c8bbdd generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
   "src/routes/customers/index.tsx": "f46cfa7c generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
-  "src/routes/follow-ups/$id.tsx": "9b8fcfda generated",
+  "src/routes/follow-ups/$id.tsx": "ff19a03a generated",
   "src/routes/follow-ups/index.tsx": "b0441804 generated",
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "7f70752a generated",
-  "src/routes/orders/$id.tsx": "d6300b19 generated",
+  "src/routes/orders/$id.tsx": "959b03f9 generated",
   "src/routes/orders/index.tsx": "95697ee1 generated",
   "src/routes/orders/new.tsx": "c9d034f0 generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
@@ -70289,6 +70373,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/clients/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["clients"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getClient({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -70677,6 +70764,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/invoices/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["invoices"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getInvoice({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -71290,6 +71380,9 @@ const getSettings = createServerFn().handler(async () => {
 export const Route = createFileRoute("/settings/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["settings"], context.viewer, location.href),
   head: () => pageHead("settings"),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: () => getSettings(),
   component: SettingsPage,
 });
@@ -72268,7 +72361,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/__root.tsx": "547c186a generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/clients/$id.tsx": "dca0ffdc generated",
+  "src/routes/clients/$id.tsx": "6d7c1644 generated",
   "src/routes/clients/index.tsx": "ded99c8b generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
@@ -72277,14 +72370,14 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "c2dc8302 generated",
-  "src/routes/invoices/$id.tsx": "80734277 generated",
+  "src/routes/invoices/$id.tsx": "1093bc17 generated",
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
   "src/routes/invoices/index.tsx": "df643e55 generated",
   "src/routes/invoices/new.tsx": "8fcd2b9f generated",
   "src/routes/overview/index.tsx": "254c2c93 generated",
   "src/routes/privacy/index.tsx": "6ef06b81 generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
-  "src/routes/settings/index.tsx": "81408bfe generated",
+  "src/routes/settings/index.tsx": "5eee2ea6 generated",
   "src/routes/sign-in.tsx": "f931fe7c generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "ad2a6a87 generated",
@@ -81356,6 +81449,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/dishes/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["dishes"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getDish({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -81699,6 +81795,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/enquiries/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["enquiries"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getCateringEnquiry({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -82213,6 +82312,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/orders/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["orders"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getOrder({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -82822,6 +82924,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/stops/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["stops"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getStop({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -84081,10 +84186,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/catering/index.tsx": "4f16deb9 generated",
-  "src/routes/dishes/$id.tsx": "4c5ea1ec generated",
+  "src/routes/dishes/$id.tsx": "419fa20c generated",
   "src/routes/dishes/index.tsx": "cb010edb generated",
   "src/routes/dishes/new.tsx": "7aa588df generated",
-  "src/routes/enquiries/$id.tsx": "d84598e9 generated",
+  "src/routes/enquiries/$id.tsx": "9b20dbf9 generated",
   "src/routes/enquiries/index.tsx": "be34e2d8 generated",
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/events.ts": "e5bcb4f0 generated",
@@ -84093,13 +84198,13 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "f89691ae generated",
-  "src/routes/orders/$id.tsx": "3762090b generated",
+  "src/routes/orders/$id.tsx": "47f07fcb generated",
   "src/routes/orders/index.tsx": "41b3d008 generated",
   "src/routes/orders/new.tsx": "1739d5ad generated",
   "src/routes/robots[.]txt.ts": "63cfc100 generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
-  "src/routes/stops/$id.tsx": "a55261e6 generated",
+  "src/routes/stops/$id.tsx": "224d9906 generated",
   "src/routes/stops/index.tsx": "4a06cd3e generated",
   "src/routes/stops/new.tsx": "0033752d generated",
   "src/routes/team/activity.tsx": "8822160b generated",
@@ -87468,6 +87573,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["catalog"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getItem({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -88130,6 +88238,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/my-items/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["myItems"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getItem({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -88508,6 +88619,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/saved/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["saved"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getItem({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -89582,7 +89696,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
-  "src/routes/$id.tsx": "8a277ce5 generated",
+  "src/routes/$id.tsx": "423d5265 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -89595,14 +89709,14 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "fce6c009 generated",
-  "src/routes/my-items/$id.tsx": "74708a80 generated",
+  "src/routes/my-items/$id.tsx": "f9f2d8e0 generated",
   "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
   "src/routes/new.tsx": "f7a5182d generated",
   "src/routes/review/file.$id.ts": "e0b138f6 generated",
   "src/routes/review/index.tsx": "3fc62105 generated",
   "src/routes/robots[.]txt.ts": "cbf1bff5 generated",
-  "src/routes/saved/$id.tsx": "63b4cef1 generated",
+  "src/routes/saved/$id.tsx": "3d48b211 generated",
   "src/routes/saved/index.tsx": "463cd68a generated",
   "src/routes/saved/new.tsx": "6599de80 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
@@ -94645,6 +94759,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/enquiries/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["enquiries"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getEnquiry({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -95214,6 +95331,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/jobs/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["jobs"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getJob({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -96617,7 +96737,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "766c76db generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/enquiries/$id.tsx": "81f59b71 generated",
+  "src/routes/enquiries/$id.tsx": "6274c981 generated",
   "src/routes/enquiries/index.tsx": "7602842e generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -96625,7 +96745,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6d135f0c generated",
-  "src/routes/jobs/$id.tsx": "6c4ca8c4 generated",
+  "src/routes/jobs/$id.tsx": "c4554b14 generated",
   "src/routes/jobs/index.tsx": "44a3b1b0 generated",
   "src/routes/jobs/new.tsx": "65893714 generated",
   "src/routes/privacy/index.tsx": "d583618f generated",
@@ -99846,6 +99966,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/items/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["items"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getItem({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -100796,7 +100919,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "781b7593 generated",
-  "src/routes/items/$id.tsx": "ed8bbf35 generated",
+  "src/routes/items/$id.tsx": "b86476b5 generated",
   "src/routes/items/index.tsx": "b1939eda generated",
   "src/routes/items/new.tsx": "6d8d9bc4 generated",
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
@@ -106208,6 +106331,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/dishes/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["dishes"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getDish({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -106581,6 +106707,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/menus/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["menus"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getMenu({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -106895,6 +107024,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/service-hours/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["service-hours"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getServiceHour({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -107573,6 +107705,9 @@ const getVenue = createServerFn().handler(async () => {
 export const Route = createFileRoute("/venue/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["venue"], context.viewer, location.href),
   head: () => pageHead("venue"),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: () => getVenue(),
   component: VenuePage,
 });
@@ -108225,24 +108360,24 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/__root.tsx": "5f0d8671 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/dishes/$id.tsx": "e90c5eef generated",
+  "src/routes/dishes/$id.tsx": "4ef9b1ff generated",
   "src/routes/dishes/index.tsx": "7e0ffa26 generated",
   "src/routes/dishes/new.tsx": "eb5a9a82 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4acae87e generated",
   "src/routes/menu/index.tsx": "e68100b9 generated",
-  "src/routes/menus/$id.tsx": "2903e9fd generated",
+  "src/routes/menus/$id.tsx": "42f58805 generated",
   "src/routes/menus/index.tsx": "b8590c03 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",
   "src/routes/robots[.]txt.ts": "82e4d36e generated",
-  "src/routes/service-hours/$id.tsx": "618552aa generated",
+  "src/routes/service-hours/$id.tsx": "294bd58a generated",
   "src/routes/service-hours/index.tsx": "702ceed7 generated",
   "src/routes/service-hours/new.tsx": "bb3fae1a generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "29e35b26 generated",
   "src/routes/team/activity.tsx": "c577850a generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
-  "src/routes/venue/index.tsx": "95b4730d generated",
+  "src/routes/venue/index.tsx": "6c8c9b8d generated",
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",
@@ -120114,6 +120249,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/components/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["components"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getComponent({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -120606,6 +120744,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/incidents/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["incidents"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getIncident({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -121263,6 +121404,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/maintenance/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["maintenance"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getMaintenance({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -122079,6 +122223,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/updates/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["updates"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getIncidentUpdate({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -122993,18 +123140,18 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/incidents[.]csv.ts": "766067c0 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/components/$id.tsx": "b0e001f9 generated",
+  "src/routes/components/$id.tsx": "fe396559 generated",
   "src/routes/components/index.tsx": "0a0b413b generated",
   "src/routes/components/new.tsx": "0fbd3870 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/history/$address.tsx": "971802d2 generated",
   "src/routes/history/index.tsx": "21415972 generated",
-  "src/routes/incidents/$id.tsx": "95e350cb generated",
+  "src/routes/incidents/$id.tsx": "732e426b generated",
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "d8c15e0b generated",
   "src/routes/index.tsx": "82ce7233 generated",
-  "src/routes/maintenance/$id.tsx": "e5adffa2 generated",
+  "src/routes/maintenance/$id.tsx": "e887fdc2 generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
   "src/routes/maintenance/new.tsx": "569f7977 generated",
   "src/routes/mcp.ts": "0d8813db generated",
@@ -123014,7 +123161,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/sitemap[.]xml.ts": "de1b6faa generated",
   "src/routes/team/activity.tsx": "ded514ba generated",
   "src/routes/team/index.tsx": "dafa2829 generated",
-  "src/routes/updates/$id.tsx": "2daa8a03 generated",
+  "src/routes/updates/$id.tsx": "2289b5bb generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "6b874d2d kit",
@@ -129500,6 +129647,9 @@ const getHistory = createServerFn()
 
 export const Route = createFileRoute("/cases/$id")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["cases"], context.viewer, location.href),
+  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
   loader: async ({ params }) => {
     const found = await getSupportCase({ data: Number(params.id) });
     if (!found) throw notFound();
@@ -131322,7 +131472,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "8627bc15 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/cases/$id.tsx": "587d0052 generated",
+  "src/routes/cases/$id.tsx": "aa596712 generated",
   "src/routes/cases/index.tsx": "dc35f958 generated",
   "src/routes/cases/new.tsx": "0befc28f generated",
   "src/routes/events.ts": "f683a575 generated",
