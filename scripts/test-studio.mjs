@@ -1468,7 +1468,7 @@ try {
       await sub("What happens");
       const map = page.getByRole("region", { name: "What happens" });
       const custom = map.locator('[data-behaviour-box="action:scheduleFollowUps"]');
-      await custom.getByText("custom code", { exact: true }).waitFor({ timeout: 30000 * P });
+      await custom.getByText("made for this app", { exact: true }).waitFor({ timeout: 30000 * P });
       await custom.getByText(/^Plan a series of follow-up notes/).waitFor({ timeout: 10000 * P });
       await map.locator(".react-flow__controls-fitview").click();
       await custom.getByRole("button", { name: "scheduleFollowUps" }).click();
