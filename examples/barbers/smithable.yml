@@ -84,7 +84,6 @@ pages:
     landing:
       hero: { button: appointments }
       services: { records: Service }
-      barbers: { records: Barber }
       contact:
       footer:
   appointments:                         # a customer's own; the shop's all, with Confirm and Cancel
