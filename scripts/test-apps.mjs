@@ -3042,6 +3042,7 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
   // Held after its write until the test releases it: a delivery now is a repeat only if the claim
   // marked the call done in that commit.
   for (let i = 0; i < 600 && !existsSync(${JSON.stringify(release)}); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!existsSync(${JSON.stringify(release)})) throw new Error("never released");
 }
 `,
     );
