@@ -7531,16 +7531,33 @@ async function visualChecks(dir, base) {
     // A public page's footer has the icon button (System, then Light, then Dark, then System); the
     // menu has the labelled choice. The button shows the stored choice once its effect has read it.
     const button = 'button[data-part="appearance"]';
+    // The icon button's cycle; each click is checked, so a missed one is named, not passed over.
+    const cycle = { system: "light", light: "dark", dark: "system" };
     const pick = async (mode, from) => {
-      if (!(await page.locator(`${button} >> visible=true`).count()))
-        return page
-          .locator('[data-part="appearance"] select >> visible=true')
-          .first()
-          .selectOption(mode);
+      if (!(await page.locator(`${button} >> visible=true`).count())) {
+        // The menu's select; in a top bar or on a phone it is in the drawer, opened first.
+        const select = page.locator('[data-part="appearance"] select >> visible=true').first();
+        if (!(await select.count()))
+          await page
+            .getByRole("button", { name: "Open menu" })
+            .locator("visible=true")
+            .first()
+            .click();
+        await select.selectOption(mode);
+        if (await page.locator('[data-kit="drawer"][open]').count())
+          await page.keyboard.press("Escape");
+        return;
+      }
       await page.locator(`${button}[data-choice="${from}"] >> visible=true`).first().waitFor();
       const picker = page.locator(`${button} >> visible=true`).first();
-      for (let i = 0; i < 3 && (await picker.getAttribute("data-choice")) !== mode; i++)
+      for (let at = from; at !== mode; ) {
         await picker.click();
+        at = cycle[at];
+        await page
+          .locator(`${button}[data-choice="${at}"] >> visible=true`)
+          .first()
+          .waitFor({ timeout: 5000 * P });
+      }
     };
     const expectShown = async (mode, when) => {
       for (let i = 0; i < 20 && (await shownAs()) !== mode; i++)
