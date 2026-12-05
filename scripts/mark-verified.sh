@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The markers the pre-push hook (.githooks/pre-push) reads: a file named for the tree that lint, build
 # and unit tests passed on (verified/), or lint alone (verified/lint/), under the clone's common git
-# dir, so every worktree shares them. The hook refuses without a lint marker and warns without the other.
+# dir, so every worktree shares them. The hook refuses a push without them (its header says where lint's
+# alone is enough).
 #   scripts/mark-verified.sh --tree           print the tree of the working copy as it is (tracked and
 #                                             new files, .gitignore respected), as a commit of it all would have
 #   scripts/mark-verified.sh [--lint] [BEFORE] write the marker for that tree; with BEFORE (the --tree of
