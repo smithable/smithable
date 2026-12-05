@@ -978,7 +978,7 @@ ${sections
       `
       : ""
   }<ModelForm
-        key={new Date(row.updatedAt).getTime()}${trash ? "\n        trash" : ""}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}${trash ? "\n        trash" : ""}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}

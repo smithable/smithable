@@ -12004,7 +12004,7 @@ function NotePage() {
       <PageHeader title={row.title || \`Note #\${row.id}\`} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={noteUi}
         app={app}
         schema={noteSchema}
@@ -12195,7 +12195,7 @@ function ProjectPage() {
       <PageHeader title={row.name || \`Project #\${row.id}\`} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={projectUi}
         app={app}
         schema={projectSchema}
@@ -12407,7 +12407,7 @@ function TaskPage() {
       <PageHeader title={row.title || \`Task #\${row.id}\`} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={taskUi}
         app={app}
         schema={taskSchema}
@@ -14359,13 +14359,13 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/admin/activity.tsx": "225b605d generated",
   "src/routes/admin/ask.tsx": "0430add2 generated",
   "src/routes/admin/index.tsx": "e9f3b1b5 generated",
-  "src/routes/admin/notes/$id.tsx": "289ae527 generated",
+  "src/routes/admin/notes/$id.tsx": "3eddfc4b generated",
   "src/routes/admin/notes/index.tsx": "54d57aec generated",
   "src/routes/admin/notes/new.tsx": "6d8a3ab3 generated",
-  "src/routes/admin/projects/$id.tsx": "a8cf7f20 generated",
+  "src/routes/admin/projects/$id.tsx": "e5d12f9e generated",
   "src/routes/admin/projects/index.tsx": "e88da81e generated",
   "src/routes/admin/projects/new.tsx": "c08aa83c generated",
-  "src/routes/admin/tasks/$id.tsx": "6e7016f8 generated",
+  "src/routes/admin/tasks/$id.tsx": "b7f3472e generated",
   "src/routes/admin/tasks/index.tsx": "050d96d7 generated",
   "src/routes/admin/tasks/new.tsx": "0937d919 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
@@ -20250,7 +20250,7 @@ function AppointmentPage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={appointmentUi}
         app={app}
         schema={appointmentSchema}
@@ -20573,7 +20573,7 @@ function BarberPage() {
       <PageHeader title={row.name || \`Barber #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={barberUi}
         app={app}
         schema={barberSchema}
@@ -21096,7 +21096,7 @@ function ServicePage() {
       <PageHeader title={row.name || \`Service #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={serviceUi}
         app={app}
         schema={serviceSchema}
@@ -21490,7 +21490,7 @@ function TimeOffPage() {
       <PageHeader title={row.note || \`Time off #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={timeOffUi}
         app={app}
         schema={timeOffSchema}
@@ -22330,10 +22330,10 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "8d600986 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/appointments/$id.tsx": "c1c9544e generated",
+  "src/routes/appointments/$id.tsx": "226bc844 generated",
   "src/routes/appointments/index.tsx": "b27e4cd4 generated",
   "src/routes/appointments/new.tsx": "cf4771c5 generated",
-  "src/routes/barbers/$id.tsx": "5b53e4ae generated",
+  "src/routes/barbers/$id.tsx": "ba6c59da generated",
   "src/routes/barbers/index.tsx": "a318eada generated",
   "src/routes/barbers/new.tsx": "49d2cb83 generated",
   "src/routes/day/index.tsx": "d7a12fe7 generated",
@@ -22345,12 +22345,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "6d5bab36 generated",
   "src/routes/privacy/index.tsx": "9fcb262e generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
-  "src/routes/services/$id.tsx": "fda1556f generated",
+  "src/routes/services/$id.tsx": "ad62eeeb generated",
   "src/routes/services/index.tsx": "88c4917f generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
-  "src/routes/time-off/$id.tsx": "74954ee7 generated",
+  "src/routes/time-off/$id.tsx": "eb7939dd generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "6b874d2d kit",
@@ -33249,7 +33249,7 @@ function BookingPage() {
       <PageHeader title={bookingName(row as Record<string, unknown>)} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={bookingUi}
         app={app}
         schema={bookingSchema}
@@ -33430,7 +33430,7 @@ function ClassTypePage() {
       <PageHeader title={row.name || \`Class type #\${row.id}\`} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={classTypeUi}
         app={app}
         schema={classTypeSchema}
@@ -33719,7 +33719,7 @@ function InstructorPage() {
       <PageHeader title={row.name || \`Instructor #\${row.id}\`} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={instructorUi}
         app={app}
         schema={instructorSchema}
@@ -33917,7 +33917,7 @@ function MessagePage() {
       <PageHeader title={row.name || \`Message #\${row.id}\`} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={messageUi}
         app={app}
         schema={messageSchema}
@@ -34100,7 +34100,7 @@ function PostPage() {
       <PageHeader title={row.title || \`Post #\${row.id}\`} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={postUi}
         app={app}
         schema={postSchema}
@@ -34301,7 +34301,7 @@ function SessionPage() {
       <PageHeader title={sessionName(row as Record<string, unknown>)} />
       <LastChange at={row.updatedAt} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={sessionUi}
         app={app}
         schema={sessionSchema}
@@ -34748,7 +34748,7 @@ function BookingPage() {
       <PageHeader title={bookingName(row as Record<string, unknown>)} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={bookingUi}
         app={app}
         schema={bookingSchema}
@@ -35043,7 +35043,7 @@ function ClassTypePage() {
       <PageHeader title={row.name || \`Class type #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={classTypeUi}
         app={app}
         schema={classTypeSchema}
@@ -35478,7 +35478,7 @@ function InstructorPage() {
       <PageHeader title={row.name || \`Instructor #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={instructorUi}
         app={app}
         schema={instructorSchema}
@@ -35740,7 +35740,7 @@ function MessagePage() {
       <PageHeader title={row.name || \`Message #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={messageUi}
         app={app}
         schema={messageSchema}
@@ -35981,7 +35981,7 @@ function BookingPage() {
       <PageHeader title={bookingName(row as Record<string, unknown>)} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={bookingUi}
         app={app}
         schema={bookingSchema}
@@ -36252,7 +36252,7 @@ function PostPage() {
       <PageHeader title={row.title || \`Post #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={postUi}
         app={app}
         schema={postSchema}
@@ -36739,7 +36739,7 @@ function SessionPage() {
       <PageHeader title={sessionName(row as Record<string, unknown>)} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={sessionUi}
         app={app}
         schema={sessionSchema}
@@ -37964,33 +37964,33 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "07a47e68 generated",
   "src/routes/about/index.tsx": "43aa18d2 generated",
   "src/routes/admin/activity.tsx": "dc7f9a31 generated",
-  "src/routes/admin/bookings/$id.tsx": "7a3a4a58 generated",
+  "src/routes/admin/bookings/$id.tsx": "1d0ae19e generated",
   "src/routes/admin/bookings/index.tsx": "3cede361 generated",
   "src/routes/admin/bookings/new.tsx": "9b91aaca generated",
-  "src/routes/admin/class-types/$id.tsx": "1d61a137 generated",
+  "src/routes/admin/class-types/$id.tsx": "07f21fe1 generated",
   "src/routes/admin/class-types/index.tsx": "8db2bc16 generated",
   "src/routes/admin/class-types/new.tsx": "15a01d89 generated",
   "src/routes/admin/index.tsx": "f64b4832 generated",
-  "src/routes/admin/instructors/$id.tsx": "da2d4c0e generated",
+  "src/routes/admin/instructors/$id.tsx": "4e1454b8 generated",
   "src/routes/admin/instructors/index.tsx": "a34071e2 generated",
   "src/routes/admin/instructors/new.tsx": "f43b4446 generated",
-  "src/routes/admin/messages/$id.tsx": "56c21484 generated",
+  "src/routes/admin/messages/$id.tsx": "9b857b28 generated",
   "src/routes/admin/messages/index.tsx": "98129097 generated",
   "src/routes/admin/messages/new.tsx": "1e824aae generated",
-  "src/routes/admin/posts/$id.tsx": "d00a1edc generated",
+  "src/routes/admin/posts/$id.tsx": "1d449434 generated",
   "src/routes/admin/posts/index.tsx": "27da3624 generated",
   "src/routes/admin/posts/new.tsx": "2131bd64 generated",
-  "src/routes/admin/sessions/$id.tsx": "c0d2dc5c generated",
+  "src/routes/admin/sessions/$id.tsx": "8beb38c4 generated",
   "src/routes/admin/sessions/index.tsx": "c4703df1 generated",
   "src/routes/admin/sessions/new.tsx": "bdc24b1c generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
   "src/routes/blog/index.tsx": "9ff11305 generated",
-  "src/routes/bookings/$id.tsx": "cb74c31d generated",
+  "src/routes/bookings/$id.tsx": "435e544b generated",
   "src/routes/bookings/index.tsx": "64cdab3f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
-  "src/routes/class-types/$id.tsx": "8852a139 generated",
+  "src/routes/class-types/$id.tsx": "f529c04f generated",
   "src/routes/class-types/index.tsx": "6d9262c6 generated",
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
@@ -37999,23 +37999,23 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8141551e generated",
-  "src/routes/instructors/$id.tsx": "a6900997 generated",
+  "src/routes/instructors/$id.tsx": "756a8943 generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
-  "src/routes/messages/$id.tsx": "cdc8357b generated",
+  "src/routes/messages/$id.tsx": "e98ffcc7 generated",
   "src/routes/messages/index.tsx": "ba6a9a3f generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/my-bookings/$id.tsx": "c80b5fa7 generated",
+  "src/routes/my-bookings/$id.tsx": "498c4531 generated",
   "src/routes/my-bookings/-my-bookings-parts.tsx": "c178be52 generated",
   "src/routes/my-bookings/index.tsx": "126a117f generated",
   "src/routes/my-bookings/new.tsx": "574871aa generated",
-  "src/routes/posts/$id.tsx": "e199767c generated",
+  "src/routes/posts/$id.tsx": "3e2102d6 generated",
   "src/routes/posts/index.tsx": "2a76bccf generated",
   "src/routes/posts/new.tsx": "7be9f470 generated",
   "src/routes/privacy/index.tsx": "6236ed29 generated",
   "src/routes/robots[.]txt.ts": "2d5317f1 generated",
   "src/routes/schedule/index.tsx": "13c4f62f generated",
-  "src/routes/sessions/$id.tsx": "50144164 generated",
+  "src/routes/sessions/$id.tsx": "b396fd2a generated",
   "src/routes/sessions/index.tsx": "8a8de37b generated",
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
@@ -43923,7 +43923,7 @@ function EnquiryPage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={enquiryUi}
         app={app}
         schema={enquirySchema}
@@ -44458,7 +44458,7 @@ function ProjectPage() {
       <PageHeader title={row.title || \`Project #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={projectUi}
         app={app}
         schema={projectSchema}
@@ -44792,7 +44792,7 @@ function ServicePage() {
       <PageHeader title={row.name || \`Service #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={serviceUi}
         app={app}
         schema={serviceSchema}
@@ -46104,7 +46104,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "4968221e generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/enquiries/$id.tsx": "958eea30 generated",
+  "src/routes/enquiries/$id.tsx": "92e907f8 generated",
   "src/routes/enquiries/index.tsx": "7b3042e4 generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -46113,11 +46113,11 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "16096104 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
-  "src/routes/projects/$id.tsx": "ec1a7437 generated",
+  "src/routes/projects/$id.tsx": "6f170c1f generated",
   "src/routes/projects/index.tsx": "8e19c5ac generated",
   "src/routes/projects/new.tsx": "747fcb9b generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
-  "src/routes/services/$id.tsx": "bcc8f0a4 generated",
+  "src/routes/services/$id.tsx": "9181b53c generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
@@ -50074,7 +50074,7 @@ function MessagePage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={messageUi}
         app={app}
         schema={messageSchema}
@@ -50381,7 +50381,7 @@ function EmployeePage() {
       <PageHeader title={row.name || \`Employee #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={employeeUi}
         app={app}
         schema={employeeSchema}
@@ -51704,10 +51704,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "e8a677dc generated",
-  "src/routes/messages/$id.tsx": "ec8d3bf4 generated",
+  "src/routes/messages/$id.tsx": "ca7dba1a generated",
   "src/routes/messages/index.tsx": "b86fb47c generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/people/$id.tsx": "469eb710 generated",
+  "src/routes/people/$id.tsx": "c90195c2 generated",
   "src/routes/people/index.tsx": "5662a505 generated",
   "src/routes/people/new.tsx": "b284d877 generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
@@ -59429,7 +59429,7 @@ function CustomerPage() {
         />
       )}
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         trash
         ui={customerUi}
         app={app}
@@ -59900,7 +59900,7 @@ function FollowUpPage() {
         />
       )}
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         trash
         ui={followUpUi}
         app={app}
@@ -60331,7 +60331,7 @@ function OrderPage() {
         />
       )}
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         trash
         ui={orderUi}
         app={app}
@@ -61759,18 +61759,18 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/__root.tsx": "52aba507 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/customers/$id.tsx": "95f4df4d generated",
+  "src/routes/customers/$id.tsx": "e81c8c85 generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
   "src/routes/customers/index.tsx": "f46cfa7c generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
-  "src/routes/follow-ups/$id.tsx": "28196f0c generated",
+  "src/routes/follow-ups/$id.tsx": "9b8fcfda generated",
   "src/routes/follow-ups/index.tsx": "b0441804 generated",
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "7f70752a generated",
-  "src/routes/orders/$id.tsx": "de635e83 generated",
+  "src/routes/orders/$id.tsx": "d6300b19 generated",
   "src/routes/orders/index.tsx": "95697ee1 generated",
   "src/routes/orders/new.tsx": "c9d034f0 generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
@@ -70311,7 +70311,7 @@ function ClientPage() {
       <PageHeader title={row.name || \`Client #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={clientUi}
         app={app}
         schema={clientSchema}
@@ -70741,7 +70741,7 @@ function InvoicePage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={invoiceUi}
         app={app}
         schema={invoiceSchema}
@@ -72268,7 +72268,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/__root.tsx": "547c186a generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/clients/$id.tsx": "03040864 generated",
+  "src/routes/clients/$id.tsx": "dca0ffdc generated",
   "src/routes/clients/index.tsx": "ded99c8b generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
@@ -72277,7 +72277,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "c2dc8302 generated",
-  "src/routes/invoices/$id.tsx": "64369a3d generated",
+  "src/routes/invoices/$id.tsx": "80734277 generated",
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
   "src/routes/invoices/index.tsx": "df643e55 generated",
   "src/routes/invoices/new.tsx": "8fcd2b9f generated",
@@ -81406,7 +81406,7 @@ function DishPage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={dishUi}
         app={app}
         schema={dishSchema}
@@ -81759,7 +81759,7 @@ function CateringEnquiryPage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={cateringEnquiryUi}
         app={app}
         schema={cateringEnquirySchema}
@@ -82284,7 +82284,7 @@ function OrderPage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={orderUi}
         app={app}
         schema={orderSchema}
@@ -82844,7 +82844,7 @@ function StopPage() {
       <PageHeader title={row.place || \`Stop #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={stopUi}
         app={app}
         schema={stopSchema}
@@ -84081,10 +84081,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/catering/index.tsx": "4f16deb9 generated",
-  "src/routes/dishes/$id.tsx": "0373693e generated",
+  "src/routes/dishes/$id.tsx": "4c5ea1ec generated",
   "src/routes/dishes/index.tsx": "cb010edb generated",
   "src/routes/dishes/new.tsx": "7aa588df generated",
-  "src/routes/enquiries/$id.tsx": "748e01ed generated",
+  "src/routes/enquiries/$id.tsx": "d84598e9 generated",
   "src/routes/enquiries/index.tsx": "be34e2d8 generated",
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/events.ts": "e5bcb4f0 generated",
@@ -84093,13 +84093,13 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "f89691ae generated",
-  "src/routes/orders/$id.tsx": "9088e5c9 generated",
+  "src/routes/orders/$id.tsx": "3762090b generated",
   "src/routes/orders/index.tsx": "41b3d008 generated",
   "src/routes/orders/new.tsx": "1739d5ad generated",
   "src/routes/robots[.]txt.ts": "63cfc100 generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
-  "src/routes/stops/$id.tsx": "bed148dc generated",
+  "src/routes/stops/$id.tsx": "a55261e6 generated",
   "src/routes/stops/index.tsx": "4a06cd3e generated",
   "src/routes/stops/new.tsx": "0033752d generated",
   "src/routes/team/activity.tsx": "8822160b generated",
@@ -87505,7 +87505,7 @@ function ItemPage() {
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ReviewNotice notes={review} labels={{"photos":"Photos"}} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={itemUi}
         app={app}
         schema={itemSchema}
@@ -88153,7 +88153,7 @@ function ItemPage() {
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ReviewNotice notes={review} labels={{"photos":"Photos"}} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={itemUi}
         app={app}
         schema={itemSchema}
@@ -88545,7 +88545,7 @@ function ItemPage() {
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ReviewNotice notes={review} labels={{"photos":"Photos"}} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={itemUi}
         app={app}
         schema={itemSchema}
@@ -89582,7 +89582,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
-  "src/routes/$id.tsx": "c0345ccd generated",
+  "src/routes/$id.tsx": "8a277ce5 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -89595,14 +89595,14 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "fce6c009 generated",
-  "src/routes/my-items/$id.tsx": "64708ece generated",
+  "src/routes/my-items/$id.tsx": "74708a80 generated",
   "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
   "src/routes/new.tsx": "f7a5182d generated",
   "src/routes/review/file.$id.ts": "e0b138f6 generated",
   "src/routes/review/index.tsx": "3fc62105 generated",
   "src/routes/robots[.]txt.ts": "cbf1bff5 generated",
-  "src/routes/saved/$id.tsx": "98f59cc9 generated",
+  "src/routes/saved/$id.tsx": "63b4cef1 generated",
   "src/routes/saved/index.tsx": "463cd68a generated",
   "src/routes/saved/new.tsx": "6599de80 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
@@ -94726,7 +94726,7 @@ function EnquiryPage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={enquiryUi}
         app={app}
         schema={enquirySchema}
@@ -95237,7 +95237,7 @@ function JobPage() {
       <PageHeader title={row.title || \`Job #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={jobUi}
         app={app}
         schema={jobSchema}
@@ -96617,7 +96617,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "766c76db generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/enquiries/$id.tsx": "58fe1ce7 generated",
+  "src/routes/enquiries/$id.tsx": "81f59b71 generated",
   "src/routes/enquiries/index.tsx": "7602842e generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -96625,7 +96625,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6d135f0c generated",
-  "src/routes/jobs/$id.tsx": "5815606c generated",
+  "src/routes/jobs/$id.tsx": "6c4ca8c4 generated",
   "src/routes/jobs/index.tsx": "44a3b1b0 generated",
   "src/routes/jobs/new.tsx": "65893714 generated",
   "src/routes/privacy/index.tsx": "d583618f generated",
@@ -99868,7 +99868,7 @@ function ItemPage() {
       <PageHeader title={row.name || \`Item #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={itemUi}
         app={app}
         schema={itemSchema}
@@ -100796,7 +100796,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "781b7593 generated",
-  "src/routes/items/$id.tsx": "66239cdd generated",
+  "src/routes/items/$id.tsx": "ed8bbf35 generated",
   "src/routes/items/index.tsx": "b1939eda generated",
   "src/routes/items/new.tsx": "6d8d9bc4 generated",
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
@@ -106230,7 +106230,7 @@ function DishPage() {
       <PageHeader title={row.name || \`Dish #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={dishUi}
         app={app}
         schema={dishSchema}
@@ -106603,7 +106603,7 @@ function MenuPage() {
       <PageHeader title={row.name || \`Menu #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={menuUi}
         app={app}
         schema={menuSchema}
@@ -106917,7 +106917,7 @@ function ServiceHourPage() {
       <PageHeader title={serviceHourName(row as Record<string, unknown>)} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={serviceHourUi}
         app={app}
         schema={serviceHourSchema}
@@ -108225,17 +108225,17 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/__root.tsx": "5f0d8671 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/dishes/$id.tsx": "43c6c985 generated",
+  "src/routes/dishes/$id.tsx": "e90c5eef generated",
   "src/routes/dishes/index.tsx": "7e0ffa26 generated",
   "src/routes/dishes/new.tsx": "eb5a9a82 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4acae87e generated",
   "src/routes/menu/index.tsx": "e68100b9 generated",
-  "src/routes/menus/$id.tsx": "7d62af35 generated",
+  "src/routes/menus/$id.tsx": "2903e9fd generated",
   "src/routes/menus/index.tsx": "b8590c03 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",
   "src/routes/robots[.]txt.ts": "82e4d36e generated",
-  "src/routes/service-hours/$id.tsx": "19c07934 generated",
+  "src/routes/service-hours/$id.tsx": "618552aa generated",
   "src/routes/service-hours/index.tsx": "702ceed7 generated",
   "src/routes/service-hours/new.tsx": "bb3fae1a generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
@@ -120134,7 +120134,7 @@ function ComponentPage() {
       <PageHeader title={row.name || \`Component #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={componentUi}
         app={app}
         schema={componentSchema}
@@ -120664,7 +120664,7 @@ function IncidentPage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={incidentUi}
         app={app}
         schema={incidentSchema}
@@ -121260,7 +121260,7 @@ function MaintenancePage() {
       <PageHeader title={row.title || \`Maintenance #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={maintenanceUi}
         app={app}
         schema={maintenanceSchema}
@@ -122076,7 +122076,7 @@ function IncidentUpdatePage() {
       <PageHeader title={titleOf(row.message) || \`Incident update #\${row.id}\`} />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={incidentUpdateUi}
         app={app}
         schema={incidentUpdateSchema}
@@ -122968,18 +122968,18 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/incidents[.]csv.ts": "766067c0 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/components/$id.tsx": "db0e9015 generated",
+  "src/routes/components/$id.tsx": "b0e001f9 generated",
   "src/routes/components/index.tsx": "0a0b413b generated",
   "src/routes/components/new.tsx": "0fbd3870 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/history/$address.tsx": "971802d2 generated",
   "src/routes/history/index.tsx": "21415972 generated",
-  "src/routes/incidents/$id.tsx": "ed8c00dd generated",
+  "src/routes/incidents/$id.tsx": "95e350cb generated",
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "ea146eda generated",
   "src/routes/index.tsx": "82ce7233 generated",
-  "src/routes/maintenance/$id.tsx": "c426a836 generated",
+  "src/routes/maintenance/$id.tsx": "e5adffa2 generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
   "src/routes/maintenance/new.tsx": "569f7977 generated",
   "src/routes/mcp.ts": "0d8813db generated",
@@ -122989,7 +122989,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/sitemap[.]xml.ts": "de1b6faa generated",
   "src/routes/team/activity.tsx": "ded514ba generated",
   "src/routes/team/index.tsx": "dafa2829 generated",
-  "src/routes/updates/$id.tsx": "c0e59afd generated",
+  "src/routes/updates/$id.tsx": "2daa8a03 generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "6b874d2d kit",
@@ -129556,7 +129556,7 @@ function SupportCasePage() {
       />
       <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
       <ModelForm
-        key={new Date(row.updatedAt).getTime()}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={supportCaseUi}
         app={app}
         schema={supportCaseSchema}
@@ -131270,7 +131270,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "8627bc15 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/cases/$id.tsx": "3d4ce14e generated",
+  "src/routes/cases/$id.tsx": "587d0052 generated",
   "src/routes/cases/index.tsx": "dc35f958 generated",
   "src/routes/cases/new.tsx": "0befc28f generated",
   "src/routes/events.ts": "f683a575 generated",

@@ -315,5 +315,7 @@ test("a form's change or delete is refused when the record changed since the pag
 
 test("a single record's form starts again from the record when the record is read again", () => {
   const file = generate("finish", "{ on: Task, set: { status: done } }");
-  expect(file("src/routes/tasks/$id.tsx")).toContain("key={new Date(row.updatedAt).getTime()}");
+  expect(file("src/routes/tasks/$id.tsx")).toContain(
+    "key={`${row.id}-${new Date(row.updatedAt).getTime()}`}",
+  );
 });
