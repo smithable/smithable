@@ -108688,6 +108688,8 @@ export const incomingSeen = sqliteTable(
     name: text().notNull(),
     key: text().notNull(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    /** False while the first call is still being handled: a repeat then is asked to come back, not told it is done (T2187). Rows from before were all done. */
+    done: integer({ mode: "boolean" }).notNull().default(true),
   },
   (t) => [uniqueIndex("incoming_seen_key").on(t.name, t.key)],
 );
@@ -121086,7 +121088,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 // with its secret (a sha256 signature of the body and the call's time); the secret is the setting INCOMING_CHATCOMMAND_SECRET.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, lt, or } from "drizzle-orm";
 import { db } from "#/db";
 import { incomingSeen } from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
@@ -121098,13 +121100,20 @@ import { F } from "#/kit/formula";
 
 const NAME = "chatCommand";
 const DAY = 86_400_000;
+/** A first call still pending after this long was left by a process that stopped: its id may be taken again. */
+const PENDING = 10 * 60_000;
 /** The body's bound while it is read: a megabyte. */
 const BODY_MAX = 1_000_000;
 /** The call acts as this role; nothing it adds is anyone's own (a "key:" id owns nothing, as a key's). */
 const caller: Viewer = { id: "key:incoming-chatCommand", name: NAME, email: "", role: "staff" };
 
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+/** A repeat while the first call is still being handled: asked to come back, never told it is done. */
+const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });
+/** This call's id taken over by a later one (it was pending too long): what this call would write is refused. */
+class ClaimLost extends Error {}
+type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -121176,11 +121185,23 @@ export const Route = createFileRoute("/incoming/chatCommand")({
         // moment, finds it taken (the index is unique) and is answered as received; one older than a day is forgotten.
         // The time written is this call's mark on the row: only the call that holds it may give it back.
         const claimedAt = new Date();
+        // Run inside the record's own transaction: the id is marked done in the record's commit, and only
+        // while this call still holds it, so a stop between the two, or a takeover, cannot make it twice (T2187).
+        const claim = (tx: SeenTx) => {
+          if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();
+        };
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt }, setWhere: lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)) }).run();
-          if (taken.changes === 0) return answer(200, { received: true, repeat: true });
+          // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          if (taken.changes === 0) {
+            // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
+            const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
+            // Gone between the two statements (its call failed and gave it back): not done either.
+            if (!seen?.done) return pending();
+            return answer(200, { received: true, repeat: true });
+          }
         }
         // A call not acted on after all (refused, failed) gives its id back, so the service's retry is not a repeat.
         let acted = false;
@@ -121194,19 +121215,23 @@ export const Route = createFileRoute("/incoming/chatCommand")({
             return answer(422, { error: parsed.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
           }
           try {
-            const made = await incidentData.create(caller, parsed.data);
+            const made = await incidentData.createGuarded(caller, parsed.data, claim);
             // The record is made: from here the id is kept whatever else fails.
             acted = true;
             return answer(201, { id: made.id });
           } catch (error) {
             // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
             if (committed(error)) acted = true;
+            if (error instanceof ClaimLost) return pending();
             if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
           }
         } finally {
-          if (key && !acted) db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run();
+          // Acted on: the id is done, marked in the record's own commit, and a repeat is answered as received.
+          // Not acted on: the id is given back.
+          const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
+          if (mine && !acted) db.delete(incomingSeen).where(mine).run();
         }
       },
     },
@@ -122944,7 +122969,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/custom/sections/Uptime.tsx": "b8180e0a custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ba378d34 kit",
-  "src/db/schema.ts": "f5302946 generated",
+  "src/db/schema.ts": "7e82b7d4 generated",
   "src/db/seed.ts": "a04b6693 generated",
   "src/generated/access.test.ts": "1d025385 generated",
   "src/generated/actions/identified.server.ts": "e67cf639 generated",
@@ -123103,7 +123128,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/incidents/$id.tsx": "732e426b generated",
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
-  "src/routes/incoming/chatCommand.ts": "ea146eda generated",
+  "src/routes/incoming/chatCommand.ts": "d8c15e0b generated",
   "src/routes/index.tsx": "d3ea4725 generated",
   "src/routes/maintenance/$id.tsx": "e887fdc2 generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
@@ -123498,6 +123523,8 @@ export const incomingSeen = sqliteTable(
     name: text().notNull(),
     key: text().notNull(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    /** False while the first call is still being handled: a repeat then is asked to come back, not told it is done (T2187). Rows from before were all done. */
+    done: integer({ mode: "boolean" }).notNull().default(true),
   },
   (t) => [uniqueIndex("incoming_seen_key").on(t.name, t.key)],
 );
@@ -130068,7 +130095,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
 // with its secret; the secret is the setting INCOMING_SUPPORT_SECRET.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { db } from "#/db";
 import { incomingSeen, mailThreads } from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
@@ -130085,6 +130112,8 @@ import { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, typ
 
 const NAME = "support";
 const DAY = 86_400_000;
+/** A first call still pending after this long was left by a process that stopped: its id may be taken again. */
+const PENDING = 10 * 60_000;
 /** At most this many attachments on one mail. */
 const ATTACHMENTS_MAX = 10;
 /** The body's bound while it is read: the attachments at FILE_MAX_BYTES each in base64 (four characters for three bytes, 3% for line wrapping) and a megabyte for the rest. */
@@ -130092,8 +130121,13 @@ const BODY_MAX = ATTACHMENTS_MAX * Math.ceil((FILE_MAX_BYTES / 3) * 4 * 1.03) + 
 /** The call acts as this role; nothing it adds is anyone's own (a "key:" id owns nothing, as a key's). */
 const caller: Viewer = { id: "key:incoming-support", name: NAME, email: "", role: "admin" };
 
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+/** A repeat while the first call is still being handled: asked to come back, never told it is done. */
+const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });
+/** This call's id taken over by a later one (it was pending too long): what this call would write is refused. */
+class ClaimLost extends Error {}
+type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -130206,11 +130240,23 @@ export const Route = createFileRoute("/incoming/support")({
         // moment, finds it taken (the index is unique) and is answered as received; one older than a day is forgotten.
         // The time written is this call's mark on the row: only the call that holds it may give it back.
         const claimedAt = new Date();
+        // Run inside the record's own transaction: the id is marked done in the record's commit, and only
+        // while this call still holds it, so a stop between the two, or a takeover, cannot make it twice (T2187).
+        const claim = (tx: SeenTx) => {
+          if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();
+        };
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt }, setWhere: lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)) }).run();
-          if (taken.changes === 0) return answer(200, { received: true, repeat: true });
+          // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          if (taken.changes === 0) {
+            // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
+            const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
+            // Gone between the two statements (its call failed and gave it back): not done either.
+            if (!seen?.done) return pending();
+            return answer(200, { received: true, repeat: true });
+          }
         }
         // A call not acted on after all (refused, failed) gives its id back, so the service's retry is not a repeat.
         let acted = false;
@@ -130271,6 +130317,7 @@ export const Route = createFileRoute("/incoming/support")({
                 // The thread once more inside the reply's own insert: a change to the record since
                 // (its owner, its address) refuses the reply instead of letting it join (T2244).
                 const added = await messageData.createGuarded(caller, joining.data, (tx) => {
+                  claim(tx);
                   const now = tx.select().from(schema.supportCases).where(and(eq(schema.supportCases.id, to), supportCaseData.readable(caller))).get();
                   if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();
                 });
@@ -130295,6 +130342,7 @@ export const Route = createFileRoute("/incoming/support")({
               }
               discardUploads(files, messageData.uses);
               // Its id given back: the service's retry reads the thread afresh and makes a new record if it is no longer one.
+              if (error instanceof ClaimLost) return pending();
               if (error instanceof ThreadMoved) return answer(409, { error: "The record this mail answers changed; send it again." });
               if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
               console.error("Incoming call failed:", error);
@@ -130315,7 +130363,7 @@ export const Route = createFileRoute("/incoming/support")({
             return answer(422, { error: parsed.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
           }
           try {
-            const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, () => supportCaseData.create(caller, parsed.data));
+            const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, () => supportCaseData.createGuarded(caller, parsed.data, claim));
             // The record is made: from here the id is kept whatever else fails.
             acted = true;
             keep(made.id);
@@ -130324,12 +130372,16 @@ export const Route = createFileRoute("/incoming/support")({
             // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
             if (committed(error)) acted = true;
             discardUploads(files, supportCaseData.uses);
+            if (error instanceof ClaimLost) return pending();
             if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
           }
         } finally {
-          if (key && !acted) db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run();
+          // Acted on: the id is done, marked in the record's own commit, and a repeat is answered as received.
+          // Not acted on: the id is given back.
+          const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
+          if (mine && !acted) db.delete(incomingSeen).where(mine).run();
         }
       },
     },
@@ -131267,7 +131319,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ba378d34 kit",
-  "src/db/schema.ts": "24f05d0f generated",
+  "src/db/schema.ts": "2a6f37dd generated",
   "src/db/seed.ts": "59920618 generated",
   "src/generated/access.test.ts": "f5a7206f generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
@@ -131407,7 +131459,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "a13b2707 generated",
+  "src/routes/incoming/support.ts": "80074477 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",

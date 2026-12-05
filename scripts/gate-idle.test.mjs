@@ -18,6 +18,10 @@ const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
 // Only to end a test that hangs: a loaded machine must never reach it (T2299). What would hold a
 // gate up in a broken one sleeps longer, so it is r.error that tells.
 const HANG = 300_000;
+// A job that waits for the file "left". It ends by itself: a gate killed over it (HANG, or a run cut
+// off) does not take its job along, and would leave it polling for ever (T2325).
+const untilLeft = (turns = HANG / 200, each = "") =>
+  `n=0; until [ -s "$GATE_HOME/left" ]; do n=$((n + 1)); [ -d "$GATE_HOME" ] && [ "$n" -le ${turns} ] || exit 1; ${each}sleep 0.2; done`;
 const idle = (home) =>
   spawnSync("bash", [gate, "--idle"], { env: { ...process.env, GATE_HOME: home }, timeout: HANG })
     .status;
@@ -113,7 +117,7 @@ test("a process the sampler leaves behind does not keep the lock (T1836)", () =>
         GATE_HOME: home,
         SESSION: "t",
         // The job ends only once the sampler has left its process behind.
-        GATE_RUN: 'until [ -s "$GATE_HOME/left" ]; do sleep 0.2; done',
+        GATE_RUN: untilLeft(),
         GATE_LOAD_EVERY: "1",
       },
       encoding: "utf8",
@@ -125,6 +129,40 @@ test("a process the sampler leaves behind does not keep the lock (T1836)", () =>
     assert.ok(process.kill(pids()[0], 0), "the process left behind is still running");
   } finally {
     if (existsSync(left)) spawnSync("kill", pids().map(String));
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the wait for that file ends without it, and when its folder goes (T2325)", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-wait-"));
+  const wait = (folder, turns) =>
+    spawnSync("bash", ["-c", untilLeft(turns)], {
+      env: { ...process.env, GATE_HOME: folder },
+      timeout: HANG / 2,
+    });
+  try {
+    assert.equal(wait(home, 2).status, 1, "bounded");
+    // The folder goes while the job waits, so a job that looked for it once would stay.
+    const folder = join(home, "folder");
+    mkdirSync(folder);
+    // It speaks each turn, after it has found the folder.
+    const job = spawn("bash", ["-c", untilLeft(undefined, "echo up; ")], {
+      env: { ...process.env, GATE_HOME: folder },
+      timeout: HANG / 2,
+    });
+    t.after(() => job.kill());
+    const ended = new Promise((done, fail) => job.on("error", fail).on("close", done));
+    await Promise.race([
+      new Promise((done) => job.stdout.once("data", done)),
+      ended.then((code) => assert.fail(`ended (${code}) before a turn`)),
+    ]);
+    await new Promise((done) => setTimeout(done, 1000));
+    assert.equal(job.exitCode, null, "it waits while the folder is there");
+    rmSync(folder, { recursive: true });
+    assert.equal(await ended, 1, "no folder, no wait");
+    writeFileSync(join(home, "left"), "1\n");
+    assert.equal(wait(home, 2).status, 0, "the file is there");
+  } finally {
     rmSync(home, { recursive: true, force: true });
   }
 });
