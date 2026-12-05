@@ -523,3 +523,25 @@ wait $pid; echo $?`;
   assert.match(out, /found late/);
   assert.ok(existsSync(join(dir, "disarmed")), out);
 });
+
+test("a read without a verdict counts only when older than verdict-since (T2372)", () => {
+  for (const [since, status] of [
+    ["2027-01-01T00:00:00Z", 0],
+    ["2026-01-01T00:00:00Z", 1],
+  ]) {
+    const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+    mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+    writeFileSync(join(dir, "reads", "verdict-since"), `${since}\n`);
+    for (const head of ["old", "new"])
+      writeFileSync(
+        join(dir, "reads", "o__r", head),
+        `o/r #587 ${head} one 2026-12-04T00:00:00Z\n`,
+      );
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: fakeEnv(dir),
+    });
+    assert.equal(run.status, status, run.stdout + run.stderr);
+  }
+});

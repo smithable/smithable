@@ -33,7 +33,8 @@
 # leaves one line per read in ${SMITHABLE_READS:-~/.local/state/smithable-reads}/<owner>__<name>/<head sha> (T2231). There is
 # no override; with none, the run is refused and says how to get a read. A head put on the branch meanwhile (a push, or
 # main merged in) is refused and needs its own read; the merge is armed for the read head only (--match-head-commit). The record is kept by the reader, never by the author.
-# Each read says what it found (T2372): a head is merged only when some line carries a verdict and every medium, high or
+# Each read says what it found (T2372): a head is merged only when some line carries a verdict (or is older than the
+# time in verdict-since beside the records, written when verdicts began) and every medium, high or
 # reject has the author's own `weighed` line naming it and why it is not applied (read-record.sh --weighed). A later
 # clean read does not clear one.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name]
@@ -318,7 +319,8 @@ carry_read() {
 }
 # Prints what stands in the way in the record of head $1, and fails; silent when nothing does.
 open_findings() {
-  awk '$4 == "weighed" { w[$6] = 1; next }
+  awk -v since="$(cat "${reads%/*}/verdict-since" 2>/dev/null)" '$4 == "weighed" { w[$6] = 1; next }
+    $4 != "merge-green" && $6 !~ /^verdict=/ { if (since != "" && $5 < since) n++; next }
     $4 != "merge-green" && $6 ~ /^verdict=(none|low|medium|high|approve|reject)$/ { n++; if ($6 ~ /=(medium|high|reject)$/) open[$4 "@" $5] = $0 }
     END { if (!n) { print "no read of it records a verdict; read it again"; exit 1 }
       for (id in open) if (!(id in w)) { print "an open finding, read " id ": " open[id]; bad = 1 }
