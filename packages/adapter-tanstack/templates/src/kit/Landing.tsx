@@ -904,14 +904,14 @@ function HeroView({
             <div
               aria-hidden
               className={cn(
-                "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/85 to-primary/80 sm:bg-transparent sm:bg-linear-to-r sm:from-primary sm:via-primary/85 sm:to-primary/80 sm:rtl:bg-linear-to-l",
-                "[--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/85 dark:to-(--cover-wash)/80 dark:sm:from-(--cover-wash) dark:sm:via-(--cover-wash)/85 dark:sm:to-(--cover-wash)/80",
+                "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/85 to-primary/80 sm:bg-transparent sm:bg-linear-to-r sm:from-primary sm:via-primary/85 sm:to-primary/80 lg:via-[max(45rem,calc(50%_+_9rem))] lg:to-primary/10 sm:rtl:bg-linear-to-l",
+                "[--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/85 dark:to-(--cover-wash)/80 dark:sm:from-(--cover-wash) dark:sm:via-(--cover-wash)/85 dark:sm:to-(--cover-wash)/80 dark:lg:via-[max(45rem,calc(50%_+_9rem))] dark:lg:to-(--cover-wash)/10",
               )}
             />
           )}
           <div
             className={cn(
-              "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32",
+              "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&_h1]:max-w-2xl [&_p]:max-w-2xl",
               wash === "dark"
                 ? "text-white [&_p]:text-white/90"
                 : "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-primary-foreground/90 dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover dark:[&_p]:text-foreground/90",
@@ -1067,13 +1067,13 @@ function HeroView({
           aria-hidden
           className={
             wash === "brand"
-              ? "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/85 to-primary/80 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] sm:bg-transparent sm:bg-linear-to-r sm:from-primary sm:via-primary/85 sm:to-primary/80 sm:rtl:bg-linear-to-l dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/85 dark:to-(--cover-wash)/80 dark:sm:from-(--cover-wash) dark:sm:via-(--cover-wash)/85 dark:sm:to-(--cover-wash)/80"
+              ? "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/85 to-primary/80 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] sm:bg-transparent sm:bg-linear-to-r sm:from-primary sm:via-primary/85 sm:to-primary/80 lg:via-[max(45rem,calc(50%_+_9rem))] lg:to-primary/10 sm:rtl:bg-linear-to-l dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/85 dark:to-(--cover-wash)/80 dark:sm:from-(--cover-wash) dark:sm:via-(--cover-wash)/85 dark:sm:to-(--cover-wash)/80 dark:lg:via-[max(45rem,calc(50%_+_9rem))] dark:lg:to-(--cover-wash)/10"
               : "absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/65 to-black/20 sm:bg-linear-to-r sm:from-black/85 sm:via-black/60 sm:to-black/5 sm:rtl:bg-linear-to-l"
           }
         />
         <div
           className={cn(
-            "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&_h1]:max-w-2xl",
+            "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&_h1]:max-w-2xl [&_p]:max-w-2xl",
             wash === "brand"
               ? "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-primary-foreground/90 dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover dark:[&_p]:text-foreground/90"
               : "text-white [&_p]:text-white/90",
