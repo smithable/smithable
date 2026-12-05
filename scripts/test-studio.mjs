@@ -4053,7 +4053,12 @@ try {
         .getByText("Customers: now a homepage (a web address)")
         .waitFor({ timeout: 60000 * P });
       // Where it is unique (uniqueness.md): a scope is the field's own key, through setFieldRules,
-      // and back to not unique.
+      // and back to not unique. A change may fold the field again, so it is opened before each.
+      const openHomepage = async () => {
+        if (!(await homepage.evaluate((d) => d.open)))
+          await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      };
+      await openHomepage();
       await homepage
         .getByLabel("Unique", { exact: true })
         .selectOption({ label: "Unique in the whole app" });
@@ -4069,6 +4074,7 @@ try {
         i++
       )
         await new Promise((r) => setTimeout(r, 500));
+      await openHomepage();
       await unique.selectOption({ label: "Not unique" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       for (let i = 0; i < 60 * P && readFileSync(file, "utf8").includes("unique: app"); i++)
