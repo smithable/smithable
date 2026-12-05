@@ -80,7 +80,7 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
         kind: "custom",
         title: a.name,
         lines: [
-          "custom code",
+          "made for this app",
           ...(a.intent ? [a.intent] : []),
           ...(a.output?.length ? [`gives ${a.output.map((f) => f.name).join(", ")}`] : []),
         ],

@@ -612,8 +612,8 @@ try {
     async () => {
       await (await toolbarAction(page, "Leave feedback")).click();
       let dialog = page.getByRole("dialog", { name: "Leave feedback" });
-      await dialog.getByRole("checkbox", { name: "My app's spec files" }).waitFor();
-      if (await dialog.getByRole("checkbox", { name: "My app's spec files" }).isChecked())
+      await dialog.getByRole("checkbox", { name: "My app's description" }).waitFor();
+      if (await dialog.getByRole("checkbox", { name: "My app's description" }).isChecked())
         throw new Error("a part was ticked before the person ticked it");
       await dialog.getByText("anyone can read").waitFor();
       await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -2951,6 +2951,7 @@ try {
     },
   );
   await step("a page's code is made the person's own from its entry in Behavior", async () => {
+    await codeModeOn();
     const customers = await entry(await area("pages"), "customers");
     await customers.getByRole("button", { name: "Make this page's code your own" }).click();
     await customers

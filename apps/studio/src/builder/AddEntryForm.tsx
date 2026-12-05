@@ -201,7 +201,7 @@ export function AddEntryForm({
               options={[
                 ["", "Choose what happens"],
                 ["record", "Creates a record"],
-                ["custom", "Is handled by custom code"],
+                ["custom", "Is handled by a step made for this app"],
               ]}
             />
           </label>
@@ -288,7 +288,8 @@ export function AddEntryForm({
             <legend className="text-sm">Starting values from the call</legend>
             {needsLink && (
               <p role="status" className="text-sm">
-                These records need a link to an existing record. Use custom code to choose it.
+                These records need a link to an existing record. A step made for this app can choose
+                it.
               </p>
             )}
             {incomingFields.map((field) => (

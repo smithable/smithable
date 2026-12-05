@@ -28,7 +28,7 @@ export const HEIGHT = 72;
 const KIND: Record<BehaviourNode["kind"], string> = {
   model: "Kind of record",
   action: "Action",
-  custom: "Action, custom code",
+  custom: "Action, made for this app",
   timer: "Timer",
   outgoing: "Mail or call",
   input: "What it takes",
@@ -113,8 +113,8 @@ export function BehaviourMap({ ir, onOpen }: { ir: SpecIR; onOpen: (concept: str
       <div className="mb-2 flex items-end justify-between gap-2">
         <p className="text-xs text-muted">
           What the app does by itself or at a press of a button: actions and what they set, timers,
-          and the mails and calls with what sets them off. A dashed box is custom code. A name opens
-          it in Behavior.
+          and the mails and calls with what sets them off. A dashed box is made for this app. A name
+          opens it in Behavior.
         </p>
         <Button
           variant="ghost"

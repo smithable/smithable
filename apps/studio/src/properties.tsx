@@ -661,7 +661,7 @@ function FilledBy({
       <p data-part="filled-by">
         {sources.length
           ? `Its value comes from ${sources.join("; ")}.`
-          : "Nothing gives it a value yet: give it a default here, let an action set it, or fill it in custom code."}
+          : "Nothing gives it a value yet: give it a default here, let an action set it, or let a step made for this app fill it."}
       </p>
       {defaultable && (
         <form

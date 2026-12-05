@@ -51,7 +51,7 @@ test("a custom action is a box of its own, its code not read; Mermaid draws it a
       id: "action:mergeCustomers",
       kind: "custom",
       title: "mergeCustomers",
-      lines: ["custom code"],
+      lines: ["made for this app"],
     },
   ]);
   expect(behaviourMermaid(map)).toContain(
@@ -112,7 +112,7 @@ outgoing:
   expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   const { nodes, edges } = behaviourOf(ir);
   expect(nodes.find((n) => n.id === "action:reconcilePayments")?.lines).toEqual([
-    "custom code",
+    "made for this app",
     "Match a bank statement's lines to open invoices.",
     "gives matched",
   ]);

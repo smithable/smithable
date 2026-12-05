@@ -2,6 +2,7 @@
 // record's records from a file, a page's code made the person's own.
 import { useState } from "react";
 import { api } from "../api";
+import { useCodeModeOn } from "../code-jump";
 import { CUSTOM_CODE_DOCS } from "../docs";
 import { Button } from "../ui";
 import type { Run } from "./ChangeForms";
@@ -98,6 +99,7 @@ export function OwnCode({
   dir?: string;
 }) {
   const [said, setSaid] = useState<{ ok: boolean; text: string }>();
+  const codeMode = useCodeModeOn();
   // What the customize said stays in view once the page is the person's own: the files' refresh
   // may say so before the call has answered.
   const status = said && (
@@ -105,6 +107,14 @@ export function OwnCode({
       {said.text}
     </p>
   );
+  // Taking over a page's code is for developers (T2072): without Code mode a page already taken
+  // over says so in words, and there is no button.
+  if (!codeMode)
+    return own ? (
+      <p className="text-xs text-muted">
+        This page is made for this app: Smithable keeps it as it is.
+      </p>
+    ) : null;
   if (own)
     return (
       <div className="space-y-1">
@@ -159,6 +169,12 @@ export const editorLink = (dir: string, path: string) => {
  */
 export function CodeFiles({ files, dir }: { files: string[]; dir?: string }) {
   const [copied, setCopied] = useState<string>();
+  if (!useCodeModeOn())
+    return (
+      <p data-part="code-files" className="text-xs text-muted">
+        This part is made for this app: Smithable keeps it as it is.
+      </p>
+    );
   return (
     <div data-part="code-files" className="space-y-1 rounded-md border border-line p-2">
       <p className="text-xs text-muted">
