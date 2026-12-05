@@ -130,7 +130,10 @@ const ${fn} = createServerFn().handler(async () => {
     imports.add("#/kit/AppShell", "PageHeader");
     return `${HEADER}${imports.render()}${optionImports}${server}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () => ${fn}(),
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
+  loader: () => ${fn}(),
   component: ${component},
 });
 
@@ -142,7 +145,7 @@ function ${component}() {
     <>
       <PageHeader page=${attr(page.id)} ${t.pageHeader(page.id)} />
       <ModelForm
-        key={row?.id ?? "new"}
+        key={row ? \`\${row.id}-\${new Date(row.updatedAt).getTime()}\` : "new"}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}
@@ -151,7 +154,7 @@ function ${component}() {
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           setSaved(false);
-          if (row) await ${n.update}({ data: { id: row.id, values } });
+          if (row) await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
           else await ${n.create}({ data: values });
           await router.invalidate();
           setSaved(true);
@@ -844,7 +847,10 @@ const getHistory = createServerFn()
 `
     : ""
 }export const Route = createFileRoute(${JSON.stringify(join(page.route, "$id"))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  loader: async ({ params }) => {
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
+  loader: async ({ params }) => {
     const found = await ${n.get}({ data: Number(params.id) });
     if (!found) throw notFound();
     return { ...found${options ? `, options: ${options.expr}` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: Number(params.id) })" : ""} };
@@ -978,7 +984,7 @@ ${sections
       `
       : ""
   }<ModelForm
-        key={String(row.updatedAt)}${trash ? "\n        trash" : ""}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}${trash ? "\n        trash" : ""}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}
@@ -986,14 +992,14 @@ ${sections
         readOnly={!canWrite}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
-          await ${n.update}({ data: { id: row.id, values } });
+          await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
           await back();
         }}
         onCancel={back}
         onDelete={
           canDelete
             ? async (together?: boolean) => {
-                await ${n.remove}({ data: { id: row.id, together } });${trash ? `\n                rememberTrashed(${JSON.stringify(model.name)}, row.id, String(${heading}));` : ""}
+                await ${n.remove}({ data: { id: row.id, together, seen: new Date(row.updatedAt).getTime() } });${trash ? `\n                rememberTrashed(${JSON.stringify(model.name)}, row.id, String(${heading}));` : ""}
                 await back();
               }
             : undefined
