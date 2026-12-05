@@ -15,10 +15,9 @@
 #      alone), or by a gate that exits 0.
 #   3. A push to a branch with an open pull request that is not a draft starts CI and asks for reads, so
 #      the unit tests must have passed on the pushed tree (T2374; a warning was cut off by a pipe),
-#      recorded by scripts/verify.sh or a gate that exits 0. Where the local gate follows, lint is
-#      enough: a gate (scripts/gate.sh --queue) runs or waits for this worktree and the worktree's files
-#      are the pushed tree. A branch with no pull request, or a draft one, needs no test record, so
-#      unfinished work can always be pushed. When gh cannot say, the push goes with a one-line warning.
+#      recorded by scripts/verify.sh or a gate that exits 0 (a gate that only waits or runs is no record).
+#      A branch with no pull request, or a draft one, needs no test record, so unfinished work can always
+#      be pushed. When gh cannot say, the push goes with a one-line warning.
 #
 #   4. A push that adds or changes a browser walk's file (scripts/test-apps.mjs, test-studio.mjs and
 #      the runner test-apps-parallel.mjs, test-studio-look.mjs and what they import) needs a passing run of it with that content, noted by the walk itself, or a
@@ -57,25 +56,15 @@ merge_of_main() { # $1 head, $2 the remote's old head: 0 when $1 only brings mai
   read -r -a parents <<<"$(git rev-list --parents -n 1 "$1")"
   [ ${#parents[@]} -eq 3 ] || return 1
   git merge-base --is-ancestor "${parents[2]}" origin/main || return 1
-  [ "${parents[1]}" = "$2" ] || marked "${parents[1]}"
+  [ "${parents[1]}" = "$2" ] || "$3" "${parents[1]}" # $3: the record an unpushed first parent needs
 }
-# $1 the pushed commit: 0 when a gate runs or waits for this worktree and tests the pushed tree (a gate
-# tests the worktree as it is). Neither script may read the hook's list of refs from stdin.
-gate_follows() {
-  local top
-  top=$(git rev-parse --show-toplevel) || return 1
-  "$top/scripts/gate.sh" --queue </dev/null 2>/dev/null |
-    awk -v top="$top" '/^(running|waiting [0-9]+): / { sub(/^[^:]*: [^ ]+ in /, ""); sub(/ since [0-9:]+$/, ""); if ($0 == top) found = 1 }
-      END { exit !found }' || return 1
-  [ "$("$top/scripts/mark-verified.sh" --tree </dev/null)" = "$(git rev-parse "$1^{tree}")" ]
-}
-
 # $1 the remote's ref: 0 when an open pull request of that branch is not a draft, 1 when none is. A
 # lookup that fails answers 1 with a warning.
 reviewed_branch() {
   local drafts
   [[ $1 == refs/heads/* ]] || return 1
-  if ! drafts=$(timeout 20 gh pr list --head "${1#refs/heads/}" --state open --json isDraft -q '.[].isDraft' </dev/null 2>/dev/null); then
+  if ! drafts=$(timeout 20 gh pr list --head "${1#refs/heads/}" --state open --json isDraft,isCrossRepository \
+    -q '.[] | select(.isCrossRepository | not) | .isDraft' </dev/null 2>/dev/null); then
     echo "pre-push: warning: gh could not say whether ${1#refs/heads/} has an open pull request; the unit tests' record is not asked for." >&2
     return 1
   fi
@@ -119,11 +108,10 @@ while read -r _ lsha rref rsha; do
   [ -z "$base" ] || node "$(git rev-parse --show-toplevel)/scripts/walk-record.mjs" check "$base" "$lsha" || exit 1
   marked "$lsha" && continue
   [ -n "$base" ] && plain_docs "$base" "$lsha" && continue
-  merge_of_main "$lsha" "$rsha" && continue
-  linted "$lsha" ||
+  merge_of_main "$lsha" "$rsha" marked && continue
+  linted "$lsha" || merge_of_main "$lsha" "$rsha" linted ||
     refuse "lint has not passed on this tree ($(git rev-parse "$lsha^{tree}"))." \
       "scripts/verify.sh --lint (commit everything first, or run it on the files as they will be committed)"
-  gate_follows "$lsha" && continue
   ! reviewed_branch "$rref" ||
     refuse "${rref#refs/heads/} has an open pull request and the unit tests have no passing run on this tree ($(git rev-parse "$lsha^{tree}"))." \
       "scripts/verify.sh --maxWorkers=4 (commit everything first, or run it on the files as they will be committed)"

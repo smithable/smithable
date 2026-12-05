@@ -56,6 +56,7 @@ esac
   writeFileSync(
     join(bin, "gh"),
     `#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
 [ -z "$GH_DOWN" ] || exit 1
 [ -z "$GH_DRAFTS" ] || echo "$GH_DRAFTS"
 `,
@@ -73,10 +74,9 @@ esac
     FAKE_LEAK: "",
     GH_DOWN: "",
     GH_DRAFTS: "false",
+    GH_LOG: join(dir, "gh.log"),
     GH_REPO: "",
-    GATE_HOME: join(dir, "gate"),
   };
-  mkdirSync(join(dir, "gate", ".gate-queue"), { recursive: true });
   delete env.GIT_DIR;
   delete env.GIT_INDEX_FILE;
   const run = (script, extra = {}) =>
@@ -88,7 +88,7 @@ esac
   writeFileSync(join(work, ".github", "workflows", "ci.yml"), ci);
   writeFileSync(join(work, ".github", "gitleaks.toml"), "[extend]\nuseDefault = true\n");
   cpSync(join(repoRoot, ".githooks"), join(work, ".githooks"), { recursive: true });
-  for (const script of ["mark-verified.sh", "walk-record.mjs", "gate.sh"])
+  for (const script of ["mark-verified.sh", "walk-record.mjs"])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
@@ -126,23 +126,6 @@ test("a run before an amend does not stand for the amended tree", () => {
   assert.match(r.stderr, /the unit tests have no passing run/);
 });
 
-test("lint is enough while a gate runs or waits for this worktree on the pushed tree", () => {
-  const { work, run } = scratch();
-  run(
-    "echo 'export const a = 13;' > code.ts && git commit -qam change && scripts/mark-verified.sh --lint",
-  );
-  // A live process's ticket, as scripts/gate.sh writes it.
-  const ticket = join(work, "..", "gate", ".gate-queue", `1.${process.pid}`);
-  writeFileSync(ticket, `a\t${work}-other\n`);
-  assert.notEqual(run("git push -q origin c/x").status, 0);
-  writeFileSync(ticket, `a\t${work}\n`);
-  run("echo stray > stray.ts");
-  assert.notEqual(run("git push -q origin c/x").status, 0);
-  rmSync(join(work, "stray.ts"));
-  const r = run("git push -q origin c/x");
-  assert.equal(r.status, 0, r.stderr);
-});
-
 test("the units' record is asked only of a branch with an open pull request that is not a draft", () => {
   const { run } = scratch();
   run(
@@ -161,6 +144,7 @@ test("the units' record is asked only of a branch with an open pull request that
   let r = run("git push -q origin c/x:c/offline", { GH_DOWN: "1" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /warning: gh could not say/);
+  assert.match(run('cat "$GH_LOG"').stdout, /--head c\/offline /);
   r = run("git tag v1 && git push -q origin v1");
   assert.equal(r.status, 0, r.stderr);
 });
@@ -236,6 +220,9 @@ test("a merge of main into a pushed head needs no new marker; other merges do", 
   run(`git switch -q -c c/y main~1 && echo y > y.ts && git add -A && git commit -qm y &&
     scripts/mark-verified.sh --lint && git merge -q --no-edit main`);
   assert.notEqual(run("git push -q origin c/y").status, 0);
+  // A draft needs lint alone, and the first parent's lint record is enough for it.
+  r = run("git push -q origin c/y:c/y-draft", { GH_DRAFTS: "true" });
+  assert.equal(r.status, 0, r.stderr);
   run(
     "scripts/mark-verified.sh --lint && git reset -q --hard HEAD~1 && scripts/mark-verified.sh && git merge -q --no-edit main",
   );
