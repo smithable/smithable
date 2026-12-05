@@ -559,6 +559,6 @@ test("an upload to a list of several appends and checks its limit in the record'
     server.indexOf("async remove("),
   );
   expect(inTransaction).toMatch(
-    /changed = db\.transaction\(\(tx\) => \{[\s\S]*if \(!before\) throw[^\n]*\n\s*\/\/ A deep copy[^\n]*\n\s*if \(typeof values === "function"\) given = values\(structuredClone\(before\)\);[\s\S]*const updated = withOwner\(before\);/,
+    /changed = db\.transaction\(\(tx\) => \{[\s\S]*if \(!before\) throw[\s\S]*?\/\/ A deep copy[^\n]*\n\s*if \(typeof values === "function"\) given = values\(structuredClone\(before\)\);[\s\S]*const updated = withOwner\(before\);/,
   );
 });

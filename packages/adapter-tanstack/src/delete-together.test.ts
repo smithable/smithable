@@ -78,7 +78,9 @@ test("a root counts what points to it, directly and one join deep, and names the
 test("the group goes to the trash together, with one mark, and comes back and goes for good together", () => {
   const file = generate("trash: true");
   const customer = file("src/generated/customer.server.ts");
-  expect(customer).toContain("async remove(viewer: Viewer | null, id: number, together = false)");
+  expect(customer).toContain(
+    "async remove(viewer: Viewer | null, id: number, together = false, seen?: number)",
+  );
   expect(customer).toContain(
     "if (used && !together) throw new Conflict(`in-use:${JSON.stringify(used)}`);",
   );
@@ -136,10 +138,10 @@ test("the group goes to the trash together, with one mark, and comes back and go
   expect(customer).not.toContain("setInterval(purge");
   // The pages pass `together`; the API takes it as a query parameter and the tool as an argument.
   expect(file("src/generated/customer.ts")).toContain(
-    ".validator(z.object({ id: z.number().int(), together: z.boolean().optional() }))",
+    ".validator(z.object({ id: z.number().int(), together: z.boolean().optional(), seen: z.number().optional() }))",
   );
   expect(file("src/routes/customers/$id.tsx")).toContain(
-    "await deleteCustomer({ data: { id: row.id, together } });",
+    "await deleteCustomer({ data: { id: row.id, together, seen: new Date(row.updatedAt).getTime() } });",
   );
   expect(file("src/routes/customers/index.tsx")).toContain(
     "onDelete={(together) => deleteCustomers({ data: { ids: chosen.map((row) => row.id), together } })}",
@@ -168,7 +170,9 @@ test("a member without a trash keeps the delete refused, with the facts and the 
   // Without a trash of its own, the root is the missing one.
   const line = file("src/generated/order-line.server.ts");
   expect(line).toContain("together: false, missing: [shipmentUi.label]");
-  expect(line).toContain("async remove(viewer: Viewer | null, id: number, _together = false)");
+  expect(line).toContain(
+    "async remove(viewer: Viewer | null, id: number, _together = false, seen?: number)",
+  );
   expect(file("src/generated/shipment.server.ts")).toContain("_together = false");
 });
 
@@ -176,5 +180,7 @@ test("a model nothing points to has no facts, and the server function still take
   const file = generate("trash: true");
   const note = file("src/generated/note.server.ts");
   expect(note).not.toContain("usedBy");
-  expect(note).toContain("async remove(viewer: Viewer | null, id: number, _together = false)");
+  expect(note).toContain(
+    "async remove(viewer: Viewer | null, id: number, _together = false, seen?: number)",
+  );
 });

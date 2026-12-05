@@ -73,11 +73,9 @@ test("twice is once: the id is taken on a unique index before the call acts, and
   // One statement, not a read and then a write: a second delivery at the same moment finds the
   // row and changes nothing (a row older than a day is taken over).
   expect(route).toContain(
-    "const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt }, setWhere: lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)) }).run();",
+    "const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();",
   );
-  expect(route).toContain(
-    "if (taken.changes === 0) return answer(200, { received: true, repeat: true });",
-  );
+  expect(route).toContain("return answer(200, { received: true, repeat: true });");
   expect(route).not.toContain(".select().from(incomingSeen)");
   // Ids older than a month go on each claim: the table stays bounded.
   expect(route).toContain(
@@ -89,7 +87,7 @@ test("twice is once: the id is taken on a unique index before the call acts, and
   expect(route).toContain("let acted = false;\n        try {");
   expect(route).toContain("acted = true;\n            return answer(201, { id: made.id });");
   expect(route).toContain(
-    "} finally {\n          if (key && !acted) db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run();",
+    "const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;\n          if (mine && !acted) db.delete(incomingSeen).where(mine).run();",
   );
   // The mark's name is no local of the route's: a form call reads the body with its own `at`.
   const chat = file("src/routes/incoming/chatCommand.ts")?.content ?? "";
@@ -137,6 +135,11 @@ test("a custom, signed call: an HMAC of the body, and a stub of the project's ow
   // replay is a repeat whatever Idempotency-Key it comes with.
   expect(route).toContain("const key = `sig:${given}`;");
   expect(route).not.toContain('request.headers.get("idempotency-key")');
+  // No record, so no transaction of the kit's: the project's handler done marks the id after it (T2187).
+  expect(route).toContain(
+    "if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();",
+  );
+  expect(route).not.toContain("class ClaimLost");
 });
 
 test("signed with an id: the id is the call's, and a body without it is known by its signature", () => {
@@ -326,6 +329,29 @@ incoming:
   expect(route).toContain(
     "(byTag && !known(address(mail.from), still as Record<string, unknown>, thread))",
   );
+});
+
+test("a repeat while the first call is pending is asked to come back; a pending row left by a stopped process is taken again (T2187)", () => {
+  const route = file("src/routes/incoming/monitorDown.ts")?.content ?? "";
+  expect(route).toContain("const PENDING = 10 * 60_000;");
+  // Not taken: the row's state decides, pending answers 409 with Retry-After, done answers as received.
+  expect(route).toContain(
+    "const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();",
+  );
+  expect(route).toContain("if (!seen?.done) return pending();");
+  expect(route).toContain(
+    'const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });',
+  );
+  // The id is marked done inside the record's own commit, and only while this call holds it (T2187).
+  expect(route).toContain(
+    "if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();",
+  );
+  expect(route).toMatch(/\.createGuarded\(caller, parsed\.data, claim\)/);
+  expect(route).toContain("if (error instanceof ClaimLost) return pending();");
+  expect(route).toMatch(/import \{[^}]*\bor\b[^}]*\} from "drizzle-orm"/);
+  // Rows written before the column, and the payments' own ids, count as done.
+  const schema = file("src/db/schema.ts")?.content ?? "";
+  expect(schema).toContain('done: integer({ mode: "boolean" }).notNull().default(true),');
 });
 
 test("a reply's thread is checked once more inside the reply's own insert; a change between refuses it (T2244)", () => {

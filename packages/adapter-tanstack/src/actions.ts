@@ -625,7 +625,7 @@ const UNCHANGED = `
 function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
   // Its time of change as well as its values: one changed and changed back is still refused.
   if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
-    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+    throw new BadInput(w.changedSinceShown);
 }
 const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 `;
@@ -737,6 +737,8 @@ import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
+import { BadInput } from "#/kit/refusal";
+import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.settable} } from "${n.module}.schema";
 import { ${n.data} } from "${n.module}.server";
@@ -1111,6 +1113,8 @@ import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
+import { BadInput } from "#/kit/refusal";
+import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.schema} } from "${n.module}.schema";
 import { ${n.data} } from "${n.module}.server";
