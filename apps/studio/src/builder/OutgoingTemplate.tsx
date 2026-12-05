@@ -135,6 +135,16 @@ export function saveSteps({
   ];
 }
 
+/** The words Reset puts back: every detail of the record, whatever list was saved before. */
+export const resetWords = (entry: OutgoingIR, model: ModelIR | undefined) =>
+  defaultWords({ ...entry, show: undefined }, model);
+
+/** Whether Reset would change the words in the editor. */
+export const resetChanges = (
+  words: Partial<Record<"subject" | "text", string>>,
+  to: Record<"subject" | "text", string>,
+) => (words.subject ?? "") !== to.subject || (words.text ?? "") !== to.text;
+
 /** A plain word of what a placeholder gives, where its name alone does not say. */
 function meaning(path: string, model?: ModelIR): string | undefined {
   if (path === "title") return "the record's title, as the app shows it";
@@ -188,6 +198,8 @@ export function OutgoingTemplate({
   const fields = model?.fields.filter(sendable) ?? [];
   const listed = o?.show === "none" ? [] : (o?.show ?? fields.map((f) => f.name));
   const generated = o ? defaultWords(o, model) : { subject: "", text: "" };
+  // Reset gives back every detail, whatever list was saved before.
+  const all = o ? resetWords(o, model) : generated;
   let own: Partial<Record<"subject" | "text", string>> = {};
   try {
     own =
@@ -323,8 +335,6 @@ export function OutgoingTemplate({
     });
   };
   const reset = () => {
-    // Reset gives back every detail, whatever list was saved before.
-    const all = defaultWords({ ...o, show: undefined }, model);
     edit("subject", all.subject);
     edit("text", all.text);
     setDropList(true);
@@ -495,10 +505,7 @@ export function OutgoingTemplate({
           <Button
             variant="ghost"
             className="mr-auto"
-            disabled={
-              saving ||
-              ((words.subject ?? "") === generated.subject && (words.text ?? "") === generated.text)
-            }
+            disabled={saving || !resetChanges(words, all)}
             onClick={reset}
           >
             Reset to default

@@ -1,6 +1,6 @@
 import type { ModelIR, OutgoingIR } from "@smithable/core";
 import { expect, test } from "vitest";
-import { defaultWords, saveSteps } from "./OutgoingTemplate";
+import { defaultWords, resetChanges, resetWords, saveSteps } from "./OutgoingTemplate";
 
 const model = {
   name: "Booking",
@@ -63,4 +63,24 @@ test("Save turns the list off once the text carries the details, and again on a 
     ["setTexts", { texts: { "outgoing.reminder.subject": "Hi" } }],
     ["setOutgoingBody", { outgoing: "reminder", previous: true }],
   ]);
+});
+
+test("Reset gives every field back, and is open while a field is missing (T2367)", () => {
+  const partial = entry({ show: ["guest"] });
+  const shown = { subject: "Booking: {title}", text: defaultWords(partial, model).text };
+  expect(shown.text).toBe("Guest: {guest}");
+  const all = resetWords(partial, model);
+  expect(all.text).toBe("Guest: {guest}\nDate: {date}\nNotes: {notes}");
+  expect(resetChanges(shown, all)).toBe(true);
+  expect(resetChanges(all, all)).toBe(false);
+  // A list mail on a model: its name as subject, no record placeholder.
+  expect(
+    defaultWords(
+      entry({ name: "daily_bookings", list: { columns: ["guest"] } } as Partial<OutgoingIR>),
+      model,
+    ),
+  ).toEqual({
+    subject: "Daily bookings",
+    text: "",
+  });
 });
