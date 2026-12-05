@@ -1,4 +1,5 @@
 import type { Diagnostic } from "@smithable/core";
+import { useCodeModeOn } from "./code-jump";
 import { Button } from "./ui";
 
 // Additive validator metadata; older engines still get a plain fallback and their Code details.
@@ -24,6 +25,7 @@ export function ValidationNotice({
   onOpen: (diagnostic: PresentedDiagnostic) => void;
   onDismiss?: () => void;
 }) {
+  const codeMode = useCodeModeOn();
   return (
     <div
       role="alert"
@@ -52,7 +54,7 @@ export function ValidationNotice({
                 </Button>
               ) : null}
             </div>
-            {!code && (
+            {!code && codeMode && (
               <details>
                 <summary className="cursor-pointer text-xs">Code details</summary>
                 <p className="mt-1 whitespace-pre-wrap font-mono text-xs">{details}</p>

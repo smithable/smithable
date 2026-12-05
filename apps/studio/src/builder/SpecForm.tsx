@@ -32,6 +32,7 @@ import { type CreateReference, ReferenceCreation } from "./reference-creation";
 
 export type { CreateReference } from "./reference-creation";
 
+import { useCodeModeOn } from "../code-jump";
 import type { ReferenceOption } from "./reference-options";
 import {
   referenceAt,
@@ -322,6 +323,7 @@ export function SpecForm({
 }) {
   const hostedCreation = useContext(ReferenceCreation);
   const create = createReference ?? hostedCreation;
+  const codeMode = useCodeModeOn();
   const schemas = useMemo(
     () => ({ "smithable.yml": specSchema(), ...COMPANION_SCHEMAS }) as Record<string, JsonSchema>,
     [],
@@ -337,7 +339,7 @@ export function SpecForm({
         return (
           <section key={file} aria-label={title}>
             <h2 className="mb-2 border-b border-line pb-1 text-xs font-semibold tracking-wide text-quiet uppercase">
-              {title} <span className="font-normal normal-case">({file})</span>
+              {title} {codeMode && <span className="font-normal normal-case">({file})</span>}
             </h2>
             <Writer.Provider value={write}>
               <Choices.Provider value={choicesOf(files, file)}>
@@ -1360,6 +1362,8 @@ function Chips({
 function Rename({ name, onRename }: { name: string; onRename: (to: string) => Promise<boolean> }) {
   const [to, setTo] = useState(name);
   usePendingEdit(to !== name);
+  // The name the files use is for developers alone (T2055 item 6, T2072).
+  if (!useCodeModeOn()) return null;
   return (
     <div className="flex items-center gap-1">
       <span className="text-xs text-quiet">Its name in the files:</span>

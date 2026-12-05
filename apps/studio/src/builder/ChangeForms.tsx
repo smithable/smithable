@@ -10,6 +10,7 @@ import {
   typeKey,
 } from "@smithable/core";
 import { useState } from "react";
+import { useCodeModeOn } from "../code-jump";
 import type { Spec } from "../engine";
 import { Button, Check, Input, Label, Select } from "../ui";
 import { usePendingEdit } from "./pending-edit";
@@ -206,7 +207,8 @@ function FieldShapeControls({
 
 /** A note under a form: the change it will make, or (in Studio) what it writes in the spec. */
 function SpecNote({ label, text }: { label: string; text: string }) {
-  return text ? (
+  const codeMode = useCodeModeOn();
+  return text && codeMode ? (
     <p className="text-xs text-quiet">
       {label} <code className="rounded bg-subtle px-1">{text}</code>
     </p>

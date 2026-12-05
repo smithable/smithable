@@ -19,6 +19,7 @@ import type { Project } from "./api";
 import { listOf, type Run, shorthandOf } from "./builder/ChangeForms";
 import { SpecPart } from "./builder/SpecForm";
 import { PAGE_KINDS } from "./builder/spec-form";
+import { useCodeModeOn } from "./code-jump";
 import type { Spec } from "./engine";
 import { Button, cx, Input, Label, Select } from "./ui";
 
@@ -177,6 +178,7 @@ export function Properties({
   /** Opens the page's Layout, where its list columns and form fields are set. */
   onLook?: (page?: string) => void;
 }) {
+  const codeMode = useCodeModeOn();
   const ir = spec.ir;
   const [kind = "", rest = ""] = concept.split(":");
   const [name = "", fieldName] = rest.split(".");
@@ -223,33 +225,36 @@ export function Properties({
           fallback={humanize(fieldName)}
           run={run}
         />
-        {/* The name in the spec is not what people see (the label is): folded, second. */}
-        <details>
-          <summary className="cursor-pointer text-xs font-medium text-muted">
-            Name in the spec (used in code)
-          </summary>
-          <form
-            className="mt-2 flex items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (to) void run("renameField", { model: name, from: fieldName, to });
-            }}
-          >
-            <Label
-              text={`Rename ${fieldName}`}
-              hint={to ? `Will be named ${to}; the data is kept` : "The data is kept"}
+        {/* The name in the spec is not what people see (the label is): folded, second, and only
+            for developers (T2072). */}
+        {codeMode && (
+          <details>
+            <summary className="cursor-pointer text-xs font-medium text-muted">
+              Name in the spec (used in code)
+            </summary>
+            <form
+              className="mt-2 flex items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (to) void run("renameField", { model: name, from: fieldName, to });
+              }}
             >
-              <Input
-                aria-label="Rename"
-                value={rename}
-                onChange={(e) => setRename(e.target.value)}
-              />
-            </Label>
-            <Button type="submit" variant="ghost" className="border border-line" disabled={!to}>
-              Rename
-            </Button>
-          </form>
-        </details>
+              <Label
+                text={`Rename ${fieldName}`}
+                hint={to ? `Will be named ${to}; the data is kept` : "The data is kept"}
+              >
+                <Input
+                  aria-label="Rename"
+                  value={rename}
+                  onChange={(e) => setRename(e.target.value)}
+                />
+              </Label>
+              <Button type="submit" variant="ghost" className="border border-line" disabled={!to}>
+                Rename
+              </Button>
+            </form>
+          </details>
+        )}
         <Button
           variant="ghost"
           className="border border-red-200 text-red-700"
@@ -357,7 +362,7 @@ export function Properties({
                 .
               </>
             ) : (
-              ` pages.${name}.table.columns in smithable.ux.yml.`
+              " set in the layout."
             )}
           </p>
         )}
@@ -764,7 +769,7 @@ function Listed({
           its columns are set in Layout
         </button>
       ) : (
-        `its columns are pages.${list.page}.columns in smithable.ux.yml`
+        "its columns are set in the layout"
       )}
     </p>
   );
