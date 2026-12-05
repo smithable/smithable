@@ -182,9 +182,9 @@ export function useSpeech(
     player.current = playback(synth, setSpeaking, () => setBlocked(true));
   const speak = useCallback(
     (text: string) => {
-      if (voice && sound && !blocked) player.current?.speak(text, voice, settings.rate);
+      if (voice && canSpeak && sound && !blocked) player.current?.speak(text, voice, settings.rate);
     },
-    [voice, sound, blocked, settings.rate],
+    [voice, canSpeak, sound, blocked, settings.rate],
   );
   const stopSpeaking = useCallback(() => player.current?.stop(), []);
   useEffect(() => () => player.current?.stop(), []);
@@ -518,7 +518,7 @@ export function useSpeech(
       const selected = voices.find((voice) => voice.name === name);
       if (!selected) return;
       save({ ...settings, voice: name });
-      if (!player.current?.busy && sound && !blocked)
+      if (!player.current?.busy && canSpeak && sound && !blocked)
         player.current?.speak("Hello, I'm Smith. This is my voice.", selected, settings.rate);
     },
     rate: settings.rate,
