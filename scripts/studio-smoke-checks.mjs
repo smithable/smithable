@@ -56,7 +56,7 @@ async function checkBuilder(page, phone) {
   await selectionHint.waitFor();
   await select.click();
   await showEditor();
-  const settingsHint = hint("No code changes the app. Code shows its files.");
+  const settingsHint = hint("Here you change the app, part by part.");
   assert.equal(await settingsHint.count(), 0, "the settings hint waits for the selection hint");
   await selectionHint.click();
   await settingsHint.click();

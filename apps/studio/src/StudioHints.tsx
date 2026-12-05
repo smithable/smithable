@@ -4,7 +4,7 @@ const words = {
   "smith-hidden": "Tap or click Smith to bring him back.",
   selection: "All settings shows more for what you selected.",
   "change-applied": "Undo in the top bar puts the app back.",
-  "settings-opened": "No code changes the app. Code shows its files.",
+  "settings-opened": "Here you change the app, part by part.",
   "look-kept": "Look opens this again when you want another theme.",
   "publish-opened": "Check what has changed before you publish.",
 };

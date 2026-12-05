@@ -47,6 +47,29 @@ export function useManualView(): [ManualView, (view: ManualView) => void] {
   return [view, setView];
 }
 
+const CODE_MODE = "smithable:code-mode";
+
+/**
+ * Code mode, a switch for developers kept per person and off unless turned on (T2072, Johan
+ * 2026-12-01 and 12-05): with it off Studio shows no Code tab, no No code/Code picker and no
+ * file names; No code alone is All settings.
+ */
+export function useCodeMode(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem(CODE_MODE) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(CODE_MODE, on ? "1" : "0");
+    } catch {}
+  }, [on]);
+  return [on, setOn];
+}
+
 const SETTINGS_OPEN = "smithable:settings-open";
 
 export function useSettingsOpen(): [boolean, (open: boolean) => void] {
