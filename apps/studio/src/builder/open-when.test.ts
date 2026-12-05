@@ -48,3 +48,41 @@ describe("openWhen", () => {
     expect(models.open).toBe(true);
   });
 });
+
+describe("openWhen, an entry built again", () => {
+  /** An entry that says when it is opened or closed, as a details element does. */
+  const watched = () => {
+    const listeners: (() => void)[] = [];
+    const node = {
+      open: false,
+      dataset: {} as Record<string, string | undefined>,
+      addEventListener: (_: "toggle", listener: () => void) => listeners.push(listener),
+      set(open: boolean) {
+        node.open = open;
+        for (const l of listeners) l();
+      },
+    };
+    return node;
+  };
+
+  it("opens as the last one with its path was left, when the target is elsewhere", () => {
+    const path = ["models", "Rebuilt"];
+    const first = watched();
+    openWhen(path, undefined)(first);
+    first.set(true);
+    const again = watched();
+    openWhen(path, ["pages", "customers"])(again);
+    expect(again.open).toBe(true);
+  });
+
+  it("stays closed when the maker had closed it", () => {
+    const path = ["models", "Closed"];
+    const first = watched();
+    openWhen(path, path)(first);
+    first.set(true);
+    first.set(false);
+    const again = watched();
+    openWhen(path, ["pages", "customers"])(again);
+    expect(again.open).toBe(false);
+  });
+});
