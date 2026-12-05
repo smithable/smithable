@@ -7538,11 +7538,8 @@ async function visualChecks(dir, base) {
         // The menu's select; in a top bar or on a phone it is in the drawer, opened first.
         const select = page.locator('[data-part="appearance"] select >> visible=true').first();
         if (!(await select.count()))
-          await page
-            .getByRole("button", { name: "Open menu" })
-            .locator("visible=true")
-            .first()
-            .click();
+          // By its part, not its label: a translated app names it in its own language.
+          await page.locator('[data-part="open-menu"] >> visible=true').first().click();
         await select.selectOption(mode);
         if (await page.locator('[data-kit="drawer"][open]').count())
           await page.keyboard.press("Escape");

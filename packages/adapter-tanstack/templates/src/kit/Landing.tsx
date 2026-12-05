@@ -904,8 +904,8 @@ function HeroView({
             <div
               aria-hidden
               className={cn(
-                "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/75 to-primary/60 sm:bg-transparent sm:bg-linear-to-r sm:from-primary/85 sm:via-primary/55 sm:to-primary/10 sm:rtl:bg-linear-to-l",
-                "[--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/75 dark:to-(--cover-wash)/60 dark:sm:from-(--cover-wash)/85 dark:sm:via-(--cover-wash)/55 dark:sm:to-(--cover-wash)/10",
+                "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/85 to-primary/80 sm:bg-transparent sm:bg-linear-to-r sm:from-primary sm:via-primary/85 sm:via-45% sm:to-primary/10 sm:rtl:bg-linear-to-l",
+                "[--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/85 dark:to-(--cover-wash)/80 dark:sm:from-(--cover-wash) dark:sm:via-(--cover-wash)/85 dark:sm:via-45% dark:sm:to-(--cover-wash)/10",
               )}
             />
           )}
@@ -1067,7 +1067,7 @@ function HeroView({
           aria-hidden
           className={
             wash === "brand"
-              ? "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/75 to-primary/60 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] sm:bg-transparent sm:bg-linear-to-r sm:from-primary/85 sm:via-primary/55 sm:to-primary/10 sm:rtl:bg-linear-to-l dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/75 dark:to-(--cover-wash)/60 dark:sm:from-(--cover-wash)/85 dark:sm:via-(--cover-wash)/55 dark:sm:to-(--cover-wash)/10"
+              ? "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/85 to-primary/80 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] sm:bg-transparent sm:bg-linear-to-r sm:from-primary sm:via-primary/85 sm:via-45% sm:to-primary/10 sm:rtl:bg-linear-to-l dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/85 dark:to-(--cover-wash)/80 dark:sm:from-(--cover-wash) dark:sm:via-(--cover-wash)/85 dark:sm:via-45% dark:sm:to-(--cover-wash)/10"
               : "absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/65 to-black/20 sm:bg-linear-to-r sm:from-black/85 sm:via-black/60 sm:to-black/5 sm:rtl:bg-linear-to-l"
           }
         />
