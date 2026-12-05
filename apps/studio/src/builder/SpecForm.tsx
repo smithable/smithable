@@ -11,7 +11,16 @@ import {
   type SpecIR,
   validateAuth,
 } from "@smithable/core";
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { parse } from "yaml";
 import type { Project } from "../api";
 import { HelpMark, type HelpTopic } from "../help";
@@ -25,7 +34,7 @@ import { conditionContext, conditionTreeReady } from "./condition-paths";
 import { DateSetting } from "./DateExpression";
 import { dateControl, dateTreeReady } from "./date-expression";
 import { NumberBox } from "./NumberBox";
-import { openWhen } from "./open-when";
+import { openWhen, settleOpen } from "./open-when";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
 import { type CreateReference, ReferenceCreation } from "./reference-creation";
@@ -326,6 +335,8 @@ export function SpecForm({
   createReference?: CreateReference;
 }) {
   const hostedCreation = useContext(ReferenceCreation);
+  // The entries rebuilt in this commit have taken over how the old ones were left.
+  useLayoutEffect(settleOpen);
   const create = createReference ?? hostedCreation;
   const schemas = useMemo(
     () => ({ "smithable.yml": specSchema(), ...COMPANION_SCHEMAS }) as Record<string, JsonSchema>,

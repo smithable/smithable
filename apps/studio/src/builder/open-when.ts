@@ -7,7 +7,7 @@ export const leadsTo = (path: Path, target: Path | undefined) =>
 /**
  * How entries were left as the form was taken down, by scope and path. React takes the old
  * entries off and puts the new ones on in one commit, so the new form reads this at once; what is
- * left is cleared after that commit, and nothing outlives a rebuild.
+ * left is cleared as that commit ends (settleOpen), and nothing outlives a rebuild.
  */
 const leaving = new Map<string, { open: boolean; opened?: string }>();
 
@@ -27,12 +27,17 @@ export const openWhen =
     if (!node) return;
     const key = `${scope}\n${JSON.stringify(path)}`;
     const was = leaving.get(key);
-    if (was && node.dataset.kept === undefined) {
-      node.open = was.open;
-      if (was.opened === undefined) delete node.dataset.opened;
-      else node.dataset.opened = was.opened;
+    // A new entry, or one React kept while the project or file changed under it, starts afresh:
+    // as the entry it replaces was left; one kept from another project or file, closed.
+    if (node.dataset.scope !== scope) {
+      const moved = node.dataset.scope !== undefined;
+      node.dataset.scope = scope;
+      if (was || moved) {
+        node.open = was?.open ?? false;
+        if (was?.opened === undefined) delete node.dataset.opened;
+        else node.dataset.opened = was.opened;
+      }
     }
-    node.dataset.kept = "";
     leaving.delete(key);
     // A target elsewhere forgets the last one, so coming back to it opens the entry again.
     if (!leadsTo(path, target)) delete node.dataset.opened;
@@ -44,7 +49,13 @@ export const openWhen =
       }
     }
     return () => {
-      if (leaving.size === 0) queueMicrotask(() => leaving.clear());
+      if (leaving.size === 0) queueMicrotask(settleOpen);
       leaving.set(key, { open: node.open, opened: node.dataset.opened });
     };
   };
+
+/**
+ * Ends a rebuild's hand-over: the form calls it as its commit ends (a layout effect, after its
+ * entries' refs), so an entry gone in one commit gives nothing to one made in the next.
+ */
+export const settleOpen = () => leaving.clear();

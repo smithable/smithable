@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openWhen } from "./open-when";
+import { openWhen, settleOpen } from "./open-when";
 
 const entry = () => ({ open: false, dataset: {} as Record<string, string | undefined> });
 
@@ -90,5 +90,31 @@ describe("openWhen, an entry built again", () => {
     const later = entry();
     openWhen(path, undefined, "one:spec")(later);
     expect(later.open).toBe(false);
+  });
+
+  it("gives nothing to an entry made in a later commit", () => {
+    const path = ["models", "Gone"];
+    const first = entry();
+    const off = openWhen(path, undefined, "p:spec")(first);
+    first.open = true;
+    off?.();
+    settleOpen();
+    const later = entry();
+    openWhen(path, undefined, "p:spec")(later);
+    expect(later.open).toBe(false);
+  });
+
+  it("starts afresh when React keeps the entry while the project changes", () => {
+    const path = ["models", "Customer"];
+    const node = entry();
+    openWhen(path, path, "one:spec")(node);
+    node.open = false;
+    openWhen(path, [...path], "one:spec")(node);
+    expect(node.open).toBe(false);
+    openWhen(path, [...path], "two:spec")(node);
+    expect(node.open).toBe(true);
+    node.open = true;
+    openWhen(path, undefined, "three:spec")(node);
+    expect(node.open).toBe(false);
   });
 });
