@@ -1006,13 +1006,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { taskSettable } from "#/generated/task.schema";
 import { taskData } from "#/generated/task.server";
 import { completeAccess, completeFits } from "./complete";
 
 type Row = NonNullable<Awaited<ReturnType<typeof taskData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The task's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -1027,12 +1038,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "complete" action on the task as the viewer. */
 export async function runComplete(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.tasks).where(eq(schema.tasks.id, id)).get();
   const row = await taskData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(completeAccess, viewer, row.ownerId);
   if (!completeFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return taskData.update(viewer, id, one.values, "complete", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return taskData.update(viewer, id, one.values, "complete", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.tasks).where(eq(schema.tasks.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -1041,14 +1058,15 @@ export async function runComplete(viewer: Viewer | null, id: number, guard?: (tx
  * them all, and is named.
  */
 export async function runCompleteMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.tasks.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.tasks).where(eq(schema.tasks.id, id)).get();
     const row = await taskData.get(viewer, id);
     if (!row || !allows(completeAccess, viewer, row.ownerId) || !completeFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Task "\${String(row.title ?? row.id)}": \${why}\`);
@@ -1057,6 +1075,7 @@ export async function runCompleteMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.tasks).where(eq(schema.tasks.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = taskData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.tasks).set(checked).where(eq(schema.tasks.id, p.id)).returning().get();
       audit(tx, viewer, { action: "complete", model: "Task", record: changed.id, fields: ["status"] });
@@ -1117,13 +1136,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { taskSettable } from "#/generated/task.schema";
 import { taskData } from "#/generated/task.server";
 import { reopenAccess, reopenFits } from "./reopen";
 
 type Row = NonNullable<Awaited<ReturnType<typeof taskData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The task's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -1138,12 +1168,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "reopen" action on the task as the viewer. */
 export async function runReopen(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.tasks).where(eq(schema.tasks.id, id)).get();
   const row = await taskData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(reopenAccess, viewer, row.ownerId);
   if (!reopenFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return taskData.update(viewer, id, one.values, "reopen", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return taskData.update(viewer, id, one.values, "reopen", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.tasks).where(eq(schema.tasks.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -1152,14 +1188,15 @@ export async function runReopen(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runReopenMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.tasks.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.tasks).where(eq(schema.tasks.id, id)).get();
     const row = await taskData.get(viewer, id);
     if (!row || !allows(reopenAccess, viewer, row.ownerId) || !reopenFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Task "\${String(row.title ?? row.id)}": \${why}\`);
@@ -1168,6 +1205,7 @@ export async function runReopenMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.tasks).where(eq(schema.tasks.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = taskData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.tasks).set(checked).where(eq(schema.tasks.id, p.id)).returning().get();
       audit(tx, viewer, { action: "reopen", model: "Task", record: changed.id, fields: ["status"] });
@@ -14175,9 +14213,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/db/schema.ts": "99ac7850 generated",
   "src/db/seed.ts": "224df43d generated",
   "src/generated/access.test.ts": "00a584f7 generated",
-  "src/generated/actions/complete.server.ts": "505c285e generated",
+  "src/generated/actions/complete.server.ts": "ed7a6ab1 generated",
   "src/generated/actions/complete.ts": "cdd6a4a8 generated",
-  "src/generated/actions/reopen.server.ts": "1f008a08 generated",
+  "src/generated/actions/reopen.server.ts": "afaf53c3 generated",
   "src/generated/actions/reopen.ts": "3317e68c generated",
   "src/generated/activity.server.ts": "3bfe13cf generated",
   "src/generated/api.server.ts": "c927ab08 generated",
@@ -14274,7 +14312,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -14285,7 +14323,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15502,7 +15540,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { appointmentSettable } from "#/generated/appointment.schema";
@@ -15510,6 +15548,17 @@ import { appointmentData } from "#/generated/appointment.server";
 import { cancelAccess, cancelFits } from "./cancel";
 
 type Row = NonNullable<Awaited<ReturnType<typeof appointmentData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The appointment's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -15524,12 +15573,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "cancel" action on the appointment as the viewer. */
 export async function runCancel(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.appointments).where(eq(schema.appointments.id, id)).get();
   const row = await appointmentData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(cancelAccess, viewer, row.ownerId);
   if (!cancelFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return appointmentData.update(viewer, id, one.values, "cancel", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return appointmentData.update(viewer, id, one.values, "cancel", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.appointments).where(eq(schema.appointments.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -15538,14 +15593,15 @@ export async function runCancel(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runCancelMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.appointments.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.appointments).where(eq(schema.appointments.id, id)).get();
     const row = await appointmentData.get(viewer, id);
     if (!row || !allows(cancelAccess, viewer, row.ownerId) || !cancelFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Appointment "\${String(row.name ?? row.id)}": \${why}\`);
@@ -15554,6 +15610,7 @@ export async function runCancelMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.appointments).where(eq(schema.appointments.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = appointmentData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.appointments).set(checked).where(eq(schema.appointments.id, p.id)).returning().get();
       audit(tx, viewer, { action: "cancel", model: "Appointment", record: changed.id, fields: ["status"] });
@@ -15615,7 +15672,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { appointmentSettable } from "#/generated/appointment.schema";
@@ -15623,6 +15680,17 @@ import { appointmentData } from "#/generated/appointment.server";
 import { confirmAccess, confirmFits } from "./confirm";
 
 type Row = NonNullable<Awaited<ReturnType<typeof appointmentData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The appointment's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -15637,12 +15705,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "confirm" action on the appointment as the viewer. */
 export async function runConfirm(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.appointments).where(eq(schema.appointments.id, id)).get();
   const row = await appointmentData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(confirmAccess, viewer, row.ownerId);
   if (!confirmFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return appointmentData.update(viewer, id, one.values, "confirm", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return appointmentData.update(viewer, id, one.values, "confirm", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.appointments).where(eq(schema.appointments.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -15651,14 +15725,15 @@ export async function runConfirm(viewer: Viewer | null, id: number, guard?: (tx:
  * them all, and is named.
  */
 export async function runConfirmMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.appointments.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.appointments).where(eq(schema.appointments.id, id)).get();
     const row = await appointmentData.get(viewer, id);
     if (!row || !allows(confirmAccess, viewer, row.ownerId) || !confirmFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Appointment "\${String(row.name ?? row.id)}": \${why}\`);
@@ -15667,6 +15742,7 @@ export async function runConfirmMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.appointments).where(eq(schema.appointments.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = appointmentData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.appointments).set(checked).where(eq(schema.appointments.id, p.id)).returning().get();
       audit(tx, viewer, { action: "confirm", model: "Appointment", record: changed.id, fields: ["status"] });
@@ -22084,9 +22160,9 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/db/schema.ts": "f39ae818 generated",
   "src/db/seed.ts": "aeda6345 generated",
   "src/generated/access.test.ts": "4c54980a generated",
-  "src/generated/actions/cancel.server.ts": "d24f5e96 generated",
+  "src/generated/actions/cancel.server.ts": "bcbbfe8b generated",
   "src/generated/actions/cancel.ts": "7e52ebc8 generated",
-  "src/generated/actions/confirm.server.ts": "c4924b02 generated",
+  "src/generated/actions/confirm.server.ts": "441437af generated",
   "src/generated/actions/confirm.ts": "a55f9024 generated",
   "src/generated/activity.server.ts": "67591829 generated",
   "src/generated/app.ts": "97916622 generated",
@@ -22134,7 +22210,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
@@ -22183,7 +22259,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/slots.ts": "911e04a7 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -22192,7 +22268,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "86f8f526 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -23689,13 +23765,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { postSettable } from "#/generated/post.schema";
 import { postData } from "#/generated/post.server";
 import { publishAccess, publishFits } from "./publish";
 
 type Row = NonNullable<Awaited<ReturnType<typeof postData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The post's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -23710,12 +23797,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "publish" action on the post as the viewer. */
 export async function runPublish(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.posts).where(eq(schema.posts.id, id)).get();
   const row = await postData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(publishAccess, viewer, row.ownerId);
   if (!publishFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return postData.update(viewer, id, one.values, "publish", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return postData.update(viewer, id, one.values, "publish", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.posts).where(eq(schema.posts.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -23724,14 +23817,15 @@ export async function runPublish(viewer: Viewer | null, id: number, guard?: (tx:
  * them all, and is named.
  */
 export async function runPublishMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.posts.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.posts).where(eq(schema.posts.id, id)).get();
     const row = await postData.get(viewer, id);
     if (!row || !allows(publishAccess, viewer, row.ownerId) || !publishFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Post "\${String(row.title ?? row.id)}": \${why}\`);
@@ -23740,6 +23834,7 @@ export async function runPublishMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.posts).where(eq(schema.posts.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = postData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.posts).set(checked).where(eq(schema.posts.id, p.id)).returning().get();
       audit(tx, viewer, { action: "publish", model: "Post", record: changed.id, fields: ["status"] });
@@ -37633,7 +37728,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
   "src/generated/access.test.ts": "5a6ddbc6 generated",
-  "src/generated/actions/publish.server.ts": "4988031a generated",
+  "src/generated/actions/publish.server.ts": "374dca72 generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",
   "src/generated/app.ts": "7320a04b generated",
@@ -37705,7 +37800,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
@@ -37762,7 +37857,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
@@ -37774,7 +37869,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -38929,7 +39024,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
@@ -38937,6 +39032,17 @@ import { enquiryData } from "#/generated/enquiry.server";
 import { contactedAccess, contactedFits } from "./contacted";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -38952,12 +39058,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "contacted" action on the enquiry as the viewer. */
 export async function runContacted(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(contactedAccess, viewer, row.ownerId);
   if (!contactedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "contacted", ["status","followUpOn"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "contacted", ["status","followUpOn"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -38966,14 +39078,15 @@ export async function runContacted(viewer: Viewer | null, id: number, guard?: (t
  * them all, and is named.
  */
 export async function runContactedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(contactedAccess, viewer, row.ownerId) || !contactedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -38982,6 +39095,7 @@ export async function runContactedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "contacted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
@@ -39042,13 +39156,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
 import { lostAccess, lostFits } from "./lost";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -39063,12 +39188,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "lost" action on the enquiry as the viewer. */
 export async function runLost(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(lostAccess, viewer, row.ownerId);
   if (!lostFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "lost", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "lost", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -39077,14 +39208,15 @@ export async function runLost(viewer: Viewer | null, id: number, guard?: (tx: Pa
  * them all, and is named.
  */
 export async function runLostMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(lostAccess, viewer, row.ownerId) || !lostFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -39093,6 +39225,7 @@ export async function runLostMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "lost", model: "Enquiry", record: changed.id, fields: ["status"] });
@@ -39153,7 +39286,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
@@ -39161,6 +39294,17 @@ import { enquiryData } from "#/generated/enquiry.server";
 import { quotedAccess, quotedFits } from "./quoted";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -39176,12 +39320,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "quoted" action on the enquiry as the viewer. */
 export async function runQuoted(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(quotedAccess, viewer, row.ownerId);
   if (!quotedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "quoted", ["status","followUpOn"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "quoted", ["status","followUpOn"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -39190,14 +39340,15 @@ export async function runQuoted(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runQuotedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(quotedAccess, viewer, row.ownerId) || !quotedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -39206,6 +39357,7 @@ export async function runQuotedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "quoted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
@@ -39266,7 +39418,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
@@ -39274,6 +39426,17 @@ import { enquiryData } from "#/generated/enquiry.server";
 import { visitedAccess, visitedFits } from "./visited";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -39289,12 +39452,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "visited" action on the enquiry as the viewer. */
 export async function runVisited(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(visitedAccess, viewer, row.ownerId);
   if (!visitedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "visited", ["status","followUpOn"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "visited", ["status","followUpOn"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -39303,14 +39472,15 @@ export async function runVisited(viewer: Viewer | null, id: number, guard?: (tx:
  * them all, and is named.
  */
 export async function runVisitedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(visitedAccess, viewer, row.ownerId) || !visitedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -39319,6 +39489,7 @@ export async function runVisitedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "visited", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
@@ -39379,13 +39550,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
 import { wonAccess, wonFits } from "./won";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -39400,12 +39582,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "won" action on the enquiry as the viewer. */
 export async function runWon(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(wonAccess, viewer, row.ownerId);
   if (!wonFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "won", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "won", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -39414,14 +39602,15 @@ export async function runWon(viewer: Viewer | null, id: number, guard?: (tx: Par
  * them all, and is named.
  */
 export async function runWonMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(wonAccess, viewer, row.ownerId) || !wonFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -39430,6 +39619,7 @@ export async function runWonMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "won", model: "Enquiry", record: changed.id, fields: ["status"] });
@@ -45687,15 +45877,15 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/db/schema.ts": "dcdffe74 generated",
   "src/db/seed.ts": "263f799f generated",
   "src/generated/access.test.ts": "fd4c9cdb generated",
-  "src/generated/actions/contacted.server.ts": "04a6ef63 generated",
+  "src/generated/actions/contacted.server.ts": "d013bc81 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
-  "src/generated/actions/lost.server.ts": "657baa26 generated",
+  "src/generated/actions/lost.server.ts": "336bdbca generated",
   "src/generated/actions/lost.ts": "130b807e generated",
-  "src/generated/actions/quoted.server.ts": "26170e11 generated",
+  "src/generated/actions/quoted.server.ts": "099131cd generated",
   "src/generated/actions/quoted.ts": "46dd9fb0 generated",
-  "src/generated/actions/visited.server.ts": "8908a28a generated",
+  "src/generated/actions/visited.server.ts": "1365393c generated",
   "src/generated/actions/visited.ts": "15b11a8d generated",
-  "src/generated/actions/won.server.ts": "9a4c21f8 generated",
+  "src/generated/actions/won.server.ts": "ee975e72 generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
   "src/generated/activity.server.ts": "bd104751 generated",
   "src/generated/app.ts": "a910cef8 generated",
@@ -45741,7 +45931,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -45786,14 +45976,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/trace.server.ts": "709800d5 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "b498b974 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -46560,13 +46750,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { messageSettable } from "#/generated/message.schema";
 import { messageData } from "#/generated/message.server";
 import { answeredAccess, answeredFits } from "./answered";
 
 type Row = NonNullable<Awaited<ReturnType<typeof messageData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The message's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -46581,12 +46782,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "answered" action on the message as the viewer. */
 export async function runAnswered(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
   const row = await messageData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(answeredAccess, viewer, row.ownerId);
   if (!answeredFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return messageData.update(viewer, id, one.values, "answered", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return messageData.update(viewer, id, one.values, "answered", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -46595,14 +46802,15 @@ export async function runAnswered(viewer: Viewer | null, id: number, guard?: (tx
  * them all, and is named.
  */
 export async function runAnsweredMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.messages.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
     const row = await messageData.get(viewer, id);
     if (!row || !allows(answeredAccess, viewer, row.ownerId) || !answeredFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Message "\${String(row.name ?? row.id)}": \${why}\`);
@@ -46611,6 +46819,7 @@ export async function runAnsweredMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.messages).where(eq(schema.messages.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "answered", model: "Message", record: changed.id, fields: ["status"] });
@@ -51265,7 +51474,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/db/schema.ts": "79351c1a generated",
   "src/db/seed.ts": "5913d110 generated",
   "src/generated/access.test.ts": "69d3da1a generated",
-  "src/generated/actions/answered.server.ts": "dc6acb56 generated",
+  "src/generated/actions/answered.server.ts": "3ae03edd generated",
   "src/generated/actions/answered.ts": "05fad648 generated",
   "src/generated/activity.server.ts": "04f365e0 generated",
   "src/generated/app.ts": "c1c059ca generated",
@@ -51303,7 +51512,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -51347,14 +51556,14 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/trace.server.ts": "709800d5 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -61339,7 +61548,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -61388,7 +61597,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -61398,7 +61607,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -62650,7 +62859,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { invoiceSettable } from "#/generated/invoice.schema";
@@ -62658,6 +62867,17 @@ import { invoiceData } from "#/generated/invoice.server";
 import { markOverdueAccess, markOverdueFits } from "./mark-overdue";
 
 type Row = NonNullable<Awaited<ReturnType<typeof invoiceData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The invoice's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -62672,12 +62892,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "markOverdue" action on the invoice as the viewer. */
 export async function runMarkOverdue(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
   const row = await invoiceData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(markOverdueAccess, viewer, row.ownerId);
   if (!markOverdueFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return invoiceData.update(viewer, id, one.values, "markOverdue", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return invoiceData.update(viewer, id, one.values, "markOverdue", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -62686,14 +62912,15 @@ export async function runMarkOverdue(viewer: Viewer | null, id: number, guard?: 
  * them all, and is named.
  */
 export async function runMarkOverdueMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.invoices.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
     const row = await invoiceData.get(viewer, id);
     if (!row || !allows(markOverdueAccess, viewer, row.ownerId) || !markOverdueFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Invoice "\${String(row.number ?? row.id)}": \${why}\`);
@@ -62702,6 +62929,7 @@ export async function runMarkOverdueMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.invoices).where(eq(schema.invoices.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = invoiceData.checkUpdate(tx, viewer, p.id, p.values, before, "markOverdue", ["status"]);
       const changed = tx.update(schema.invoices).set(checked).where(eq(schema.invoices.id, p.id)).returning().get();
       audit(tx, viewer, { action: "markOverdue", model: "Invoice", record: changed.id, fields: ["status"] });
@@ -62763,7 +62991,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { invoiceSettable } from "#/generated/invoice.schema";
@@ -62771,6 +62999,17 @@ import { invoiceData } from "#/generated/invoice.server";
 import { markPaidAccess, markPaidFits } from "./mark-paid";
 
 type Row = NonNullable<Awaited<ReturnType<typeof invoiceData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The invoice's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -62785,12 +63024,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "markPaid" action on the invoice as the viewer. */
 export async function runMarkPaid(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
   const row = await invoiceData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(markPaidAccess, viewer, row.ownerId);
   if (!markPaidFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return invoiceData.update(viewer, id, one.values, "markPaid", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return invoiceData.update(viewer, id, one.values, "markPaid", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -62799,14 +63044,15 @@ export async function runMarkPaid(viewer: Viewer | null, id: number, guard?: (tx
  * them all, and is named.
  */
 export async function runMarkPaidMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.invoices.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
     const row = await invoiceData.get(viewer, id);
     if (!row || !allows(markPaidAccess, viewer, row.ownerId) || !markPaidFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Invoice "\${String(row.number ?? row.id)}": \${why}\`);
@@ -62815,6 +63061,7 @@ export async function runMarkPaidMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.invoices).where(eq(schema.invoices.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = invoiceData.checkUpdate(tx, viewer, p.id, p.values, before, "markPaid", ["status"]);
       const changed = tx.update(schema.invoices).set(checked).where(eq(schema.invoices.id, p.id)).returning().get();
       audit(tx, viewer, { action: "markPaid", model: "Invoice", record: changed.id, fields: ["status"] });
@@ -62876,7 +63123,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
@@ -62885,6 +63132,17 @@ import { invoiceData } from "#/generated/invoice.server";
 import { markSentAccess, markSentFits } from "./mark-sent";
 
 type Row = NonNullable<Awaited<ReturnType<typeof invoiceData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The invoice's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -62900,12 +63158,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "markSent" action on the invoice as the viewer. */
 export async function runMarkSent(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
   const row = await invoiceData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(markSentAccess, viewer, row.ownerId);
   if (!markSentFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return invoiceData.update(viewer, id, one.values, "markSent", ["status","sentAt"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return invoiceData.update(viewer, id, one.values, "markSent", ["status","sentAt"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -62914,14 +63178,15 @@ export async function runMarkSent(viewer: Viewer | null, id: number, guard?: (tx
  * them all, and is named.
  */
 export async function runMarkSentMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.invoices.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
     const row = await invoiceData.get(viewer, id);
     if (!row || !allows(markSentAccess, viewer, row.ownerId) || !markSentFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Invoice "\${String(row.number ?? row.id)}": \${why}\`);
@@ -62930,6 +63195,7 @@ export async function runMarkSentMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.invoices).where(eq(schema.invoices.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = invoiceData.checkUpdate(tx, viewer, p.id, p.values, before, "markSent", ["status","sentAt"]);
       const changed = tx.update(schema.invoices).set(checked).where(eq(schema.invoices.id, p.id)).returning().get();
       audit(tx, viewer, { action: "markSent", model: "Invoice", record: changed.id, fields: ["status","sentAt"] });
@@ -62991,7 +63257,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
@@ -63007,6 +63273,17 @@ import { clientData } from "#/generated/client.server";
 
 type Row = NonNullable<Awaited<ReturnType<typeof invoiceData.get>>>;
 
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
+
 /** The invoice's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
   return {
@@ -63021,12 +63298,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "sendInvoice" action on the invoice as the viewer. */
 export async function runSendInvoice(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
   const row = await invoiceData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(sendInvoiceAccess, viewer, row.ownerId);
   if (!sendInvoiceFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return invoiceData.update(viewer, id, one.values, "sendInvoice", ["status","sentAt"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return invoiceData.update(viewer, id, one.values, "sendInvoice", ["status","sentAt"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -63035,14 +63318,15 @@ export async function runSendInvoice(viewer: Viewer | null, id: number, guard?: 
  * them all, and is named.
  */
 export async function runSendInvoiceMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.invoices.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.invoices).where(eq(schema.invoices.id, id)).get();
     const row = await invoiceData.get(viewer, id);
     if (!row || !allows(sendInvoiceAccess, viewer, row.ownerId) || !sendInvoiceFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Invoice "\${String(row.number ?? row.id)}": \${why}\`);
@@ -63051,6 +63335,7 @@ export async function runSendInvoiceMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.invoices).where(eq(schema.invoices.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = invoiceData.checkUpdate(tx, viewer, p.id, p.values, before, "sendInvoice", ["status","sentAt"]);
       const changed = tx.update(schema.invoices).set(checked).where(eq(schema.invoices.id, p.id)).returning().get();
       audit(tx, viewer, { action: "sendInvoice", model: "Invoice", record: changed.id, fields: ["status","sentAt"] });
@@ -71678,13 +71963,13 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/db/schema.ts": "f2084aa0 generated",
   "src/db/seed.ts": "f2caa039 generated",
   "src/generated/access.test.ts": "da3be3a9 generated",
-  "src/generated/actions/mark-overdue.server.ts": "85bff199 generated",
+  "src/generated/actions/mark-overdue.server.ts": "7f20e6b6 generated",
   "src/generated/actions/mark-overdue.ts": "0a89cc21 generated",
-  "src/generated/actions/mark-paid.server.ts": "a530e48b generated",
+  "src/generated/actions/mark-paid.server.ts": "8419bbfc generated",
   "src/generated/actions/mark-paid.ts": "9047ea54 generated",
-  "src/generated/actions/mark-sent.server.ts": "a4bb1cb0 generated",
+  "src/generated/actions/mark-sent.server.ts": "1f0417d7 generated",
   "src/generated/actions/mark-sent.ts": "ca912866 generated",
-  "src/generated/actions/send-invoice.server.ts": "0954e2c2 generated",
+  "src/generated/actions/send-invoice.server.ts": "859d7099 generated",
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
   "src/generated/activity.server.ts": "2b56b888 generated",
   "src/generated/app.ts": "74f19a10 generated",
@@ -71737,7 +72022,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
@@ -71793,7 +72078,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
@@ -71805,7 +72090,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eacbd913 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -73572,7 +73857,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { orderSettable } from "#/generated/order.schema";
@@ -73580,6 +73865,17 @@ import { orderData } from "#/generated/order.server";
 import { acceptAccess, acceptFits } from "./accept";
 
 type Row = NonNullable<Awaited<ReturnType<typeof orderData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The order's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -73594,12 +73890,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "accept" action on the order as the viewer. */
 export async function runAccept(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
   const row = await orderData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(acceptAccess, viewer, row.ownerId);
   if (!acceptFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return orderData.update(viewer, id, one.values, "accept", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return orderData.update(viewer, id, one.values, "accept", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -73608,14 +73910,15 @@ export async function runAccept(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runAcceptMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.orders.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
     const row = await orderData.get(viewer, id);
     if (!row || !allows(acceptAccess, viewer, row.ownerId) || !acceptFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Order "\${String(row.name ?? row.id)}": \${why}\`);
@@ -73624,6 +73927,7 @@ export async function runAcceptMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.orders).where(eq(schema.orders.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = orderData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, p.id)).returning().get();
       audit(tx, viewer, { action: "accept", model: "Order", record: changed.id, fields: ["status"] });
@@ -73685,13 +73989,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { dishSettable } from "#/generated/dish.schema";
 import { dishData } from "#/generated/dish.server";
 import { backOnAccess, backOnFits } from "./back-on";
 
 type Row = NonNullable<Awaited<ReturnType<typeof dishData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The dish's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -73706,12 +74021,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "backOn" action on the dish as the viewer. */
 export async function runBackOn(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.dishes).where(eq(schema.dishes.id, id)).get();
   const row = await dishData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(backOnAccess, viewer, row.ownerId);
   if (!backOnFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return dishData.update(viewer, id, one.values, "backOn", ["available"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return dishData.update(viewer, id, one.values, "backOn", ["available"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.dishes).where(eq(schema.dishes.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -73720,14 +74041,15 @@ export async function runBackOn(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runBackOnMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.dishes.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.dishes).where(eq(schema.dishes.id, id)).get();
     const row = await dishData.get(viewer, id);
     if (!row || !allows(backOnAccess, viewer, row.ownerId) || !backOnFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Dish "\${String(row.name ?? row.id)}": \${why}\`);
@@ -73736,6 +74058,7 @@ export async function runBackOnMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.dishes).where(eq(schema.dishes.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = dishData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.dishes).set(checked).where(eq(schema.dishes.id, p.id)).returning().get();
       audit(tx, viewer, { action: "backOn", model: "Dish", record: changed.id, fields: ["available"] });
@@ -73796,13 +74119,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { cateringEnquirySettable } from "#/generated/catering-enquiry.schema";
 import { cateringEnquiryData } from "#/generated/catering-enquiry.server";
 import { bookedAccess, bookedFits } from "./booked";
 
 type Row = NonNullable<Awaited<ReturnType<typeof cateringEnquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The catering enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -73817,12 +74151,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "booked" action on the catering enquiry as the viewer. */
 export async function runBooked(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
   const row = await cateringEnquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(bookedAccess, viewer, row.ownerId);
   if (!bookedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return cateringEnquiryData.update(viewer, id, one.values, "booked", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return cateringEnquiryData.update(viewer, id, one.values, "booked", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -73831,14 +74171,15 @@ export async function runBooked(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runBookedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.cateringEnquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
     const row = await cateringEnquiryData.get(viewer, id);
     if (!row || !allows(bookedAccess, viewer, row.ownerId) || !bookedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Catering enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -73847,6 +74188,7 @@ export async function runBookedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "booked", model: "CateringEnquiry", record: changed.id, fields: ["status"] });
@@ -73907,13 +74249,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { cateringEnquirySettable } from "#/generated/catering-enquiry.schema";
 import { cateringEnquiryData } from "#/generated/catering-enquiry.server";
 import { closedAccess, closedFits } from "./closed";
 
 type Row = NonNullable<Awaited<ReturnType<typeof cateringEnquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The catering enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -73928,12 +74281,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "closed" action on the catering enquiry as the viewer. */
 export async function runClosed(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
   const row = await cateringEnquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(closedAccess, viewer, row.ownerId);
   if (!closedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return cateringEnquiryData.update(viewer, id, one.values, "closed", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return cateringEnquiryData.update(viewer, id, one.values, "closed", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -73942,14 +74301,15 @@ export async function runClosed(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runClosedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.cateringEnquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
     const row = await cateringEnquiryData.get(viewer, id);
     if (!row || !allows(closedAccess, viewer, row.ownerId) || !closedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Catering enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -73958,6 +74318,7 @@ export async function runClosedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "closed", model: "CateringEnquiry", record: changed.id, fields: ["status"] });
@@ -74018,7 +74379,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { orderSettable } from "#/generated/order.schema";
@@ -74026,6 +74387,17 @@ import { orderData } from "#/generated/order.server";
 import { collectedAccess, collectedFits } from "./collected";
 
 type Row = NonNullable<Awaited<ReturnType<typeof orderData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The order's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -74040,12 +74412,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "collected" action on the order as the viewer. */
 export async function runCollected(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
   const row = await orderData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(collectedAccess, viewer, row.ownerId);
   if (!collectedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return orderData.update(viewer, id, one.values, "collected", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return orderData.update(viewer, id, one.values, "collected", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -74054,14 +74432,15 @@ export async function runCollected(viewer: Viewer | null, id: number, guard?: (t
  * them all, and is named.
  */
 export async function runCollectedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.orders.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
     const row = await orderData.get(viewer, id);
     if (!row || !allows(collectedAccess, viewer, row.ownerId) || !collectedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Order "\${String(row.name ?? row.id)}": \${why}\`);
@@ -74070,6 +74449,7 @@ export async function runCollectedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.orders).where(eq(schema.orders.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = orderData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, p.id)).returning().get();
       audit(tx, viewer, { action: "collected", model: "Order", record: changed.id, fields: ["status"] });
@@ -74131,7 +74511,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { cateringEnquirySettable } from "#/generated/catering-enquiry.schema";
@@ -74139,6 +74519,17 @@ import { cateringEnquiryData } from "#/generated/catering-enquiry.server";
 import { contactedAccess, contactedFits } from "./contacted";
 
 type Row = NonNullable<Awaited<ReturnType<typeof cateringEnquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The catering enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -74154,12 +74545,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "contacted" action on the catering enquiry as the viewer. */
 export async function runContacted(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
   const row = await cateringEnquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(contactedAccess, viewer, row.ownerId);
   if (!contactedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return cateringEnquiryData.update(viewer, id, one.values, "contacted", ["status","followUpOn"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return cateringEnquiryData.update(viewer, id, one.values, "contacted", ["status","followUpOn"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -74168,14 +74565,15 @@ export async function runContacted(viewer: Viewer | null, id: number, guard?: (t
  * them all, and is named.
  */
 export async function runContactedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.cateringEnquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).get();
     const row = await cateringEnquiryData.get(viewer, id);
     if (!row || !allows(contactedAccess, viewer, row.ownerId) || !contactedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Catering enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -74184,6 +74582,7 @@ export async function runContactedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "contacted", model: "CateringEnquiry", record: changed.id, fields: ["status","followUpOn"] });
@@ -74244,7 +74643,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { orderSettable } from "#/generated/order.schema";
@@ -74253,6 +74652,17 @@ import { declineAccess, declineFits, type declineAsks } from "./decline";
 import type { z } from "zod";
 
 type Row = NonNullable<Awaited<ReturnType<typeof orderData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The order's new values (only the fields the action sets and asks for), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof declineAsks>) {
@@ -74268,12 +74678,18 @@ function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof declineAs
 
 /** Runs the "decline" action on the order as the viewer, with what was asked. */
 export async function runDecline(viewer: Viewer | null, id: number, asked: z.output<typeof declineAsks>, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
   const row = await orderData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(declineAccess, viewer, row.ownerId);
   if (!declineFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row, asked);
-  return orderData.update(viewer, id, one.values, "decline", ["status"], guard);
+  const one = { ...plan(viewer, row, asked), seen };
+  return orderData.update(viewer, id, one.values, "decline", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -74282,14 +74698,15 @@ export async function runDecline(viewer: Viewer | null, id: number, asked: z.out
  * them all, and is named.
  */
 export async function runDeclineMany(viewer: Viewer | null, ids: number[], asked: z.output<typeof declineAsks>) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.orders.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
     const row = await orderData.get(viewer, id);
     if (!row || !allows(declineAccess, viewer, row.ownerId) || !declineFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row, asked));
+      plans.push({ ...plan(viewer, row, asked), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Order "\${String(row.name ?? row.id)}": \${why}\`);
@@ -74298,6 +74715,7 @@ export async function runDeclineMany(viewer: Viewer | null, ids: number[], asked
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.orders).where(eq(schema.orders.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = orderData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, p.id)).returning().get();
       audit(tx, viewer, { action: "decline", model: "Order", record: changed.id, fields: ["status","reason"] });
@@ -74379,7 +74797,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { orderSettable } from "#/generated/order.schema";
@@ -74387,6 +74805,17 @@ import { orderData } from "#/generated/order.server";
 import { readyAccess, readyFits } from "./ready";
 
 type Row = NonNullable<Awaited<ReturnType<typeof orderData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The order's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -74401,12 +74830,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "ready" action on the order as the viewer. */
 export async function runReady(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
   const row = await orderData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(readyAccess, viewer, row.ownerId);
   if (!readyFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return orderData.update(viewer, id, one.values, "ready", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return orderData.update(viewer, id, one.values, "ready", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -74415,14 +74850,15 @@ export async function runReady(viewer: Viewer | null, id: number, guard?: (tx: P
  * them all, and is named.
  */
 export async function runReadyMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.orders.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
     const row = await orderData.get(viewer, id);
     if (!row || !allows(readyAccess, viewer, row.ownerId) || !readyFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Order "\${String(row.name ?? row.id)}": \${why}\`);
@@ -74431,6 +74867,7 @@ export async function runReadyMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.orders).where(eq(schema.orders.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = orderData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, p.id)).returning().get();
       audit(tx, viewer, { action: "ready", model: "Order", record: changed.id, fields: ["status"] });
@@ -74492,13 +74929,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { dishSettable } from "#/generated/dish.schema";
 import { dishData } from "#/generated/dish.server";
 import { soldOutAccess, soldOutFits } from "./sold-out";
 
 type Row = NonNullable<Awaited<ReturnType<typeof dishData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The dish's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -74513,12 +74961,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "soldOut" action on the dish as the viewer. */
 export async function runSoldOut(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.dishes).where(eq(schema.dishes.id, id)).get();
   const row = await dishData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(soldOutAccess, viewer, row.ownerId);
   if (!soldOutFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return dishData.update(viewer, id, one.values, "soldOut", ["available"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return dishData.update(viewer, id, one.values, "soldOut", ["available"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.dishes).where(eq(schema.dishes.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -74527,14 +74981,15 @@ export async function runSoldOut(viewer: Viewer | null, id: number, guard?: (tx:
  * them all, and is named.
  */
 export async function runSoldOutMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.dishes.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.dishes).where(eq(schema.dishes.id, id)).get();
     const row = await dishData.get(viewer, id);
     if (!row || !allows(soldOutAccess, viewer, row.ownerId) || !soldOutFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Dish "\${String(row.name ?? row.id)}": \${why}\`);
@@ -74543,6 +74998,7 @@ export async function runSoldOutMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.dishes).where(eq(schema.dishes.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = dishData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.dishes).set(checked).where(eq(schema.dishes.id, p.id)).returning().get();
       audit(tx, viewer, { action: "soldOut", model: "Dish", record: changed.id, fields: ["available"] });
@@ -83266,23 +83722,23 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/db/schema.ts": "0ae89fec generated",
   "src/db/seed.ts": "5a610c35 generated",
   "src/generated/access.test.ts": "0226bc9f generated",
-  "src/generated/actions/accept.server.ts": "00561c1b generated",
+  "src/generated/actions/accept.server.ts": "8ba3ad47 generated",
   "src/generated/actions/accept.ts": "38e5215d generated",
-  "src/generated/actions/back-on.server.ts": "298ddd52 generated",
+  "src/generated/actions/back-on.server.ts": "3f3c4d31 generated",
   "src/generated/actions/back-on.ts": "2fcd77e5 generated",
-  "src/generated/actions/booked.server.ts": "bda1273c generated",
+  "src/generated/actions/booked.server.ts": "d58d9ab5 generated",
   "src/generated/actions/booked.ts": "2ebf9dc1 generated",
-  "src/generated/actions/closed.server.ts": "bedcbb6c generated",
+  "src/generated/actions/closed.server.ts": "ad868981 generated",
   "src/generated/actions/closed.ts": "f71b3b8e generated",
-  "src/generated/actions/collected.server.ts": "14040f5f generated",
+  "src/generated/actions/collected.server.ts": "07e7a2d5 generated",
   "src/generated/actions/collected.ts": "121a754a generated",
-  "src/generated/actions/contacted.server.ts": "07ae8acb generated",
+  "src/generated/actions/contacted.server.ts": "692d4d60 generated",
   "src/generated/actions/contacted.ts": "e33fb2c6 generated",
-  "src/generated/actions/decline.server.ts": "56a77f3e generated",
+  "src/generated/actions/decline.server.ts": "306b0e2c generated",
   "src/generated/actions/decline.ts": "1123eb39 generated",
-  "src/generated/actions/ready.server.ts": "400515f3 generated",
+  "src/generated/actions/ready.server.ts": "73c08cc1 generated",
   "src/generated/actions/ready.ts": "4551fcd6 generated",
-  "src/generated/actions/sold-out.server.ts": "2f092c49 generated",
+  "src/generated/actions/sold-out.server.ts": "8dc9896c generated",
   "src/generated/actions/sold-out.ts": "d324a1d9 generated",
   "src/generated/activity.server.ts": "18365fef generated",
   "src/generated/app.ts": "26d2d3d8 generated",
@@ -83338,7 +83794,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -83391,7 +83847,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -83400,7 +83856,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "d20208f8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -88843,7 +89299,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -88892,7 +89348,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -88903,7 +89359,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -89891,7 +90347,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
@@ -89899,6 +90355,17 @@ import { contactedAccess, contactedFits, type contactedAsks } from "./contacted"
 import type { z } from "zod";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets and asks for), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof contactedAsks>) {
@@ -89914,12 +90381,18 @@ function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof contacted
 
 /** Runs the "contacted" action on the enquiry as the viewer, with what was asked. */
 export async function runContacted(viewer: Viewer | null, id: number, asked: z.output<typeof contactedAsks>, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(contactedAccess, viewer, row.ownerId);
   if (!contactedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row, asked);
-  return enquiryData.update(viewer, id, one.values, "contacted", ["status"], guard);
+  const one = { ...plan(viewer, row, asked), seen };
+  return enquiryData.update(viewer, id, one.values, "contacted", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -89928,14 +90401,15 @@ export async function runContacted(viewer: Viewer | null, id: number, asked: z.o
  * them all, and is named.
  */
 export async function runContactedMany(viewer: Viewer | null, ids: number[], asked: z.output<typeof contactedAsks>) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(contactedAccess, viewer, row.ownerId) || !contactedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row, asked));
+      plans.push({ ...plan(viewer, row, asked), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -89944,6 +90418,7 @@ export async function runContactedMany(viewer: Viewer | null, ids: number[], ask
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "contacted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
@@ -90024,13 +90499,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
 import { lostAccess, lostFits } from "./lost";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -90045,12 +90531,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "lost" action on the enquiry as the viewer. */
 export async function runLost(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(lostAccess, viewer, row.ownerId);
   if (!lostFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "lost", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "lost", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -90059,14 +90551,15 @@ export async function runLost(viewer: Viewer | null, id: number, guard?: (tx: Pa
  * them all, and is named.
  */
 export async function runLostMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(lostAccess, viewer, row.ownerId) || !lostFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -90075,6 +90568,7 @@ export async function runLostMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "lost", model: "Enquiry", record: changed.id, fields: ["status"] });
@@ -90135,7 +90629,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
@@ -90143,6 +90637,17 @@ import { enquiryData } from "#/generated/enquiry.server";
 import { quotedAccess, quotedFits } from "./quoted";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -90158,12 +90663,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "quoted" action on the enquiry as the viewer. */
 export async function runQuoted(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(quotedAccess, viewer, row.ownerId);
   if (!quotedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "quoted", ["status","followUpOn"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "quoted", ["status","followUpOn"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -90172,14 +90683,15 @@ export async function runQuoted(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runQuotedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(quotedAccess, viewer, row.ownerId) || !quotedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -90188,6 +90700,7 @@ export async function runQuotedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "quoted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
@@ -90248,7 +90761,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
@@ -90256,6 +90769,17 @@ import { enquiryData } from "#/generated/enquiry.server";
 import { visitedAccess, visitedFits } from "./visited";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -90271,12 +90795,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "visited" action on the enquiry as the viewer. */
 export async function runVisited(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(visitedAccess, viewer, row.ownerId);
   if (!visitedFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "visited", ["status","followUpOn"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "visited", ["status","followUpOn"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -90285,14 +90815,15 @@ export async function runVisited(viewer: Viewer | null, id: number, guard?: (tx:
  * them all, and is named.
  */
 export async function runVisitedMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(visitedAccess, viewer, row.ownerId) || !visitedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -90301,6 +90832,7 @@ export async function runVisitedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "visited", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
@@ -90361,13 +90893,24 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
 import { wonAccess, wonFits } from "./won";
 
 type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The enquiry's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -90382,12 +90925,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "won" action on the enquiry as the viewer. */
 export async function runWon(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
   const row = await enquiryData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(wonAccess, viewer, row.ownerId);
   if (!wonFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return enquiryData.update(viewer, id, one.values, "won", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return enquiryData.update(viewer, id, one.values, "won", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -90396,14 +90945,15 @@ export async function runWon(viewer: Viewer | null, id: number, guard?: (tx: Par
  * them all, and is named.
  */
 export async function runWonMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     const row = await enquiryData.get(viewer, id);
     if (!row || !allows(wonAccess, viewer, row.ownerId) || !wonFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
@@ -90412,6 +90962,7 @@ export async function runWonMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "won", model: "Enquiry", record: changed.id, fields: ["status"] });
@@ -95714,15 +96265,15 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/db/schema.ts": "2b5141c0 generated",
   "src/db/seed.ts": "ceb2ebe7 generated",
   "src/generated/access.test.ts": "14ac947f generated",
-  "src/generated/actions/contacted.server.ts": "e18664d7 generated",
+  "src/generated/actions/contacted.server.ts": "5f4878df generated",
   "src/generated/actions/contacted.ts": "42a87cfa generated",
-  "src/generated/actions/lost.server.ts": "657baa26 generated",
+  "src/generated/actions/lost.server.ts": "336bdbca generated",
   "src/generated/actions/lost.ts": "130b807e generated",
-  "src/generated/actions/quoted.server.ts": "26170e11 generated",
+  "src/generated/actions/quoted.server.ts": "099131cd generated",
   "src/generated/actions/quoted.ts": "46dd9fb0 generated",
-  "src/generated/actions/visited.server.ts": "8908a28a generated",
+  "src/generated/actions/visited.server.ts": "1365393c generated",
   "src/generated/actions/visited.ts": "15b11a8d generated",
-  "src/generated/actions/won.server.ts": "9a4c21f8 generated",
+  "src/generated/actions/won.server.ts": "ee975e72 generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
   "src/generated/activity.server.ts": "41dbf537 generated",
   "src/generated/app.ts": "4ee03e5c generated",
@@ -95763,7 +96314,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -95808,14 +96359,14 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/trace.server.ts": "709800d5 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99931,7 +100482,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -99976,7 +100527,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -99986,7 +100537,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -107349,7 +107900,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -107390,13 +107941,13 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/trace.server.ts": "709800d5 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "4e0e6697 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -108552,7 +109103,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, personOf, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { incidentSettable } from "#/generated/incident.schema";
@@ -108562,6 +109113,17 @@ import { incidentUpdateAccess, incidentUpdateData } from "#/generated/incident-u
 import { identifiedAccess, identifiedFits } from "./identified";
 
 type Row = NonNullable<Awaited<ReturnType<typeof incidentData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The incident's new values (only the fields the action sets) and the records it adds, worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -108581,17 +109143,20 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "identified" action on the incident as the viewer. */
 export async function runIdentified(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.incidents).where(eq(schema.incidents.id, id)).get();
   const row = await incidentData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(identifiedAccess, viewer, row.ownerId);
   if (!identifiedFits(row, viewer)) throw new Error("This cannot be done now.");
   check(incidentUpdateAccess.create, viewer);
-  const one = plan(viewer, row);
+  const one = { ...plan(viewer, row), seen };
   // One transaction: the change and the records it adds, or nothing.
   const written = db.transaction((tx) => {
     guard?.(tx);
     const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, one.seen);
       const checked = incidentData.checkUpdate(tx, viewer, one.id, one.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, one.id)).returning().get();
       audit(tx, viewer, { action: "identified", model: "Incident", record: changed.id, fields: ["status"] });
@@ -108613,14 +109178,15 @@ export async function runIdentified(viewer: Viewer | null, id: number, guard?: (
  */
 export async function runIdentifiedMany(viewer: Viewer | null, ids: number[]) {
   check(incidentUpdateAccess.create, viewer);
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.incidents.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.incidents).where(eq(schema.incidents.id, id)).get();
     const row = await incidentData.get(viewer, id);
     if (!row || !allows(identifiedAccess, viewer, row.ownerId) || !identifiedFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Incident "\${String(row.title ?? row.id)}": \${why}\`);
@@ -108629,6 +109195,7 @@ export async function runIdentifiedMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = incidentData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, p.id)).returning().get();
       audit(tx, viewer, { action: "identified", model: "Incident", record: changed.id, fields: ["status"] });
@@ -108689,7 +109256,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, personOf, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { incidentSettable } from "#/generated/incident.schema";
@@ -108699,6 +109266,17 @@ import { incidentUpdateAccess, incidentUpdateData } from "#/generated/incident-u
 import { monitoringAccess, monitoringFits } from "./monitoring";
 
 type Row = NonNullable<Awaited<ReturnType<typeof incidentData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The incident's new values (only the fields the action sets) and the records it adds, worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -108718,17 +109296,20 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "monitoring" action on the incident as the viewer. */
 export async function runMonitoring(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.incidents).where(eq(schema.incidents.id, id)).get();
   const row = await incidentData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(monitoringAccess, viewer, row.ownerId);
   if (!monitoringFits(row, viewer)) throw new Error("This cannot be done now.");
   check(incidentUpdateAccess.create, viewer);
-  const one = plan(viewer, row);
+  const one = { ...plan(viewer, row), seen };
   // One transaction: the change and the records it adds, or nothing.
   const written = db.transaction((tx) => {
     guard?.(tx);
     const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, one.seen);
       const checked = incidentData.checkUpdate(tx, viewer, one.id, one.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, one.id)).returning().get();
       audit(tx, viewer, { action: "monitoring", model: "Incident", record: changed.id, fields: ["status"] });
@@ -108750,14 +109331,15 @@ export async function runMonitoring(viewer: Viewer | null, id: number, guard?: (
  */
 export async function runMonitoringMany(viewer: Viewer | null, ids: number[]) {
   check(incidentUpdateAccess.create, viewer);
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.incidents.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.incidents).where(eq(schema.incidents.id, id)).get();
     const row = await incidentData.get(viewer, id);
     if (!row || !allows(monitoringAccess, viewer, row.ownerId) || !monitoringFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Incident "\${String(row.title ?? row.id)}": \${why}\`);
@@ -108766,6 +109348,7 @@ export async function runMonitoringMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = incidentData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, p.id)).returning().get();
       audit(tx, viewer, { action: "monitoring", model: "Incident", record: changed.id, fields: ["status"] });
@@ -108826,7 +109409,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, personOf, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { incidentSettable } from "#/generated/incident.schema";
@@ -108836,6 +109419,17 @@ import { incidentUpdateAccess, incidentUpdateData } from "#/generated/incident-u
 import { resolveAccess, resolveFits } from "./resolve";
 
 type Row = NonNullable<Awaited<ReturnType<typeof incidentData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The incident's new values (only the fields the action sets) and the records it adds, worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -108856,17 +109450,20 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "resolve" action on the incident as the viewer. */
 export async function runResolve(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.incidents).where(eq(schema.incidents.id, id)).get();
   const row = await incidentData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(resolveAccess, viewer, row.ownerId);
   if (!resolveFits(row, viewer)) throw new Error("This cannot be done now.");
   check(incidentUpdateAccess.create, viewer);
-  const one = plan(viewer, row);
+  const one = { ...plan(viewer, row), seen };
   // One transaction: the change and the records it adds, or nothing.
   const written = db.transaction((tx) => {
     guard?.(tx);
     const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, one.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, one.seen);
       const checked = incidentData.checkUpdate(tx, viewer, one.id, one.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, one.id)).returning().get();
       audit(tx, viewer, { action: "resolve", model: "Incident", record: changed.id, fields: ["status","resolvedAt"] });
@@ -108888,14 +109485,15 @@ export async function runResolve(viewer: Viewer | null, id: number, guard?: (tx:
  */
 export async function runResolveMany(viewer: Viewer | null, ids: number[]) {
   check(incidentUpdateAccess.create, viewer);
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.incidents.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.incidents).where(eq(schema.incidents.id, id)).get();
     const row = await incidentData.get(viewer, id);
     if (!row || !allows(resolveAccess, viewer, row.ownerId) || !resolveFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Incident "\${String(row.title ?? row.id)}": \${why}\`);
@@ -108904,6 +109502,7 @@ export async function runResolveMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.incidents).where(eq(schema.incidents.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = incidentData.checkUpdate(tx, viewer, p.id, p.values, before);
       const changed = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, p.id)).returning().get();
       audit(tx, viewer, { action: "resolve", model: "Incident", record: changed.id, fields: ["status","resolvedAt"] });
@@ -121958,11 +122557,11 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/db/schema.ts": "7e82b7d4 generated",
   "src/db/seed.ts": "a04b6693 generated",
   "src/generated/access.test.ts": "1d025385 generated",
-  "src/generated/actions/identified.server.ts": "b6dcfd1a generated",
+  "src/generated/actions/identified.server.ts": "c48b8aad generated",
   "src/generated/actions/identified.ts": "08a14f22 generated",
-  "src/generated/actions/monitoring.server.ts": "437846c0 generated",
+  "src/generated/actions/monitoring.server.ts": "6456c16d generated",
   "src/generated/actions/monitoring.ts": "bcd8c8b0 generated",
-  "src/generated/actions/resolve.server.ts": "c5b3869b generated",
+  "src/generated/actions/resolve.server.ts": "9080a43c generated",
   "src/generated/actions/resolve.ts": "ff4366e0 generated",
   "src/generated/activity.server.ts": "dc01d286 generated",
   "src/generated/api.server.ts": "612331e0 generated",
@@ -122018,7 +122617,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
-  "src/kit/Landing.tsx": "e8cb1941 kit",
+  "src/kit/Landing.tsx": "d9ee3b18 kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
@@ -122069,7 +122668,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -122079,7 +122678,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -123127,7 +123726,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { supportCaseSettable } from "#/generated/support-case.schema";
@@ -123136,6 +123735,17 @@ import { assignToAccess, assignToFits, type assignToAsks } from "./assign-to";
 import type { z } from "zod";
 
 type Row = NonNullable<Awaited<ReturnType<typeof supportCaseData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The support case's new values (only the fields the action sets and asks for), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof assignToAsks>) {
@@ -123150,12 +123760,18 @@ function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof assignToA
 
 /** Runs the "assignTo" action on the support case as the viewer, with what was asked. */
 export async function runAssignTo(viewer: Viewer | null, id: number, asked: z.output<typeof assignToAsks>, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
   const row = await supportCaseData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(assignToAccess, viewer, row.ownerId);
   if (!assignToFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row, asked);
-  return supportCaseData.update(viewer, id, one.values, "assignTo", [], guard);
+  const one = { ...plan(viewer, row, asked), seen };
+  return supportCaseData.update(viewer, id, one.values, "assignTo", [], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -123164,14 +123780,15 @@ export async function runAssignTo(viewer: Viewer | null, id: number, asked: z.ou
  * them all, and is named.
  */
 export async function runAssignToMany(viewer: Viewer | null, ids: number[], asked: z.output<typeof assignToAsks>) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.supportCases.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
     const row = await supportCaseData.get(viewer, id);
     if (!row || !allows(assignToAccess, viewer, row.ownerId) || !assignToFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row, asked));
+      plans.push({ ...plan(viewer, row, asked), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Support case "\${String(row.subject ?? row.id)}": \${why}\`);
@@ -123180,6 +123797,7 @@ export async function runAssignToMany(viewer: Viewer | null, ids: number[], aske
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", []);
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "assignTo", model: "SupportCase", record: changed.id, fields: ["assignee"] });
@@ -123267,7 +123885,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, personOf, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { supportCaseSettable } from "#/generated/support-case.schema";
@@ -123275,6 +123893,17 @@ import { supportCaseData } from "#/generated/support-case.server";
 import { assignToMeAccess, assignToMeFits } from "./assign-to-me";
 
 type Row = NonNullable<Awaited<ReturnType<typeof supportCaseData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The support case's new values (only the fields the action sets), worked out on it as it was. */
 function plan(viewer: Viewer | null, row: Row) {
@@ -123289,12 +123918,18 @@ function plan(viewer: Viewer | null, row: Row) {
 
 /** Runs the "assignToMe" action on the support case as the viewer. */
 export async function runAssignToMe(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
   const row = await supportCaseData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(assignToMeAccess, viewer, row.ownerId);
   if (!assignToMeFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return supportCaseData.update(viewer, id, one.values, "assignToMe", ["assigneeId"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return supportCaseData.update(viewer, id, one.values, "assignToMe", ["assigneeId"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -123303,14 +123938,15 @@ export async function runAssignToMe(viewer: Viewer | null, id: number, guard?: (
  * them all, and is named.
  */
 export async function runAssignToMeMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.supportCases.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
     const row = await supportCaseData.get(viewer, id);
     if (!row || !allows(assignToMeAccess, viewer, row.ownerId) || !assignToMeFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Support case "\${String(row.subject ?? row.id)}": \${why}\`);
@@ -123319,6 +123955,7 @@ export async function runAssignToMeMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignToMe", ["assigneeId"]);
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "assignToMe", model: "SupportCase", record: changed.id, fields: ["assignee"] });
@@ -123380,7 +124017,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { supportCaseSettable } from "#/generated/support-case.schema";
@@ -123389,6 +124026,17 @@ import { closeAccess, closeFits, type closeAsks } from "./close";
 import type { z } from "zod";
 
 type Row = NonNullable<Awaited<ReturnType<typeof supportCaseData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The support case's new values (only the fields the action sets and asks for), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof closeAsks>) {
@@ -123404,12 +124052,18 @@ function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof closeAsks
 
 /** Runs the "close" action on the support case as the viewer, with what was asked. */
 export async function runClose(viewer: Viewer | null, id: number, asked: z.output<typeof closeAsks>, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
   const row = await supportCaseData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(closeAccess, viewer, row.ownerId);
   if (!closeFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row, asked);
-  return supportCaseData.update(viewer, id, one.values, "close", ["status"], guard);
+  const one = { ...plan(viewer, row, asked), seen };
+  return supportCaseData.update(viewer, id, one.values, "close", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -123418,14 +124072,15 @@ export async function runClose(viewer: Viewer | null, id: number, asked: z.outpu
  * them all, and is named.
  */
 export async function runCloseMany(viewer: Viewer | null, ids: number[], asked: z.output<typeof closeAsks>) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.supportCases.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
     const row = await supportCaseData.get(viewer, id);
     if (!row || !allows(closeAccess, viewer, row.ownerId) || !closeFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row, asked));
+      plans.push({ ...plan(viewer, row, asked), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Support case "\${String(row.subject ?? row.id)}": \${why}\`);
@@ -123434,6 +124089,7 @@ export async function runCloseMany(viewer: Viewer | null, ids: number[], asked: 
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "close", ["status"]);
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "close", model: "SupportCase", record: changed.id, fields: ["status","assignee"] });
@@ -123521,7 +124177,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { supportCaseSettable } from "#/generated/support-case.schema";
@@ -123529,6 +124185,17 @@ import { supportCaseData } from "#/generated/support-case.server";
 import { reopenAccess, reopenFits } from "./reopen";
 
 type Row = NonNullable<Awaited<ReturnType<typeof supportCaseData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The support case's new values (only the fields the action sets), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row) {
@@ -123543,12 +124210,18 @@ function plan(_viewer: Viewer | null, row: Row) {
 
 /** Runs the "reopen" action on the support case as the viewer. */
 export async function runReopen(viewer: Viewer | null, id: number, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
   const row = await supportCaseData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(reopenAccess, viewer, row.ownerId);
   if (!reopenFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row);
-  return supportCaseData.update(viewer, id, one.values, "reopen", ["status"], guard);
+  const one = { ...plan(viewer, row), seen };
+  return supportCaseData.update(viewer, id, one.values, "reopen", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -123557,14 +124230,15 @@ export async function runReopen(viewer: Viewer | null, id: number, guard?: (tx: 
  * them all, and is named.
  */
 export async function runReopenMany(viewer: Viewer | null, ids: number[]) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.supportCases.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
     const row = await supportCaseData.get(viewer, id);
     if (!row || !allows(reopenAccess, viewer, row.ownerId) || !reopenFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row));
+      plans.push({ ...plan(viewer, row), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Support case "\${String(row.subject ?? row.id)}": \${why}\`);
@@ -123573,6 +124247,7 @@ export async function runReopenMany(viewer: Viewer | null, ids: number[]) {
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "reopen", ["status"]);
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "reopen", model: "SupportCase", record: changed.id, fields: ["status"] });
@@ -123634,7 +124309,7 @@ import { eq } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { supportCaseSettable } from "#/generated/support-case.schema";
@@ -123643,6 +124318,17 @@ import { startWorkAccess, startWorkFits, type startWorkAsks } from "./start-work
 import type { z } from "zod";
 
 type Row = NonNullable<Awaited<ReturnType<typeof supportCaseData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 
 /** The support case's new values (only the fields the action sets and asks for), worked out on it as it was. */
 function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof startWorkAsks>) {
@@ -123658,12 +124344,18 @@ function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof startWork
 
 /** Runs the "startWork" action on the support case as the viewer, with what was asked. */
 export async function runStartWork(viewer: Viewer | null, id: number, asked: z.output<typeof startWorkAsks>, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
   const row = await supportCaseData.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(startWorkAccess, viewer, row.ownerId);
   if (!startWorkFits(row, viewer)) throw new Error("This cannot be done now.");
-  const one = plan(viewer, row, asked);
-  return supportCaseData.update(viewer, id, one.values, "startWork", ["status"], guard);
+  const one = { ...plan(viewer, row, asked), seen };
+  return supportCaseData.update(viewer, id, one.values, "startWork", ["status"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
 }
 
 /**
@@ -123672,14 +124364,15 @@ export async function runStartWork(viewer: Viewer | null, id: number, asked: z.o
  * them all, and is named.
  */
 export async function runStartWorkMany(viewer: Viewer | null, ids: number[], asked: z.output<typeof startWorkAsks>) {
-  const plans: ReturnType<typeof plan>[] = [];
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.supportCases.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
     const row = await supportCaseData.get(viewer, id);
     if (!row || !allows(startWorkAccess, viewer, row.ownerId) || !startWorkFits(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row, asked));
+      plans.push({ ...plan(viewer, row, asked), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`Support case "\${String(row.subject ?? row.id)}": \${why}\`);
@@ -123688,6 +124381,7 @@ export async function runStartWorkMany(viewer: Viewer | null, ids: number[], ask
   const written = db.transaction((tx) => plans.map((p) => {
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
       const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "startWork", ["status"]);
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "startWork", model: "SupportCase", record: changed.id, fields: ["status","assignee"] });
@@ -130191,15 +130885,15 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/db/schema.ts": "2a6f37dd generated",
   "src/db/seed.ts": "59920618 generated",
   "src/generated/access.test.ts": "f5a7206f generated",
-  "src/generated/actions/assign-to-me.server.ts": "21458cd1 generated",
+  "src/generated/actions/assign-to-me.server.ts": "b6234cf8 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
-  "src/generated/actions/assign-to.server.ts": "51bf1426 generated",
+  "src/generated/actions/assign-to.server.ts": "3cc90ca3 generated",
   "src/generated/actions/assign-to.ts": "690a9675 generated",
-  "src/generated/actions/close.server.ts": "998c6143 generated",
+  "src/generated/actions/close.server.ts": "d2e53f7a generated",
   "src/generated/actions/close.ts": "90266393 generated",
-  "src/generated/actions/reopen.server.ts": "3c920113 generated",
+  "src/generated/actions/reopen.server.ts": "a350c074 generated",
   "src/generated/actions/reopen.ts": "47cc7a6f generated",
-  "src/generated/actions/start-work.server.ts": "a4d9d731 generated",
+  "src/generated/actions/start-work.server.ts": "5a0d813e generated",
   "src/generated/actions/start-work.ts": "2fdc7c64 generated",
   "src/generated/activity.server.ts": "958f7815 generated",
   "src/generated/app.ts": "50242584 generated",
@@ -130292,7 +130986,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
-  "src/kit/security.ts": "183c62b0 kit",
+  "src/kit/security.ts": "b6f52acc kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
@@ -130304,7 +130998,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ce9cb2fc kit",
+  "src/kit/words/en.ts": "69eabec7 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",

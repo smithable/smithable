@@ -220,13 +220,6 @@ export const w = {
   less: "Mindre",
   loading: "Laddar…",
   makeAKey: "Skapa en nyckel",
-  mapFailed: "Kartan kunde inte laddas. Adressen ovan räcker.",
-  mapHide: "Dölj kartan",
-  mapNotice: (host: string) =>
-    `Kartan ritas av ${host}. Visar du den får de din adress på nätet och sidans adress, och de kan sätta kakor.`,
-  mapOf: (place: string) => `Karta: ${place}`,
-  mapShow: "Visa kartan",
-  mapSkip: "Fortsätt med adressen",
   menu: "Meny",
   message: "Meddelande",
   messageKept:
