@@ -6,7 +6,7 @@
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fontImportRuntime } from "@smithable/adapter-tanstack";
 import { lookCommandRuntime } from "@smithable/core";
 import { LOOK_FRAME_BODY } from "./look-frame-runtime.js";
@@ -1067,11 +1067,14 @@ export function smithableEditor(
   const boot = randomUUID();
   const look = options.look;
   const dir = process.cwd();
-  // In Studio: each source file the server compiled, with its stamp then. A write the watcher
-  // reports drops the file (Vite takes it in); one still here with another stamp at settled is
-  // a write the watcher missed or has not reached yet (T2369).
+  // In Studio: each source file the server loaded, with its stamp taken before the read, kept
+  // from the first load until the file is dropped (a later variant's load never hides an older
+  // one). A write the watcher reports drops the file (Vite takes it in); one still here with
+  // another stamp at settled is a write the watcher missed or has not reached yet (T2369).
+  // Paths with forward slashes, as Vite's module ids are.
   const compiled = new Map<string, string>();
-  const source = join(dir, "src") + sep;
+  const slashes = (path: string) => path.replaceAll("\\", "/");
+  const source = `${slashes(join(dir, "src"))}/`;
   return {
     name: "smithable-editor",
     apply: "serve",
@@ -1149,7 +1152,7 @@ export function smithableEditor(
       for (const event of ["add", "change", "unlink"])
         server.watcher.on(event, (file) => {
           changed = Date.now();
-          compiled.delete(resolve(dir, file));
+          compiled.delete(slashes(resolve(dir, file)));
           if (
             options.holdUpdates &&
             settling === 0 &&
@@ -1185,14 +1188,17 @@ export function smithableEditor(
       });
     },
     resolveId: (id: string) => (id === ID ? `\0${ID}` : undefined),
-    load: (id: string) =>
-      id === `\0${ID}`
+    load: (id: string) => {
+      const file = slashes(id.split("?")[0] ?? "");
+      if (options.holdUpdates && file.startsWith(source) && !compiled.has(file))
+        compiled.set(file, fileStamp(file));
+      return id === `\0${ID}`
         ? RUNTIME +
-          (look
-            ? `\nglobalThis.__smithableStudioOrigins=${JSON.stringify(look.parentOrigins)};\n`
-            : "") +
-          (look
-            ? `
+            (look
+              ? `\nglobalThis.__smithableStudioOrigins=${JSON.stringify(look.parentOrigins)};\n`
+              : "") +
+            (look
+              ? `
 if (typeof window !== "undefined") {
   let lookStarted = false;
   const startLook = () => {
@@ -1216,12 +1222,10 @@ if (typeof window !== "undefined") {
   window.addEventListener("popstate", startLook);
   startLook();
 }`
-            : "")
-        : undefined,
+              : "")
+        : undefined;
+    },
     transform: (code: string, id: string) => {
-      const file = id.split("?")[0] ?? "";
-      if (options.holdUpdates && file.startsWith(source) && !id.startsWith("\0"))
-        compiled.set(file, fileStamp(file));
       if (id.split("?")[0]?.endsWith("/src/styles.css") && !id.includes("?url"))
         return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${lookGeneration(dir, boot)}"; }\n` : ""}`;
       return id.endsWith("/src/router.tsx") ? `${code}\nimport "${ID}";\n` : undefined;

@@ -1093,8 +1093,8 @@ test("a compiled file written without the watcher's word is taken in again at se
     await settled();
     invalidated.length = 0;
     cleared.length = 0;
-    plugin.transform("", `${page}?tsr-split=component`);
-    // Nothing written: settled costs nothing.
+    plugin.load(`${page}?tsr-split=component`);
+    // Nothing written: nothing is dropped (one stat per loaded file).
     await settled();
     expect(invalidated).toEqual([]);
     // Written, and the watcher said so: Vite takes it in, settled leaves it.
@@ -1103,11 +1103,13 @@ test("a compiled file written without the watcher's word is taken in again at se
     for (const listener of watching) listener(page);
     await settled();
     expect(invalidated).toEqual([]);
-    // Compiled again, then written with no word from the watcher: the browser's module and the
-    // server side are dropped, once.
-    plugin.transform("", page);
+    // Loaded again, then written with no word from the watcher, and a variant loaded after the
+    // write (the server's): the first load's stamp stays, so the browser's module and the server
+    // side are dropped, once.
+    plugin.load(page);
     writeFileSync(page, '<Hero layout="split" />\n');
     utimesSync(page, new Date(), new Date(Date.now() + 10000));
+    plugin.load(`${page}?tsr-split=component`);
     await settled();
     expect(invalidated).toEqual([`client:${page}`, "ssr:all"]);
     expect(cleared).toEqual(["ssr"]);
