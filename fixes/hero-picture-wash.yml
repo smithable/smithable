@@ -4,6 +4,6 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/kit/Landing.tsx]
+  kit: [src/kit/Landing.tsx, src/kit/AppearancePicker.tsx]
   features: [any]
 migration: none
