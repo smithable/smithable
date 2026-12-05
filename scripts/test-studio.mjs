@@ -1949,7 +1949,10 @@ try {
             .evaluate((body) => !window.smOldPage && body.dataset.hydrated === "true", undefined, {
               timeout: 2000,
             })
-            .catch(() => false);
+            .catch((e) => {
+              if (!between.test(String(e?.message ?? e))) throw e;
+              return false;
+            });
           if (fresh) return;
           await new Promise((r) => setTimeout(r, 500));
         }
