@@ -86,7 +86,10 @@ const fakeEnv = (dir) => ({
 // The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
 const withRead = (dir, head = "old") => {
   mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
-  writeFileSync(join(dir, "reads", "o__r", head), `o/r #587 ${head} astra 2026-12-04T00:00:00Z\n`);
+  writeFileSync(
+    join(dir, "reads", "o__r", head),
+    `o/r #587 ${head} astra 2026-12-04T00:00:00Z verdict=none no findings\n`,
+  );
 };
 
 function mergeGreen(env = {}) {
@@ -417,4 +420,128 @@ test("a merged pull request whose head cannot be looked up is not reported as me
   const { run } = mergeGreen({ EMPTY_AFTER_ARM: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.doesNotMatch(run.stdout, /^Merged #587/m);
+});
+
+// T2372: the read says what it found.
+const found = (lines) => {
+  const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+  for (const head of ["old", "new"])
+    writeFileSync(
+      join(dir, "reads", "o__r", head),
+      lines.map((l) => `o/r #587 ${head} ${l}\n`).join(""),
+    );
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: fakeEnv(dir),
+  });
+  return {
+    run,
+    calls: existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : "",
+  };
+};
+const medium = "one 2026-12-04T00:00:00Z verdict=medium loses the draft";
+const clean = "two 2026-12-04T01:00:00Z verdict=approve";
+const weighed = "weighed 2026-12-04T02:00:00Z one@2026-12-04T00:00:00Z saved first";
+
+for (const [how, lines, says] of [
+  ["a read with no verdict", ["one 2026-12-04T00:00:00Z"], /records a verdict/],
+  [
+    "an open medium, though a later read approves",
+    [medium, clean],
+    /open finding, read one@2026-12-04T00:00:00Z: .*loses the draft/,
+  ],
+  ["a high", ["one 2026-12-04T00:00:00Z verdict=high drops rows"], /drops rows/],
+  ["a rejection", ["one 2026-12-04T00:00:00Z verdict=reject not safe"], /not safe/],
+  [
+    "a weighed line for another read",
+    [medium, "weighed 2026-12-04T02:00:00Z two@2026-12-04T00:00:00Z x"],
+    /loses the draft/,
+  ],
+]) {
+  test(`a head is refused, and nothing armed, with ${how} (T2372)`, () => {
+    const { run, calls } = found(lines);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, says);
+    assert.doesNotMatch(calls, /--auto/);
+  });
+}
+
+for (const [how, lines] of [
+  ["a low", ["one 2026-12-04T00:00:00Z verdict=low a nit"]],
+  ["a medium weighed by name", [medium, weighed]],
+]) {
+  test(`a head is merged with ${how} (T2372)`, () => {
+    const { run, calls } = found(lines);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(calls, /--auto --merge/);
+  });
+}
+
+test("a carried read keeps its findings and its weighed lines (T2372)", () => {
+  for (const [lines, status] of [
+    [[medium, weighed], 0],
+    [["one 2026-12-04T00:00:00Z verdict=none"], 0],
+  ]) {
+    const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+    mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+    writeFileSync(
+      join(dir, "reads", "o__r", "old"),
+      lines.map((l) => `o/r #587 old ${l}\n`).join(""),
+    );
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: { ...fakeEnv(dir), PARENTS: "old abc123", COMPARE: "behind" },
+    });
+    assert.equal(run.status, status, run.stdout + run.stderr);
+    const carried = readFileSync(join(dir, "reads", "o__r", "new"), "utf8");
+    for (const line of lines) assert.ok(carried.includes(line), carried);
+  }
+});
+
+test("a finding recorded while the merge waits disarms it and refuses (T2372)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const adds = ["old", "new"]
+    .map(
+      (h) =>
+        `echo "o/r #587 ${h} late 2026-12-04T03:00:00Z verdict=high found late" >> "$FAKE_GH/reads/o__r/${h}"`,
+    )
+    .join("; ");
+  const sh = `bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
+for _ in $(seq 200); do [ -s "$FAKE_GH/watching" ] && break; /bin/sleep 0.05; done
+${adds}
+wait $pid; echo $?`;
+  const run = spawnSync("bash", ["-c", sh], {
+    encoding: "utf8",
+    timeout: 30_000,
+    env: { ...fakeEnv(dir), HOLD_WATCH: "1", FAIL_WATCH: "1" },
+  });
+  const out = readFileSync(join(dir, "out"), "utf8");
+  assert.equal(run.stdout.trim().split("\n").at(-1), "1", out);
+  assert.match(out, /found late/);
+  assert.ok(existsSync(join(dir, "disarmed")), out);
+});
+
+test("a read without a verdict counts only when older than verdict-since (T2372)", () => {
+  for (const [since, status] of [
+    ["2027-01-01T00:00:00Z", 0],
+    ["2026-01-01T00:00:00Z", 1],
+  ]) {
+    const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+    mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+    writeFileSync(join(dir, "reads", "verdict-since"), `${since}\n`);
+    for (const head of ["old", "new"])
+      writeFileSync(
+        join(dir, "reads", "o__r", head),
+        `o/r #587 ${head} one 2026-12-04T00:00:00Z\n`,
+      );
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: fakeEnv(dir),
+    });
+    assert.equal(run.status, status, run.stdout + run.stderr);
+  }
 });

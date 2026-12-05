@@ -33,6 +33,10 @@
 # leaves one line per read in ${SMITHABLE_READS:-~/.local/state/smithable-reads}/<owner>__<name>/<head sha> (T2231). There is
 # no override; with none, the run is refused and says how to get a read. A head put on the branch meanwhile (a push, or
 # main merged in) is refused and needs its own read; the merge is armed for the read head only (--match-head-commit). The record is kept by the reader, never by the author.
+# Each read says what it found (T2372): a head is merged only when some line carries a verdict (or is older than the
+# time in verdict-since beside the records, written when verdicts began) and every medium, high or
+# reject has the author's own `weighed` line naming it and why it is not applied (read-record.sh --weighed). A later
+# clean read does not clear one.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name]
 set -euo pipefail
 pr="${1:?usage: merge-green.sh <pr-number> [--repo owner/name]}"
@@ -279,7 +283,11 @@ still_read_head() {
     return 0
   fi
   lookup_fails=0
-  [ "$now" = "$read_head" ] && return 0
+  if [ "$now" = "$read_head" ]; then
+    local found
+    found=$(open_findings "$read_head") || { merged && { after_merge; refuse "it was merged, and head $read_head has since: $found"; }; refuse "head $read_head: $found"; }
+    return 0
+  fi
   # GitHub checks --match-head-commit when the merge is armed only: a push can merge before this look.
   merged && { after_merge; refuse "it was merged with head $now, which nobody read (the read covered $read_head): check what was merged."; }
   refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
@@ -305,11 +313,25 @@ carry_read() {
   second=$2
   status=$(gh api "repos/$nwo/compare/main...$second" --jq .status 2>/dev/null || true)
   case "$status" in identical|behind) ;; *) return 0 ;; esac
+  # The old head's verdicts and weighed findings come along (T2372).
+  cat "$reads/$old" >> "$reads/$new"
   printf '%s #%s %s merge-green %s carried from %s: main merged in by the branch update\n' "$nwo" "$pr" "$new" "$(date -u +%FT%TZ)" "$old" >> "$reads/$new"
+}
+# Prints what stands in the way in the record of head $1, and fails; silent when nothing does.
+open_findings() {
+  awk -v since="$(cat "${reads%/*}/verdict-since" 2>/dev/null)" '$4 == "weighed" { w[$6] = 1; next }
+    $4 != "merge-green" && $6 !~ /^verdict=/ { if (since != "" && $5 < since) n++; next }
+    $4 != "merge-green" && $6 ~ /^verdict=(none|low|medium|high|approve|reject)$/ { n++; if ($6 ~ /=(medium|high|reject)$/) open[$4 "@" $5] = $0 }
+    END { if (!n) { print "no read of it records a verdict; read it again"; exit 1 }
+      for (id in open) if (!(id in w)) { print "an open finding, read " id ": " open[id]; bad = 1 }
+      if (bad) print "Fix it (a new head, read again), or record why not: ~/repos/.session-scripts/read-record.sh --weighed <owner/name> <pr> <sha> <reader@date> \"finding and reason\""
+      exit bad }' "$reads/$1"
 }
 need_read() {
   read_head=$(head_sha)
-  has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh. A newer push, or an update of the branch, needs a new read."
+  has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh (it takes the reader's verdict). A newer push, or an update of the branch, needs a new read."
+  local found
+  found=$(open_findings "$read_head") || refuse "head $read_head: $found"
 }
 for attempt in 1 2 3 4 5 6 7 8; do
   # Every round asks again: a push or an update of the branch since the last look is a head nobody has read.
