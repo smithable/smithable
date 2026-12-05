@@ -1020,8 +1020,8 @@ export function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
   const asked = new Set(trace.flatMap((t) => (t.request && t.number ? [t.number] : [])));
   return [
     ...trace
-      .slice(0, 30)
       .filter((t) => (t.isUndo ? t.undoes !== undefined && asked.has(t.undoes) : !!t.request))
+      .slice(0, 30)
       .map((t) => {
         const plain = t.operation && words?.(t.operation.op, t.operation.args);
         const what = plain ?? t.description;

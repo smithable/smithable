@@ -89,15 +89,50 @@ export function defaultWords(
     return { subject: model ? `${humanize(model.name)}: {title}` : humanize(entry.name), text: "" };
   const fields = model.fields.filter(sendable).map((f) => f.name);
   const listed =
-    entry.show === "none"
-      ? []
-      : Array.isArray(entry.show) && !entry.show.includes("default")
-        ? entry.show.filter((n) => fields.includes(n))
-        : fields;
+    Array.isArray(entry.show) && !entry.show.includes("default")
+      ? entry.show.filter((n) => fields.includes(n))
+      : fields;
   return {
     subject: `${humanize(model.name)}: {title}`,
     text: listed.map((n) => `${humanize(n)}: {${n}}`).join("\n"),
   };
+}
+
+/**
+ * The operations Save runs, in order: the texts, then the list under the text turned off when the
+ * text carries the details (a show setting saved before stays until then), then the changed-fields
+ * line. Each runs only when it changes something.
+ */
+export function saveSteps({
+  entry,
+  texts,
+  dropList,
+  show,
+  previous,
+}: {
+  entry: string;
+  texts: Partial<Record<"subject" | "text", string>>;
+  dropList: boolean;
+  show: OutgoingIR["show"];
+  previous?: boolean;
+}): [string, Record<string, unknown>][] {
+  const named = Object.entries(texts).map(([field, text]) => [`outgoing.${entry}.${field}`, text]);
+  return [
+    ...(named.length
+      ? [["setTexts", { texts: Object.fromEntries(named) }] as [string, Record<string, unknown>]]
+      : []),
+    ...(dropList && show !== "none"
+      ? [
+          ["setOutgoingBody", { outgoing: entry, show: ["none"] }] as [
+            string,
+            Record<string, unknown>,
+          ],
+        ]
+      : []),
+    ...(previous !== undefined
+      ? [["setOutgoingBody", { outgoing: entry, previous }] as [string, Record<string, unknown>]]
+      : []),
+  ];
 }
 
 /** A plain word of what a placeholder gives, where its name alone does not say. */
@@ -168,6 +203,9 @@ export function OutgoingTemplate({
     Partial<Record<"subject" | "text", { text: string; base: string | undefined }>>
   >({});
   const [saving, setSaving] = useState(false);
+  // The text now carries the details (generated, or put back by Reset): the list under it goes
+  // with the next save, kept through a failed save until it is applied.
+  const [dropList, setDropList] = useState(false);
   // "Say what the changed fields were" is part of the draft too: applied by Save, dropped by
   // Discard.
   const [previousDraft, setPrevious] = useState<boolean>();
@@ -195,17 +233,23 @@ export function OutgoingTemplate({
     setSaving(true);
     setFailed(false);
     try {
-      const texts = Object.fromEntries(
-        dirty.map((field) => [`outgoing.${entry}.${field}`, words[field] ?? ""]),
-      );
-      // The details now live in the text: the list under it would name them twice. A show setting
-      // saved before stays until a text of its own is saved (T2367).
-      const listsNow = startsGenerated && dirty.includes("text") && o?.show !== "none";
-      const done =
-        (!dirty.length || (await run("setTexts", { texts }))) &&
-        (!listsNow || (await run("setOutgoingBody", { outgoing: entry, show: ["none"] }))) &&
-        (!previousDirty || (await run("setOutgoingBody", { outgoing: entry, previous })));
+      const steps = saveSteps({
+        entry,
+        texts: Object.fromEntries(dirty.map((field) => [field, words[field] ?? ""])),
+        dropList: dropList || (startsGenerated && dirty.includes("text")),
+        show: o?.show,
+        previous: previousDirty ? previous : undefined,
+      });
+      let done = true;
+      for (const [op, args] of steps)
+        if (!(await run(op, args))) {
+          done = false;
+          break;
+        }
+      // A failed save keeps the list's removal for the next one, even once the text is saved.
+      if (!done && steps.some(([, args]) => "show" in args)) setDropList(true);
       if (done) {
+        setDropList(false);
         setDraft({});
         setPrevious(undefined);
       } else setFailed(true);
@@ -265,8 +309,9 @@ export function OutgoingTemplate({
     });
   };
   const reset = () => {
-    edit("subject", own.subject === undefined ? (saved.subject ?? "") : generated.subject);
+    edit("subject", generated.subject);
     edit("text", generated.text);
+    setDropList(true);
   };
   const chip = (p: string) => {
     const example = value(p);
