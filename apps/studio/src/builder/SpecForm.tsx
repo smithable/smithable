@@ -336,7 +336,8 @@ export function SpecForm({
 }) {
   const hostedCreation = useContext(ReferenceCreation);
   // The entries rebuilt in this commit have taken over how the old ones were left.
-  useLayoutEffect(settleOpen);
+  // Only this form's own: a sibling form rebuilt in the same commit may not have attached yet.
+  useLayoutEffect(() => settleOpen(`${scope}:`));
   const create = createReference ?? hostedCreation;
   const schemas = useMemo(
     () => ({ "smithable.yml": specSchema(), ...COMPANION_SCHEMAS }) as Record<string, JsonSchema>,

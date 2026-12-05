@@ -49,7 +49,7 @@ export const openWhen =
       }
     }
     return () => {
-      if (leaving.size === 0) queueMicrotask(settleOpen);
+      if (leaving.size === 0) queueMicrotask(() => settleOpen());
       leaving.set(key, { open: node.open, opened: node.dataset.opened });
     };
   };
@@ -58,4 +58,7 @@ export const openWhen =
  * Ends a rebuild's hand-over: the form calls it as its commit ends (a layout effect, after its
  * entries' refs), so an entry gone in one commit gives nothing to one made in the next.
  */
-export const settleOpen = () => leaving.clear();
+export const settleOpen = (scope?: string) => {
+  if (scope === undefined) return leaving.clear();
+  for (const key of leaving.keys()) if (key.startsWith(scope)) leaving.delete(key);
+};

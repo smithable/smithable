@@ -117,4 +117,22 @@ describe("openWhen, an entry built again", () => {
     openWhen(path, undefined, "three:spec")(node);
     expect(node.open).toBe(false);
   });
+
+  it("settles one form's records without touching a sibling's", () => {
+    const path = ["models", "Customer"];
+    const a = entry();
+    const b = entry();
+    const offA = openWhen(path, undefined, "p/behavior:spec")(a);
+    const offB = openWhen(path, undefined, "p/who:auth")(b);
+    a.open = true;
+    b.open = true;
+    offA?.();
+    offB?.();
+    const a2 = entry();
+    openWhen(path, undefined, "p/behavior:spec")(a2);
+    settleOpen("p/behavior:");
+    const b2 = entry();
+    openWhen(path, undefined, "p/who:auth")(b2);
+    expect([a2.open, b2.open]).toEqual([true, true]);
+  });
 });

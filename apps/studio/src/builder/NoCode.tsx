@@ -385,7 +385,7 @@ export function NoCode({
                   run={run}
                   ir={spec.ir}
                   open={opened}
-                  scope={project.name}
+                  scope={`${project.name}/1`}
                   adder={(path) => {
                     if (path.length === 1 && path[0] === "timers" && spec.ir)
                       return <TimerForm ir={spec.ir} run={run} />;
@@ -564,7 +564,7 @@ export function NoCode({
                   parts={["content"]}
                   omit={["logo", "language", "languages"]}
                   open={opened}
-                  scope={project.name}
+                  scope={`${project.name}/2`}
                   omitEntry={(path) =>
                     path.length === 2 &&
                     path[0] === "outgoing" &&
