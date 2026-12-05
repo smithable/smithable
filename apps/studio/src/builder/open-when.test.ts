@@ -50,39 +50,45 @@ describe("openWhen", () => {
 });
 
 describe("openWhen, an entry built again", () => {
-  /** An entry that says when it is opened or closed, as a details element does. */
-  const watched = () => {
-    const listeners: (() => void)[] = [];
-    const node = {
-      open: false,
-      dataset: {} as Record<string, string | undefined>,
-      addEventListener: (_: "toggle", listener: () => void) => listeners.push(listener),
-      set(open: boolean) {
-        node.open = open;
-        for (const l of listeners) l();
-      },
-    };
-    return node;
-  };
+  const rebuilt = async () => await Promise.resolve();
 
-  it("opens as the last one with its path was left, when the target is elsewhere", () => {
+  it("starts as the one with its path was left, in the same commit", async () => {
     const path = ["models", "Rebuilt"];
-    const first = watched();
-    openWhen(path, undefined)(first);
-    first.set(true);
-    const again = watched();
-    openWhen(path, ["pages", "customers"])(again);
+    const first = entry();
+    const off = openWhen(path, undefined, "p:spec")(first);
+    first.open = true;
+    off?.();
+    const again = entry();
+    openWhen(path, ["pages", "customers"], "p:spec")(again);
     expect(again.open).toBe(true);
+    await rebuilt();
   });
 
-  it("stays closed when the maker had closed it", () => {
+  it("keeps a close by hand, even while the target still leads to it", async () => {
     const path = ["models", "Closed"];
-    const first = watched();
-    openWhen(path, path)(first);
-    first.set(true);
-    first.set(false);
-    const again = watched();
-    openWhen(path, ["pages", "customers"])(again);
+    const first = entry();
+    const off = openWhen(path, path, "p:spec")(first);
+    expect(first.open).toBe(true);
+    first.open = false;
+    off?.();
+    const again = entry();
+    openWhen(path, [...path], "p:spec")(again);
     expect(again.open).toBe(false);
+    await rebuilt();
+  });
+
+  it("carries nothing to another project or file, or past the rebuild", async () => {
+    const path = ["models", "Customer"];
+    const first = entry();
+    const off = openWhen(path, undefined, "one:spec")(first);
+    first.open = true;
+    off?.();
+    const other = entry();
+    openWhen(path, undefined, "two:spec")(other);
+    expect(other.open).toBe(false);
+    await rebuilt();
+    const later = entry();
+    openWhen(path, undefined, "one:spec")(later);
+    expect(later.open).toBe(false);
   });
 });
