@@ -117,14 +117,18 @@ export function stashDraft(dir: string) {
       try {
         rmSync(from, { recursive: true, force: true });
       } catch (error) {
-        throw new Error(`The draft is copied to ${to}, but ${from} could not be removed: ${error}`);
+        // The copy may be the only whole draft now: it stays, and the message says where.
+        throw Object.assign(
+          new Error(`The draft is copied to ${to}, but ${from} could not be removed: ${error}`),
+          { kept: to },
+        );
       }
     }
   };
   try {
     move(at, aside);
   } catch (error) {
-    rmSync(own, { recursive: true, force: true });
+    if (!(error as { kept?: string }).kept) rmSync(own, { recursive: true, force: true });
     throw error;
   }
   return {
