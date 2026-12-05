@@ -7528,9 +7528,17 @@ async function visualChecks(dir, base) {
     await page.emulateMedia({ colorScheme: "light" });
     await open(page, `${base}${paths[0]}`);
     const shownAs = () => page.evaluate(() => document.documentElement.dataset.appearance);
-    // A public page's footer has the icon button: System, then Light, then Dark, then System.
-    const picker = page.locator('button[data-part="appearance"] >> visible=true').first();
-    const pick = async (mode) => {
+    // A public page's footer has the icon button (System, then Light, then Dark, then System); the
+    // menu has the labelled choice. The button shows the stored choice once its effect has read it.
+    const button = 'button[data-part="appearance"]';
+    const pick = async (mode, from) => {
+      if (!(await page.locator(`${button} >> visible=true`).count()))
+        return page
+          .locator('[data-part="appearance"] select >> visible=true')
+          .first()
+          .selectOption(mode);
+      await page.locator(`${button}[data-choice="${from}"] >> visible=true`).first().waitFor();
+      const picker = page.locator(`${button} >> visible=true`).first();
       for (let i = 0; i < 3 && (await picker.getAttribute("data-choice")) !== mode; i++)
         await picker.click();
     };
@@ -7544,7 +7552,7 @@ async function visualChecks(dir, base) {
     await page.emulateMedia({ colorScheme: "dark" });
     await expectShown("dark", "the device turned dark");
     await page.emulateMedia({ colorScheme: "light" });
-    await pick("dark");
+    await pick("dark", "system");
     await expectShown("dark", "Dark chosen on a light device");
     await page.reload({ waitUntil: "domcontentloaded" });
     if ((await shownAs()) !== "dark")
@@ -7552,7 +7560,7 @@ async function visualChecks(dir, base) {
         `appearance: Dark chosen, not shown before the app's code (${await shownAs()})`,
       );
     await page.locator("body[data-hydrated=true]").waitFor();
-    await pick("system");
+    await pick("system", "dark");
     await expectShown("light", "System chosen again on a light device");
     const ok = problems.length === 0;
     console.log(
