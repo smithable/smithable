@@ -485,13 +485,13 @@ export const ${n.create} = createServerFn({ method: "POST" })
   });
 
 export const ${n.update} = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.number().int(), values: ${n.schema} }))
-  .handler(async ({ data }) => ${n.data}.update(await writer(), data.id, data.values));
+  .validator(z.object({ id: z.number().int(), values: ${n.schema}, seen: z.number().optional() }))
+  .handler(async ({ data }) => ${n.data}.update(await writer(), data.id, data.values, undefined, undefined, undefined, data.seen));
 
 /** Deletes a ${inert(n.label.toLowerCase())}; \`together\` takes what points to it along (docs/design/delete-together.md). */
 export const ${n.remove} = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.number().int(), together: z.boolean().optional() }))
-  .handler(async ({ data }) => ${n.data}.remove(await writer(), data.id, data.together));
+  .validator(z.object({ id: z.number().int(), together: z.boolean().optional(), seen: z.number().optional() }))
+  .handler(async ({ data }) => ${n.data}.remove(await writer(), data.id, data.together, data.seen));
 
 /** Deletes the chosen ${inert(n.pluralLabel.toLowerCase())}, all or none (at most 1,000 at once). */
 export const ${n.removeMany} = createServerFn({ method: "POST" })
@@ -2046,7 +2046,9 @@ ${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/ki
   )
   .join(
     "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}${paged || ruled || orderPage || filteredBy ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}${ruled ? 'import { w } from "#/kit/words";\n' : ""}${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
+${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[...others]
   .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`)
   .join("\n")}${others.size ? "\n" : ""}${[...labelledKinds]
@@ -2938,7 +2940,7 @@ ${
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void) {
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
@@ -2967,6 +2969,8 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
         if (!before) throw new AccessDenied(viewer !== null);
+        // A form's change, refused when the record changed since the form showed it (\`seen\`, its time of change then).
+        if (seen !== undefined && before.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
         if (typeof values === "function") given = values(structuredClone(before));${
           signedIn
@@ -2997,7 +3001,7 @@ ${dropPictures(
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number): Promise<void> {
     const row = db
       .select(${selectTitled})
       .from(${n.table})
@@ -3009,7 +3013,9 @@ ${dropPictures(
       db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
-        if (!current) throw new AccessDenied(viewer !== null);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("id", "        ")}
+        if (!current) throw new AccessDenied(viewer !== null);
+        // A delete from the record's page, refused when the record changed since the page showed it.
+        if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("id", "        ")}
 ${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
         if (gone) {
           audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}

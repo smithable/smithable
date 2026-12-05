@@ -603,6 +603,8 @@ export const w = {
   range: (from: string, to: string, total: string) => `${from}–${to} av ${total}`,
   removeFilter: (label: string) => `Ta bort filtret ${label.toLowerCase()}`,
   cannotChangeNow: (label: string) => `${label} kan inte ändras nu.`,
+  changedSinceShown:
+    "Någon har ändrat posten sedan den visades för dig. Titta på den igen och försök sedan igen.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,
   someNotThere: "En post den hänvisar till finns inte. Ange id för poster som finns.",

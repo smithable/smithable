@@ -27,6 +27,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 ### Fixes
 
 - An action or a copy is refused, with a line asking to look at the record again, when the record changed between its read and its write: whether it fits, and what it writes, are worked out on the record as it is when written (fix `action-stale-record`).
+- A record's page refuses to save or delete the record when it changed since the page showed it, and asks to look at it again; the change made meanwhile is kept (fix `form-stale-record`).
 - A timer's run does its write at most once for each due time: the run is marked as acting in the same commit as its write, a run left so by a stopped process is not taken again, and one failing after it is given up rather than tried again; a clock timer's condition is checked again inside its write (fix `timer-once-per-occurrence`).
 - Two files sent at once through the API to the same list of pictures or files both stay on the record; the list and its limit are read in the change's own transaction (fix `api-upload-append`).
 - A timer acts on a record only if it still fits and is still due at that time when its run is taken, and a run taken over after it stalled no longer writes over the newer run's result (fix `timer-occurrence`).
