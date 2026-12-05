@@ -35,6 +35,7 @@ import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
+  codeModeOn as codeModeOnIn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -339,9 +340,11 @@ try {
     return found;
   };
   const entry = (scope, name) => openFormEntry(page, scope, name);
-  // No code and Code are the two views in All settings.
+  // Code mode is a switch in All settings, off at first (T2072); the steps that use Code turn it on.
+  const codeModeOn = () => codeModeOnIn(page);
+  // No code and Code are the two views in All settings once Code mode is on.
   const firstWindow = async (value) => {
-    await openSettings(page);
+    await codeModeOn();
     await page
       .getByRole("tab", { name: value === "code" ? "Code" : "No code", exact: true })
       .click();
@@ -434,6 +437,12 @@ try {
         throw new Error("No code shows before All settings opens it");
       await openSettings(page);
       await page.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
+      // Without Code mode: no No code/Code picker and no file names (T2072).
+      if (await page.getByRole("tab", { name: "Code", exact: true }).count())
+        throw new Error("the Code tab shows with Code mode off");
+      if (await page.getByText("smithable.yml").count())
+        throw new Error("a file name shows with Code mode off");
+      await codeModeOn();
       await page.getByRole("tab", { name: "No code", exact: true, selected: true }).waitFor();
       // The areas of the spec are closed at first.
       const models = page.locator('details[data-key="models"]');
@@ -627,6 +636,7 @@ try {
     async () => {
       if (await page.getByRole("region", { name: "The app in words" }).count())
         throw new Error("Behavior still shows the summary");
+      await codeModeOn();
       const tabs = page.locator("[data-subtabs]");
       await openReview("Summary");
       const summary = page.getByRole("region", { name: "Summary", exact: true });

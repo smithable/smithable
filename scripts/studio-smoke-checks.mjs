@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { stubPictureCatalogue } from "./first-look-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
+  codeModeOn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -83,7 +84,7 @@ async function checkBuilder(page, phone) {
   await undo();
   await preview("Overview");
 
-  await showEditor();
+  await codeModeOn(page);
   await tab("Code").click();
   const file = "smithable.content.yml";
   await page.getByLabel("File", { exact: true }).selectOption(file);
@@ -224,7 +225,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       await checkStudioHistory(page, phone, evidence);
       if (phone) await checkAppOwnsPhoneSwipe(page);
       else {
-        await openSettings(page);
+        await codeModeOn(page);
         await page.getByRole("tab", { name: "Code", exact: true }).click();
         await page.getByRole("region", { name: "Code", exact: true }).waitFor();
         await openStudioGuide(page);

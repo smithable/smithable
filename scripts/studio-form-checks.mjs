@@ -29,6 +29,13 @@ export async function openSettings(page) {
   if ((await settings.getAttribute("aria-pressed")) !== "true") await settings.click();
 }
 
+/** All settings open with Code mode on: the switch, off at first, is kept per person (T2072). */
+export async function codeModeOn(page) {
+  await openSettings(page);
+  const toggle = page.locator("[data-part=code-mode]");
+  if (!(await toggle.isChecked())) await toggle.check();
+}
+
 export async function openStudioGuide(page) {
   await (await toolbarAction(page, "Help")).click();
   await page.getByRole("button", { name: "Tour Studio", exact: true }).click();
