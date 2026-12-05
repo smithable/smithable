@@ -3023,10 +3023,13 @@ async function customIncomingFlow(dir, base) {
   try {
     const added = smithable(dir, "op", "addIncoming", "ping", "--custom", "--as", "staff");
     if (added.code !== 0) throw new Error(added.out);
+    const release = join(dir, ".ping-release");
+    rmSync(release, { force: true });
     // The project's code: it waits, then makes the incident with the claim in its own transaction.
     writeFileSync(
       join(dir, "src/custom/incoming/ping.ts"),
-      `import { incidentData } from "#/generated/incident.server";
+      `import { existsSync } from "node:fs";
+import { incidentData } from "#/generated/incident.server";
 import type { db } from "#/db";
 import type { Viewer } from "#/kit/access";
 
@@ -3036,8 +3039,9 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
   await new Promise((r) => setTimeout(r, 1500));
   const title = String((body as { title?: unknown }).title);
   await incidentData.createGuarded(caller, { title, status: "investigating", detectedAt: new Date(), summary: null }, (tx) => claim?.(tx));
-  // Still running after its write: a delivery now is a repeat only if the claim marked it done in that commit.
-  await new Promise((r) => setTimeout(r, 4000));
+  // Held after its write until the test releases it: a delivery now is a repeat only if the claim
+  // marked the call done in that commit.
+  for (let i = 0; i < 600 && !existsSync(${JSON.stringify(release)}); i++) await new Promise((r) => setTimeout(r, 100));
 }
 `,
     );
@@ -3063,17 +3067,20 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
     const during = await call();
     if (during.status !== 409 || during.headers.get("retry-after") !== "30")
       throw new Error(`a delivery during the first answers ${during.status}`);
-    // The incident is written while the first call still runs: a delivery now finds the call done.
-    for (let i = 0; i < 40 * P; i++) {
-      if (query(dir, "select count(*) as n from incidents where title = 'Ping twice'")[0].n === 1)
-        break;
-      await new Promise((r) => setTimeout(r, 100));
+    // The incident is written while the first call is held: a delivery now finds the call done.
+    let written = false;
+    for (let i = 0; i < 100 * P && !written; i++) {
+      written =
+        query(dir, "select count(*) as n from incidents where title = 'Ping twice'")[0].n === 1;
+      if (!written) await new Promise((r) => setTimeout(r, 100));
     }
+    if (!written) throw new Error("the first delivery never wrote its incident");
     const committed = await call();
     const early = await committed.json();
+    writeFileSync(release, "");
     if (committed.status !== 200 || early.repeat !== true)
       throw new Error(
-        `a delivery after the write, the first still running, answers ${committed.status} ${JSON.stringify(early)}`,
+        `a delivery after the write, the first still held, answers ${committed.status} ${JSON.stringify(early)}`,
       );
     const done = await first;
     if (done.status !== 200)
@@ -3093,6 +3100,7 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
     console.log(`  ✗ custom incoming call: ${error.message.split("\n")[0]}`);
     failures.push("custom incoming call");
   } finally {
+    writeFileSync(join(dir, ".ping-release"), "");
     smithable(dir, "op", "removeIncoming", "ping");
   }
 }
