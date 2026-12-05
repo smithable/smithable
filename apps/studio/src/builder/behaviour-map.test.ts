@@ -55,7 +55,7 @@ test("a custom action is a box of its own, its code not read; Mermaid draws it a
     },
   ]);
   expect(behaviourMermaid(map)).toContain(
-    'b_action_mergeCustomers[["mergeCustomers<br/>custom code"]]',
+    'b_action_mergeCustomers[["mergeCustomers<br/>made for this app"]]',
   );
 });
 
