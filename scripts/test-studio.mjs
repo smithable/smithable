@@ -2987,8 +2987,8 @@ try {
         const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
         const from = spec.indexOf("\n  home:");
         if (from < 0) return "";
-        // Home's own lines only: up to the next key at its indent (the next page) or the end.
-        const next = spec.slice(from + 1).search(/\n {2}[^ \n]/);
+        // Home's own lines only: up to the next key at its indent or less (the next page) or the end.
+        const next = spec.slice(from + 1).search(/\n {0,2}[^ \n]/);
         const home = next < 0 ? spec.slice(from) : spec.slice(from, from + 1 + next);
         return ["contact", "hero", "footer"]
           .map((key) => [key, home.indexOf(`${key}:`)])
