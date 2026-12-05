@@ -67,6 +67,14 @@ export function useCodeMode(): [boolean, (on: boolean) => void] {
       localStorage.setItem(CODE_MODE, on ? "1" : "0");
     } catch {}
   }, [on]);
+  // Another tab of Studio switching it switches it here too.
+  useEffect(() => {
+    const follow = (e: StorageEvent) => {
+      if (e.key === CODE_MODE) setOn(e.newValue === "1");
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, []);
   return [on, setOn];
 }
 

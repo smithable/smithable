@@ -1379,11 +1379,17 @@ function Chips({
 }
 
 /** An entry's new name, renamed through its operation (a field keeps its data). */
-function Rename({ name, onRename }: { name: string; onRename: (to: string) => Promise<boolean> }) {
+type RenameProps = { name: string; onRename: (to: string) => Promise<boolean> };
+
+// The name the files use is for developers alone (T2055 item 6, T2072): without Code mode the
+// field is not there, and nor is a half-typed name's pending edit.
+function Rename(props: RenameProps) {
+  return useCodeModeOn() ? <RenameField {...props} /> : null;
+}
+
+function RenameField({ name, onRename }: RenameProps) {
   const [to, setTo] = useState(name);
   usePendingEdit(to !== name);
-  // The name the files use is for developers alone (T2055 item 6, T2072).
-  if (!useCodeModeOn()) return null;
   return (
     <div className="flex items-center gap-1">
       <span className="text-xs text-quiet">Its name in the files:</span>
