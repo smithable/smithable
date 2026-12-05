@@ -1,0 +1,127 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { applyOperations } from "@smithable/core";
+import type { Io } from "./io.js";
+import { placeStyle } from "./picture-style.js";
+import type { Fetch } from "./pictures.js";
+import type { WebsiteContext } from "./website-generation.js";
+
+/** Where `smithable content` keeps what it picked, beside the drafted files (T2340). */
+export const DRAFT_DIR = join(".smithable", "content");
+
+export interface ContentDraft {
+  version: 1;
+  /** Made from a description (its missing pictures are dropped at the build, as `new` does). */
+  described: boolean;
+  /** Each slot the library filled: the hero, the mark, a model's records; and why. */
+  picks: { slot: string; file: string; alt: string; why: string[] }[];
+  /** What no picture fitted. */
+  misses: { hero: boolean; logo: boolean; models: string[] };
+  /**
+   * From a site: what its build checks the generated files against (its people, replaced). It
+   * stays on this machine, in this folder, and goes with it at the build.
+   */
+  website?: WebsiteContext;
+}
+
+const esc = (text: string) =>
+  text.replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string,
+  );
+
+/** draft.json and preview.html: every slot's picture and why, the misses, the sample records. */
+export function writeDraft(dir: string, draft: ContentDraft): string {
+  const out = join(dir, DRAFT_DIR);
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "draft.json"), `${JSON.stringify(draft, null, 2)}\n`);
+  const samples = existsSync(join(dir, "samples"))
+    ? readdirSync(join(dir, "samples"))
+        .filter((f) => f.endsWith(".yml"))
+        .sort()
+    : [];
+  const missed = [
+    ...(draft.misses.hero ? ["the hero"] : []),
+    ...(draft.misses.logo ? ["the mark"] : []),
+    ...draft.misses.models.map((m) => `${m}'s records`),
+  ];
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Content draft</title>
+<style>body{font:15px system-ui;margin:2rem;max-width:60rem}figure{display:inline-block;margin:0 1rem 1rem 0;width:14rem;vertical-align:top}img{width:100%;border-radius:6px}figcaption{font-size:13px}pre{background:#f4f4f4;padding:1rem;overflow:auto}</style></head><body>
+<h1>Content draft</h1>
+<p>Nothing is built yet. Change the files, restyle with <code>smithable content --restyle STYLE</code>, then build with <code>smithable new --from-draft .</code></p>
+<h2>Pictures</h2>
+${draft.picks
+  .map(
+    (p) =>
+      `<figure><img src="../../public/images/${esc(p.file)}" alt="${esc(p.alt)}"><figcaption><b>${esc(p.slot)}</b>: ${esc(p.file)}<br>why: ${esc(p.why.join(", ") || "the closest fit")}</figcaption></figure>`,
+  )
+  .join("\n")}
+<p>${missed.length ? `Nothing fitted: ${esc(missed.join(", "))}.` : "Every slot has a picture."}</p>
+<h2>Sample records</h2>
+${samples.map((f) => `<h3>${esc(f)}</h3><pre>${esc(readFileSync(join(dir, "samples", f), "utf8"))}</pre>`).join("\n")}
+</body></html>
+`;
+  writeFileSync(join(out, "preview.html"), html);
+  return join(out, "preview.html");
+}
+
+/** The draft a folder holds, or why there is none. */
+export function readDraft(dir: string): ContentDraft | string {
+  const path = join(dir, DRAFT_DIR, "draft.json");
+  if (!existsSync(path)) return `${dir} holds no content draft: make one with smithable content.`;
+  const draft = JSON.parse(readFileSync(path, "utf8")) as ContentDraft;
+  return draft.version === 1 ? draft : "The content draft is of an unknown version.";
+}
+
+/** The draft's own folder goes at the build, so the project is the same as `new` makes it. */
+export const dropDraft = (dir: string) =>
+  rmSync(join(dir, ".smithable", "content"), { recursive: true, force: true });
+
+/**
+ * `smithable content --restyle STYLE [dir]`: the draft's library pictures in another style,
+ * through the operation (the ux key) and the library's own files; no model, nothing committed.
+ */
+export async function restyleDraft(
+  dir: string,
+  style: string,
+  io: Io,
+  fetchFn: Fetch = fetch,
+): Promise<number> {
+  const draft = readDraft(dir);
+  if (typeof draft === "string") {
+    io.err(`${draft}\n`);
+    return 1;
+  }
+  const read = (file: string) =>
+    existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : undefined;
+  const result = applyOperations(
+    {
+      spec: read("smithable.yml") ?? "",
+      auth: read("smithable.auth.yml"),
+      content: read("smithable.content.yml"),
+      ux: read("smithable.ux.yml"),
+    },
+    [{ op: "setPictureStyle", args: { style } }],
+  );
+  if (!result.ok) {
+    io.err(`${result.message}\n`);
+    return 1;
+  }
+  const placed = await placeStyle(dir, style, fetchFn);
+  if (typeof placed === "string") {
+    io.err(`${placed}\n`);
+    return 1;
+  }
+  if (result.files.ux !== undefined) writeFileSync(join(dir, "smithable.ux.yml"), result.files.ux);
+  for (const file of placed.files) {
+    mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+    writeFileSync(join(dir, file.path), file.bytes);
+  }
+  for (const file of placed.texts)
+    if (file.text) writeFileSync(join(dir, file.path), file.text);
+    else rmSync(join(dir, file.path), { force: true });
+  const preview = writeDraft(dir, draft);
+  io.out(`Pictures in the ${style} style: ${placed.files.length}. See ${preview}\n`);
+  return 0;
+}

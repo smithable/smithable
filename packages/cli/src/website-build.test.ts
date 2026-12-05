@@ -16,6 +16,7 @@ import { digest, installWebsiteInputCommand, parseWebsiteInput } from "./website
 
 const state = vi.hoisted(() => ({
   descriptions: [] as string[],
+  sampleRequests: [] as string[],
   artifact: "",
   personalEmail: "",
   draftLanguage: undefined as string | undefined,
@@ -25,6 +26,10 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@smithable/ai", async (original) => ({
   ...(await original<object>()),
+  draftSamples: async (options: { description: string; ir: unknown }) => {
+    state.sampleRequests.push(JSON.stringify(options));
+    return { samples: {}, usage: [] };
+  },
   clarifyProject: async (options: { description: string }) => {
     state.descriptions.push(options.description);
     return { starter: "barbers", questions: [], usage: [] };
@@ -192,7 +197,21 @@ test("real multi-page extraction feeds only facts into the existing create pipel
     expect(readFileSync(join(dir, "smithable.content.yml"), "utf8")).not.toContain(
       "These ten very familiar words",
     );
-    expect(existsSync(join(dir, "samples"))).toBe(false);
+    // Sample records come from a site too (T2340), drafted from its description and the spec
+    // alone, and checked for its people as the rest is.
+    expect(state.sampleRequests).toHaveLength(1);
+    for (const request of state.sampleRequests) {
+      expect(request).not.toContain("These ten very familiar words");
+      expect(request).not.toContain("hello@example.test");
+      expect(request).not.toContain("3581812345");
+    }
+    expect(existsSync(join(dir, "samples"))).toBe(true);
+    const { readdirSync } = await import("node:fs");
+    for (const file of readdirSync(join(dir, "samples")).filter((name) => name.endsWith(".yml"))) {
+      const text = readFileSync(join(dir, "samples", file), "utf8");
+      expect(text).not.toContain("hello@example.test");
+      expect(text).not.toContain("3581812345");
+    }
     expect(assetReview(dir).diagnostics).toEqual([]);
     expect(existsSync(join(dir, "smithable.assets.json"))).toBe(true);
   } finally {

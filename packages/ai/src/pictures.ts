@@ -48,6 +48,8 @@ export interface PickedPictures {
   models: Record<string, PictureEntry[]>;
   /** What no picture fitted: the hero or mark that is a fallback, the models that have none. */
   misses: { hero: boolean; logo: boolean; models: string[] };
+  /** Why each picked entry (by id): the tags of it that the app's words or a model's own say. */
+  why?: Record<string, string[]>;
 }
 
 /** Tags that say little about the subject; they only break ties. */
@@ -133,6 +135,20 @@ function weights(entry: PictureEntry, w: Words): number[] {
     else all.push(0.3);
   }
   return all;
+}
+/** The tags `weights` counts, or that a model's own words say: why an entry was picked. */
+function matched(entry: PictureEntry, w: Words, own?: ReadonlySet<string>): string[] {
+  const meant = new Set<string>();
+  for (const word of w.said.keys()) for (const t of SYNONYMS[word] ?? []) meant.add(t);
+  return entry.tags.filter((tag) => {
+    const t = tag.replace(/^starter-/, "");
+    const parts = [t, ...t.split("-").filter((p) => p.length > 3)].map(singular);
+    return (
+      !tag.startsWith("starter-") &&
+      !GENERIC.has(t) &&
+      (meant.has(t) || parts.some((p) => w.said.has(p) || w.spec.has(p) || own?.has(p)))
+    );
+  });
 }
 const score = (entry: PictureEntry, w: Words) => weights(entry, w).reduce((a, b) => a + b, 0);
 
@@ -285,6 +301,7 @@ export function pickPictures(
   const named = new Set(words(options.ir?.app.name ?? ""));
   for (const word of said.keys()) for (const t of SYNONYMS[word] ?? []) named.add(t);
   const models: Record<string, PictureEntry[]> = {};
+  const why: Record<string, string[]> = {};
   for (const model of options.ir?.models ?? []) {
     if (!model.fields.some(storesPictures)) continue;
     const own = modelWords(model, options.content);
@@ -297,7 +314,16 @@ export function pickPictures(
     models[model.name] = fitting
       .sort((a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .slice(0, count);
+    for (const e of models[model.name] ?? []) why[e.id] = matched(e, wordSet, own);
   }
+  if (hero)
+    why[hero.id] = matched(
+      hero,
+      heroSubject === undefined
+        ? wordSet
+        : { said: new Map([...primaryWords].map((word) => [word, 1])), spec: new Set() },
+    );
+  if (logo) why[logo.id] = matched(logo, wordSet);
   return {
     ...(hero ? { hero } : {}),
     ...(logo ? { logo } : {}),
@@ -307,5 +333,6 @@ export function pickPictures(
       logo: !marks.chosen,
       models: Object.keys(models).filter((name) => !models[name]?.length),
     },
+    why,
   };
 }

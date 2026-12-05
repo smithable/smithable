@@ -43,6 +43,18 @@ export const COMMANDS: Command[] = [
     options: ["approve", "json"],
   },
   {
+    name: "content",
+    usage: 'content "<description>" <dir> | content --from <url> <dir>',
+    text: [
+      "From a site (--from), its own hero and mark stay; the records are drafted from its description with its people replaced.",
+      "Draft an app's files, sample records and library pictures, and stop before anything is built:",
+      "<dir>/.smithable/content/preview.html shows each picture, why it was picked, and what nothing fitted.",
+      "--style S (or later content --restyle S <dir>) puts the pictures in an image style, with no model;",
+      "then smithable new --from-draft <dir> builds it, the same as smithable new would have.",
+    ],
+    options: ["style", "restyle", "from", "yes", "admin", "name", "timezone"],
+  },
+  {
     name: "new",
     usage: "new <dir>",
     text: [
@@ -60,8 +72,10 @@ export const COMMANDS: Command[] = [
       "--name \"Pulse API Status\" names the app, over the starter's or the draft's own name",
       "--admin you@your-domain makes that address the app's administrator (default: the Git user's),",
       "--timezone Europe/Mariehamn sets its time zone (default: the starter's, else this machine's),",
+      "--from-draft builds a folder smithable content drafted.",
     ],
     options: [
+      "from-draft",
       "starter",
       "describe",
       "answers",

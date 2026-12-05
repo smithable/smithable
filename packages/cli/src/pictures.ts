@@ -101,6 +101,8 @@ export interface PlacedPicture {
   credit?: PictureCredit;
   /** The model whose sample records name it (samples/<model>-<n>.webp). */
   model?: string;
+  /** The library entry's tags that the app's words said: why it was picked (a content run shows it). */
+  why?: string[];
   sourceUrl?: string;
   /** Which library entry of which version it is, for public/images/pictures.json (first-look §4.2). */
   record?: Omit<PictureRecord, "generated">;
@@ -150,6 +152,10 @@ export async function addLibraryPictures(options: {
   cacheDir?: string;
   /** A business import uses library illustrations without replacing its identity. */
   website?: boolean;
+  /** Only the records' pictures: a site's start, whose hero and mark are its own (T2340). */
+  samplesOnly?: boolean;
+  /** Told what was picked and what nothing fitted, before anything is fetched. */
+  onPicked?: (picked: ReturnType<typeof pickPictures>) => void;
   heroSubject?: string;
   /** The library version already read (libraryVersion), so it is read once. */
   version?: LibraryVersion | string;
@@ -178,6 +184,12 @@ export async function addLibraryPictures(options: {
     picked.models = {};
     picked.misses = { ...picked.misses, logo: false, models: [] };
   }
+  if (options.samplesOnly) {
+    picked.hero = undefined;
+    picked.logo = undefined;
+    picked.misses = { ...picked.misses, hero: false, logo: false };
+  }
+  options.onPicked?.(picked);
   logMisses(options.description, options.ir, picked.misses);
   const written: PlacedPicture[] = [];
   const meta = (entry: PictureEntry, role: PictureRole) => {
@@ -186,6 +198,7 @@ export async function addLibraryPictures(options: {
     return {
       generated: madeByAi(entry),
       sourceUrl: entry.url,
+      ...(picked.why?.[entry.id] ? { why: picked.why[entry.id] } : {}),
       ...(entry.credit ? { credit: entry.credit } : {}),
       ...(versioned && hash
         ? {
