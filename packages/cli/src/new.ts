@@ -40,6 +40,7 @@ import {
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
 import { confirm, providersFor, usageLine } from "./ask.js";
+import { type ContentDraft, readDraft, stashDraft, writeDraft } from "./content-draft.js";
 import { askIn, languageAsked, PageError, siteNameOf } from "./from-page.js";
 import { generate } from "./generate.js";
 import {
@@ -150,6 +151,8 @@ export async function create(
     onAssumptions?: (assumptions: Assumption[]) => void;
     onBudget?: (bound: GenerationBound) => void;
     onDiagnostic?: (message: string) => void;
+    /** `smithable content`: stop once the files are drafted, with what was picked (T2340). */
+    stopAt?: "content";
     /** Told the draft before the compiler/build tools run. */
     onDraft?: (files: Record<string, string>, assumptions?: Assumption[]) => void;
   } = {},
@@ -182,6 +185,14 @@ export async function create(
   let library: LibraryVersion | string | undefined;
   let fromPage = false;
   let draftedSamples: DraftedSamples = {};
+  const contentDraft: ContentDraft = {
+    version: 1,
+    described: Boolean(options.describe),
+    picks: [],
+    misses: { hero: false, logo: false, models: [] },
+    looked: false,
+    sampleData: options.sampleData !== false,
+  };
   let layout: ReturnType<typeof sourceLayout> = [];
   if (options.from) {
     if (options.withPictures) {
@@ -251,7 +262,6 @@ export async function create(
           ? options.instructions
           : replaceSitePersonalText(options.instructions ?? "", privacy.personalMap)
         : privacy.model.description,
-      sampleData: false,
     };
   }
   // A starter's own description, or a small edit of it, needs no model: it is the starter, with
@@ -606,10 +616,14 @@ export async function create(
     // Sample records drafted with the app, a few per model in one small request; a model left
     // out keeps the starter's records or generated rows.
     if (ir && options.sampleData !== false && process.env.SMITHABLE_NO_SAMPLES !== "1") {
+      // From a site, the records are drafted from the description with its people replaced and
+      // the spec, never the site's own texts (full content too): no record is about a real person.
       const drafted = await draftSamples({
-        description,
-        ir,
-        ...(texts ? { content: texts } : {}),
+        description: privacy ? privacy.model.description : description,
+        // The spec's own descriptions may still hold the site's words before the copy repair;
+        // its other texts are asked with the site's people replaced.
+        ir: privacy ? sampleSpec(ir, privacy.personalMap) : ir,
+        ...(texts && !privacy ? { content: texts } : {}),
         providers,
         // A replay asks on the day it was recorded (SMITHABLE_TODAY, T784): the dates are in the request.
         ...(/^\d{4}-\d{2}-\d{2}$/.test(process.env.SMITHABLE_TODAY ?? "")
@@ -621,9 +635,10 @@ export async function create(
       draftedSamples = drafted.samples;
     }
     // Pictures from the Smithable image library, unless the page's own came with --with-pictures.
+    // From a site, only the records' pictures: its hero and mark are its own (T2340).
     if (
       ir &&
-      !website &&
+      (!website || Object.keys(draftedSamples).length) &&
       options.pictureData !== false &&
       !fromPage &&
       process.env.SMITHABLE_NO_PICTURES !== "1"
@@ -631,12 +646,17 @@ export async function create(
       library = await libraryVersion(fetch);
       pictures = await addLibraryPictures({
         version: library,
-        description,
+        description: privacy ? privacy.model.description : description,
+        ...(website ? { samplesOnly: true } : {}),
         ir,
         ...(texts ? { content: texts } : {}),
         drafted: new Set(Object.keys(draftedSamples)),
         files,
         io,
+        onPicked: (picked) => {
+          contentDraft.misses = picked.misses;
+          contentDraft.looked = true;
+        },
       });
     }
   }
@@ -682,7 +702,7 @@ export async function create(
       io,
       allowLibrary: options.pictureData !== false,
     });
-    pictures = placed.pictures;
+    pictures = [...placed.pictures, ...pictures.filter((p) => p.model)];
     websiteAssets = placed.assets;
     files = replaceWebsitePersonalFiles(files, website);
     const home = layout.find((page) => page.page === 1);
@@ -806,7 +826,91 @@ export async function create(
       websiteAssumptions,
     );
   }
-  if (options.describe && !website) dropMissingPictures(dir, io);
+  if (options.stopAt === "content") {
+    // Every picture the app gets, the site's own too (theirs have no library why).
+    contentDraft.picks = pictures.map((p) => ({
+      slot: p.file.startsWith("samples/") ? (p.model ?? "records") : p.file.replace(/\.\w+$/, ""),
+      file: p.file,
+      alt: p.alt,
+      why: (p as { why?: string[] }).why ?? [],
+    }));
+    const preview = writeDraft(dir, {
+      ...contentDraft,
+      described: Boolean(options.describe),
+      ...(website ? { website } : {}),
+    });
+    io.out(
+      `\nDrafted ${dir}; nothing is built yet. See ${preview}, then: smithable new --from-draft ${dir}\n`,
+    );
+    return 0;
+  }
+  return build(dir, io, {
+    dropMissing: Boolean(options.describe && !website),
+    sampleData,
+    ...(website ? { website } : {}),
+    ...(options.installed ? { installed: true } : {}),
+    ...(options.onStage ? { onStage: options.onStage } : {}),
+    ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
+  });
+}
+
+/** A site's IR for its sample request: no `description`, and its people replaced in the rest. */
+const sampleSpec = <T>(ir: T, map: Parameters<typeof replaceSitePersonalText>[1]): T =>
+  JSON.parse(
+    JSON.stringify(ir, (key, value) =>
+      key === "description"
+        ? undefined
+        : typeof value === "string"
+          ? replaceSitePersonalText(value, map, { context: "value" })
+          : value,
+    ),
+  );
+
+/** `smithable new --from-draft <dir>`: build what `smithable content` drafted, as `new` would. */
+export async function buildDraft(
+  dir: string,
+  io: Io,
+  options: { installed?: boolean } = {},
+): Promise<number> {
+  const draft = readDraft(dir);
+  if (typeof draft === "string") {
+    io.err(`${draft}\n`);
+    return 1;
+  }
+  // The draft waits outside the project while it is built, so the first commit never holds it
+  // (a site's people map is in it), and comes back when the build fails, to try again.
+  const aside = stashDraft(dir);
+  let built: number;
+  try {
+    built = await build(dir, io, {
+      dropMissing: draft.described && !draft.website,
+      ...(draft.website ? { website: draft.website } : {}),
+      sampleData: draft.sampleData,
+      ...(options.installed ? { installed: true } : {}),
+    });
+  } catch (error) {
+    aside.restore();
+    throw error;
+  }
+  if (built === 0) aside.drop();
+  else aside.restore();
+  return built;
+}
+
+async function build(
+  dir: string,
+  io: Io,
+  options: {
+    dropMissing: boolean;
+    sampleData: boolean;
+    website?: WebsiteContext;
+    installed?: boolean;
+    onStage?: (stage: "preparing" | "drafting" | "building") => void;
+    onWebsite?: (summary: { assetManifestDigest?: string }) => void;
+  },
+): Promise<number> {
+  const { website, sampleData } = options;
+  if (options.dropMissing) dropMissingPictures(dir, io);
   options.onStage?.("building");
   const code = await generate(dir, io, {
     tools: true,

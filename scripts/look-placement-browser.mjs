@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { receipt } from "./receipt.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -107,13 +108,7 @@ try {
   });
   const current = async () => (await fetch(`${base}/api/project`)).json();
   const changed = async (name, action, ok = true) => {
-    const response = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/op" &&
-        response.request().postDataJSON()?.name === name,
-    );
-    await action();
-    const value = await (await response).json();
+    const { body: value } = await receipt(page, "/api/op", action, (sent) => sent?.name === name);
     assert.equal(value.ok, ok, value.output);
     return value;
   };
