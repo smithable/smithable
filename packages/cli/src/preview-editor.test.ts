@@ -1111,7 +1111,7 @@ test("a compiled file written without the watcher's word is taken in again at se
     utimesSync(page, new Date(), new Date(Date.now() + 10000));
     plugin.load(`${page}?tsr-split=component`);
     await settled();
-    expect(invalidated).toEqual([`client:${page}`, "ssr:all"]);
+    expect(invalidated).toEqual([`client:${page.replaceAll("\\", "/")}`, "ssr:all"]);
     expect(cleared).toEqual(["ssr"]);
     await settled();
     expect(invalidated).toHaveLength(2);
