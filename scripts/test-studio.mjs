@@ -2980,31 +2980,32 @@ try {
       await lookDialog.getByRole("button", { name: "Close look editor", exact: true }).click();
       await sub("Layout");
       await page.getByLabel("Page to style").selectOption("home");
-      // Moving Contact up puts it above Hero. Read the receipt as it arrives, before
-      // navigation can discard the response body.
+      // Moving Contact up puts it above Hero. The preview reloads at once, which can discard the
+      // reply's body before it is read (T2297), so the status is read and the file is the receipt.
       const [move] = await Promise.all([
-        page
-          .waitForResponse(
-            (response) =>
-              response.url() === `${base}/api/op` &&
-              response.request().method() === "POST" &&
-              response.request().postDataJSON()?.name === "moveSection",
-          )
-          .then((response) => response.json()),
+        page.waitForResponse(
+          (response) =>
+            response.url() === `${base}/api/op` &&
+            response.request().method() === "POST" &&
+            response.request().postDataJSON()?.name === "moveSection",
+        ),
         page
           .getByRole("list", { name: "Sections of Home", exact: true })
           .getByRole("button", { name: "Move Contact up", exact: true })
           .click(),
       ]);
-      if (!move.ok) throw new Error(`moveSection: ${move.output}`);
-      const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
-      const home = spec.slice(spec.indexOf("\n  home:"));
-      if (
-        home.indexOf("contact:") < 0 ||
-        home.indexOf("contact:") > home.indexOf("hero:") ||
-        home.indexOf("hero:") > home.indexOf("footer:")
-      )
-        throw new Error("the sections are not Contact, Hero, Footer after the move");
+      if (!move.ok()) throw new Error(`moveSection: HTTP ${move.status()}`);
+      const moved = () => {
+        const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+        const home = spec.slice(spec.indexOf("\n  home:"));
+        return (
+          home.indexOf("contact:") >= 0 &&
+          home.indexOf("contact:") < home.indexOf("hero:") &&
+          home.indexOf("hero:") < home.indexOf("footer:")
+        );
+      };
+      for (let i = 0; i < 50 && !moved(); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!moved()) throw new Error("the sections are not Contact, Hero, Footer after the move");
       // The panel follows: Contact is first and can still move down.
       await page
         .getByRole("list", { name: "Sections of Home" })
