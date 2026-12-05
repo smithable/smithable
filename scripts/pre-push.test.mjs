@@ -52,6 +52,15 @@ esac
 `,
   );
   chmodSync(join(bin, "docker"), 0o755);
+  // The pull requests of the pushed branch: GH_DRAFTS is what the lookup prints, a line each.
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/usr/bin/env bash
+[ -z "$GH_DOWN" ] || exit 1
+[ -z "$GH_DRAFTS" ] || echo "$GH_DRAFTS"
+`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
   const work = join(dir, "work");
   const env = {
     ...process.env,
@@ -62,6 +71,9 @@ esac
     GIT_COMMITTER_EMAIL: "t@example.invalid",
     FAKE_DOWN: "",
     FAKE_LEAK: "",
+    GH_DOWN: "",
+    GH_DRAFTS: "false",
+    GH_REPO: "",
     GATE_HOME: join(dir, "gate"),
   };
   mkdirSync(join(dir, "gate", ".gate-queue"), { recursive: true });
@@ -91,7 +103,7 @@ test("a code change is refused until lint and the units are marked on its tree",
   let r = run("git push -q origin c/x");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /lint has not passed on this tree/);
-  assert.match(r.stderr, /Run: scripts\/verify\.sh --maxWorkers=4/);
+  assert.match(r.stderr, /Run: scripts\/verify\.sh --lint/);
   assert.equal(run("scripts/mark-verified.sh --lint").status, 0);
   r = run("git push -q origin c/x");
   assert.notEqual(r.status, 0);
@@ -125,11 +137,29 @@ test("lint is enough while a gate runs or waits for this worktree on the pushed 
   assert.equal(r.status, 0, r.stderr);
 });
 
-test("a tree already on main needs lint's record alone", () => {
+test("the units' record is asked only of a branch with an open pull request that is not a draft", () => {
   const { run } = scratch();
-  assert.equal(run("scripts/mark-verified.sh --lint").status, 0);
-  const r = run("git tag v1 origin/main && git push -q origin v1");
+  run("echo 'export const a = 14;' > code.ts && git commit -qam change && scripts/mark-verified.sh --lint");
+  assert.notEqual(run("git push -q origin c/x").status, 0);
+  assert.notEqual(run("git push -q origin c/x", { GH_DRAFTS: "true\nfalse" }).status, 0);
+  for (const [branch, env] of [["c/none", { GH_DRAFTS: "" }], ["c/draft", { GH_DRAFTS: "true" }]]) {
+    const r = run(`git push -q origin c/x:${branch}`, env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /warning/);
+  }
+  let r = run("git push -q origin c/x:c/offline", { GH_DOWN: "1" });
   assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /warning: gh could not say/);
+  r = run("git tag v1 && git push -q origin v1");
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("without lint's record a branch with no pull request is refused too", () => {
+  const { run } = scratch();
+  run("echo 'export const a = 15;' > code.ts && git commit -qam change");
+  const r = run("git push -q origin c/x", { GH_DRAFTS: "" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /lint has not passed/);
 });
 
 test("with the test marker the push goes", () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lint, build and unit tests, then the markers the pre-push hook reads (scripts/mark-verified.sh): the
-# lint marker as soon as lint passes, the test marker at the end (the hook refuses a push without it,
-# unless a gate follows). scripts/verify.sh --lint runs lint alone and writes its marker. Other
+# lint marker as soon as lint passes (the hook refuses without it), the test marker at the end (the hook
+# asks for it on a branch with an open pull request). scripts/verify.sh --lint runs lint alone and writes its marker. Other
 # arguments go to the unit tests (scripts/verify.sh --maxWorkers=4). The tests in
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
 # --lint runs, when the change touches packages/core, the one test that compares the committed JSON

@@ -13,19 +13,21 @@
 #      It needs Docker.
 #   2. Lint must have passed on the pushed tree, recorded by scripts/verify.sh (--lint for lint
 #      alone), or by a gate that exits 0.
-#   3. The unit tests must have passed on the pushed tree (T2374; a warning was cut off by a pipe, and
-#      the same slip came twice in a day), recorded by scripts/verify.sh or a gate that exits 0. Where
-#      the local gate follows, lint is enough: a gate (scripts/gate.sh --queue) runs or waits for this
-#      worktree and the worktree's files are the pushed tree.
+#   3. A push to a branch with an open pull request that is not a draft starts CI and asks for reads, so
+#      the unit tests must have passed on the pushed tree (T2374; a warning was cut off by a pipe),
+#      recorded by scripts/verify.sh or a gate that exits 0. Where the local gate follows, lint is
+#      enough: a gate (scripts/gate.sh --queue) runs or waits for this worktree and the worktree's files
+#      are the pushed tree. A branch with no pull request, or a draft one, needs no test record, so
+#      unfinished work can always be pushed. When gh cannot say, the push goes with a one-line warning.
 #
 #   4. A push that adds or changes a browser walk's file (scripts/test-apps.mjs, test-studio.mjs and
 #      the runner test-apps-parallel.mjs, test-studio-look.mjs and what they import) needs a passing run of it with that content, noted by the walk itself, or a
 #      commit trailer "Walk-not-run: <reason>" (scripts/walk-record.mjs). A lint mark does not stand
 #      in for it. It does not see a product change that breaks an unchanged walk: CI does.
 #
-#   A push needs no record when it is plain documents only (ci.yml's list), or a merge of main into a
-#   branch head that is already on the remote, or whose own tree passed the units. CI runs on either of
-#   those. A tree already on origin/main needs lint's record alone. There is no flag to skip a check.
+#   A push needs no record of lint or tests when it is plain documents only (ci.yml's list), or a merge
+#   of main into a branch head that is already on the remote, or whose own tree passed the units. CI
+#   runs on either of those. There is no flag to skip a check.
 #
 # Each refusal prints the one command to run.
 set -uo pipefail
@@ -68,7 +70,19 @@ gate_follows() {
   [ "$("$top/scripts/mark-verified.sh" --tree </dev/null)" = "$(git rev-parse "$1^{tree}")" ]
 }
 
-while read -r _ lsha _ rsha; do
+# $1 the remote's ref: 0 when an open pull request of that branch is not a draft, 1 when none is. A
+# lookup that fails answers 1 with a warning.
+reviewed_branch() {
+  local drafts
+  [[ $1 == refs/heads/* ]] || return 1
+  if ! drafts=$(timeout 20 gh pr list --head "${1#refs/heads/}" --state open --json isDraft -q '.[].isDraft' </dev/null 2>/dev/null); then
+    echo "pre-push: warning: gh could not say whether ${1#refs/heads/} has an open pull request; the unit tests' record is not asked for." >&2
+    return 1
+  fi
+  grep -qx false <<<"$drafts"
+}
+
+while read -r _ lsha rref rsha; do
   [ "$lsha" = "$zero" ] && continue # a branch deleted
   # GitHub refuses a file over 100 MB, and the refusal comes after the upload; the commit that added it
   # must be rewritten, so it is cheaper to stop here (T2118). PRE_PUSH_MAX_BYTES is for the test.
@@ -108,10 +122,10 @@ while read -r _ lsha _ rsha; do
   merge_of_main "$lsha" "$rsha" && continue
   linted "$lsha" ||
     refuse "lint has not passed on this tree ($(git rev-parse "$lsha^{tree}"))." \
-      "scripts/verify.sh --maxWorkers=4 (commit everything first, or run it on the files as they will be committed)"
-  git merge-base --is-ancestor "$lsha" origin/main 2>/dev/null && continue
-  gate_follows "$lsha" ||
-    refuse "the unit tests have no passing run on this tree ($(git rev-parse "$lsha^{tree}"))." \
+      "scripts/verify.sh --lint (commit everything first, or run it on the files as they will be committed)"
+  gate_follows "$lsha" && continue
+  ! reviewed_branch "$rref" ||
+    refuse "${rref#refs/heads/} has an open pull request and the unit tests have no passing run on this tree ($(git rev-parse "$lsha^{tree}"))." \
       "scripts/verify.sh --maxWorkers=4 (commit everything first, or run it on the files as they will be committed)"
 done
 exit 0
