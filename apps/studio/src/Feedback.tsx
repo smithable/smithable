@@ -5,7 +5,18 @@
 // GitHub issue the panel says is public, or a mail. No "always" or "never": each time a choice.
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { useCodeModeOn } from "./code-jump";
 import { Button } from "./ui";
+
+// The preview's headings without Code mode: what each part of the description is, not its file
+// (T2072); what is sent is the same either way.
+const PART_NAME: Record<string, string> = {
+  "smithable.yml": "What the app does",
+  "smithable.auth.yml": "Who can sign in and what they may do",
+  "smithable.ux.yml": "How it looks",
+  "smithable.content.yml": "Its words",
+  "smithable.context.yml": "How it is built",
+};
 
 export function FeedbackDialog({
   changes,
@@ -18,6 +29,7 @@ export function FeedbackDialog({
   prefill?: string;
   onClose: () => void;
 }) {
+  const codeMode = useCodeModeOn();
   const dialog = useRef<HTMLDialogElement>(null);
   const [comment, setComment] = useState(prefill);
   const [info, setInfo] = useState<{
@@ -115,7 +127,9 @@ export function FeedbackDialog({
           "My app's description, all of it, as Studio keeps it",
           info && Object.keys(info.specFiles).length
             ? Object.entries(info.specFiles)
-                .map(([name, text]) => `# ${name}\n${text}`)
+                .map(
+                  ([name, text]) => `# ${codeMode ? name : (PART_NAME[name] ?? "More")}\n${text}`,
+                )
                 .join("\n")
             : undefined,
         )}

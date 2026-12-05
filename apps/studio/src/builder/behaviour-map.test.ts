@@ -93,7 +93,7 @@ actions:
   reconcilePayments:
     custom: true
     input: { statement: file!, note: string }
-    output: { matched: int! }
+    output: { matchedCount: int! }
     intent: Match a bank statement's lines to open invoices.
     touches: { reads: [Invoice, Payment, Client], writes: [Payment, Invoice.status] }
     triggers: [paymentBooked, paymentLogged]
@@ -114,7 +114,7 @@ outgoing:
   expect(nodes.find((n) => n.id === "action:reconcilePayments")?.lines).toEqual([
     "made for this app",
     "Match a bank statement's lines to open invoices.",
-    "gives matched",
+    "gives matched count",
   ]);
   const of = (id: string) => edges.filter((e) => e.source === id || e.target === id);
   expect(of("action:reconcilePayments").map((e) => [e.source, e.target, e.label])).toEqual(
