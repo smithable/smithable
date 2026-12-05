@@ -4028,8 +4028,13 @@ try {
       const homepage = customer.locator("details", {
         has: page.locator("summary", { hasText: /^homepage$/ }),
       });
-      if (!(await homepage.evaluate((d) => d.open)))
-        await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      // Studio rebuilds the entry when it takes up a new spec, closed unless Behavior points at it:
+      // open it again before each edit inside it (T2051).
+      const openHomepage = async () => {
+        if (!(await homepage.evaluate((d) => d.open)))
+          await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      };
+      await openHomepage();
       await homepage.getByLabel("Field type").selectOption({ label: "Web address" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       // Another type may lose values, so it is confirmed first.
@@ -4041,6 +4046,7 @@ try {
         .waitFor({ timeout: 60000 * P });
       // Where it is unique (uniqueness.md): a scope is the field's own key, through setFieldRules,
       // and back to not unique.
+      await openHomepage();
       await homepage
         .getByLabel("Unique", { exact: true })
         .selectOption({ label: "Unique in the whole app" });
@@ -4056,6 +4062,7 @@ try {
         i++
       )
         await new Promise((r) => setTimeout(r, 500));
+      await openHomepage();
       await unique.selectOption({ label: "Not unique" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       for (let i = 0; i < 60 * P && readFileSync(file, "utf8").includes("unique: app"); i++)
