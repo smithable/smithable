@@ -77,6 +77,8 @@ export function useCodeMode(): [boolean, (on: boolean) => void] {
       if (e.key === CODE_MODE || e.key === null) setOn(codeModeStored());
     };
     window.addEventListener("storage", follow);
+    // A switch in another tab before this one listened.
+    setOn(codeModeStored());
     return () => window.removeEventListener("storage", follow);
   }, []);
   return [on, set];

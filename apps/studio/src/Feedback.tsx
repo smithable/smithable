@@ -112,7 +112,7 @@ export function FeedbackDialog({
         )}
         {part(
           "specFiles",
-          "My app's description",
+          "My app's description, all of it, as Studio keeps it",
           info && Object.keys(info.specFiles).length
             ? Object.entries(info.specFiles)
                 .map(([name, text]) => `# ${name}\n${text}`)
