@@ -142,7 +142,7 @@ function ${component}() {
     <>
       <PageHeader page=${attr(page.id)} ${t.pageHeader(page.id)} />
       <ModelForm
-        key={row?.id ?? "new"}
+        key={row ? \`\${row.id}-\${new Date(row.updatedAt).getTime()}\` : "new"}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}
@@ -151,7 +151,7 @@ function ${component}() {
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           setSaved(false);
-          if (row) await ${n.update}({ data: { id: row.id, values } });
+          if (row) await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
           else await ${n.create}({ data: values });
           await router.invalidate();
           setSaved(true);
@@ -978,7 +978,7 @@ ${sections
       `
       : ""
   }<ModelForm
-        key={String(row.updatedAt)}${trash ? "\n        trash" : ""}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}${trash ? "\n        trash" : ""}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}
@@ -986,14 +986,14 @@ ${sections
         readOnly={!canWrite}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
-          await ${n.update}({ data: { id: row.id, values } });
+          await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
           await back();
         }}
         onCancel={back}
         onDelete={
           canDelete
             ? async (together?: boolean) => {
-                await ${n.remove}({ data: { id: row.id, together } });${trash ? `\n                rememberTrashed(${JSON.stringify(model.name)}, row.id, String(${heading}));` : ""}
+                await ${n.remove}({ data: { id: row.id, together, seen: new Date(row.updatedAt).getTime() } });${trash ? `\n                rememberTrashed(${JSON.stringify(model.name)}, row.id, String(${heading}));` : ""}
                 await back();
               }
             : undefined
