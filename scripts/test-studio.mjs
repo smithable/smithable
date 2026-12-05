@@ -2981,7 +2981,24 @@ try {
       await sub("Layout");
       await page.getByLabel("Page to style").selectOption("home");
       // Moving Contact up puts it above Hero. The preview reloads at once, which can discard the
-      // reply's body before it is read (T2297), so the status is read and the file is the receipt.
+      // reply's body before it is read (T2297), so the status is read and the file is the receipt:
+      // Hero, Contact, Footer before the click, Contact, Hero, Footer after it.
+      const homeOrder = () => {
+        const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+        const from = spec.indexOf("\n  home:");
+        if (from < 0) return "";
+        // Home's own lines only: up to the next key at its indent (the next page) or the end.
+        const next = spec.slice(from + 1).search(/\n {2}[^ \n]/);
+        const home = next < 0 ? spec.slice(from) : spec.slice(from, from + 1 + next);
+        return ["contact", "hero", "footer"]
+          .map((key) => [key, home.indexOf(`${key}:`)])
+          .filter(([, at]) => at >= 0)
+          .sort((a, b) => a[1] - b[1])
+          .map(([key]) => key)
+          .join(", ");
+      };
+      if (homeOrder() !== "hero, contact, footer")
+        throw new Error(`before the move Home is ${homeOrder()}, not hero, contact, footer`);
       const [move] = await Promise.all([
         page.waitForResponse(
           (response) =>
@@ -2995,17 +3012,10 @@ try {
           .click(),
       ]);
       if (!move.ok()) throw new Error(`moveSection: HTTP ${move.status()}`);
-      const moved = () => {
-        const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
-        const home = spec.slice(spec.indexOf("\n  home:"));
-        return (
-          home.indexOf("contact:") >= 0 &&
-          home.indexOf("contact:") < home.indexOf("hero:") &&
-          home.indexOf("hero:") < home.indexOf("footer:")
-        );
-      };
+      const moved = () => homeOrder() === "contact, hero, footer";
       for (let i = 0; i < 50 && !moved(); i++) await new Promise((r) => setTimeout(r, 100));
-      if (!moved()) throw new Error("the sections are not Contact, Hero, Footer after the move");
+      if (!moved())
+        throw new Error(`after the move Home is ${homeOrder()}, not contact, hero, footer`);
       // The panel follows: Contact is first and can still move down.
       await page
         .getByRole("list", { name: "Sections of Home" })
