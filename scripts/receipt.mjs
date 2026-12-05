@@ -3,7 +3,8 @@ import { P } from "./patience.mjs";
 /**
  * Runs `act` and answers the first POST to `path` that `match` takes: its status and JSON body, read
  * on the way through a route. A body asked of the browser afterwards can already be gone from its
- * inspector cache ("Request content was evicted", T2302).
+ * inspector cache ("Request content was evicted", T2302). Redirects are not followed: the status
+ * is the POST's own.
  */
 export async function receipt(page, path, act, match = () => true) {
   const url = (at) => at.pathname === path;
@@ -25,7 +26,7 @@ export async function receipt(page, path, act, match = () => true) {
       return route.fallback();
     taken = true;
     try {
-      const response = await route.fetch({ timeout: 60000 * P });
+      const response = await route.fetch({ timeout: 60000 * P, maxRedirects: 0 });
       const body = await response.json();
       await route.fulfill({ response });
       settle(undefined, { status: response.status(), body });

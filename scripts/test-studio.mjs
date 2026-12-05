@@ -4052,6 +4052,11 @@ try {
         .selectOption({ label: "Unique in the whole app" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       await waitFile("unique: app");
+      // Studio has taken up the saved spec once the type change's line has gone: only then is the
+      // entry rebuilt, so opening it sooner could be undone before the next choice.
+      await status
+        .getByText("Customers: now a homepage (a web address)")
+        .waitFor({ state: "detached", timeout: 60000 * P });
       // The same: the form shows the scope written before it is taken away again.
       const unique = homepage.getByLabel("Unique", { exact: true });
       for (

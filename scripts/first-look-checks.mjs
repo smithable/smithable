@@ -123,8 +123,14 @@ export async function checkFirstLook(browser, base) {
     );
   const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
   const panel = page.getByRole("complementary", { name: "Look", exact: true });
-  const waitChoice = async (button, settled = ".first-look") => {
-    const { body: result } = await receipt(page, "/api/op", () => button.click());
+  // Only the choice's own operation, not another one Studio sends meanwhile.
+  const waitChoice = async (button, settled = ".first-look", name = "setTheme") => {
+    const { body: result } = await receipt(
+      page,
+      "/api/op",
+      () => button.click(),
+      (sent) => sent?.name === name,
+    );
     assert.ok(result.ok, result.output);
     assert.match(result.change, /^[a-f0-9]{40}$/);
     assert.match(result.revision, /^[a-f0-9]{64}$/);
