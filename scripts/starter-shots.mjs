@@ -153,7 +153,7 @@ const SHOTS = {
       "menu",
       "list",
       "visitor",
-      false,
+      true, // the dishes are below the first screen
       async (page) => {
         await page.getByRole("heading", { name: /House menu|Winter holiday menu/ }).waitFor();
       },
