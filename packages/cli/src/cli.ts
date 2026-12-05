@@ -395,6 +395,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         const code = await create(args[0], io, undefined, {
           from: values.from,
           stopAt: "content",
+          sampleData: values["no-sample-data"] !== true,
           ...(values.admin ? { admin: values.admin } : {}),
           ...(values.name ? { name: values.name } : {}),
           ...(values.timezone ? { timezone: values.timezone } : {}),
@@ -411,6 +412,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       const code = await create(args[1], io, undefined, {
         describe: args[0],
         stopAt: "content",
+        sampleData: values["no-sample-data"] !== true,
         ...(values.admin ? { admin: values.admin } : {}),
         ...(values.name ? { name: values.name } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),

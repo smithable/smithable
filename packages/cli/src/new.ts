@@ -40,7 +40,7 @@ import {
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
 import { confirm, providersFor, usageLine } from "./ask.js";
-import { type ContentDraft, dropDraft, readDraft, writeDraft } from "./content-draft.js";
+import { type ContentDraft, readDraft, stashDraft, writeDraft } from "./content-draft.js";
 import { askIn, languageAsked, PageError, siteNameOf } from "./from-page.js";
 import { generate } from "./generate.js";
 import {
@@ -620,8 +620,9 @@ export async function create(
       // the spec, never the site's own texts (full content too): no record is about a real person.
       const drafted = await draftSamples({
         description: privacy ? privacy.model.description : description,
-        // The spec's own descriptions may still hold the site's words before the copy repair.
-        ir: privacy ? withoutDescriptions(ir) : ir,
+        // The spec's own descriptions may still hold the site's words before the copy repair;
+        // its other texts are asked with the site's people replaced.
+        ir: privacy ? sampleSpec(ir, privacy.personalMap) : ir,
         ...(texts && !privacy ? { content: texts } : {}),
         providers,
         // A replay asks on the day it was recorded (SMITHABLE_TODAY, T784): the dates are in the request.
@@ -853,9 +854,17 @@ export async function create(
   });
 }
 
-/** A copy of the IR with every `description` left out: names, labels and fields only. */
-const withoutDescriptions = <T>(ir: T): T =>
-  JSON.parse(JSON.stringify(ir, (key, value) => (key === "description" ? undefined : value)));
+/** A site's IR for its sample request: no `description`, and its people replaced in the rest. */
+const sampleSpec = <T>(ir: T, map: Parameters<typeof replaceSitePersonalText>[1]): T =>
+  JSON.parse(
+    JSON.stringify(ir, (key, value) =>
+      key === "description"
+        ? undefined
+        : typeof value === "string"
+          ? replaceSitePersonalText(value, map, { context: "value" })
+          : value,
+    ),
+  );
 
 /** `smithable new --from-draft <dir>`: build what `smithable content` drafted, as `new` would. */
 export async function buildDraft(
@@ -868,14 +877,17 @@ export async function buildDraft(
     io.err(`${draft}\n`);
     return 1;
   }
-  // The draft stays until the build has worked, so a failed one can be tried again.
+  // The draft waits outside the project while it is built, so the first commit never holds it
+  // (a site's people map is in it), and comes back when the build fails, to try again.
+  const aside = stashDraft(dir);
   const built = await build(dir, io, {
     dropMissing: draft.described && !draft.website,
     ...(draft.website ? { website: draft.website } : {}),
     sampleData: draft.sampleData,
     ...(options.installed ? { installed: true } : {}),
   });
-  if (built === 0) dropDraft(dir);
+  if (built === 0) aside.drop();
+  else aside.restore();
   return built;
 }
 

@@ -1,5 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { applyOperations } from "@smithable/core";
 import type { Io } from "./io.js";
 import { placeStyle } from "./picture-style.js";
@@ -79,6 +87,18 @@ export function readDraft(dir: string): ContentDraft | string {
 }
 
 /** The draft's own folder goes at the build, so the project is the same as `new` makes it. */
+/** Move the draft beside the project, out of it: restore() puts it back, drop() removes it. */
+export function stashDraft(dir: string) {
+  const at = join(dir, DRAFT_DIR);
+  const aside = `${resolve(dir)}.content-draft`;
+  rmSync(aside, { recursive: true, force: true });
+  renameSync(at, aside);
+  return {
+    restore: () => renameSync(aside, at),
+    drop: () => rmSync(aside, { recursive: true, force: true }),
+  };
+}
+
 export const dropDraft = (dir: string) =>
   rmSync(join(dir, ".smithable", "content"), { recursive: true, force: true });
 

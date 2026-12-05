@@ -11,9 +11,13 @@ vi.mock("./generate.js", async (original) => ({
   ...(await original<object>()),
   generate: async () => generated.exit,
 }));
+const committed = vi.hoisted(() => ({ draft: [] as boolean[] }));
 vi.mock("./git.js", async (original) => ({
   ...(await original<object>()),
-  ensureRepository: () => {},
+  // The first commit is made with what the folder holds then: never the draft.
+  ensureRepository: (dir: string) => {
+    committed.draft.push(existsSync(`${dir}/.smithable/content`));
+  },
 }));
 vi.mock("./io.js", async (original) => ({
   ...(await original<object>()),
@@ -46,7 +50,10 @@ test("a content draft stops before the build, and --from-draft gives the files n
   expect(out.join("")).toContain("nothing is built yet");
   expect(existsSync(join(drafted, DRAFT_DIR, "preview.html"))).toBe(true);
   expect(typeof readDraft(drafted)).toBe("object");
+  committed.draft.length = 0;
   expect(await buildDraft(drafted, quiet)).toBe(0);
+  expect(committed.draft).toEqual([false]);
+  expect(existsSync(`${drafted}.content-draft`)).toBe(false);
   expect(tree(drafted)).toEqual(tree(made));
   // As asked of new: --no-sample-data stays so through the draft.
   const bare = tempDir("smithable-new-");

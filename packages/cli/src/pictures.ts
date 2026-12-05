@@ -189,7 +189,6 @@ export async function addLibraryPictures(options: {
     picked.logo = undefined;
     picked.misses = { ...picked.misses, hero: false, logo: false };
   }
-  options.onPicked?.(picked);
   logMisses(options.description, options.ir, picked.misses);
   const written: PlacedPicture[] = [];
   const meta = (entry: PictureEntry, role: PictureRole) => {
@@ -306,6 +305,22 @@ export async function addLibraryPictures(options: {
       options.files["smithable.content.yml"] = editor.text;
     }
   }
+  // What was picked, with a slot whose file could not be fetched counted as missed too.
+  const placed = new Set(written.map((w) => w.model ?? w.file));
+  options.onPicked?.({
+    ...picked,
+    misses: {
+      hero:
+        picked.misses.hero || Boolean(picked.hero && landing && hero && !placed.has("hero.webp")),
+      logo: picked.misses.logo || Boolean(picked.logo && !placed.has("logo.webp")),
+      models: [
+        ...picked.misses.models,
+        ...Object.entries(picked.models)
+          .filter(([m, e]) => drafted.has(m) && e.length && !placed.has(m))
+          .map(([m]) => m),
+      ],
+    },
+  });
   const wanted = pictured || (picked.hero && landing && hero) || picked.logo;
   options.io.out(
     written.length

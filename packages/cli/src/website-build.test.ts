@@ -60,6 +60,7 @@ vi.mock("@smithable/ai", async (original) => ({
     if (state.personalEmail) {
       const spec = new YamlEditor(files["smithable.yml"] ?? "");
       const description = `Contact ${state.personalEmail}. These ten very familiar words are copied from our website.`;
+      spec.set(["app", "name"], `Harbour ${state.personalEmail}`);
       if (spec.has(["app", "description"])) spec.set(["app", "description"], description);
       else spec.add(["app"], "description", description);
       files["smithable.yml"] = spec.text;

@@ -52,7 +52,7 @@ export const COMMANDS: Command[] = [
       "--style S (or later content --restyle S <dir>) puts the pictures in an image style, with no model;",
       "then smithable new --from-draft <dir> builds it, the same as smithable new would have.",
     ],
-    options: ["style", "restyle", "from", "yes", "admin", "name", "timezone"],
+    options: ["style", "restyle", "from", "yes", "admin", "name", "timezone", "no-sample-data"],
   },
   {
     name: "new",
