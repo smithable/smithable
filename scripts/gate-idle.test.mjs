@@ -20,8 +20,8 @@ const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
 const HANG = 300_000;
 // A job that waits for the file "left". It ends by itself: a gate killed over it (HANG, or a run cut
 // off) does not take its job along, and would leave it polling for ever (T2325).
-const untilLeft = (turns = HANG / 200) =>
-  `n=0; until [ -s "$GATE_HOME/left" ]; do n=$((n + 1)); [ -d "$GATE_HOME" ] && [ "$n" -le ${turns} ] || exit 1; sleep 0.2; done`;
+const untilLeft = (turns = HANG / 200, each = "") =>
+  `n=0; until [ -s "$GATE_HOME/left" ]; do n=$((n + 1)); [ -d "$GATE_HOME" ] && [ "$n" -le ${turns} ] || exit 1; ${each}sleep 0.2; done`;
 const idle = (home) =>
   spawnSync("bash", [gate, "--idle"], { env: { ...process.env, GATE_HOME: home }, timeout: HANG })
     .status;
@@ -145,13 +145,17 @@ test("the wait for that file ends without it, and when its folder goes (T2325)",
     // The folder goes while the job waits, so a job that looked for it once would stay.
     const folder = join(home, "folder");
     mkdirSync(folder);
-    const job = spawn("bash", ["-c", `echo up; ${untilLeft()}`], {
+    // It speaks each turn, after it has found the folder.
+    const job = spawn("bash", ["-c", untilLeft(undefined, "echo up; ")], {
       env: { ...process.env, GATE_HOME: folder },
       timeout: HANG / 2,
     });
     t.after(() => job.kill());
-    const ended = new Promise((done) => job.on("exit", done));
-    await new Promise((done) => job.stdout.once("data", done));
+    const ended = new Promise((done, fail) => job.on("error", fail).on("close", done));
+    await Promise.race([
+      new Promise((done) => job.stdout.once("data", done)),
+      ended.then((code) => assert.fail(`ended (${code}) before a turn`)),
+    ]);
     await new Promise((done) => setTimeout(done, 1000));
     assert.equal(job.exitCode, null, "it waits while the folder is there");
     rmSync(folder, { recursive: true });
