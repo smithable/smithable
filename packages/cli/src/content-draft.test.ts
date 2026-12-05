@@ -6,9 +6,10 @@ import { buildDraft, create } from "./new.js";
 import { tempDir } from "./test-dir.js";
 
 // The build's tools (install, compile, seed, Git) are not this test's: what they are given is.
+const generated = vi.hoisted(() => ({ exit: 0 }));
 vi.mock("./generate.js", async (original) => ({
   ...(await original<object>()),
-  generate: async () => 0,
+  generate: async () => generated.exit,
 }));
 vi.mock("./git.js", async (original) => ({
   ...(await original<object>()),
@@ -47,7 +48,35 @@ test("a content draft stops before the build, and --from-draft gives the files n
   expect(typeof readDraft(drafted)).toBe("object");
   expect(await buildDraft(drafted, quiet)).toBe(0);
   expect(tree(drafted)).toEqual(tree(made));
+  // As asked of new: --no-sample-data stays so through the draft.
+  const bare = tempDir("smithable-new-");
+  expect(await create(bare, quiet, "crm", { ...options, sampleData: false })).toBe(0);
+  const bareDraft = tempDir("smithable-content-");
+  expect(
+    await create(bareDraft, quiet, "crm", { ...options, sampleData: false, stopAt: "content" }),
+  ).toBe(0);
+  expect(await buildDraft(bareDraft, quiet)).toBe(0);
+  expect(tree(bareDraft)).toEqual(tree(bare));
   vi.unstubAllEnvs();
+});
+
+test("a failed build keeps the draft to try again", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const dir = tempDir("smithable-content-");
+  expect(await create(dir, quiet, "crm", { admin: "owner@example.org", stopAt: "content" })).toBe(
+    0,
+  );
+  generated.exit = 1;
+  try {
+    expect(await buildDraft(dir, quiet)).not.toBe(0);
+  } finally {
+    generated.exit = 0;
+    vi.unstubAllEnvs();
+  }
+  expect(typeof readDraft(dir)).toBe("object");
+  expect(readFileSync(join(dir, DRAFT_DIR, "preview.html"), "utf8")).toContain(
+    "The picture library was not looked in",
+  );
 });
 
 test("the preview shows each pick's why and what nothing fitted", () => {
@@ -57,6 +86,8 @@ test("the preview shows each pick's why and what nothing fitted", () => {
     described: true,
     picks: [{ slot: "hero", file: "hero.webp", alt: "A <tool> wall", why: ["tool", "library"] }],
     misses: { hero: false, logo: true, models: ["Loan"] },
+    looked: true,
+    sampleData: true,
   });
   const html = readFileSync(preview, "utf8");
   expect(html).toContain("why: tool, library");

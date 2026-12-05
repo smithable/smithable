@@ -17,6 +17,10 @@ export interface ContentDraft {
   picks: { slot: string; file: string; alt: string; why: string[] }[];
   /** What no picture fitted. */
   misses: { hero: boolean; logo: boolean; models: string[] };
+  /** Whether the library was looked in at all (not offline, not SMITHABLE_NO_PICTURES). */
+  looked: boolean;
+  /** As `new` was asked: sample records and a seeded database, or none. */
+  sampleData: boolean;
   /**
    * From a site: what its build checks the generated files against (its people, replaced). It
    * stays on this machine, in this folder, and goes with it at the build.
@@ -57,7 +61,7 @@ ${draft.picks
       `<figure><img src="../../public/images/${esc(p.file)}" alt="${esc(p.alt)}"><figcaption><b>${esc(p.slot)}</b>: ${esc(p.file)}<br>why: ${esc(p.why.join(", ") || "the closest fit")}</figcaption></figure>`,
   )
   .join("\n")}
-<p>${missed.length ? `Nothing fitted: ${esc(missed.join(", "))}.` : "Every slot has a picture."}</p>
+<p>${!draft.looked ? "The picture library was not looked in (offline, or SMITHABLE_NO_PICTURES)." : missed.length ? `Nothing fitted: ${esc(missed.join(", "))}.` : "Every slot has a picture."}</p>
 <h2>Sample records</h2>
 ${samples.map((f) => `<h3>${esc(f)}</h3><pre>${esc(readFileSync(join(dir, "samples", f), "utf8"))}</pre>`).join("\n")}
 </body></html>

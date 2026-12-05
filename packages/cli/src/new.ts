@@ -190,6 +190,8 @@ export async function create(
     described: Boolean(options.describe),
     picks: [],
     misses: { hero: false, logo: false, models: [] },
+    looked: false,
+    sampleData: options.sampleData !== false,
   };
   let layout: ReturnType<typeof sourceLayout> = [];
   if (options.from) {
@@ -618,7 +620,8 @@ export async function create(
       // the spec, never the site's own texts (full content too): no record is about a real person.
       const drafted = await draftSamples({
         description: privacy ? privacy.model.description : description,
-        ir,
+        // The spec's own descriptions may still hold the site's words before the copy repair.
+        ir: privacy ? withoutDescriptions(ir) : ir,
         ...(texts && !privacy ? { content: texts } : {}),
         providers,
         // A replay asks on the day it was recorded (SMITHABLE_TODAY, T784): the dates are in the request.
@@ -651,16 +654,9 @@ export async function create(
         io,
         onPicked: (picked) => {
           contentDraft.misses = picked.misses;
+          contentDraft.looked = true;
         },
       });
-      contentDraft.picks = pictures.map((p) => ({
-        slot: p.file.startsWith("samples/")
-          ? (p.model ?? "records")
-          : p.file.replace(/\.webp$/, ""),
-        file: p.file,
-        alt: p.alt,
-        why: (p as { why?: string[] }).why ?? [],
-      }));
     }
   }
   if (options.name?.trim()) files = named(files, options.name.trim());
@@ -830,6 +826,13 @@ export async function create(
     );
   }
   if (options.stopAt === "content") {
+    // Every picture the app gets, the site's own too (theirs have no library why).
+    contentDraft.picks = pictures.map((p) => ({
+      slot: p.file.startsWith("samples/") ? (p.model ?? "records") : p.file.replace(/\.\w+$/, ""),
+      file: p.file,
+      alt: p.alt,
+      why: (p as { why?: string[] }).why ?? [],
+    }));
     const preview = writeDraft(dir, {
       ...contentDraft,
       described: Boolean(options.describe),
@@ -850,6 +853,10 @@ export async function create(
   });
 }
 
+/** A copy of the IR with every `description` left out: names, labels and fields only. */
+const withoutDescriptions = <T>(ir: T): T =>
+  JSON.parse(JSON.stringify(ir, (key, value) => (key === "description" ? undefined : value)));
+
 /** `smithable new --from-draft <dir>`: build what `smithable content` drafted, as `new` would. */
 export async function buildDraft(
   dir: string,
@@ -861,13 +868,15 @@ export async function buildDraft(
     io.err(`${draft}\n`);
     return 1;
   }
-  dropDraft(dir);
-  return build(dir, io, {
+  // The draft stays until the build has worked, so a failed one can be tried again.
+  const built = await build(dir, io, {
     dropMissing: draft.described && !draft.website,
     ...(draft.website ? { website: draft.website } : {}),
-    sampleData: existsSync(join(dir, "samples")),
+    sampleData: draft.sampleData,
     ...(options.installed ? { installed: true } : {}),
   });
+  if (built === 0) dropDraft(dir);
+  return built;
 }
 
 async function build(

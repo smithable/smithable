@@ -424,6 +424,7 @@ test("actual copy-repair branch retains earlier spec/auth sample fields and YAML
   vi.stubEnv("SMITHABLE_DRAFT", "files");
   vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
   state.personalEmail = "a@example.test";
+  state.sampleRequests.length = 0;
   try {
     expect(
       await create(dir, quiet, "barbers", {
@@ -439,6 +440,10 @@ test("actual copy-repair branch retains earlier spec/auth sample fields and YAML
     const content = readFileSync(join(dir, "smithable.content.yml"), "utf8");
     expect(spec).not.toContain(text);
     expect(content).not.toContain(text);
+    // The records are drafted before the copy repair: still none of the site's words or people.
+    expect(state.sampleRequests).toHaveLength(1);
+    expect(state.sampleRequests[0]).not.toContain("These ten very familiar words");
+    expect(state.sampleRequests[0]).not.toContain("a@example.test");
     expect(spec.trimStart()).not.toMatch(/^[{]/);
     expect(auth.trimStart()).not.toMatch(/^[{]/);
     expect(content.trimStart()).not.toMatch(/^[{]/);
