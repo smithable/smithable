@@ -6,7 +6,7 @@
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fontImportRuntime } from "@smithable/adapter-tanstack";
 import { lookCommandRuntime } from "@smithable/core";
 import { LOOK_FRAME_BODY } from "./look-frame-runtime.js";
@@ -1067,6 +1067,11 @@ export function smithableEditor(
   const boot = randomUUID();
   const look = options.look;
   const dir = process.cwd();
+  // In Studio: each source file the server compiled, with its stamp then. A write the watcher
+  // reports drops the file (Vite takes it in); one still here with another stamp at settled is
+  // a write the watcher missed or has not reached yet (T2369).
+  const compiled = new Map<string, string>();
+  const source = join(dir, "src") + sep;
   return {
     name: "smithable-editor",
     apply: "serve",
@@ -1144,6 +1149,7 @@ export function smithableEditor(
       for (const event of ["add", "change", "unlink"])
         server.watcher.on(event, (file) => {
           changed = Date.now();
+          compiled.delete(resolve(dir, file));
           if (
             options.holdUpdates &&
             settling === 0 &&
@@ -1168,7 +1174,10 @@ export function smithableEditor(
           // The change may still be on its way to the watcher.
           while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
           while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
-          if (options.holdUpdates) fresh();
+          if (options.holdUpdates) {
+            fresh();
+            unseen(server, compiled);
+          }
         } finally {
           settling--;
         }
@@ -1210,6 +1219,9 @@ if (typeof window !== "undefined") {
             : "")
         : undefined,
     transform: (code: string, id: string) => {
+      const file = id.split("?")[0] ?? "";
+      if (options.holdUpdates && file.startsWith(source) && !id.startsWith("\0"))
+        compiled.set(file, fileStamp(file));
       if (id.split("?")[0]?.endsWith("/src/styles.css") && !id.includes("?url"))
         return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${lookGeneration(dir, boot)}"; }\n` : ""}`;
       return id.endsWith("/src/router.tsx") ? `${code}\nimport "${ID}";\n` : undefined;
@@ -1258,6 +1270,24 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
     if (environment.runner) environment.runner.evaluatedModules.clear();
     else environment.hot.send({ type: "full-reload", path: "*" });
   }
+}
+
+/**
+ * Writes the dev server's watcher has not reported (T2369): a compiled file whose stamp moved.
+ * Its modules are dropped in the browser's environments, and the server side starts again from
+ * the files, so the reload that follows renders what is on disk.
+ */
+export function unseen(server: Pick<DevServer, "environments">, compiled: Map<string, string>) {
+  const moved = [...compiled].filter(([file, stamp]) => fileStamp(file) !== stamp);
+  if (!moved.length) return;
+  for (const [file] of moved) {
+    compiled.delete(file);
+    for (const [name, environment] of Object.entries(server.environments ?? {}))
+      if (browser(name, environment))
+        for (const module of environment.moduleGraph?.getModulesByFile(file) ?? [])
+          environment.moduleGraph?.invalidateModule(module);
+  }
+  reloadServer(server);
 }
 
 /** A file's identity and last write (inode, size, modified time), or "none". */
