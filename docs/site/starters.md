@@ -192,7 +192,7 @@ See it live: coming soon. Its page on smithable.ai: [smithable.ai/starters/api](
 *A menu, service hours and table reservations.*
 
 ![Alder Quay restaurant landing page](starters/restaurant-1.webp)
-![Restaurant service hours and text menu grouped by lunch and dinner](starters/restaurant-2.webp)
+![Restaurant text menu grouped by lunch and dinner, with prices and dietary labels](starters/restaurant-2.webp)
 
 Alder Quay gives guests a text menu grouped by lunch and dinner, with dietary labels, prices and optional smaller portions. The menu and home page show today's service hours and links for booking a table and getting directions.
 
