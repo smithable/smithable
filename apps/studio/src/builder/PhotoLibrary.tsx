@@ -59,13 +59,21 @@ const STATE_WORDS: Record<ImportEntry["state"], string> = {
   failed: "Failed",
 };
 
-/** The play badge's mark, over a video's still (T1814). */
+/**
+ * The play badge over a video's still (T1814): a round badge with a play icon, no word, in neutral
+ * black and white, never Studio's accent or the app's theme (T2268).
+ */
 const play = (
   <span
     aria-hidden="true"
+    data-play-badge
     className="pointer-events-none absolute inset-0 flex items-center justify-center"
   >
-    <span className="rounded-full bg-black/60 px-1.5 text-xs text-white">▶</span>
+    <span className="flex size-7 items-center justify-center rounded-full bg-black/60 text-white">
+      <svg aria-hidden="true" viewBox="0 0 12 12" className="ml-0.5 size-3" fill="currentColor">
+        <path d="M2 1.2v9.6L10.5 6z" />
+      </svg>
+    </span>
   </span>
 );
 
