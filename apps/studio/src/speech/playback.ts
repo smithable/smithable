@@ -9,6 +9,10 @@ export function playback(
   let queue: SpeechSynthesisUtterance[] = [];
   let current: SpeechSynthesisUtterance | undefined;
   let paused = false;
+  // The browser refused to play: what was waiting is dropped and nothing more is taken until the
+  // person turns the voice on again (resume), so a later touch of the page never lets out lines
+  // said while the button showed it off (T2368).
+  let held = false;
   const next = () => {
     if (paused || current) return;
     current = queue[0];
@@ -25,7 +29,13 @@ export function playback(
     };
     utterance.onerror = (event) => {
       if (current !== utterance || paused) return;
-      if (event.error === "not-allowed") blocked();
+      if (event.error === "not-allowed") {
+        held = true;
+        queue = [];
+        current = undefined;
+        changed(false);
+        return blocked();
+      }
       current = undefined;
       queue.shift();
       next();
@@ -37,6 +47,7 @@ export function playback(
       return queue.length > 0;
     },
     speak(text: string, voice: SpeechSynthesisVoice, rate: number) {
+      if (held) return;
       for (const piece of sentences(text)) {
         const utterance = new SpeechSynthesisUtterance(piece);
         utterance.voice = voice;
@@ -53,6 +64,7 @@ export function playback(
     },
     resume() {
       paused = false;
+      held = false;
       synth.resume();
       if (current && synth.speaking) {
         changed(true);
