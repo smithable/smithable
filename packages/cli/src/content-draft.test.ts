@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { expect, test, vi } from "vitest";
 import { DRAFT_DIR, readDraft, writeDraft } from "./content-draft.js";
@@ -87,6 +95,24 @@ test("a failed build keeps the draft to try again", async () => {
   expect(readFileSync(join(dir, DRAFT_DIR, "preview.html"), "utf8")).toContain(
     "The picture library was not looked in",
   );
+});
+
+test("a project whose parent cannot be written builds its draft all the same", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const parent = tempDir("smithable-parent-");
+  const dir = join(parent, "app");
+  expect(await create(dir, quiet, "crm", { admin: "owner@example.org", stopAt: "content" })).toBe(
+    0,
+  );
+  chmodSync(parent, 0o555);
+  try {
+    expect(await buildDraft(dir, quiet)).toBe(0);
+  } finally {
+    chmodSync(parent, 0o755);
+    vi.unstubAllEnvs();
+  }
+  expect(existsSync(join(dir, DRAFT_DIR))).toBe(false);
+  expect(readdirSync(parent)).toEqual(["app"]);
 });
 
 test("a build that throws keeps the draft, and a folder of that name beside the project is left alone", async () => {

@@ -1,4 +1,5 @@
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -8,6 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { applyOperations } from "@smithable/core";
 import type { Io } from "./io.js";
@@ -91,13 +93,28 @@ export function readDraft(dir: string): ContentDraft | string {
 /** Move the draft beside the project, out of it: restore() puts it back, drop() removes it. */
 export function stashDraft(dir: string) {
   const at = join(dir, DRAFT_DIR);
-  // A folder of its own beside the project, made new each time: nothing there is touched.
-  const own = mkdtempSync(`${resolve(dir)}.content-draft-`);
+  // A folder of its own, made new each time, so nothing else is touched: beside the project, or
+  // in the system's temporary folder when the project's parent cannot be written (copied there,
+  // as a rename cannot cross disks).
+  let own: string;
+  try {
+    own = mkdtempSync(`${resolve(dir)}.content-draft-`);
+  } catch {
+    own = mkdtempSync(join(tmpdir(), "smithable-content-draft-"));
+  }
   const aside = join(own, "content");
-  renameSync(at, aside);
+  const move = (from: string, to: string) => {
+    try {
+      renameSync(from, to);
+    } catch {
+      cpSync(from, to, { recursive: true });
+      rmSync(from, { recursive: true, force: true });
+    }
+  };
+  move(at, aside);
   return {
     restore: () => {
-      renameSync(aside, at);
+      move(aside, at);
       rmSync(own, { recursive: true, force: true });
     },
     drop: () => rmSync(own, { recursive: true, force: true }),
