@@ -1,6 +1,7 @@
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -90,12 +91,16 @@ export function readDraft(dir: string): ContentDraft | string {
 /** Move the draft beside the project, out of it: restore() puts it back, drop() removes it. */
 export function stashDraft(dir: string) {
   const at = join(dir, DRAFT_DIR);
-  const aside = `${resolve(dir)}.content-draft`;
-  rmSync(aside, { recursive: true, force: true });
+  // A folder of its own beside the project, made new each time: nothing there is touched.
+  const own = mkdtempSync(`${resolve(dir)}.content-draft-`);
+  const aside = join(own, "content");
   renameSync(at, aside);
   return {
-    restore: () => renameSync(aside, at),
-    drop: () => rmSync(aside, { recursive: true, force: true }),
+    restore: () => {
+      renameSync(aside, at);
+      rmSync(own, { recursive: true, force: true });
+    },
+    drop: () => rmSync(own, { recursive: true, force: true }),
   };
 }
 

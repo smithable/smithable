@@ -1,15 +1,18 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { expect, test, vi } from "vitest";
 import { DRAFT_DIR, readDraft, writeDraft } from "./content-draft.js";
 import { buildDraft, create } from "./new.js";
 import { tempDir } from "./test-dir.js";
 
 // The build's tools (install, compile, seed, Git) are not this test's: what they are given is.
-const generated = vi.hoisted(() => ({ exit: 0 }));
+const generated = vi.hoisted(() => ({ exit: 0, throws: false }));
 vi.mock("./generate.js", async (original) => ({
   ...(await original<object>()),
-  generate: async () => generated.exit,
+  generate: async () => {
+    if (generated.throws) throw new Error("generation broke");
+    return generated.exit;
+  },
 }));
 const committed = vi.hoisted(() => ({ draft: [] as boolean[] }));
 vi.mock("./git.js", async (original) => ({
@@ -84,6 +87,26 @@ test("a failed build keeps the draft to try again", async () => {
   expect(readFileSync(join(dir, DRAFT_DIR, "preview.html"), "utf8")).toContain(
     "The picture library was not looked in",
   );
+});
+
+test("a build that throws keeps the draft, and a folder of that name beside the project is left alone", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const dir = tempDir("smithable-content-");
+  expect(await create(dir, quiet, "crm", { admin: "owner@example.org", stopAt: "content" })).toBe(
+    0,
+  );
+  const sibling = `${resolve(dir)}.content-draft`;
+  mkdirSync(sibling, { recursive: true });
+  writeFileSync(join(sibling, "mine.txt"), "keep");
+  generated.throws = true;
+  try {
+    await expect(buildDraft(dir, quiet)).rejects.toThrow("generation broke");
+  } finally {
+    generated.throws = false;
+    vi.unstubAllEnvs();
+  }
+  expect(typeof readDraft(dir)).toBe("object");
+  expect(readFileSync(join(sibling, "mine.txt"), "utf8")).toBe("keep");
 });
 
 test("the preview shows each pick's why and what nothing fitted", () => {

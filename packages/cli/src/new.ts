@@ -880,12 +880,18 @@ export async function buildDraft(
   // The draft waits outside the project while it is built, so the first commit never holds it
   // (a site's people map is in it), and comes back when the build fails, to try again.
   const aside = stashDraft(dir);
-  const built = await build(dir, io, {
-    dropMissing: draft.described && !draft.website,
-    ...(draft.website ? { website: draft.website } : {}),
-    sampleData: draft.sampleData,
-    ...(options.installed ? { installed: true } : {}),
-  });
+  let built: number;
+  try {
+    built = await build(dir, io, {
+      dropMissing: draft.described && !draft.website,
+      ...(draft.website ? { website: draft.website } : {}),
+      sampleData: draft.sampleData,
+      ...(options.installed ? { installed: true } : {}),
+    });
+  } catch (error) {
+    aside.restore();
+    throw error;
+  }
   if (built === 0) aside.drop();
   else aside.restore();
   return built;
