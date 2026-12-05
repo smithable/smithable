@@ -234,13 +234,15 @@ const caller: Viewer = { id: "key:incoming-${incoming.name}", name: NAME, email:
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 /** A repeat while the first call is still being handled: asked to come back, never told it is done. */
-const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });${
-    n
-      ? `
+const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });
 /** This call's id taken over by a later one (it was pending too long): what this call would write is refused. */
 class ClaimLost extends Error {}
-type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];`
-      : ""
+type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];${
+    n
+      ? ""
+      : `
+/** The project's handle, as called: the claim is a third argument a handle written before it may leave out (T2277). */
+const handled = handle as (body: unknown, caller: Viewer, claim: (tx: SeenTx) => void) => Promise<void>;`
   }
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
@@ -419,16 +421,12 @@ ${
         // The id is taken before anything is done, in one statement: a second delivery of it, even at the same
         // moment, finds it taken (the index is unique) and is answered as received; one older than a day is forgotten.
         // The time written is this call's mark on the row: only the call that holds it may give it back.
-        const claimedAt = new Date();${
-          n
-            ? `
-        // Run inside the record's own transaction: the id is marked done in the record's commit, and only
+        const claimedAt = new Date();
+        // Run inside the ${n ? "record's" : "project's write's"} own transaction: the id is marked done in that commit, and only
         // while this call still holds it, so a stop between the two, or a takeover, cannot make it twice (T2187).
         const claim = (tx: SeenTx) => {
           if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();
-        };`
-            : ""
-        }
+        };
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
@@ -483,10 +481,12 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
         }`
       : `        try {
-          await handle(body, caller);
+          await handled(body, caller, claim);
           acted = true;
           return answer(200, { received: true });
         } catch (error) {
+          // Taken over by a later delivery while this one ran: what it wrote with claim(tx) is undone.
+          if (error instanceof ClaimLost) return pending();
           if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not do that." });
           console.error("Incoming call failed:", error);
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
@@ -678,11 +678,22 @@ export function incomingStub(incoming: IncomingIR): string {
 // secret and that the body is JSON; this decides what happens. Use the generated data functions
 // (#/generated/<model>.server) with \`caller\`, so the access rules hold. Smithable never
 // overwrites this file.
+//
+// A delivery can come twice. Pass \`claim\` as the guard of the call's write
+// (\`<model>Data.createGuarded(caller, values, (tx) => claim?.(tx))\`, or call \`claim?.(tx)\` first in
+// your own \`db.transaction\`): the call is then marked done in that same commit, and a later
+// delivery with the same idempotency key is a repeat. Put every write the call needs in that one
+// transaction: what runs after it is not done again if it fails. A call sent without an idempotency
+// key is not guarded. Without claim, a call that runs long or is cut off may act twice.
+import type { db } from "#/db";
 import type { Viewer } from "#/kit/access";
 
-export async function handle(body: unknown, caller: Viewer): Promise<void> {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => void): Promise<void> {
   void body;
   void caller;
+  void claim;
 }
 `;
 }
