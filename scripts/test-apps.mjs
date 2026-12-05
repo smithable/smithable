@@ -7528,7 +7528,12 @@ async function visualChecks(dir, base) {
     await page.emulateMedia({ colorScheme: "light" });
     await open(page, `${base}${paths[0]}`);
     const shownAs = () => page.evaluate(() => document.documentElement.dataset.appearance);
-    const picker = page.locator('[data-part="appearance"] select >> visible=true').first();
+    // A public page's footer has the icon button: System, then Light, then Dark, then System.
+    const picker = page.locator('button[data-part="appearance"] >> visible=true').first();
+    const pick = async (mode) => {
+      for (let i = 0; i < 3 && (await picker.getAttribute("data-choice")) !== mode; i++)
+        await picker.click();
+    };
     const expectShown = async (mode, when) => {
       for (let i = 0; i < 20 && (await shownAs()) !== mode; i++)
         await new Promise((r) => setTimeout(r, 100));
@@ -7539,7 +7544,7 @@ async function visualChecks(dir, base) {
     await page.emulateMedia({ colorScheme: "dark" });
     await expectShown("dark", "the device turned dark");
     await page.emulateMedia({ colorScheme: "light" });
-    await picker.selectOption("dark");
+    await pick("dark");
     await expectShown("dark", "Dark chosen on a light device");
     await page.reload({ waitUntil: "domcontentloaded" });
     if ((await shownAs()) !== "dark")
@@ -7547,7 +7552,7 @@ async function visualChecks(dir, base) {
         `appearance: Dark chosen, not shown before the app's code (${await shownAs()})`,
       );
     await page.locator("body[data-hydrated=true]").waitFor();
-    await picker.selectOption("system");
+    await pick("system");
     await expectShown("light", "System chosen again on a light device");
     const ok = problems.length === 0;
     console.log(
