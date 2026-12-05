@@ -1,17 +1,29 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { expect, test, vi } from "vitest";
 import { DRAFT_DIR, readDraft, writeDraft } from "./content-draft.js";
 import { buildDraft, create } from "./new.js";
 import { tempDir } from "./test-dir.js";
+
+// The stash's way through the temporary folder: a parent that cannot be written, another disk.
+const fsFails = vi.hoisted(() => ({ on: false }));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return {
+    ...fs,
+    mkdtempSync: (prefix: string, ...rest: []) => {
+      if (fsFails.on && prefix.endsWith(".content-draft-"))
+        throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      return fs.mkdtempSync(prefix, ...rest);
+    },
+    renameSync: (from: string, to: string) => {
+      if (fsFails.on && (from.includes("content-draft") || to.includes("content-draft")))
+        throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+      return fs.renameSync(from, to);
+    },
+  };
+});
 
 // The build's tools (install, compile, seed, Git) are not this test's: what they are given is.
 const generated = vi.hoisted(() => ({ exit: 0, throws: false }));
@@ -104,15 +116,22 @@ test("a project whose parent cannot be written builds its draft all the same", a
   expect(await create(dir, quiet, "crm", { admin: "owner@example.org", stopAt: "content" })).toBe(
     0,
   );
-  chmodSync(parent, 0o555);
+  fsFails.on = true;
   try {
+    // A failed build first: the draft comes back across the disks, whole.
+    generated.exit = 1;
+    expect(await buildDraft(dir, quiet)).not.toBe(0);
+    expect(typeof readDraft(dir)).toBe("object");
+    generated.exit = 0;
     expect(await buildDraft(dir, quiet)).toBe(0);
   } finally {
-    chmodSync(parent, 0o755);
+    fsFails.on = false;
+    generated.exit = 0;
     vi.unstubAllEnvs();
   }
   expect(existsSync(join(dir, DRAFT_DIR))).toBe(false);
   expect(readdirSync(parent)).toEqual(["app"]);
+  expect(readdirSync(tmpdir()).filter((f) => f.startsWith("smithable-content-draft-"))).toEqual([]);
 });
 
 test("a build that throws keeps the draft, and a folder of that name beside the project is left alone", async () => {

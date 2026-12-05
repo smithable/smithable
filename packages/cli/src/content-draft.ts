@@ -107,11 +107,26 @@ export function stashDraft(dir: string) {
     try {
       renameSync(from, to);
     } catch {
-      cpSync(from, to, { recursive: true });
-      rmSync(from, { recursive: true, force: true });
+      try {
+        cpSync(from, to, { recursive: true });
+      } catch (error) {
+        // Half a copy holds part of a site's people map: it goes, and the draft stays where it was.
+        rmSync(to, { recursive: true, force: true });
+        throw error;
+      }
+      try {
+        rmSync(from, { recursive: true, force: true });
+      } catch (error) {
+        throw new Error(`The draft is copied to ${to}, but ${from} could not be removed: ${error}`);
+      }
     }
   };
-  move(at, aside);
+  try {
+    move(at, aside);
+  } catch (error) {
+    rmSync(own, { recursive: true, force: true });
+    throw error;
+  }
   return {
     restore: () => {
       move(aside, at);
