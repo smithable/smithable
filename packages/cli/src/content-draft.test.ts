@@ -15,7 +15,7 @@ import { buildDraft, create } from "./new.js";
 import { tempDir } from "./test-dir.js";
 
 // The stash's way through the temporary folder: a parent that cannot be written, another disk.
-const fsFails = vi.hoisted(() => ({ on: false, removal: false }));
+const fsFails = vi.hoisted(() => ({ on: false, removal: false, made: [] as string[] }));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   return {
@@ -23,7 +23,9 @@ vi.mock("node:fs", async (original) => {
     mkdtempSync: (prefix: string, ...rest: []) => {
       if (fsFails.on && prefix.endsWith(".content-draft-"))
         throw Object.assign(new Error("EACCES"), { code: "EACCES" });
-      return fs.mkdtempSync(prefix, ...rest);
+      const made = fs.mkdtempSync(prefix, ...rest);
+      if (fsFails.on) fsFails.made.push(made);
+      return made;
     },
     // A removal that takes one file and then fails, as a locked file would.
     rmSync: (path: string, options?: object) => {
@@ -40,6 +42,25 @@ vi.mock("node:fs", async (original) => {
       return fs.renameSync(from, to);
     },
   };
+});
+
+test("a temporary folder inside the project is refused, and the draft stays", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const dir = join(tempDir("smithable-parent-"), "app");
+  expect(await create(dir, quiet, "crm", { admin: "owner@example.org", stopAt: "content" })).toBe(
+    0,
+  );
+  const whole = tree(join(dir, DRAFT_DIR));
+  vi.stubEnv("TMPDIR", dir);
+  fsFails.on = true;
+  try {
+    await expect(buildDraft(dir, quiet)).rejects.toThrow("inside the project");
+  } finally {
+    fsFails.on = false;
+    vi.unstubAllEnvs();
+  }
+  expect(tree(join(dir, DRAFT_DIR))).toEqual(whole);
+  expect(readdirSync(dir).filter((f) => f.startsWith("smithable-content-draft-"))).toEqual([]);
 });
 
 // The build's tools (install, compile, seed, Git) are not this test's: what they are given is.
@@ -134,9 +155,7 @@ test("a project whose parent cannot be written builds its draft all the same", a
     0,
   );
   const whole = tree(join(dir, DRAFT_DIR));
-  const temporary = () =>
-    new Set(readdirSync(tmpdir()).filter((f) => f.startsWith("smithable-content-draft-")));
-  const before = temporary();
+  fsFails.made = [];
   fsFails.on = true;
   try {
     // A failed build first: the draft comes back across the disks, every file.
@@ -152,7 +171,8 @@ test("a project whose parent cannot be written builds its draft all the same", a
   }
   expect(existsSync(join(dir, DRAFT_DIR))).toBe(false);
   expect(readdirSync(parent)).toEqual(["app"]);
-  expect([...temporary()].filter((f) => !before.has(f))).toEqual([]);
+  expect(fsFails.made.length).toBeGreaterThan(0);
+  expect(fsFails.made.filter((made) => existsSync(made))).toEqual([]);
 });
 
 test("a draft whose folder cannot be removed after its copy keeps the copy, and says where", async () => {

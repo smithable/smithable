@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { applyOperations } from "@smithable/core";
 import type { Io } from "./io.js";
 import { placeStyle } from "./picture-style.js";
@@ -101,6 +101,12 @@ export function stashDraft(dir: string) {
     own = mkdtempSync(`${resolve(dir)}.content-draft-`);
   } catch {
     own = mkdtempSync(join(tmpdir(), "smithable-content-draft-"));
+  }
+  // A temporary folder inside the project would go into its first commit, people map and all.
+  const inside = relative(resolve(dir), resolve(own));
+  if (inside && !inside.startsWith("..") && !isAbsolute(inside)) {
+    rmSync(own, { recursive: true, force: true });
+    throw new Error(`The draft cannot be set aside in ${own}: it is inside the project.`);
   }
   const aside = join(own, "content");
   const move = (from: string, to: string) => {
