@@ -16,6 +16,7 @@ export async function checkStudioValidation(browser, base) {
     const initialTimers = parse(project.files.spec).timers ?? {};
     assert.ok(!Object.hasOwn(initialTimers, "markOverdue"), "fixture timer name is already in use");
     await page.addInitScript(() => {
+      localStorage.setItem("smithable:code-mode", "1");
       localStorage.setItem(
         "smithable:windows",
         JSON.stringify({

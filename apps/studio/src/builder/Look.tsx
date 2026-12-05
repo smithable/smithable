@@ -65,7 +65,11 @@ export function ThemeSettings({
     target ? "app" : "theme",
   );
   if (!ir || !ux)
-    return <p className="p-3 text-sm text-quiet">The spec has errors; fix them in Code mode.</p>;
+    return (
+      <p className="p-3 text-sm text-quiet">
+        The app's description has a mistake; ask Smith to fix it.
+      </p>
+    );
   const theme = ux.theme;
   const preset = (target ? ux.pages[target]?.theme?.preset : undefined) ?? theme.preset;
   const selectedTheme = themeNamed(preset, ownThemes);
@@ -228,7 +232,11 @@ export function PageLayout({
 }) {
   const { ir, ux } = spec;
   if (!ir || !ux)
-    return <p className="p-3 text-sm text-quiet">The spec has errors; fix them in Code mode.</p>;
+    return (
+      <p className="p-3 text-sm text-quiet">
+        The app's description has a mistake; ask Smith to fix it.
+      </p>
+    );
   const activePage = ir.pages.find((p) => p.id === page) ?? ir.pages[0];
   const setSelectedPage = onPage;
   return (

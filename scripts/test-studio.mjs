@@ -36,6 +36,7 @@ import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
+  codeModeOn as codeModeOnIn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -340,9 +341,11 @@ try {
     return found;
   };
   const entry = (scope, name) => openFormEntry(page, scope, name);
-  // No code and Code are the two views in All settings.
+  // Code mode is a switch in All settings, off at first (T2072); the steps that use Code turn it on.
+  const codeModeOn = () => codeModeOnIn(page);
+  // No code and Code are the two views in All settings once Code mode is on.
   const firstWindow = async (value) => {
-    await openSettings(page);
+    await codeModeOn();
     await page
       .getByRole("tab", { name: value === "code" ? "Code" : "No code", exact: true })
       .click();
@@ -435,6 +438,12 @@ try {
         throw new Error("No code shows before All settings opens it");
       await openSettings(page);
       await page.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
+      // Without Code mode: no No code/Code picker and no file names (T2072).
+      if (await page.getByRole("tab", { name: "Code", exact: true }).count())
+        throw new Error("the Code tab shows with Code mode off");
+      if (await page.getByText("smithable.yml").count())
+        throw new Error("a file name shows with Code mode off");
+      await codeModeOn();
       await page.getByRole("tab", { name: "No code", exact: true, selected: true }).waitFor();
       // The areas of the spec are closed at first.
       const models = page.locator('details[data-key="models"]');
@@ -604,8 +613,8 @@ try {
     async () => {
       await (await toolbarAction(page, "Leave feedback")).click();
       let dialog = page.getByRole("dialog", { name: "Leave feedback" });
-      await dialog.getByRole("checkbox", { name: "My app's spec files" }).waitFor();
-      if (await dialog.getByRole("checkbox", { name: "My app's spec files" }).isChecked())
+      await dialog.getByRole("checkbox", { name: "My app's description" }).waitFor();
+      if (await dialog.getByRole("checkbox", { name: "My app's description" }).isChecked())
         throw new Error("a part was ticked before the person ticked it");
       await dialog.getByText("anyone can read").waitFor();
       await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -628,6 +637,7 @@ try {
     async () => {
       if (await page.getByRole("region", { name: "The app in words" }).count())
         throw new Error("Behavior still shows the summary");
+      await codeModeOn();
       const tabs = page.locator("[data-subtabs]");
       await openReview("Summary");
       const summary = page.getByRole("region", { name: "Summary", exact: true });
@@ -994,8 +1004,8 @@ try {
         await card.waitFor({ state: "detached" });
         // Floating, the tour gives back the screen it found: the preview alone (§12.3).
         await fresh.getByRole("tab", { name: "Code", exact: true }).waitFor({ state: "detached" });
-        // With Code open, Guide is Code's own tour.
-        await openSettings(fresh);
+        // With Code open, Guide is Code's own tour (Code mode is a developer's setting).
+        await codeModeOnIn(fresh);
         await fresh.getByRole("tab", { name: "Code", exact: true }).click();
         await fresh.getByRole("region", { name: "Code" }).waitFor();
         const tour = () => openStudioGuide(fresh);
@@ -1459,7 +1469,7 @@ try {
       await sub("What happens");
       const map = page.getByRole("region", { name: "What happens" });
       const custom = map.locator('[data-behaviour-box="action:scheduleFollowUps"]');
-      await custom.getByText("custom code", { exact: true }).waitFor({ timeout: 30000 * P });
+      await custom.getByText("made for this app", { exact: true }).waitFor({ timeout: 30000 * P });
       await custom.getByText(/^Plan a series of follow-up notes/).waitFor({ timeout: 10000 * P });
       await map.locator(".react-flow__controls-fitview").click();
       await custom.getByRole("button", { name: "scheduleFollowUps" }).click();
@@ -2217,6 +2227,7 @@ try {
         return frame && Math.abs(frame.left) < 2 && frame.width > 700;
       });
       await edge("Show settings").click();
+      await codeModeOn();
       await page.getByRole("tab", { name: "Code", exact: true }).click();
       await page.waitForFunction(() => {
         const code = document.querySelector('section[aria-label="Code"]')?.getBoundingClientRect();
@@ -2940,6 +2951,7 @@ try {
     },
   );
   await step("a page's code is made the person's own from its entry in Behavior", async () => {
+    await codeModeOn();
     const customers = await entry(await area("pages"), "customers");
     await customers.getByRole("button", { name: "Make this page's code your own" }).click();
     await customers

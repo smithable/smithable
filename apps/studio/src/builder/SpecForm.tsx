@@ -41,6 +41,7 @@ import { type CreateReference, ReferenceCreation } from "./reference-creation";
 
 export type { CreateReference } from "./reference-creation";
 
+import { useCodeModeOn } from "../code-jump";
 import type { ReferenceOption } from "./reference-options";
 import {
   referenceAt,
@@ -339,6 +340,7 @@ export function SpecForm({
   // Only this form's own: a sibling form rebuilt in the same commit may not have attached yet.
   useLayoutEffect(() => settleOpen(`${scope}:`));
   const create = createReference ?? hostedCreation;
+  const codeMode = useCodeModeOn();
   const schemas = useMemo(
     () => ({ "smithable.yml": specSchema(), ...COMPANION_SCHEMAS }) as Record<string, JsonSchema>,
     [],
@@ -354,7 +356,7 @@ export function SpecForm({
         return (
           <section key={file} aria-label={title}>
             <h2 className="mb-2 border-b border-line pb-1 text-xs font-semibold tracking-wide text-quiet uppercase">
-              {title} <span className="font-normal normal-case">({file})</span>
+              {title} {codeMode && <span className="font-normal normal-case">({file})</span>}
             </h2>
             <Writer.Provider value={write}>
               <Choices.Provider value={choicesOf(files, file)}>
@@ -1377,7 +1379,15 @@ function Chips({
 }
 
 /** An entry's new name, renamed through its operation (a field keeps its data). */
-function Rename({ name, onRename }: { name: string; onRename: (to: string) => Promise<boolean> }) {
+type RenameProps = { name: string; onRename: (to: string) => Promise<boolean> };
+
+// The name the files use is for developers alone (T2055 item 6, T2072): without Code mode the
+// field is not there, and nor is a half-typed name's pending edit.
+function Rename(props: RenameProps) {
+  return useCodeModeOn() ? <RenameField {...props} /> : null;
+}
+
+function RenameField({ name, onRename }: RenameProps) {
   const [to, setTo] = useState(name);
   usePendingEdit(to !== name);
   return (

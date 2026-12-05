@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { cli, newApp, repo } from "./dev-app.mjs";
 import {
+  codeModeOn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -252,7 +253,7 @@ async function shoot(browser, starter, change) {
 
     // Edit by code: the line in smithable.yml, saved when the editor is left (this applies the
     // change, once).
-    await openSettings(page);
+    await codeModeOn(page);
     await page.getByRole("tab", { name: "Code", exact: true }).click();
     const editor = page.getByLabel("smithable.yml");
     await editor.waitFor({ timeout: 30000 });
@@ -271,7 +272,7 @@ async function shoot(browser, starter, change) {
     await page.getByText("Saved", { exact: true }).waitFor({ timeout: 90000 });
     // Under 1024 pixels Studio gives the editor the window's width and room for enough lines.
     await page.setViewportSize({ width: 1000, height: 1100 });
-    await openSettings(page);
+    await codeModeOn(page);
     await page.getByRole("tab", { name: "Code", exact: true }).click();
     await page.waitForTimeout(1000);
     const yml = page.locator(".cm-editor", { has: page.getByLabel("smithable.yml") });
