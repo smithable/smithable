@@ -5,12 +5,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { applyOperations } from "@smithable/core";
 import type { Io } from "./io.js";
 import { placeStyle } from "./picture-style.js";
@@ -103,8 +104,9 @@ export function stashDraft(dir: string) {
     own = mkdtempSync(join(tmpdir(), "smithable-content-draft-"));
   }
   // A temporary folder inside the project would go into its first commit, people map and all.
-  const inside = relative(resolve(dir), resolve(own));
-  if (inside && !inside.startsWith("..") && !isAbsolute(inside)) {
+  // Real paths, so a link cannot hide it; ".." only as a whole first step, so "..cache" is inside.
+  const inside = relative(realpathSync(dir), realpathSync(own));
+  if (inside && inside.split(sep)[0] !== ".." && !isAbsolute(inside)) {
     rmSync(own, { recursive: true, force: true });
     throw new Error(`The draft cannot be set aside in ${own}: it is inside the project.`);
   }

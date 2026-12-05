@@ -5,6 +5,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,6 +62,30 @@ test("a temporary folder inside the project is refused, and the draft stays", as
   }
   expect(tree(join(dir, DRAFT_DIR))).toEqual(whole);
   expect(readdirSync(dir).filter((f) => f.startsWith("smithable-content-draft-"))).toEqual([]);
+});
+
+test("a temporary folder reached through a link, or in a folder named ..cache, is inside the project too", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const parent = tempDir("smithable-parent-");
+  const dir = join(parent, "app");
+  expect(await create(dir, quiet, "crm", { admin: "owner@example.org", stopAt: "content" })).toBe(
+    0,
+  );
+  const whole = tree(join(dir, DRAFT_DIR));
+  mkdirSync(join(dir, "..cache"));
+  symlinkSync(dir, join(parent, "alias"));
+  fsFails.on = true;
+  try {
+    for (const temporary of [join(parent, "alias"), join(dir, "..cache")]) {
+      vi.stubEnv("TMPDIR", temporary);
+      await expect(buildDraft(dir, quiet)).rejects.toThrow("inside the project");
+      expect(tree(join(dir, DRAFT_DIR))).toEqual(whole);
+    }
+  } finally {
+    fsFails.on = false;
+    vi.unstubAllEnvs();
+  }
+  expect(readdirSync(join(dir, "..cache"))).toEqual([]);
 });
 
 // The build's tools (install, compile, seed, Git) are not this test's: what they are given is.
