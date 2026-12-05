@@ -297,3 +297,18 @@ pages:
   expect(booking).toContain("values = bookingData.checkCreate(tx, viewer, values);");
   expect(booking.match(/throw new Conflict\("full"\)/g)).toHaveLength(2);
 });
+
+test("a form's change or delete is refused when the record changed since the page showed it", () => {
+  const file = generate("finish", "{ on: Task, set: { status: done } }");
+  const data = file("src/generated/task.server.ts");
+  expect(data).toContain("guard?: (tx: Tx) => void, seen?: number)");
+  expect(data).toContain("together = false, seen?: number)");
+  expect(
+    data.match(/updatedAt\.getTime\(\) !== seen\) throw new BadInput\(w\.changedSinceShown\)/g),
+  ).toHaveLength(2);
+  const fns = file("src/generated/task.ts");
+  expect(fns).toContain("seen: z.number().optional()");
+  const page = file("src/routes/tasks/$id.tsx");
+  expect(page).toContain("values, seen: new Date(row.updatedAt).getTime() } })");
+  expect(page).toContain("together, seen: new Date(row.updatedAt).getTime() } })");
+});
