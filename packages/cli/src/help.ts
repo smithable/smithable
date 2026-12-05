@@ -54,6 +54,7 @@ export const COMMANDS: Command[] = [
       "--from <url> reads bounded pages on one site and drafts from their facts (needs a model);",
       "--content sample uses rewritten sample copy (default); --content full keeps the site's own copy and requires --from;",
       "--max-calls N and --max-tokens N limit model attempts and measured tokens with --from;",
+      "an answer served from the cache counts as an attempt and adds no measured tokens;",
       "--with-pictures imports authorized originals after asking;",
       "--interpret-site-images optionally interprets image descriptions with a text model, without pixels;",
       "--name \"Pulse API Status\" names the app, over the starter's or the draft's own name",
