@@ -142,7 +142,7 @@ function ${component}() {
     <>
       <PageHeader page=${attr(page.id)} ${t.pageHeader(page.id)} />
       <ModelForm
-        key={row ? \`\${row.id}-\${String(row.updatedAt)}\` : "new"}
+        key={row ? \`\${row.id}-\${new Date(row.updatedAt).getTime()}\` : "new"}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}
@@ -978,7 +978,7 @@ ${sections
       `
       : ""
   }<ModelForm
-        key={String(row.updatedAt)}${trash ? "\n        trash" : ""}
+        key={new Date(row.updatedAt).getTime()}${trash ? "\n        trash" : ""}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}
