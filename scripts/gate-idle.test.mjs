@@ -15,8 +15,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
+// Only to end a test that hangs: a loaded machine must never reach it (T2299). What would hold a
+// gate up in a broken one sleeps longer, so it is r.error that tells.
+const HANG = 300_000;
 const idle = (home) =>
-  spawnSync("bash", [gate, "--idle"], { env: { ...process.env, GATE_HOME: home } }).status;
+  spawnSync("bash", [gate, "--idle"], { env: { ...process.env, GATE_HOME: home }, timeout: HANG })
+    .status;
 
 test("--idle: 0 on an empty queue, 1 while a gate holds the lock or a live one waits", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-idle-"));
@@ -91,14 +95,15 @@ test("while its checks run, the log gets the load and the busiest processes", ()
 test("a process the sampler leaves behind does not keep the lock (T1836)", () => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-left-"));
   const left = join(home, "left");
-  const pid = () => Number(readFileSync(left, "utf8"));
+  // One line for each sample: a slow machine may take more than one before the job ends.
+  const pids = () => readFileSync(left, "utf8").split("\n").filter(Boolean).map(Number);
   try {
     // A top that leaves a process of its own, as a sampler's grandchild outlives the gate under load.
     const bin = join(home, "bin");
     mkdirSync(bin);
     writeFileSync(
       join(bin, "top"),
-      '#!/bin/sh\nsleep 20 >/dev/null 2>&1 &\necho $! > "$GATE_HOME/left"\n',
+      '#!/bin/sh\nsleep 3600 >/dev/null 2>&1 &\necho $! >> "$GATE_HOME/left"\n',
       { mode: 0o755 },
     );
     const r = spawnSync("bash", [gate], {
@@ -112,13 +117,14 @@ test("a process the sampler leaves behind does not keep the lock (T1836)", () =>
         GATE_LOAD_EVERY: "1",
       },
       encoding: "utf8",
-      timeout: 15000,
+      timeout: HANG,
     });
+    assert.equal(r.error, undefined, "the gate ended by itself");
     assert.equal(r.status, 0, r.stderr);
     assert.equal(idle(home), 0, "the lock is free again");
-    assert.ok(process.kill(pid(), 0), "the process left behind is still running");
+    assert.ok(process.kill(pids()[0], 0), "the process left behind is still running");
   } finally {
-    if (existsSync(left)) spawnSync("kill", [String(pid())]);
+    if (existsSync(left)) spawnSync("kill", pids().map(String));
     rmSync(home, { recursive: true, force: true });
   }
 });
@@ -126,21 +132,20 @@ test("a process the sampler leaves behind does not keep the lock (T1836)", () =>
 test("the gate's own status comes back, and the sampler ends with it at once", () => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-status-"));
   try {
-    const started = Date.now();
     const r = spawnSync("bash", [gate], {
       env: {
         ...process.env,
         GATE_HOME: home,
         SESSION: "t",
         GATE_RUN: "exit 37",
-        GATE_LOAD_EVERY: "60",
+        GATE_LOAD_EVERY: "3600",
       },
       encoding: "utf8",
-      timeout: 30000,
+      timeout: HANG,
     });
+    assert.equal(r.error, undefined, "no sampler kept the output open");
     assert.equal(r.status, 37, r.stderr);
     assert.match(r.stdout, /^gate\.sh: times: queued \d+s, job \d+s; \d+s run, exit 37\.$/m);
-    assert.ok(Date.now() - started < 20000, "no sampler kept the output open");
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -157,7 +162,7 @@ test("while a step runs, a file beside the lock names it, and it goes with the s
         GATE_RUN: 'cat "$GATE_HOME/.gate-lock.step"',
       },
       encoding: "utf8",
-      timeout: 30000,
+      timeout: HANG,
     });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /^job$/m);
@@ -193,7 +198,7 @@ test("a gate waits while the boot's clean-up of /tmp runs, and no longer than it
           ...env,
         },
         encoding: "utf8",
-        timeout: 30000,
+        timeout: HANG,
       });
     };
     const waited = run(2);

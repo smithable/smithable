@@ -212,13 +212,6 @@ export const w = {
   less: "Less",
   loading: "Loading…",
   makeAKey: "Make a key",
-  mapFailed: "The map could not be loaded. The address above is all you need.",
-  mapHide: "Hide map",
-  mapNotice: (host: string) =>
-    `The map is drawn by ${host}. Showing it sends them your address on the net and this page's address, and they may set cookies.`,
-  mapOf: (place: string) => `Map: ${place}`,
-  mapShow: "Show map",
-  mapSkip: "Carry on with the address",
   menu: "Menu",
   message: "Message",
   messageKept: "Your message is in the preview's outbox, not sent: the preview sends no mail.",
@@ -642,6 +635,8 @@ export const w = {
   removeFilter: (label: string) => `Remove the ${label.toLowerCase()} filter`,
   // A field's rules on the record (record-rules.md): a lock, a requirement while a condition holds.
   cannotChangeNow: (label: string) => `${label} cannot be changed now.`,
+  changedSinceShown:
+    "Someone changed this record since it was shown to you. Look at it again, then try again.",
   requiredNow: (label: string) => `${label} is required now.`,
   notThere: (label: string) => `${label}: there is no such record. Give the id of one that exists.`,
   someNotThere: "A record it refers to does not exist. Give the ids of ones that do.",

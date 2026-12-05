@@ -6,11 +6,23 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
+
+/** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
+const made = [];
+function scratchDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
 
 // A stand-in for gh, replaying cloud #587 (2026-11-24): the pull request is behind, the branch
 // update gives it a new head, `gh pr checks` lists the old head's green checks once more and then
@@ -78,7 +90,7 @@ const withRead = (dir, head = "old") => {
 };
 
 function mergeGreen(env = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "merge-green-"));
+  const dir = scratchDir("merge-green-");
   writeFileSync(join(dir, "gh"), fakeGh);
   // The script's sleeps (and the lock's refresher) take no time here.
   writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexec /bin/sleep 0.01\n");
@@ -197,7 +209,7 @@ test("no merge passes the checks by: a failed check never reaches --admin, a gre
 // ("beyond"), or has a push the origin rejects ("rejected"). #1369 (2026-11-24): a finished rebase
 // was taken for unfinished, and a rebase needed a force push.
 function mergeMain(mode) {
-  const dir = mkdtempSync(join(tmpdir(), "merge-main-"));
+  const dir = scratchDir("merge-main-");
   const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
     /^merge_generated\(\) \{[\s\S]*?^\}$/m,
   )[0];

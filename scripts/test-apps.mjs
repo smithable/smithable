@@ -2347,56 +2347,6 @@ async function barbersFlow(dir, base) {
       mapUrl.searchParams.get("query") !== "Mariehamn, Åland"
     )
       throw new Error("the shop's map should show the area without publishing a street address");
-    // The contact map (contact-map.md): nothing of the provider before the visitor asks, then its
-    // page in a sandboxed frame, a stand-in here; Hide map takes it away again.
-    // The walk's copy gets a map from a stand-in provider; the starter itself has none.
-    const sp = (file) => join(dir, file);
-    writeFileSync(
-      sp("smithable.context.yml"),
-      'smithableContext: 0.1\nmap: { kind: frame, frame: "https://maps.example.com/embed?q={pluscode}" }\n',
-    );
-    const ux = readFileSync(sp("smithable.ux.yml"), "utf8");
-    const homeSections = "      barbers: { band: muted }";
-    if (ux.split(homeSections).length !== 2) throw new Error("the barbers look moved");
-    writeFileSync(
-      sp("smithable.ux.yml"),
-      ux.split(homeSections).join(`${homeSections}\n      contact: { map: true }`),
-    );
-    const texts = readFileSync(sp("smithable.content.yml"), "utf8");
-    const place = "      address: Mariehamn, Åland\n";
-    if (texts.split(place).length !== 2) throw new Error("the shop's address moved");
-    writeFileSync(
-      sp("smithable.content.yml"),
-      texts.split(place).join(`${place}      at: { lat: 60.0973, lon: 19.9348 }\n`),
-    );
-    const mapped = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
-    if (mapped.status !== 0) throw new Error(`${mapped.stdout}${mapped.stderr}`);
-    await open(page, base);
-    const provider = [];
-    await page.route("https://maps.example.com/**", (route) => {
-      provider.push(route.request().url());
-      return route.fulfill({ contentType: "text/html", body: "<p>Stand-in map</p>" });
-    });
-    const showMap = contact.getByRole("button", { name: "Show map", exact: true });
-    await showMap.waitFor();
-    await contact.getByRole("button", { name: "Carry on with the address", exact: true }).waitFor();
-    if (provider.length || (await contact.locator("iframe").count()))
-      throw new Error("the map loaded before the visitor asked for it");
-    await showMap.click();
-    const frame = contact.locator("iframe");
-    await frame.waitFor();
-    if (
-      !(await frame.getAttribute("src"))?.startsWith(
-        "https://maps.example.com/embed?q=9FGX3WWM%2BWW",
-      ) ||
-      (await frame.getAttribute("referrerpolicy")) !== "no-referrer" ||
-      !(await frame.getAttribute("sandbox"))?.includes("allow-scripts")
-    )
-      throw new Error("the map frame has the wrong address, referrer or sandbox");
-    await page.frameLocator("iframe").getByText("Stand-in map", { exact: true }).waitFor();
-    await contact.getByRole("button", { name: "Hide map", exact: true }).click();
-    await frame.waitFor({ state: "detached" });
-    await page.unroute("https://maps.example.com/**");
     const shopPage = await shop.newPage();
     await signInAs(shopPage, base, "admin");
     const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/events", {

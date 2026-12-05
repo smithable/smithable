@@ -1906,41 +1906,70 @@ try {
       // A page that had its stylesheet never said otherwise before this step.
       if (before) throw new Error(`the preview was started again ${before} times for no reason`);
       // As the preview editor says it when the theme's variables are missing once the page loaded.
+      // Run in the page, waiting out a frame that is between two pages; any other error is
+      // the step's own and fails it at once.
+      const between = /Timeout|context was destroyed|detached|Target closed|navigat/i;
+      const inPage = async (fn, what) => {
+        for (const deadline = Date.now() + 120000 * P; ; ) {
+          if (Date.now() > deadline) throw new Error(what);
+          const done = await preview
+            .locator("body")
+            .evaluate(fn, undefined, { timeout: 2000 })
+            .then(() => true)
+            .catch((e) => {
+              if (!between.test(String(e?.message ?? e))) throw e;
+              return false;
+            });
+          if (done) return;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      };
       const say = () =>
-        preview
-          .locator("body")
-          .evaluate(() =>
-            window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*"),
-          );
+        inPage(
+          () => window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*"),
+          "the preview could not say it is unstyled",
+        );
+      // Marks the page and says it in one evaluation, so the page waited away is the one that spoke.
+      const markAndSay = () =>
+        inPage(() => {
+          window.smOldPage = true;
+          window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*");
+        }, "the preview could not say it is unstyled");
       // The undo before reloads the preview (without a restart, a second later): until Studio
       // has had its "changed" the undo is the change under way, and a frame still loading is
       // about:blank, whose messages carry Studio's own origin and are rightly not the preview's.
       await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
       await preview.locator("body[data-hydrated]").waitFor({ timeout: 120000 * P });
       // The first time the page is only loaded again: the server may have been rebuilding.
-      await preview.locator("body").evaluate(() => {
-        window.smOldPage = true;
-      });
-      await say();
-      for (const deadline = Date.now() + 120000 * P; ; ) {
-        const fresh = await preview
-          .locator("body")
-          .evaluate((body) => !window.smOldPage && body.dataset.hydrated === "true", undefined, {
-            timeout: 2000,
-          })
-          .catch(() => false);
-        if (fresh) break;
-        if (Date.now() > deadline) throw new Error("the unstyled page was not loaded again");
-        await new Promise((r) => setTimeout(r, 500));
-      }
+      // A page that is not the one marked before: the old page still says it is hydrated while
+      // its replacement loads, and a frame between the two has no body for a while.
+      const freshPage = async (what) => {
+        for (const deadline = Date.now() + 120000 * P; ; ) {
+          if (Date.now() > deadline) throw new Error(what);
+          const fresh = await preview
+            .locator("body")
+            .evaluate((body) => !window.smOldPage && body.dataset.hydrated === "true", undefined, {
+              timeout: 2000,
+            })
+            .catch((e) => {
+              if (!between.test(String(e?.message ?? e))) throw e;
+              return false;
+            });
+          if (fresh) return;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      };
+      await markAndSay();
+      await freshPage("the unstyled page was not loaded again");
       if ((await unstyled()) !== before) throw new Error("the first unstyled page restarted");
-      await say();
+      await markAndSay();
       for (const deadline = Date.now() + 30000 * P; (await unstyled()) === before; ) {
         if (Date.now() > deadline) throw new Error("the preview was not started again");
         await new Promise((r) => setTimeout(r, 500));
       }
-      // It comes back; said again without a change in between, it is not started again.
-      await preview.locator("body[data-hydrated]").waitFor({ timeout: 120000 * P });
+      // It comes back as a new page; said again without a change in between, it is not started
+      // again.
+      await freshPage("the restarted preview did not come back");
       await say();
       await say();
       await new Promise((r) => setTimeout(r, 2000));
@@ -2980,31 +3009,42 @@ try {
       await lookDialog.getByRole("button", { name: "Close look editor", exact: true }).click();
       await sub("Layout");
       await page.getByLabel("Page to style").selectOption("home");
-      // Moving Contact up puts it above Hero. Read the receipt as it arrives, before
-      // navigation can discard the response body.
+      // Moving Contact up puts it above Hero. The preview reloads at once, which can discard the
+      // reply's body before it is read (T2297), so the status is read and the file is the receipt:
+      // Hero, Contact, Footer before the click, Contact, Hero, Footer after it.
+      const homeOrder = () => {
+        const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+        const from = spec.indexOf("\n  home:");
+        if (from < 0) return "";
+        // Home's own lines only: up to the next key at its indent or less (the next page) or the end.
+        const next = spec.slice(from + 1).search(/\n {0,2}[^ \n]/);
+        const home = next < 0 ? spec.slice(from) : spec.slice(from, from + 1 + next);
+        return ["contact", "hero", "footer"]
+          .map((key) => [key, home.indexOf(`${key}:`)])
+          .filter(([, at]) => at >= 0)
+          .sort((a, b) => a[1] - b[1])
+          .map(([key]) => key)
+          .join(", ");
+      };
+      if (homeOrder() !== "hero, contact, footer")
+        throw new Error(`before the move Home is ${homeOrder()}, not hero, contact, footer`);
       const [move] = await Promise.all([
-        page
-          .waitForResponse(
-            (response) =>
-              response.url() === `${base}/api/op` &&
-              response.request().method() === "POST" &&
-              response.request().postDataJSON()?.name === "moveSection",
-          )
-          .then((response) => response.json()),
+        page.waitForResponse(
+          (response) =>
+            response.url() === `${base}/api/op` &&
+            response.request().method() === "POST" &&
+            response.request().postDataJSON()?.name === "moveSection",
+        ),
         page
           .getByRole("list", { name: "Sections of Home", exact: true })
           .getByRole("button", { name: "Move Contact up", exact: true })
           .click(),
       ]);
-      if (!move.ok) throw new Error(`moveSection: ${move.output}`);
-      const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
-      const home = spec.slice(spec.indexOf("\n  home:"));
-      if (
-        home.indexOf("contact:") < 0 ||
-        home.indexOf("contact:") > home.indexOf("hero:") ||
-        home.indexOf("hero:") > home.indexOf("footer:")
-      )
-        throw new Error("the sections are not Contact, Hero, Footer after the move");
+      if (!move.ok()) throw new Error(`moveSection: HTTP ${move.status()}`);
+      const moved = () => homeOrder() === "contact, hero, footer";
+      for (let i = 0; i < 50 && !moved(); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!moved())
+        throw new Error(`after the move Home is ${homeOrder()}, not contact, hero, footer`);
       // The panel follows: Contact is first and can still move down.
       await page
         .getByRole("list", { name: "Sections of Home" })

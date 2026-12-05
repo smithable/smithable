@@ -112,8 +112,6 @@ export function rootRoute(
   modes: "both" | "light" | "dark" = "both",
   /** Routes of the kit's own with no frame (a sent document's link, /d). */
   bare: string[] = [],
-  /** The contact map's provider, the one page a frame may show (contact-map.md §2.1). */
-  frame?: string,
 ): string {
   // Where the menu sits on a wide screen (ux navigation); the sidebar is the kit's default.
   const layout =
@@ -349,7 +347,7 @@ const confirmApp = createServerFn({ method: "POST" })
 export const Route = createRootRoute({
   // Every page knows who is signed in; pages check their access with it.
   beforeLoad: () => getViewer(),
-  headers: ({ ssr }) => pageHeaders(ssr?.nonce${frame ? `, { ${analytics ? "...analyticsAllow, " : ""}frame: [${JSON.stringify(frame)}] }` : analytics ? ", analyticsAllow" : ""}),
+  headers: ({ ssr }) => pageHeaders(ssr?.nonce${analytics ? ", analyticsAllow" : ""}),
   head: () => ({
     meta: [
       { charSet: "utf-8" },
