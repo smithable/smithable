@@ -345,3 +345,10 @@ test("says what no picture fitted", () => {
   expect(none.misses).toMatchObject({ hero: true, logo: true });
   expect(none.hero?.id).toBe("hero-abstract-calm");
 });
+
+test("each pick says which of its tags the app's words said (T2340)", () => {
+  const yoga = pickPictures(index, {
+    description: "A yoga studio in Mariehamn with a class schedule",
+  });
+  expect(yoga.why?.["hero-yoga-studio"]).toEqual(["yoga", "studio"]);
+});
