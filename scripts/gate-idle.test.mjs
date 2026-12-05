@@ -133,7 +133,7 @@ test("a process the sampler leaves behind does not keep the lock (T1836)", () =>
   }
 });
 
-test("the wait for that file ends without it, and when its folder is gone (T2325)", () => {
+test("the wait for that file ends without it, and when its folder goes (T2325)", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-wait-"));
   const wait = (folder, turns) =>
     spawnSync("bash", ["-c", untilLeft(turns)], {
@@ -142,7 +142,20 @@ test("the wait for that file ends without it, and when its folder is gone (T2325
     });
   try {
     assert.equal(wait(home, 2).status, 1, "bounded");
-    assert.equal(wait(join(home, "gone")).status, 1, "no folder, no wait");
+    // The folder goes while the job waits, so a job that looked for it once would stay.
+    const folder = join(home, "folder");
+    mkdirSync(folder);
+    const job = spawn("bash", ["-c", `echo up; ${untilLeft()}`], {
+      env: { ...process.env, GATE_HOME: folder },
+      timeout: HANG / 2,
+    });
+    t.after(() => job.kill());
+    const ended = new Promise((done) => job.on("exit", done));
+    await new Promise((done) => job.stdout.once("data", done));
+    await new Promise((done) => setTimeout(done, 1000));
+    assert.equal(job.exitCode, null, "it waits while the folder is there");
+    rmSync(folder, { recursive: true });
+    assert.equal(await ended, 1, "no folder, no wait");
     writeFileSync(join(home, "left"), "1\n");
     assert.equal(wait(home, 2).status, 0, "the file is there");
   } finally {
