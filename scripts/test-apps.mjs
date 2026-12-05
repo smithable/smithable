@@ -3015,7 +3015,8 @@ async function incomingFlow(dir, base) {
 
 /**
  * A custom incoming call whose project code calls claim(tx) in its write (T2277): a second
- * delivery while the first still runs is asked to come back (409), one after it is a repeat (200),
+ * delivery before its write is asked to come back (409), one after the write is a repeat (200) even while
+ * the call still runs,
  * and the record is made once.
  */
 async function customIncomingFlow(dir, base) {
@@ -3035,6 +3036,8 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
   await new Promise((r) => setTimeout(r, 1500));
   const title = String((body as { title?: unknown }).title);
   await incidentData.createGuarded(caller, { title, status: "investigating", detectedAt: new Date(), summary: null }, (tx) => claim?.(tx));
+  // Still running after its write: a delivery now is a repeat only if the claim marked it done in that commit.
+  await new Promise((r) => setTimeout(r, 4000));
 }
 `,
     );
@@ -3060,6 +3063,18 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
     const during = await call();
     if (during.status !== 409 || during.headers.get("retry-after") !== "30")
       throw new Error(`a delivery during the first answers ${during.status}`);
+    // The incident is written while the first call still runs: a delivery now finds the call done.
+    for (let i = 0; i < 40 * P; i++) {
+      if (query(dir, "select count(*) as n from incidents where title = 'Ping twice'")[0].n === 1)
+        break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const committed = await call();
+    const early = await committed.json();
+    if (committed.status !== 200 || early.repeat !== true)
+      throw new Error(
+        `a delivery after the write, the first still running, answers ${committed.status} ${JSON.stringify(early)}`,
+      );
     const done = await first;
     if (done.status !== 200)
       throw new Error(`the first answers ${done.status}: ${await done.text()}`);
@@ -3072,7 +3087,7 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
     const [{ n }] = query(dir, "select count(*) as n from incidents where title = 'Ping twice'");
     if (n !== 1) throw new Error(`the incident was made ${n} times`);
     console.log(
-      "  ✓ custom incoming call: its code's claim(tx) marks the call done in its write; a second delivery during it is asked to come back, one after is a repeat; one incident",
+      "  ✓ custom incoming call: its code's claim(tx) marks the call done in its write; a second delivery before the write is asked to come back, one after the write (the first still running) and one after the call are repeats; one incident",
     );
   } catch (error) {
     console.log(`  ✗ custom incoming call: ${error.message.split("\n")[0]}`);

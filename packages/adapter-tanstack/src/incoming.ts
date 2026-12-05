@@ -680,10 +680,11 @@ export function incomingStub(incoming: IncomingIR): string {
 // overwrites this file.
 //
 // A delivery can come twice. Pass \`claim\` as the guard of the call's write
-// (\`<model>Data.createGuarded(caller, values, (tx) => claim?.(tx))\`, or call \`claim(tx)\` first in
-// your own \`db.transaction\`): the call is then marked done in that same commit, and a second
-// delivery, or one taken over after ten minutes, writes nothing. Without it, a call that runs long
-// or is cut off may act twice.
+// (\`<model>Data.createGuarded(caller, values, (tx) => claim?.(tx))\`, or call \`claim?.(tx)\` first in
+// your own \`db.transaction\`): the call is then marked done in that same commit, and a later
+// delivery with the same idempotency key is a repeat. Put every write the call needs in that one
+// transaction: what runs after it is not done again if it fails. A call sent without an idempotency
+// key is not guarded. Without claim, a call that runs long or is cut off may act twice.
 import type { db } from "#/db";
 import type { Viewer } from "#/kit/access";
 
