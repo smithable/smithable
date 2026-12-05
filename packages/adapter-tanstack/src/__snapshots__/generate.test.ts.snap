@@ -71302,7 +71302,7 @@ function SettingsPage() {
     <>
       <PageHeader page="settings" title={pageUi["settings"].title} />
       <ModelForm
-        key={row?.id ?? "new"}
+        key={row ? \`\${row.id}-\${String(row.updatedAt)}\` : "new"}
         ui={businessProfileUi}
         app={app}
         schema={businessProfileSchema}
@@ -72284,7 +72284,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/overview/index.tsx": "254c2c93 generated",
   "src/routes/privacy/index.tsx": "6ef06b81 generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
-  "src/routes/settings/index.tsx": "2b1ab78e generated",
+  "src/routes/settings/index.tsx": "7ac6ec49 generated",
   "src/routes/sign-in.tsx": "f931fe7c generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "ad2a6a87 generated",
@@ -107585,7 +107585,7 @@ function VenuePage() {
     <>
       <PageHeader page="venue" title={pageUi["venue"].title} />
       <ModelForm
-        key={row?.id ?? "new"}
+        key={row ? \`\${row.id}-\${String(row.updatedAt)}\` : "new"}
         ui={venueUi}
         app={app}
         schema={venueSchema}
@@ -108242,7 +108242,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/sitemap[.]xml.ts": "29e35b26 generated",
   "src/routes/team/activity.tsx": "c577850a generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
-  "src/routes/venue/index.tsx": "fa108d6d generated",
+  "src/routes/venue/index.tsx": "7bf1eb8a generated",
   "src/start.ts": "6b874d2d kit",
   "src/styles.css": "dcd25010 kit",
   "src/theme.css": "1fd40aa1 generated",

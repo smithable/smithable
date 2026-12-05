@@ -142,7 +142,7 @@ function ${component}() {
     <>
       <PageHeader page=${attr(page.id)} ${t.pageHeader(page.id)} />
       <ModelForm
-        key={row?.id ?? "new"}
+        key={row ? \`\${row.id}-\${String(row.updatedAt)}\` : "new"}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}
