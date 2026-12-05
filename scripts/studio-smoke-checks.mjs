@@ -62,7 +62,7 @@ async function checkBuilder(page, phone) {
   await selectionHint.click();
   await settingsHint.click();
   await settingsHint.waitFor({ state: "detached" });
-  await tab("No code").click();
+  // Without Code mode the No code view is the only one, with no tab of its own (T2072).
   await tab("Content").click();
   const pages = page
     .getByRole("region", { name: "The texts" })
