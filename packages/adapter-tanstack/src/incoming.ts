@@ -40,6 +40,8 @@ export const INCOMING_SEEN_TABLE = `export const incomingSeen = sqliteTable(
     name: text().notNull(),
     key: text().notNull(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    /** False while the first call is still being handled: a repeat then is asked to come back, not told it is done (T2187). Rows from before were all done. */
+    done: integer({ mode: "boolean" }).notNull().default(true),
   },
   (t) => [uniqueIndex("incoming_seen_key").on(t.name, t.key)],
 );`;
@@ -200,7 +202,7 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt } from "drizzle-orm";
+import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
@@ -213,7 +215,9 @@ import { ${n.schema} } from "#/generated/${kebab(model.name)}.schema";`
 }${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
 
 const NAME = ${JSON.stringify(incoming.name)};
-const DAY = 86_400_000;${
+const DAY = 86_400_000;
+/** A first call still pending after this long was left by a process that stopped: its id may be taken again. */
+const PENDING = 10 * 60_000;${
     saves
       ? `
 /** At most this many attachments on one mail. */
@@ -227,8 +231,17 @@ const BODY_MAX = 1_000_000;`
 /** The call acts as this role; nothing it adds is anyone's own (a "key:" id owns nothing, as a key's). */
 const caller: Viewer = { id: "key:incoming-${incoming.name}", name: NAME, email: "", role: ${JSON.stringify(incoming.as)} };
 
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+/** A repeat while the first call is still being handled: asked to come back, never told it is done. */
+const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });${
+    n
+      ? `
+/** This call's id taken over by a later one (it was pending too long): what this call would write is refused. */
+class ClaimLost extends Error {}
+type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];`
+      : ""
+  }
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -406,12 +419,28 @@ ${
         // The id is taken before anything is done, in one statement: a second delivery of it, even at the same
         // moment, finds it taken (the index is unique) and is answered as received; one older than a day is forgotten.
         // The time written is this call's mark on the row: only the call that holds it may give it back.
-        const claimedAt = new Date();
+        const claimedAt = new Date();${
+          n
+            ? `
+        // Run inside the record's own transaction: the id is marked done in the record's commit, and only
+        // while this call still holds it, so a stop between the two, or a takeover, cannot make it twice (T2187).
+        const claim = (tx: SeenTx) => {
+          if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();
+        };`
+            : ""
+        }
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt }, setWhere: lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)) }).run();
-          if (taken.changes === 0) return answer(200, { received: true, repeat: true });
+          // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          if (taken.changes === 0) {
+            // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
+            const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
+            // Gone between the two statements (its call failed and gave it back): not done either.
+            if (!seen?.done) return pending();
+            return answer(200, { received: true, repeat: true });
+          }
         }
         // A call not acted on after all (refused, failed) gives its id back, so the service's retry is not a repeat.
         let acted = false;
@@ -439,8 +468,8 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
         try {
           const made = ${
             reply
-              ? `await fromMail({ messageId: mailId || undefined, quiet: automatic }, () => ${n.data}.create(caller, parsed.data));`
-              : `await ${n.data}.create(caller, parsed.data);`
+              ? `await fromMail({ messageId: mailId || undefined, quiet: automatic }, () => ${n.data}.createGuarded(caller, parsed.data, claim));`
+              : `await ${n.data}.createGuarded(caller, parsed.data, claim);`
           }
           // The record is made: from here the id is kept whatever else fails.
           acted = true;${reply ? "\n          keep(made.id);" : ""}
@@ -448,7 +477,8 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
         } catch (error) {
           // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
           if (committed(error)) acted = true;
-${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
+${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof ClaimLost) return pending();
+          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
           console.error("Incoming call failed:", error);
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
         }`
@@ -465,7 +495,15 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
   2,
 )}
         } finally {
-          if (key && !acted) db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run();
+          // Acted on: the id is done${n ? ", marked in the record's own commit" : ""}, and a repeat is answered as received.
+          // Not acted on: the id is given back.
+          const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
+${
+  n
+    ? "          if (mine && !acted) db.delete(incomingSeen).where(mine).run();"
+    : `          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
+          else if (mine) db.delete(incomingSeen).where(mine).run();`
+}
         }
       },
     },
@@ -550,6 +588,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
               // The thread once more inside the reply's own insert: a change to the record since
               // (its owner, its address) refuses the reply instead of letting it join (T2244).
               const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
+                claim(tx);
                 const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
                 if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();
               });
@@ -584,6 +623,7 @@ ${update.map((l) => `                  ${l}`).join("\n")}
               return answer(201, { id: madeId, thread: to });
             }
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            // Its id given back: the service's retry reads the thread afresh and makes a new record if it is no longer one.
+            if (error instanceof ClaimLost) return pending();
             if (error instanceof ThreadMoved) return answer(409, { error: "The record this mail answers changed; send it again." });
             if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
