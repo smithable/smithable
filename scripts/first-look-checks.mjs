@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { receipt } from "./receipt.mjs";
 import { toolbarAction } from "./studio-form-checks.mjs";
 
 export function stubPictureCatalogue(context) {
@@ -123,12 +124,7 @@ export async function checkFirstLook(browser, base) {
   const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
   const panel = page.getByRole("complementary", { name: "Look", exact: true });
   const waitChoice = async (button, settled = ".first-look") => {
-    const response = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/op" && response.request().method() === "POST",
-    );
-    await button.click();
-    const result = await (await response).json();
+    const { body: result } = await receipt(page, "/api/op", () => button.click());
     assert.ok(result.ok, result.output);
     assert.match(result.change, /^[a-f0-9]{40}$/);
     assert.match(result.revision, /^[a-f0-9]{64}$/);

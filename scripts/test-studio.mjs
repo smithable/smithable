@@ -30,6 +30,7 @@ import { checkPicturePicker } from "./picture-picker-browser.mjs";
 import { checkPorts } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
+import { receipt } from "./receipt.mjs";
 import { checkStaticStates } from "./static-state-checks.mjs";
 import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
@@ -2022,15 +2023,13 @@ try {
       const before = (await project()).files.spec;
       // Speech checks already left a greeting in the thread. Wait for this request's save,
       // so its late answer cannot clear the next question after these assertions see the old one.
-      const saved = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/said` &&
-          response.request().method() === "POST" &&
-          response.request().postDataJSON()?.request === "Hi",
-      );
       await page.getByLabel("Describe a change").fill("Hi");
-      await page.getByRole("button", { name: "Send", exact: true }).click();
-      const kept = await (await saved).json();
+      const { body: kept } = await receipt(
+        page,
+        "/api/said",
+        () => page.getByRole("button", { name: "Send", exact: true }).click(),
+        (sent) => sent?.request === "Hi",
+      );
       await page
         .getByRole("button", { name: "Working…", exact: true })
         .waitFor({ state: "hidden", timeout: 30000 * P });
