@@ -105646,8 +105646,8 @@ export const CARDS: Record<string, CardFacts> = {
       customSections: [
         { page: "home", section: "hero", component: "RestaurantHero" },
         { page: "home", section: "visit", component: "VisitToday" },
-        { page: "menu", section: "visit", component: "VisitToday" },
         { page: "menu", section: "food", component: "ServiceMenu" },
+        { page: "menu", section: "visit", component: "VisitToday" },
       ],
       customQueries: [],
       customIncoming: [],
@@ -106632,8 +106632,8 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 import { createFileRoute } from "@tanstack/react-router";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
-import { VisitToday } from "#/custom/sections/VisitToday";
 import { ServiceMenu } from "#/custom/sections/ServiceMenu";
+import { VisitToday } from "#/custom/sections/VisitToday";
 import { PageHeader } from "#/kit/AppShell";
 
 export const Route = createFileRoute("/menu/")({
@@ -106646,13 +106646,13 @@ function MenuPage() {
   return (
     <div data-kit="sections">
       <PageHeader page="menu" title={pageUi["menu"].title} />
-      <VisitToday
-          name="visit"
-          texts="pages.menu.visit"
-        />
       <ServiceMenu
           name="food"
           texts="pages.menu.food"
+        />
+      <VisitToday
+          name="visit"
+          texts="pages.menu.visit"
         />
     </div>
   );
@@ -108347,7 +108347,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "38d83127 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
-  "src/lib/app-card.server.ts": "4e0e6697 generated",
+  "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "657d6921 generated",
@@ -108365,7 +108365,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/dishes/new.tsx": "eb5a9a82 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4acae87e generated",
-  "src/routes/menu/index.tsx": "e68100b9 generated",
+  "src/routes/menu/index.tsx": "f3c9fe97 generated",
   "src/routes/menus/$id.tsx": "42f58805 generated",
   "src/routes/menus/index.tsx": "b8590c03 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",

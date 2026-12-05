@@ -30,6 +30,7 @@ import { checkPicturePicker } from "./picture-picker-browser.mjs";
 import { checkPorts } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
+import { receipt } from "./receipt.mjs";
 import { checkStaticStates } from "./static-state-checks.mjs";
 import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
@@ -2032,15 +2033,13 @@ try {
       const before = (await project()).files.spec;
       // Speech checks already left a greeting in the thread. Wait for this request's save,
       // so its late answer cannot clear the next question after these assertions see the old one.
-      const saved = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/said` &&
-          response.request().method() === "POST" &&
-          response.request().postDataJSON()?.request === "Hi",
-      );
       await page.getByLabel("Describe a change").fill("Hi");
-      await page.getByRole("button", { name: "Send", exact: true }).click();
-      const kept = await (await saved).json();
+      const { body: kept } = await receipt(
+        page,
+        "/api/said",
+        () => page.getByRole("button", { name: "Send", exact: true }).click(),
+        (sent) => sent?.request === "Hi",
+      );
       await page
         .getByRole("button", { name: "Working…", exact: true })
         .waitFor({ state: "hidden", timeout: 30000 * P });
@@ -4028,6 +4027,12 @@ try {
         .getByRole("button", { name: "Add" })
         .click();
       await waitFile("website: string");
+      // Studio has the new spec before the entry is opened: its refresh rebuilds the entry, and a
+      // click during it lands on a moving row ("element is not stable", two walks on 2026-12-05).
+      await status
+        .getByText("Customers: added a website")
+        .first()
+        .waitFor({ timeout: 60000 * P });
       // A field is renamed through renameField, which keeps its data.
       await customer.locator("summary", { hasText: /^website$/ }).click();
       await customer.getByLabel("New name for website").fill("homepage");
@@ -4041,8 +4046,13 @@ try {
       const homepage = customer.locator("details", {
         has: page.locator("summary", { hasText: /^homepage$/ }),
       });
-      if (!(await homepage.evaluate((d) => d.open)))
-        await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      // Studio rebuilds the entry when it takes up a new spec, closed unless Behavior points at it:
+      // open it again before each edit inside it (T2051).
+      const openHomepage = async () => {
+        if (!(await homepage.evaluate((d) => d.open)))
+          await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      };
+      await openHomepage();
       await homepage.getByLabel("Field type").selectOption({ label: "Web address" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       // Another type may lose values, so it is confirmed first.
@@ -4053,17 +4063,18 @@ try {
         .getByText("Customers: now a homepage (a web address)")
         .waitFor({ timeout: 60000 * P });
       // Where it is unique (uniqueness.md): a scope is the field's own key, through setFieldRules,
-      // and back to not unique. A change may fold the field again, so it is opened before each.
-      const openHomepage = async () => {
-        if (!(await homepage.evaluate((d) => d.open)))
-          await homepage.locator("summary", { hasText: /^homepage$/ }).click();
-      };
+      // and back to not unique.
       await openHomepage();
       await homepage
         .getByLabel("Unique", { exact: true })
         .selectOption({ label: "Unique in the whole app" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       await waitFile("unique: app");
+      // Studio has taken up the saved spec once the type change's line has gone: only then is the
+      // entry rebuilt, so opening it sooner could be undone before the next choice.
+      await status
+        .getByText("Customers: now a homepage (a web address)")
+        .waitFor({ state: "detached", timeout: 60000 * P });
       // The same: the form shows the scope written before it is taken away again.
       const unique = homepage.getByLabel("Unique", { exact: true });
       for (

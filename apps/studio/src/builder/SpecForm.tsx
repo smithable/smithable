@@ -11,7 +11,16 @@ import {
   type SpecIR,
   validateAuth,
 } from "@smithable/core";
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { parse } from "yaml";
 import type { Project } from "../api";
 import { HelpMark, type HelpTopic } from "../help";
@@ -25,7 +34,7 @@ import { conditionContext, conditionTreeReady } from "./condition-paths";
 import { DateSetting } from "./DateExpression";
 import { dateControl, dateTreeReady } from "./date-expression";
 import { NumberBox } from "./NumberBox";
-import { openWhen } from "./open-when";
+import { openWhen, settleOpen } from "./open-when";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
 import { type CreateReference, ReferenceCreation } from "./reference-creation";
@@ -284,6 +293,8 @@ const Tools = createContext<(path: Path) => React.ReactNode>(() => undefined);
 
 /** The part asked to be shown (a kind of record, a field picked in the preview): open down to it. */
 const Opened = createContext<Path | undefined>(undefined);
+/** The project and file whose entries these are: how an entry was left belongs to them alone. */
+const OpenScope = createContext("");
 /** Whether the file is the content file, whose entries are named by other files (A 168). */
 const InContent = createContext(false);
 
@@ -301,6 +312,7 @@ export function SpecForm({
   ir,
   parts = ["spec"],
   open,
+  scope = "",
   tools,
   adder,
   omit = [],
@@ -312,6 +324,8 @@ export function SpecForm({
   ir?: SpecIR;
   parts?: Exclude<keyof Project["files"], "translations">[];
   open?: Path;
+  /** The project, so an entry's state is never carried into another one. */
+  scope?: string;
   /** What an entry can do beyond its settings (an import, a page's own code). */
   tools?: (path: Path) => React.ReactNode;
   /** An area's own way of adding instead of the name box (the creation wizard). */
@@ -322,6 +336,9 @@ export function SpecForm({
   createReference?: CreateReference;
 }) {
   const hostedCreation = useContext(ReferenceCreation);
+  // The entries rebuilt in this commit have taken over how the old ones were left.
+  // Only this form's own: a sibling form rebuilt in the same commit may not have attached yet.
+  useLayoutEffect(() => settleOpen(`${scope}:`));
   const create = createReference ?? hostedCreation;
   const codeMode = useCodeModeOn();
   const schemas = useMemo(
@@ -346,36 +363,38 @@ export function SpecForm({
                 <Renamer.Provider value={renamerOf(run, file)}>
                   <Shape.Provider value={shapeOf(run, file, ir)}>
                     <Opened.Provider value={open}>
-                      <Tools.Provider value={tools ?? (() => undefined)}>
-                        <Adder.Provider value={adder ?? (() => undefined)}>
-                          <InContent.Provider value={key === "content"}>
-                            <Omitted.Provider value={omit}>
-                              <References.Provider
-                                value={
-                                  file === "smithable.yml" && ir
-                                    ? {
-                                        document: read(files[key]),
-                                        ir,
-                                        auth: validateAuth(
-                                          {
-                                            path: "smithable.auth.yml",
-                                            text: files.auth ?? "smithableAuth: 0.1\n",
-                                          },
+                      <OpenScope.Provider value={`${scope}:${file}`}>
+                        <Tools.Provider value={tools ?? (() => undefined)}>
+                          <Adder.Provider value={adder ?? (() => undefined)}>
+                            <InContent.Provider value={key === "content"}>
+                              <Omitted.Provider value={omit}>
+                                <References.Provider
+                                  value={
+                                    file === "smithable.yml" && ir
+                                      ? {
+                                          document: read(files[key]),
                                           ir,
-                                        ).auth,
-                                        create,
-                                      }
-                                    : undefined
-                                }
-                              >
-                                <OmitEntry.Provider value={omitEntry ?? (() => false)}>
-                                  <Value schema={schema} value={read(files[key])} path={[]} />
-                                </OmitEntry.Provider>
-                              </References.Provider>
-                            </Omitted.Provider>
-                          </InContent.Provider>
-                        </Adder.Provider>
-                      </Tools.Provider>
+                                          auth: validateAuth(
+                                            {
+                                              path: "smithable.auth.yml",
+                                              text: files.auth ?? "smithableAuth: 0.1\n",
+                                            },
+                                            ir,
+                                          ).auth,
+                                          create,
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  <OmitEntry.Provider value={omitEntry ?? (() => false)}>
+                                    <Value schema={schema} value={read(files[key])} path={[]} />
+                                  </OmitEntry.Provider>
+                                </References.Provider>
+                              </Omitted.Provider>
+                            </InContent.Provider>
+                          </Adder.Provider>
+                        </Tools.Provider>
+                      </OpenScope.Provider>
                     </Opened.Provider>
                   </Shape.Provider>
                 </Renamer.Provider>
@@ -427,6 +446,7 @@ function Value({
   const choices = useContext(Choices);
   const renamer = useContext(Renamer);
   const opened = useContext(Opened);
+  const openScope = useContext(OpenScope);
   const inContent = useContext(InContent);
   const tools = useContext(Tools);
   const adder = useContext(Adder);
@@ -771,7 +791,7 @@ function Value({
               key={name}
               data-path={JSON.stringify([...path, name])}
               className="rounded-md border border-line"
-              ref={openWhen([...path, name], opened)}
+              ref={openWhen([...path, name], opened, openScope)}
             >
               <summary className="cursor-pointer px-2 py-1 font-medium">
                 {entryHeading(name, inContent)}
@@ -1424,6 +1444,7 @@ function Key({
 }) {
   const nested = ["group", "entries", "list"].includes(controlOf(schema)?.kind ?? "");
   const opened = useContext(Opened);
+  const openScope = useContext(OpenScope);
   // The areas of a file (the app, kinds of record, pages, menus…) are closed at first, as their
   // entries are, whatever the value's shape: the tab's own folding (A 167).
   if (path.length === 1 && (nested || AREAS[name]))
@@ -1432,7 +1453,7 @@ function Key({
         className="rounded-md border border-line"
         data-key={name}
         data-path={JSON.stringify(path)}
-        ref={openWhen(path, opened)}
+        ref={openWhen(path, opened, openScope)}
       >
         <summary
           className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-medium"
