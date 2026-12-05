@@ -911,7 +911,7 @@ function HeroView({
           )}
           <div
             className={cn(
-              "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&_h1]:max-w-2xl [&_p]:max-w-2xl",
+              "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
               wash === "dark"
                 ? "text-white [&_p]:text-white/90"
                 : "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-primary-foreground/90 dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover dark:[&_p]:text-foreground/90",
@@ -1073,7 +1073,7 @@ function HeroView({
         />
         <div
           className={cn(
-            "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&_h1]:max-w-2xl [&_p]:max-w-2xl",
+            "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
             wash === "brand"
               ? "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-primary-foreground/90 dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover dark:[&_p]:text-foreground/90"
               : "text-white [&_p]:text-white/90",
