@@ -755,6 +755,10 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
         ? [key, heroLook?.overlay ?? (heroLook?.layout === "cover" ? "brand" : "dark")]
         : [key, value],
     );
+  // A public page without a hero is headed by its title for screen readers and the smoke test;
+  // seen, its first section leads, as the page was laid out.
+  const unheaded = !sections.some((s) => s.kind === "hero");
+  if (unheaded) imports.add("#/generated/pages", "pageUi");
   const headerProp = headerLook.length
     ? ` header={{ ${headerLook.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(", ")} }}`
     : "";
@@ -778,7 +782,7 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${
 `
     : ""
 }  return (
-    <LandingLayout appName={app.name}${t.logo} page=${attr(page.id)} link={${header}}${headerProp}${widthProp}${footer} site={site}${hasSignIn(auth) ? " viewer={viewer} onSignOut={viewer ? signOut : undefined}" : ""}>
+    <LandingLayout appName={app.name}${t.logo} page=${attr(page.id)} link={${header}}${headerProp}${widthProp}${footer} site={site}${hasSignIn(auth) ? " viewer={viewer} onSignOut={viewer ? signOut : undefined}" : ""}>${unheaded ? `\n      <h1 className="sr-only">{pageUi[${JSON.stringify(page.id)}].title}</h1>` : ""}
       ${parts.join("\n      ")}
     </LandingLayout>
   );
