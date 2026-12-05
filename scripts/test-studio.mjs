@@ -4015,6 +4015,12 @@ try {
         .getByRole("button", { name: "Add" })
         .click();
       await waitFile("website: string");
+      // Studio has the new spec before the entry is opened: its refresh rebuilds the entry, and a
+      // click during it lands on a moving row ("element is not stable", two walks on 2026-12-05).
+      await status
+        .getByText("Customers: added a website")
+        .first()
+        .waitFor({ timeout: 60000 * P });
       // A field is renamed through renameField, which keeps its data.
       await customer.locator("summary", { hasText: /^website$/ }).click();
       await customer.getByLabel("New name for website").fill("homepage");
