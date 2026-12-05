@@ -25,8 +25,8 @@
 #      in for it. It does not see a product change that breaks an unchanged walk: CI does.
 #
 #   A push needs no record of lint or tests when it is plain documents only (ci.yml's list), or a merge
-#   of main into a branch head that is already on the remote, or whose own tree passed the units. CI
-#   runs on either of those. There is no flag to skip a check.
+#   of main into a branch head that is already on the remote (CI runs on either). An unpushed head whose
+#   lint passed carries that record, not the units', through a merge of main. No flag skips a check.
 #
 # Each refusal prints the one command to run.
 set -uo pipefail
@@ -51,19 +51,20 @@ plain_docs() { # $1 base, $2 head: 0 when every changed file is on ci.yml's plai
   [ -n "$(git diff --name-only --no-renames "$1" "$2")" ] || return 1
   [ -z "$(git diff --name-only --no-renames "$1" "$2" -- . "${excludes[@]}")" ]
 }
-merge_of_main() { # $1 head, $2 the remote's old head: 0 when $1 only brings main into a tested head
+merge_of_main() { # $1 head, $2 the remote's old head: 0 when $1 only brings main into a branch head
   local parents
   read -r -a parents <<<"$(git rev-list --parents -n 1 "$1")"
   [ ${#parents[@]} -eq 3 ] || return 1
   git merge-base --is-ancestor "${parents[2]}" origin/main || return 1
-  [ "${parents[1]}" = "$2" ] || "$3" "${parents[1]}" # $3: the record an unpushed first parent needs
+  # $3, when given: a record that lets an unpushed first parent stand in for the remote's head.
+  [ "${parents[1]}" = "$2" ] || { [ -n "${3-}" ] && "$3" "${parents[1]}"; }
 }
 # $1 the remote's ref: 0 when an open pull request of that branch is not a draft, 1 when none is. A
 # lookup that fails answers 1 with a warning.
 reviewed_branch() {
   local drafts
   [[ $1 == refs/heads/* ]] || return 1
-  if ! drafts=$(timeout 20 gh pr list --head "${1#refs/heads/}" --state open --json isDraft,isCrossRepository \
+  if ! drafts=$(timeout 20 gh pr list --head "${1#refs/heads/}" --state open --limit 200 --json isDraft,isCrossRepository \
     -q '.[] | select(.isCrossRepository | not) | .isDraft' </dev/null 2>/dev/null); then
     echo "pre-push: warning: gh could not say whether ${1#refs/heads/} has an open pull request; the unit tests' record is not asked for." >&2
     return 1
@@ -108,7 +109,7 @@ while read -r _ lsha rref rsha; do
   [ -z "$base" ] || node "$(git rev-parse --show-toplevel)/scripts/walk-record.mjs" check "$base" "$lsha" || exit 1
   marked "$lsha" && continue
   [ -n "$base" ] && plain_docs "$base" "$lsha" && continue
-  merge_of_main "$lsha" "$rsha" marked && continue
+  merge_of_main "$lsha" "$rsha" && continue
   linted "$lsha" || merge_of_main "$lsha" "$rsha" linted ||
     refuse "lint has not passed on this tree ($(git rev-parse "$lsha^{tree}"))." \
       "scripts/verify.sh --lint (commit everything first, or run it on the files as they will be committed)"

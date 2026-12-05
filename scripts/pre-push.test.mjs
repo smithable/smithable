@@ -223,9 +223,12 @@ test("a merge of main into a pushed head needs no new marker; other merges do", 
   // A draft needs lint alone, and the first parent's lint record is enough for it.
   r = run("git push -q origin c/y:c/y-draft", { GH_DRAFTS: "true" });
   assert.equal(r.status, 0, r.stderr);
+  // A merge onto a head nobody pushed is its own tree: its conflicts' answers ran nowhere.
   run(
-    "scripts/mark-verified.sh --lint && git reset -q --hard HEAD~1 && scripts/mark-verified.sh && git merge -q --no-edit main",
+    "git reset -q --hard HEAD~1 && scripts/mark-verified.sh && git merge -q --no-edit main && scripts/mark-verified.sh --lint",
   );
+  assert.notEqual(run("git push -q origin c/y").status, 0);
+  run("scripts/mark-verified.sh");
   r = run("git push -q origin c/y");
   assert.equal(r.status, 0, r.stderr);
 });
