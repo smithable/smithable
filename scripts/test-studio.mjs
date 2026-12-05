@@ -1003,8 +1003,8 @@ try {
         await card.waitFor({ state: "detached" });
         // Floating, the tour gives back the screen it found: the preview alone (§12.3).
         await fresh.getByRole("tab", { name: "Code", exact: true }).waitFor({ state: "detached" });
-        // With Code open, Guide is Code's own tour.
-        await openSettings(fresh);
+        // With Code open, Guide is Code's own tour (Code mode is a developer's setting).
+        await codeModeOnIn(fresh);
         await fresh.getByRole("tab", { name: "Code", exact: true }).click();
         await fresh.getByRole("region", { name: "Code" }).waitFor();
         const tour = () => openStudioGuide(fresh);
@@ -2228,6 +2228,7 @@ try {
         return frame && Math.abs(frame.left) < 2 && frame.width > 700;
       });
       await edge("Show settings").click();
+      await codeModeOn();
       await page.getByRole("tab", { name: "Code", exact: true }).click();
       await page.waitForFunction(() => {
         const code = document.querySelector('section[aria-label="Code"]')?.getBoundingClientRect();
