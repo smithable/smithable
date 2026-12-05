@@ -25,14 +25,21 @@ export async function receipt(page, path, act, match = () => true) {
     if (taken || request.method() !== "POST" || !match(request.postDataJSON()))
       return route.fallback();
     taken = true;
+    let response;
     try {
-      const response = await route.fetch({ timeout: 60000 * P, maxRedirects: 0 });
-      const body = await response.json();
-      await route.fulfill({ response });
-      settle(undefined, { status: response.status(), body });
+      response = await route.fetch({ timeout: 60000 * P, maxRedirects: 0 });
     } catch (error) {
       await route.abort().catch(() => {});
-      settle(error);
+      return settle(error);
+    }
+    // Studio gets the answer as it came, whatever it is; only then is its body read.
+    await route.fulfill({ response }).catch(() => {});
+    const status = response.status();
+    try {
+      settle(undefined, { status, body: await response.json() });
+    } catch {
+      const text = await response.text().catch(() => "");
+      settle(new Error(`${path} answered ${status}, not JSON: ${text.slice(0, 200)}`));
     }
   };
   await page.route(url, handler);

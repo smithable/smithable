@@ -8,12 +8,40 @@ const sources = import.meta.glob<string>("./**/*.tsx", {
   eager: true,
 });
 
+/** A JSX opening tag from `<` to its own `>`, past arrows and braces inside attributes. */
+const openingTags = (text: string, name: RegExp) => {
+  const tags: string[] = [];
+  for (const start of text.matchAll(name)) {
+    let depth = 0;
+    let quote = "";
+    for (let i = start.index; i < text.length; i++) {
+      const c = text[i];
+      if (quote) quote = c === quote ? "" : quote;
+      else if (c === '"' || c === "'" || c === "`") quote = c;
+      else if (c === "{") depth++;
+      else if (c === "}") depth--;
+      else if (c === ">" && depth === 0) {
+        tags.push(text.slice(start.index, i + 1));
+        break;
+      }
+    }
+  }
+  return tags;
+};
+
 test("a heading Studio focuses draws no focus outline", () => {
   const focused = Object.entries(sources).flatMap(([file, text]) =>
-    (text.match(/<h[1-6]\b[^>]*>/g) ?? [])
-      .filter((tag) => tag.includes("tabIndex={-1}"))
-      .map((tag) => `${file}: ${tag}`),
+    openingTags(text, /<h[1-6]\b/g)
+      .filter((tag) => /\btabIndex=\{-1\}/.test(tag))
+      .map((tag) => ({ file, tag })),
   );
   expect(focused.length).toBeGreaterThan(0);
-  expect(focused.filter((tag) => !/\boutline-none\b/.test(tag))).toEqual([]);
+  // The plain class itself, not a variant such as hover:outline-none.
+  const plain = (tag: string) =>
+    /className="([^"]*)"/.exec(tag)?.[1]?.split(/\s+/).includes("outline-none") ?? false;
+  expect(focused.filter(({ tag }) => !plain(tag))).toEqual([]);
+  expect(openingTags('<h2 ref={(el) => save(el)} tabIndex={-1} className="a">', /<h2/g)).toEqual([
+    '<h2 ref={(el) => save(el)} tabIndex={-1} className="a">',
+  ]);
+  expect(plain('<h2 className="hover:outline-none">')).toBe(false);
 });
