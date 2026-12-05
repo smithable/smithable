@@ -617,6 +617,19 @@ export const ${a.many} = createServerFn({ method: "POST" })
  * values on the record as it was (the asked ones as given) and saves them: with the edit's
  * update, or, when it adds related records, in one transaction with their inserts.
  */
+const UNCHANGED = `
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new Error("This record changed while the action ran. Look at it again, then run the action again.");
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
+`;
+
 export function standardActionServer(
   action: StandardActionIR,
   ir: SpecIR,
@@ -705,6 +718,7 @@ export function standardActionServer(
   const writes = (p: string) => `{
       const before = tx.select().from(${n.table}).where(eq(${n.table}.id, ${p}.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, ${p}.seen);
       const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${carriesOwner ? `{ ...${p}.values, ...(${p}.values.${model.ownedBy} === undefined ? {} : { ${model.ownedBy}: ${n.data}.chooses(viewer) ? ${n.data}.ownerFor(viewer, ${p}.values.${model.ownedBy}) : before.${model.ownedBy} }) }` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""});
       const changed = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, ${p}.id)).returning().get();
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: changed.id, fields: ${setFields} });${tell(model.name, JSON.stringify(action.name), "changed", "before")}
@@ -722,14 +736,14 @@ ${adds.map(({ target }, i) => `  await afterChange("afterCreate", ${JSON.stringi
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, personOf, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.settable} } from "${n.module}.schema";
 import { ${n.data} } from "${n.module}.server";
 ${[...new Map(adds.map(({ target, tn }) => [target.name, tn])).values()].map((tn) => `import { ${tn.settable} } from "${tn.module}.schema";\n${tn.data === n.data ? `import { ${tn.access} } from "${tn.module}.server";` : `import { ${tn.access}, ${tn.data} } from "${tn.module}.server";`}\n`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
 ${asked ? 'import type { z } from "zod";\n' : ""}
 type Row = NonNullable<Awaited<ReturnType<typeof ${n.data}.get>>>;
-
+${UNCHANGED}
 /** The ${label}'s new values (only the fields the action sets${asked ? " and asks for" : ""})${adds.length ? " and the records it adds" : ""}, worked out on it as it was. */
 function plan(${all.some((v) => v.includes("viewer")) ? "viewer" : "_viewer"}: Viewer | null, row: Row${askedParam}) {
   return {
@@ -753,11 +767,13 @@ ${adds[i]?.values.map((v) => `      ${v}`).join("\n")}
 
 /** Runs the "${action.name}" action on the ${label} as the viewer${asked ? ", with what was asked" : ""}. */
 export async function ${a.run}(viewer: Viewer | null, id: number${askedParam}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
   const row = await ${n.data}.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer, ${ownerOf(model, n)});
   if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
-${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  const one = plan(viewer, row${askedArg});
+${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  const one = { ...plan(viewer, row${askedArg}), seen };
 ${
   adds.length
     ? `  // One transaction: the change and the records it adds, or nothing.
@@ -767,7 +783,11 @@ ${
   });
 ${hooks("written")}
   return written.changed;`
-    : `  return ${n.data}.update(viewer, id, one.values, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}, guard);`
+    : `  return ${n.data}.update(viewer, id, one.values, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}, (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
+    if (now) unchanged(now, seen);
+  });`
 }
 }
 
@@ -777,14 +797,15 @@ ${hooks("written")}
  * them all, and is named.
  */
 export async function ${a.runMany}(viewer: Viewer | null, ids: number[]${askedParam}) {
-${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  const plans: ReturnType<typeof plan>[] = [];
+${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  const plans: (ReturnType<typeof plan> & { seen: typeof ${n.table}.$inferSelect | undefined })[] = [];
   // An id given twice is one record, run once.
   const unique = [...new Set(ids)];
   for (const id of unique) {
+    const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     const row = await ${n.data}.get(viewer, id);
     if (!row || !allows(${a.access}, viewer, ${ownerOf(model, n)}) || !${a.fits}(row, viewer)) continue;
     try {
-      plans.push(plan(viewer, row${askedArg}));
+      plans.push({ ...plan(viewer, row${askedArg}), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`${templateText(n.label)} "\${String(row.${title} ?? row.id)}": \${why}\`);
@@ -1084,18 +1105,27 @@ function copyActionServer(
     numbered(model, n.table, "values", addressFrom(model, "row")),
     ...lists.map((l) => numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))),
   ].join("");
-  const orm = [...(sequenced.includes("eq(") ? ["eq"] : []), ...(sequenced ? ["max"] : [])];
-  return `${HEADER}${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import { db } from "#/db";
+  const orm = ["eq", ...(sequenced ? ["max"] : [])];
+  return `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
+import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
-import { audit } from "#/kit/audit.server";
+import { audit, changedFields } from "#/kit/audit.server";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.schema} } from "${n.module}.schema";
 import { ${n.data} } from "${n.module}.server";
 ${lists.map((l) => `import { ${l.ln.schema} } from "${l.ln.module}.schema";\n${l.ln.data === n.data ? "" : `import { ${l.ln.data} } from "${l.ln.module}.server";\n`}`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
 ${asked ? 'import type { z } from "zod";\n' : ""}
+${UNCHANGED}
 /** Makes a copy of the ${inert(n.label.toLowerCase())} as the viewer${asked ? ", with what was asked" : ""}; returns the copy's id. */
 export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, asked: z.output<typeof ${a.asks}>` : ""}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void): Promise<number> {
+  // The record as stored before it is read: a change from here to the write refuses the copy.
+  const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();${lists
+    .map(
+      (l) => `
+  const seen${l.name} = db.select().from(${l.ln.table}).where(eq(${l.ln.table}.${l.back.name}Id, id)).all();`,
+    )
+    .join("")}
   const row = await ${n.data}.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer);
@@ -1121,6 +1151,20 @@ ${lists
   // One transaction: the copy and its lists' records, or nothing.
   const { created${lists.map((l) => `, ${l.name}Copies`).join("")} } = db.transaction((tx) => {
     guard?.(tx);
+    const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
+    if (!now) throw new AccessDenied(viewer !== null);
+    unchanged(now, seen);${lists
+      .map(
+        (l) => `
+    // Each record of its ${inert(l.name)} copied as read: still there, still on this record, unchanged since.
+    for (const item of row.${l.name}) {
+      const was = seen${l.name}.find((r) => r.id === item.id);
+      const still = tx.select().from(${l.ln.table}).where(eq(${l.ln.table}.id, item.id)).get();
+      if (!was || !still || still.${l.back.name}Id !== id) unchanged({}, undefined);
+      else unchanged(still, was);
+    }`,
+      )
+      .join("")}
     // A copy is checked as a new record is (A 153): its rules, capacity and time.
     const created = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(model, n, "values", addressFrom(model, "row"))}${numbered(model, n.table, "values", addressFrom(model, "row"))} }).returning().get();
     audit(tx, viewer, { action: "copied", model: ${JSON.stringify(model.name)}, record: created.id, details: { from: row.id, by: ${JSON.stringify(action.name)} } });${toldAbout(ir, model.name) ? `\n    outgoing(tx, viewer, ${JSON.stringify(model.name)}, "created", created);\n    outgoing(tx, viewer, ${JSON.stringify(model.name)}, ${JSON.stringify(action.name)}, created);` : ""}
