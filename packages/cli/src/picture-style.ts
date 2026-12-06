@@ -73,6 +73,8 @@ export interface PictureRecord {
   source?: string;
   colours?: InkWashColours;
   rule?: "ink-wash-b90" | "none";
+  /** How many times Studio's content view reloaded this slot (T2344); none when it never did. */
+  seed?: number;
   fallback?: "theme" | "picture" | "codec";
 }
 
@@ -727,7 +729,10 @@ export function creditsText(records: PictureRecords): string {
  * The content file with the new hero's words and `generated` (and no `width` or `widths`) wherever an image
  * names images/hero.webp; undefined when nothing names it. Other images are the owner's.
  */
-function heroWords(dir: string, entry: VersionEntry): string | undefined {
+export function heroWords(
+  dir: string,
+  entry: Pick<VersionEntry, "alt" | "generated">,
+): string | undefined {
   const path = join(dir, "smithable.content.yml");
   if (!existsSync(path)) return undefined;
   const editor = new YamlEditor(treeText(path));
