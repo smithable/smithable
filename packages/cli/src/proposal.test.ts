@@ -109,6 +109,32 @@ test("a picture that is a link is not written through, and nothing changes", asy
   }
 });
 
+test("a change committed while the library was asked stops the reload; nothing is lost", async () => {
+  const p = project(["roof-a", "roof-b"]);
+  try {
+    let once = true;
+    const meanwhile: typeof fetch = async (input, init) => {
+      if (once) {
+        once = false;
+        writeFileSync(join(p.dir, "notes.md"), "mine");
+        git(p.dir, ["add", "-A"]);
+        git(p.dir, ["commit", "-q", "-m", "smithable: a change meanwhile"]);
+      }
+      return p.fetchFn(input, init);
+    };
+    const before = readFileSync(join(p.images, "hero.webp"), "utf8");
+    const { io, said } = quiet();
+    expect(await reloadPicture(p.dir, io, "hero.webp", { fetchFn: meanwhile, regenerate })).toBe(1);
+    expect(said.join("")).toContain("changed while the reload was asked");
+    expect(readFileSync(join(p.images, "hero.webp"), "utf8")).toBe(before);
+    expect(git(p.dir, ["log", "-1", "--format=%s"]).out.trim()).toBe(
+      "smithable: a change meanwhile",
+    );
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
 test("a file the library did not place is refused", async () => {
   const p = project(["roof-a"]);
   try {

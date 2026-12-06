@@ -9,7 +9,8 @@ import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
 import { creditsText, heroWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
-import { writeTreeFile } from "./tree-files.js";
+import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
+import { changeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 
 /**
@@ -69,14 +70,63 @@ function newSampleAlt(dir: string, file: string, alt: string): void {
   }
 }
 
-/** Commits the reload; false when the commit did not happen, said in place of success. */
-function commitReload(dir: string, io: Io, description: string): boolean {
-  const added = git(dir, ["add", "-A"]);
-  const done =
-    added.ok &&
-    git(dir, ["commit", "-q", "-m", `smithable: ${description}\n\nSmithable-Snapshot: none\n`]).ok;
-  if (!done) io.err(`The change could not be saved in the history: ${description}.\n`);
-  return done;
+const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out.trim();
+
+/**
+ * Writes one reload and commits it, under the project's change lock, so no operation, undo or
+ * other reload writes between the check and the commit. The history must still be where it was
+ * when the library or the model was asked, and the tree clean; otherwise nothing is written.
+ */
+async function oneChange(
+  dir: string,
+  io: Io,
+  change: {
+    head: string;
+    paths: string[];
+    write: () => void;
+    description: string;
+    regenerate?: (dir: string, io: Io) => Promise<number>;
+  },
+): Promise<boolean> {
+  try {
+    return await withProjectMutation(dir, async () => {
+      if (headOf(dir) !== change.head) {
+        io.err("The project changed while the reload was asked. Nothing was changed: try again.\n");
+        return false;
+      }
+      const refused = writeRefusal(dir, change.paths);
+      if (refused) {
+        io.err(refused);
+        return false;
+      }
+      change.write();
+      const code = await (
+        change.regenerate ??
+        ((d, o) => generate(d, o, { tools: true, force: false, onlyChanged: true }))
+      )(dir, io);
+      if (code !== 0) {
+        discardChanges(dir);
+        io.err("Regenerating the app failed. Nothing was changed.\n");
+        return false;
+      }
+      const done =
+        git(dir, ["add", "-A"]).ok &&
+        git(dir, [
+          "commit",
+          "-q",
+          "-m",
+          `smithable: ${change.description}\n\nSmithable-Snapshot: none\n`,
+        ]).ok;
+      if (!done) io.err(`The change could not be saved in the history: ${change.description}.\n`);
+      return done;
+    });
+  } catch (error) {
+    if (error instanceof ProjectBusyError || error instanceof ProjectLockError) {
+      io.err(`${error.message}\n`);
+      return false;
+    }
+    throw error;
+  }
 }
 
 export function proposalOf(dir: string): Proposal {
@@ -134,6 +184,7 @@ export async function reloadPicture(
     io.err(refused);
     return 1;
   }
+  const head = headOf(dir);
   const records = readRecords(dir);
   const before = records[file];
   if (!before?.entry) {
@@ -173,17 +224,7 @@ export async function reloadPicture(
     return 0;
   }
   const images = (name: string) => `public/images/${name}`;
-  const refusedNow = writeRefusal(dir, [
-    images(file),
-    images("pictures.json"),
-    images("CREDITS.md"),
-    "smithable.content.yml",
-  ]);
-  if (refusedNow) {
-    io.err(refusedNow);
-    return 1;
-  }
-  writeTreeFile(join(dir, images(file)), next.bytes);
+  const chosen = next;
   const updated = {
     ...records,
     [file]: {
@@ -194,24 +235,28 @@ export async function reloadPicture(
       seed,
     },
   };
-  writeTreeFile(join(dir, images("pictures.json")), recordsText(updated));
-  const credits = creditsText(updated);
-  if (credits) writeTreeFile(join(dir, images("CREDITS.md")), credits);
-  if (file.startsWith("samples/") && next.alt) newSampleAlt(dir, file, next.alt);
-  if (file === "hero.webp") {
-    const words = heroWords(dir, { alt: next.alt, generated: next.generated ?? true });
-    if (words !== undefined) writeTreeFile(join(dir, "smithable.content.yml"), words);
-  }
-  const code = await (
-    deps.regenerate ?? ((d, o) => generate(d, o, { tools: true, force: false, onlyChanged: true }))
-  )(dir, io);
-  if (code !== 0) {
-    discardChanges(dir);
-    io.err("Regenerating the app failed. Nothing was changed.\n");
-    return 1;
-  }
   const description = `Reload the picture ${file}`;
-  if (!commitReload(dir, io, description)) return 1;
+  const done = await oneChange(dir, io, {
+    head,
+    paths: [images(file), images("pictures.json"), images("CREDITS.md"), "smithable.content.yml"],
+    description,
+    ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
+    write: () => {
+      writeTreeFile(join(dir, images(file)), chosen.bytes);
+      writeTreeFile(join(dir, images("pictures.json")), recordsText(updated));
+      // The last credited picture replaced: its credit goes with it.
+      const credits = creditsText(updated);
+      if (credits) writeTreeFile(join(dir, images("CREDITS.md")), credits);
+      else if (existsSync(join(dir, images("CREDITS.md"))))
+        changeTree([{ path: join(dir, images("CREDITS.md")), data: null }]);
+      if (file.startsWith("samples/") && chosen.alt) newSampleAlt(dir, file, chosen.alt);
+      if (file === "hero.webp") {
+        const words = heroWords(dir, { alt: chosen.alt, generated: chosen.generated ?? true });
+        if (words !== undefined) writeTreeFile(join(dir, "smithable.content.yml"), words);
+      }
+    },
+  });
+  if (!done) return 1;
   io.out(`${description}: ${next.alt}. Undo puts the last one back.\n`);
   return 0;
 }
@@ -243,6 +288,7 @@ export async function reloadSamples(
     io.err(refused);
     return 1;
   }
+  const head = headOf(dir);
   const { ir, samples } = loadSpec(dir, { out: () => {}, err: () => {} });
   if (!ir) {
     io.err("The spec does not load: fix it before reloading records.\n");
@@ -282,22 +328,15 @@ export async function reloadSamples(
   );
   const [written] = sampleFiles({ [model]: drafted.samples[model] }, ir, pictures);
   if (!written) return 1;
-  const refusedNow = writeRefusal(dir, [written.path]);
-  if (refusedNow) {
-    io.err(refusedNow);
-    return 1;
-  }
-  writeTreeFile(join(dir, written.path), written.text);
-  const code = await (
-    deps.regenerate ?? ((d, o) => generate(d, o, { tools: true, force: false, onlyChanged: true }))
-  )(dir, io);
-  if (code !== 0) {
-    discardChanges(dir);
-    io.err("Regenerating the app failed. Nothing was changed.\n");
-    return 1;
-  }
   const description = `Reload the sample records of ${model}`;
-  if (!commitReload(dir, io, description)) return 1;
+  const done = await oneChange(dir, io, {
+    head,
+    paths: [written.path],
+    description,
+    ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
+    write: () => writeTreeFile(join(dir, written.path), written.text),
+  });
+  if (!done) return 1;
   io.out(`${description}. Undo puts the last ones back.\n`);
   return 0;
 }

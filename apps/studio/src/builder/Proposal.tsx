@@ -2,7 +2,7 @@
 // was picked and a reload to the next that fits; each model's sample records and a reload that has
 // the model write new ones. Every reload is one change, and undo puts the last one back. Texts are
 // edited in the form below, as any text is.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Button, cx } from "../ui";
 
@@ -20,14 +20,18 @@ export function ProposalPart({ version }: { version: unknown }) {
   const [proposal, setProposal] = useState<Proposal>();
   const [busy, setBusy] = useState<string>();
   const [said, setSaid] = useState<{ ok: boolean; text: string }>();
-  // Read again after every change, an undo too: a reload's seed and picture follow the history.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: version is the change signal.
-  useEffect(() => {
+  // Only the newest read is shown: an older answer never brings back what an undo took.
+  const asked = useRef(0);
+  const read = () => {
+    const n = ++asked.current;
     api
       .proposal()
-      .then(setProposal)
-      .catch(() => setProposal(undefined));
-  }, [version]);
+      .then((p) => n === asked.current && setProposal(p))
+      .catch(() => n === asked.current && setProposal(undefined));
+  };
+  // Read again after every change, an undo too: a reload's seed and picture follow the history.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version is the change signal.
+  useEffect(() => read(), [version]);
   if (!proposal || (!proposal.pictures.length && !proposal.samples.length)) return null;
   const reload = async (key: string, run: () => Promise<{ ok: boolean; output: string }>) => {
     setBusy(key);
@@ -35,7 +39,7 @@ export function ProposalPart({ version }: { version: unknown }) {
     const result = await run().catch((error: Error) => ({ ok: false, output: error.message }));
     setSaid({ ok: result.ok, text: result.output.trim().split("\n").join(" ") });
     setBusy(undefined);
-    setProposal(await api.proposal().catch(() => proposal));
+    read();
   };
   return (
     <section aria-label="Proposal" className="space-y-3 p-4" data-part="proposal">
