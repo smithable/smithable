@@ -355,6 +355,9 @@ test("a repeat while the first call is pending is asked to come back; a pending 
   );
   expect(route).toMatch(/\.createGuarded\(caller, parsed\.data, claim\)/);
   expect(route).toContain("if (error instanceof ClaimLost) return pending();");
+  // A Conflict, which the data layer's refusal passes on, so the branch above is reached (T2408).
+  expect(route).toContain("class ClaimLost extends Conflict {}");
+  expect(route).toContain('import { AccessDenied, Conflict, type Viewer } from "#/kit/access";');
   expect(route).toMatch(/import \{[^}]*\bor\b[^}]*\} from "drizzle-orm"/);
   // Rows written before the column, and the payments' own ids, count as done.
   const schema = file("src/db/schema.ts")?.content ?? "";
@@ -406,6 +409,7 @@ incoming:
   expect(route).toContain(
     "if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();",
   );
+  expect(route).toContain("class ThreadMoved extends Conflict {}");
   // A refused reply gives its id back with 409, so the service's retry reads the thread afresh.
   const refused = route.indexOf("if (error instanceof ThreadMoved) return answer(409,");
   expect(refused).toBeGreaterThan(route.indexOf("if (acted) {"));

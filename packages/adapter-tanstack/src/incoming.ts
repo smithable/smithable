@@ -205,7 +205,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
-import { AccessDenied, type Viewer } from "#/kit/access";
+import { AccessDenied, Conflict, type Viewer } from "#/kit/access";
 import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
 ${
   n && model
@@ -235,8 +235,9 @@ const answer = (status: number, body: unknown, headers: Record<string, string> =
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 /** A repeat while the first call is still being handled: asked to come back, never told it is done. */
 const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });
-/** This call's id taken over by a later one (it was pending too long): what this call would write is refused. */
-class ClaimLost extends Error {}
+/** This call's id taken over by a later one (it was pending too long): what this call would write is refused.
+ * A Conflict, so the data layer's refusal passes it on as it is (T2408). */
+class ClaimLost extends Conflict {}
 type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];${
     n
       ? ""
@@ -637,8 +638,9 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
 import { ${rn.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${rn.schema} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
   const helpers = `
-/** A reply's thread that changed between its check and its insert (T2244). */
-class ThreadMoved extends Error {}
+/** A reply's thread that changed between its check and its insert (T2244); a Conflict, so the data
+ * layer's refusal passes it on as it is (T2408). */
+class ThreadMoved extends Conflict {}
 
 /** Whether a sender is the record's own address, or one that already wrote in its thread. */
 function known(sender: string, record: Record<string, unknown>, thread: number): boolean {
