@@ -2,6 +2,7 @@
 
 import {
   type AuthIR,
+  actionAccess,
   apiOffers,
   type Condition,
   defaultColumns,
@@ -1263,24 +1264,50 @@ export function dataModule(
   // A person the record must name cannot be left empty, and a visitor may not choose one: a
   // visitor's create of such a record is refused as not allowed, never failed by the database.
   let visitorRefused = false;
+  const stagedBy = (f: FieldIR) =>
+    ir.actions.filter(
+      (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+    );
+  const startValue = (f: FieldIR) =>
+    JSON.stringify(
+      typeof f.default === "string" ? f.default : (f.type as { values: string[] }).values[0],
+    );
   if (auth.public.create.includes(model.name))
     for (const f of storedFields(model)) {
       if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
-      const staged = ir.actions.some(
-        (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
-      );
-      if (staged && f.type.kind === "choice")
-        visitorFixed.push(
-          `${dataKey(f)}: ${JSON.stringify(typeof f.default === "string" ? f.default : f.type.values[0])}`,
-        );
+      if (stagedBy(f).length && f.type.kind === "choice")
+        visitorFixed.push(`${dataKey(f)}: ${startValue(f)}`);
       else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
         if (f.required) visitorRefused = true;
         else visitorFixed.push(`${dataKey(f)}: null`);
       }
     }
-  const createValues = visitorFixed.length
-    ? `{ ...${filled}, ...(viewer ? {} : { ${visitorFixed.join(", ")} }) }`
-    : filled;
+  // The same for a person signed in (T2470): a role that may add the record but runs none of the
+  // actions that set its stage starts it where its workflow does too, as the form's own warning
+  // (actions-none-form-writes) asked; a role that may run one of them, as the record's owner
+  // included (it owns what it adds), sets the stage as it may later. A locked stage is the lock's.
+  const roleFixed = signedIn
+    ? storedFields(model).flatMap((f) => {
+        if (f.type.kind !== "choice" || f.byApp || f.formula || f.locked) return [];
+        const actions = stagedBy(f);
+        if (!actions.length) return [];
+        const runs = new Set<string>();
+        for (const a of actions) {
+          const may = actionAccess(a, auth, ir.models);
+          for (const r of may.roles) runs.add(r);
+          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) runs.add(r);
+        }
+        if (auth.roles.every((r) => runs.has(r.name))) return [];
+        return [
+          `...(viewer && !viewer.system && !${JSON.stringify([...runs].sort())}.includes(viewer.role) ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+        ];
+      })
+    : [];
+  const fixed = [
+    ...(visitorFixed.length ? [`...(viewer ? {} : { ${visitorFixed.join(", ")} })`] : []),
+    ...roleFixed,
+  ];
+  const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
   // API or Ask (an action's set may change a locked field it names, which is how a case is
   // reopened; `frees` lists them), and
