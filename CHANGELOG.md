@@ -26,6 +26,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- A public landing page with a form leads visitors there from its hero's and its call to action's button (labelled Contact us, or the section's own button text) when the page those would open is only for members; after the form is sent, the thanks are scrolled into view and focused ([fixes/landing-visitor-action.yml](fixes/landing-visitor-action.yml)).
 - A custom incoming call's `handle` gets a third argument, `claim`, to pass as the guard of its write: the call is then marked done in that write's commit and a second delivery writes nothing; a `handle` with two arguments works as before (fix `incoming-custom-claim`).
 - An incoming call repeated while the first is still being handled is answered 409 with Retry-After instead of as done, an id left pending by a stopped process is taken again after ten minutes, and a record's id is marked done in the record's own commit, only while its call still holds it; `incoming_seen` gains a `done` column (default true), added by the app's next migration (fix `incoming-pending-repeat`).
 - An action or a copy is refused, with a line asking to look at the record again, when the record changed between its read and its write: whether it fits, and what it writes, are worked out on the record as it is when written (fix `action-stale-record`).
