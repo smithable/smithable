@@ -535,6 +535,22 @@ export function App() {
             : window,
     }));
   };
+  // A content draft not yet built opens on its proposal (T2344): No code, Content. Only in a
+  // session with no place of its own, so a person who moved on is never moved back.
+  const fresh = useRef(sessionStorage.getItem("smithable:place") === null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, at the first load.
+  useEffect(() => {
+    if (!fresh.current) return;
+    fresh.current = false;
+    api
+      .proposal()
+      .then((p) => {
+        if (!p.draft) return;
+        nocodePlace({ sub: "content" });
+        showWindow("nocode");
+      })
+      .catch(() => {});
+  }, []);
   // Smith's window on a phone: Smith or, under him, Changes, chosen by the tabs or a swipe.
   const [phoneSub, setPhoneSub] = useState<"smith" | "changes">("smith");
   const [changesAt, setChangesAt] = useState<{ id: string; at: number }>();
