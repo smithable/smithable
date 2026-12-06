@@ -4,7 +4,7 @@
 # out) and push memory until Claude Code stops background work.
 #   usage (from a worktree): SESSION=<name> TEST_APPS_PORT=… TEST_STUDIO_PORT=… scripts/gate.sh
 #          scripts/gate.sh --queue     who is running and who waits, in order
-#          scripts/gate.sh --idle      exit 0 when no gate runs or waits, else 1 (for a wait loop)
+#          scripts/gate.sh --idle      exit 0 when no gate runs or waits and no unit run (scripts/verify.sh) goes, else 1 (for a wait loop)
 #          scripts/gate.sh --plan      what a gate would run here
 # Any other argument exits 2 at once, without a ticket: a copy too old to know a flag must not
 # read it as "run a gate" (T1520).
@@ -119,6 +119,22 @@ running() {
   fi
 }
 
+# The unit runs now going (scripts/verify.sh keeps a note "$home/.verify.<pid>" while it runs): one line
+# "<session><TAB><worktree>" each. A note whose run is gone is dropped (T2417).
+verifying() {
+  local t pid who where
+  for t in "$home"/.verify.*; do
+    [ -e "$t" ] || continue
+    pid=${t##*.}
+    if [[ $pid =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'verify\.sh'; then
+      IFS=$'\t' read -r who where < "$t" || continue
+      printf '%s\t%s\n' "$who" "$where"
+    else
+      rm -f "$t" 2>/dev/null
+    fi
+  done
+}
+
 # What the change touches, against main: committed on the branch, uncommitted, and new files
 # (GATE_CHANGED, newline-separated, stands in for a test of the plan).
 changes() {
@@ -210,12 +226,15 @@ fi
 if [ "${1:-}" = --idle ]; then
   # The queue first: a gate takes the lock before its ticket goes, so it is seen in one or the other.
   if [ -n "$(waiting)" ] || running; then exit 1; fi
+  # A unit run (scripts/verify.sh) loads the machine like a gate does (T2417); its own check asks for the gates alone.
+  if [ -z "${GATE_IDLE_GATES_ONLY:-}" ] && [ -n "$(verifying)" ]; then exit 1; fi
   exit 0
 fi
 
 if [ "${1:-}" = --queue ]; then
   echo "running: $(running && cat "$lock.who" 2>/dev/null || echo nothing)"
   waiting | awk -F'\t' '{ print "waiting " NR ": " $2 " in " $3 }'
+  verifying | awk -F'\t' '{ print "unit run: " $1 " in " $2 }'
   exit 0
 fi
 
@@ -291,6 +310,16 @@ fi
 echo "$session" >> "$turns"
 echo "$session in $(pwd) since $(date +%H:%M)" > "$lock.who"
 umask "$umask_was"
+
+# A job of its own (GATE_RUN: a Studio, a walk, a benchmark) waits for the unit runs now going, as for a
+# gate: a unit run beside it loads the machine and cost two walks (T2417). Half an hour at most (GATE_VERIFY_MAX).
+if [ -n "${GATE_RUN:-}" ]; then
+  verify_wait=$SECONDS
+  while [ -n "$(verifying)" ] && [ $((SECONDS - verify_wait)) -lt "${GATE_VERIFY_MAX:-1800}" ]; do
+    [ "$SECONDS" -ne "$verify_wait" ] || echo "gate.sh: waiting for a unit run to end ($(verifying | tr '\t\n' ' ' | cut -c1-120))."
+    sleep 2
+  done
+fi
 
 # Right after a boot, systemd's clean-up of /tmp runs for some minutes and takes folders a check is
 # using (T1812): a gate whose turn has come waits it out, half an hour at most (GATE_SWEEP_MAX).
