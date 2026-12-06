@@ -1252,9 +1252,35 @@ export function dataModule(
         f.default === undefined,
     )
     .map(dataKey);
-  const createValues = unfilled.length
+  const filled = unfilled.length
     ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`
     : given;
+  // What moves a record along is never a visitor's to set (T2459): on a create without a viewer,
+  // a choice an action sets (the record's stage) takes its default, else its first value, and a
+  // person the record names (an assignee) is left empty, whatever the request sent. The owner is
+  // ownerFor's, as above.
+  const visitorFixed: string[] = [];
+  // A person the record must name cannot be left empty, and a visitor may not choose one: a
+  // visitor's create of such a record is refused as not allowed, never failed by the database.
+  let visitorRefused = false;
+  if (auth.public.create.includes(model.name))
+    for (const f of storedFields(model)) {
+      if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
+      const staged = ir.actions.some(
+        (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+      );
+      if (staged && f.type.kind === "choice")
+        visitorFixed.push(
+          `${dataKey(f)}: ${JSON.stringify(typeof f.default === "string" ? f.default : f.type.values[0])}`,
+        );
+      else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
+        if (f.required) visitorRefused = true;
+        else visitorFixed.push(`${dataKey(f)}: null`);
+      }
+    }
+  const createValues = visitorFixed.length
+    ? `{ ...${filled}, ...(viewer ? {} : { ${visitorFixed.join(", ")} }) }`
+    : filled;
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
   // API or Ask (an action's set may change a locked field it names, which is how a case is
   // reopened; `frees` lists them), and
@@ -1466,7 +1492,7 @@ ${updateBody}
           ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
         }`
       : "";
-  const insertAudited = `const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines}
+  const insertAudited = `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines}
         audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
           payEntry && mails
             ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
