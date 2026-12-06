@@ -137,10 +137,28 @@ export function landingRoute(
     .find((p) => p && p.pattern.kind !== "landing");
   const start = sections.map((s) => routeOf(s.button)).find(Boolean) ?? appPage?.route;
   /** A link as a prop; the label is a literal, or an expression such as `w.openApp(app.name)`. */
-  const link = (to: string | undefined, label: string, expression = false) =>
+  const link = (to: string | undefined, label: string, expression = false, hash?: string) =>
     to
-      ? `{{ to: ${JSON.stringify(to)}, label: ${expression ? label : JSON.stringify(label)} }}`
+      ? `{{ to: ${JSON.stringify(to)}${hash ? `, hash: ${JSON.stringify(hash)}` : ""}, label: ${expression ? label : JSON.stringify(label)} }}`
       : "{undefined}";
+  // A public page whose hero would lead visitors to a page they cannot open (only sign-in), while
+  // it holds a form they can send: the hero's button leads to that form instead (T2093). Read
+  // from the spec's shape (which pages are public, which section holds a form), never from names.
+  const startPage = ir.pages.find((p) => p.route === start);
+  const visitorForm =
+    hasSignIn(auth) &&
+    auth.public.pages.includes(page.id) &&
+    startPage !== undefined &&
+    !auth.public.pages.includes(startPage.id) &&
+    sections.some((s) => s.kind === "contact" && s.form);
+  /** A hero's or call to action's button: its page, else the start, else (see above) the page's own form. */
+  const heroLink = (button: string | undefined, label: string | undefined) => {
+    const own = routeOf(button);
+    if (own || !visitorForm) return link(own ?? start, label ?? "Get started");
+    if (label) return link(page.route, label, false, "contact");
+    imports.add("#/kit/words", "w");
+    return link(page.route, "w.contactUs", true, "contact");
+  };
   // A kind's own part (its list) is the kind's page, which loads its own records.
   const records = sections.filter((s) => s.model && !s.own);
   // Each model's list read once; the page gets each section's rows already filtered and cut to
@@ -264,7 +282,7 @@ export function landingRoute(
           subtitle=${attr((own.subtitle ?? ir.app.description) as string)}`
               : ""
           }
-          link=${link(routeOf(section.button) ?? start, own.button ?? "Get started")}${
+          link=${heroLink(section.button, own.button)}${
             section.secondButton
               ? `
           secondLink=${
@@ -618,7 +636,7 @@ export function landingRoute(
           text=${attr(own.text)}`
               : ""
           }
-          link=${link(routeOf(section.button) ?? start, own.button ?? "Get started")}
+          link=${heroLink(section.button, own.button)}
         />`,
         ];
       default: {

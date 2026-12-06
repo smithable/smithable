@@ -39,6 +39,8 @@ import { tx, w } from "./words";
 
 export interface LandingLink {
   to: LinkProps["to"];
+  /** A section on that page to scroll to ("contact"), for a button that leads to the page's own form. */
+  hash?: string;
   label: string;
   page?: string;
   /** Who may open it, for a menu entry not every visitor sees (a members' page in the site frame). */
@@ -875,7 +877,11 @@ function HeroView({
       {(link || second) && (
         <div className={cn("mt-10 flex flex-wrap gap-3", shown === "centered" && "justify-center")}>
           {link && (
-            <Link to={link.to} className={cn(buttonVariants(), "h-12 px-6 text-base")}>
+            <Link
+              to={link.to}
+              hash={link.hash}
+              className={cn(buttonVariants(), "h-12 px-6 text-base")}
+            >
               <span {...mark(texts, "button")}>{link.label}</span>
             </Link>
           )}
@@ -1995,6 +2001,7 @@ function CallToActionView({
         {link && (
           <Link
             to={link.to}
+            hash={link.hash}
             className={cn(
               buttonVariants({ variant: band === "primary" || field ? "default" : "secondary" }),
               "mt-8 h-12 px-6 text-base",
@@ -2043,6 +2050,15 @@ function ContactView({
 }) {
   const [sent, setSent] = useState(false);
   const trap = useRef<HTMLInputElement>(null);
+  // The thanks replace a form that may have been taller than the screen: on a phone they would
+  // land out of view. Brought into view and focused, so a screen reader reads them too (T2093).
+  const thanksRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sent) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    thanksRef.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+    thanksRef.current?.focus({ preventScroll: true });
+  }, [sent]);
   const hasDetails = Boolean(address || phone || email || hours);
   const details = Boolean(address || phone || email || hours) && (
     <dl className="space-y-5">
@@ -2140,7 +2156,7 @@ function ContactView({
         {details}
         {form &&
           (sent ? (
-            <Card className="p-card">
+            <Card ref={thanksRef} tabIndex={-1} className="p-card outline-none">
               <p role="status" className="text-lg" {...mark(texts, "thanks")}>
                 {thanks ?? w.thankYou}
               </p>
