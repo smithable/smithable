@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -15,6 +16,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
+// verify.sh exports this to its own children: the tests below ask for the real answer.
+delete process.env.GATE_IDLE_GATES_ONLY;
 // Only to end a test that hangs: a loaded machine must never reach it (T2299). What would hold a
 // gate up in a broken one sleeps longer, so it is r.error that tells.
 const HANG = 300_000;
@@ -341,4 +344,110 @@ test("a format error in a changed file stops a heavy run before it queues (T1780
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// A unit run (scripts/verify.sh) names itself beside the lock; the test's stand-in is any live process
+// whose command line says verify.sh (T2417).
+const unitRun = (home, t) => {
+  const run = spawn("bash", ["-c", "exec -a verify.sh sleep 600", "x"]);
+  t.after(() => run.kill());
+  writeFileSync(join(home, `.verify.${run.pid}`), "x\t/tmp/wt-x\n");
+  return run;
+};
+
+test("a unit run counts as busy for --idle and --queue, not for the gates' own check; a stale note goes (T2417)", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-verify-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const env = { ...process.env, GATE_HOME: home, SESSION: "t" };
+  const run = unitRun(home, t);
+  assert.equal(idle(home), 1, "a unit run goes");
+  const gatesOnly = spawnSync("bash", [gate, "--idle"], {
+    env: { ...env, GATE_IDLE_GATES_ONLY: "1" },
+  });
+  assert.equal(gatesOnly.status, 0, "verify.sh's own check asks about gates alone");
+  const queue = spawnSync("bash", [gate, "--queue"], { env, encoding: "utf8" });
+  assert.match(queue.stdout, /^unit run: x in \/tmp\/wt-x$/m);
+  run.kill();
+  await new Promise((done) => run.on("exit", done));
+  assert.equal(idle(home), 0, "it ended: its note does not count");
+  assert.equal(existsSync(join(home, `.verify.${run.pid}`)), false, "and is dropped");
+  // A note whose pid is some other live process (a reused pid) does not count either.
+  writeFileSync(join(home, `.verify.${process.pid}`), "x\t/tmp/wt-x\n");
+  assert.equal(idle(home), 0, "not a verify.sh");
+});
+
+test("a job in the gate's turn waits for a unit run, up to GATE_VERIFY_MAX (T2417)", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-verifywait-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const env = { ...process.env, GATE_HOME: home, SESSION: "t", GATE_RUN: "echo job-ran" };
+  const run = unitRun(home, t);
+  const gateRun = spawn("bash", [gate], { env });
+  t.after(() => gateRun.kill());
+  let out = "";
+  gateRun.stdout.on("data", (d) => (out += d));
+  const ended = new Promise((done) => gateRun.on("close", done));
+  // The gate lints the changed files before it queues, which takes a while on a loaded machine.
+  for (let n = 0; n < 120 && !/waiting for a unit run/.test(out); n++) {
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  assert.match(out, /waiting for a unit run to end/);
+  await new Promise((done) => setTimeout(done, 3000));
+  assert.doesNotMatch(out, /job-ran\n/, "the job waits while the unit run goes");
+  run.kill();
+  assert.equal(await ended, 0);
+  assert.match(out, /^job-ran$/m, "it ran once the unit run ended");
+  // The cap: a unit run that never ends holds the job for GATE_VERIFY_MAX seconds, not for ever.
+  const stuck = unitRun(home, t);
+  const capped = spawnSync("bash", [gate], {
+    env: { ...env, GATE_VERIFY_MAX: "1" },
+    encoding: "utf8",
+    timeout: HANG,
+  });
+  assert.equal(capped.status, 0, capped.stderr);
+  assert.match(capped.stdout, /^job-ran$/m);
+  stuck.kill();
+});
+
+test("verify.sh keeps its note while the unit run goes and removes it after (T2417)", (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "smithable-verify-note-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const home = join(repo, "gate-home");
+  mkdirSync(home);
+  const scripts = join(repo, "scripts");
+  mkdirSync(scripts);
+  const stub = (name, body) => writeFileSync(join(scripts, name), body, { mode: 0o755 });
+  const verify = fileURLToPath(new URL("./verify.sh", import.meta.url));
+  writeFileSync(join(scripts, "verify.sh"), readFileSync(verify), { mode: 0o755 });
+  stub("mark-verified.sh", "#!/bin/sh\necho tree\n");
+  stub("gate.sh", '#!/bin/sh\necho "$GATE_IDLE_GATES_ONLY" > "$GATE_HOME/asked"\nexit 0\n');
+  writeFileSync(join(scripts, "slow-tests.txt"), "");
+  writeFileSync(join(scripts, "embed.mjs"), "");
+  const bin = join(repo, "bin");
+  mkdirSync(bin);
+  // Every pnpm call records which notes are there while it runs.
+  writeFileSync(
+    join(bin, "pnpm"),
+    '#!/bin/sh\nls -A "$GATE_HOME" | grep "^.verify" >> "$GATE_HOME/seen"\nexit 0\n',
+    {
+      mode: 0o755,
+    },
+  );
+  spawnSync("git", ["init", "-q"], { cwd: repo });
+  const r = spawnSync("bash", ["scripts/verify.sh"], {
+    cwd: repo,
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GATE_HOME: home, SESSION: "t" },
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(readFileSync(join(home, "seen"), "utf8"), /^\.verify\.\d+$/m, "named while it runs");
+  assert.equal(
+    readFileSync(join(home, "asked"), "utf8").trim(),
+    "1",
+    "its own check asks about gates alone",
+  );
+  assert.deepEqual(
+    readdirSync(home).filter((f) => f.startsWith(".verify")),
+    [],
+    "gone after",
+  );
 });
