@@ -187,6 +187,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   }
 
   async function save(values: z.output<S>) {
+    if (hold) return;
     leaving.current = true;
     const saved = await run(() => onSubmit(values));
     // A form that stays after its save (a dialog's, a page that does not move on) guards again,
@@ -651,6 +652,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                 </Button>
                 <Button
                   type="button"
+                  disabled={busy || hold}
                   onClick={() => {
                     confirmTell.current?.close();
                     if (telling) void save(telling.values);
