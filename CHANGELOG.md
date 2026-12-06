@@ -26,6 +26,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- A custom incoming call's `handle` gets a third argument, `claim`, to pass as the guard of its write: the call is then marked done in that write's commit and a second delivery writes nothing; a `handle` with two arguments works as before (fix `incoming-custom-claim`).
 - An incoming call repeated while the first is still being handled is answered 409 with Retry-After instead of as done, an id left pending by a stopped process is taken again after ten minutes, and a record's id is marked done in the record's own commit, only while its call still holds it; `incoming_seen` gains a `done` column (default true), added by the app's next migration (fix `incoming-pending-repeat`).
 - An action or a copy is refused, with a line asking to look at the record again, when the record changed between its read and its write: whether it fits, and what it writes, are worked out on the record as it is when written (fix `action-stale-record`).
 - A record's page refuses to save or delete the record when it changed since the page showed it, and asks to look at it again; the change made meanwhile is kept (fix `form-stale-record`). The page is loaded afresh on each visit, never shown from an earlier visit's copy (fix `form-stale-cache`).

@@ -1537,6 +1537,7 @@ async function callReceiver() {
   process.env.OUTGOING_STATUSFEED_SECRET = secret;
   // And the secret of the incoming call incomingFlow adds (integrations.md §3).
   process.env.INCOMING_MONITORDOWN_SECRET = "incoming-secret";
+  process.env.INCOMING_PING_SECRET = "ping-secret";
   return {
     calls,
     tunnels,
@@ -3008,6 +3009,115 @@ async function incomingFlow(dir, base) {
     failures.push("incoming call");
   } finally {
     smithable(dir, "op", "removeIncoming", "monitorDown");
+  }
+  await customIncomingFlow(dir, base);
+}
+
+/**
+ * A custom incoming call whose project code calls claim(tx) in its write (T2277): a second
+ * delivery before its write is asked to come back (409), one after the write is a repeat (200) even while
+ * the call still runs,
+ * and the record is made once.
+ */
+async function customIncomingFlow(dir, base) {
+  try {
+    const added = smithable(dir, "op", "addIncoming", "ping", "--custom", "--as", "staff");
+    if (added.code !== 0) throw new Error(added.out);
+    const release = join(dir, ".ping-release");
+    const entered = join(dir, ".ping-entered");
+    const go = join(dir, ".ping-go");
+    for (const f of [release, entered, go]) rmSync(f, { force: true });
+    // The project's code: it waits, then makes the incident with the claim in its own transaction.
+    writeFileSync(
+      join(dir, "src/custom/incoming/ping.ts"),
+      `import { existsSync, writeFileSync } from "node:fs";
+import { incidentData } from "#/generated/incident.server";
+import type { db } from "#/db";
+import type { Viewer } from "#/kit/access";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => void): Promise<void> {
+  // Says it holds the call, then writes only when the test lets it: no timing decides the order.
+  writeFileSync(${JSON.stringify(entered)}, "");
+  for (let i = 0; i < 600 && !existsSync(${JSON.stringify(go)}); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!existsSync(${JSON.stringify(go)})) throw new Error("never let go");
+  const title = String((body as { title?: unknown }).title);
+  await incidentData.createGuarded(caller, { title, status: "investigating", detectedAt: new Date(), summary: null }, (tx) => claim?.(tx));
+  // Held after its write until the test releases it: a delivery now is a repeat only if the claim
+  // marked the call done in that commit.
+  for (let i = 0; i < 600 && !existsSync(${JSON.stringify(release)}); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!existsSync(${JSON.stringify(release)})) throw new Error("never released");
+}
+`,
+    );
+    const call = () =>
+      fetch(`${base}/incoming/ping`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer ping-secret",
+          "idempotency-key": "ping-1",
+        },
+        body: JSON.stringify({ title: "Ping twice" }),
+      });
+    // The dev server finds the new route a moment after the change, and may restart for it (a 404
+    // or a refused connection): the first delivery is the one whose handler says it has started.
+    let first;
+    const deadline = Date.now() + 60_000 * P;
+    while (!existsSync(entered) && Date.now() < deadline) {
+      first = call().catch((e) => e);
+      let answered = null;
+      while (!existsSync(entered) && answered === null && Date.now() < deadline)
+        answered = await Promise.race([first, new Promise((r) => setTimeout(() => r(null), 100))]);
+      if (existsSync(entered)) break;
+      // Only the route not found yet (404) or the server restarting (a refused connection) is retried.
+      if (answered !== null && !(answered instanceof Error) && answered.status !== 404)
+        throw new Error(`the first delivery answers ${answered.status} before its handler started`);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (!existsSync(entered)) throw new Error("the first delivery never reached its handler");
+    const during = await call();
+    writeFileSync(go, "");
+    if (during.status !== 409 || during.headers.get("retry-after") !== "30")
+      throw new Error(`a delivery during the first answers ${during.status}`);
+    // The incident is written while the first call is held: a delivery now finds the call done.
+    let written = false;
+    for (let i = 0; i < 100 * P && !written; i++) {
+      written =
+        query(dir, "select count(*) as n from incidents where title = 'Ping twice'")[0].n === 1;
+      if (!written) await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!written) throw new Error("the first delivery never wrote its incident");
+    const committed = await call();
+    const early = await committed.json();
+    writeFileSync(release, "");
+    if (committed.status !== 200 || early.repeat !== true)
+      throw new Error(
+        `a delivery after the write, the first still held, answers ${committed.status} ${JSON.stringify(early)}`,
+      );
+    const done = await first;
+    if (done instanceof Error) throw done;
+    if (done.status !== 200)
+      throw new Error(`the first answers ${done.status}: ${await done.text()}`);
+    const after = await call();
+    const repeat = await after.json();
+    if (after.status !== 200 || repeat.repeat !== true)
+      throw new Error(
+        `a delivery after the first answers ${after.status} ${JSON.stringify(repeat)}`,
+      );
+    const [{ n }] = query(dir, "select count(*) as n from incidents where title = 'Ping twice'");
+    if (n !== 1) throw new Error(`the incident was made ${n} times`);
+    console.log(
+      "  ✓ custom incoming call: its code's claim(tx) marks the call done in its write; a second delivery before the write is asked to come back, one after the write (the first still running) and one after the call are repeats; one incident",
+    );
+  } catch (error) {
+    console.log(`  ✗ custom incoming call: ${error.message.split("\n")[0]}`);
+    failures.push("custom incoming call");
+  } finally {
+    writeFileSync(join(dir, ".ping-release"), "");
+    writeFileSync(join(dir, ".ping-go"), "");
+    smithable(dir, "op", "removeIncoming", "ping");
   }
 }
 
@@ -10877,6 +10987,7 @@ test("the session cookie's name and attributes", async () => {
       delete process.env.OUTGOING_STATUSFEED_URL;
       delete process.env.OUTGOING_STATUSFEED_SECRET;
       delete process.env.INCOMING_MONITORDOWN_SECRET;
+      delete process.env.INCOMING_PING_SECRET;
     }
     // The CRM's later steps work on its customers page as the starter has it.
     if (example === "crm")
