@@ -145,6 +145,24 @@ export const resetChanges = (
   to: Record<"subject" | "text", string>,
 ) => (words.subject ?? "") !== to.subject || (words.text ?? "") !== to.text;
 
+/**
+ * The words the editor opens with: the template's own, and for a record template the generated
+ * subject and (unless it lists nothing) text where it has none, as the app sends them.
+ */
+export function startWords(
+  own: Partial<Record<"subject" | "text", string>>,
+  entry: OutgoingIR,
+  model: ModelIR | undefined,
+): Partial<Record<"subject" | "text", string>> {
+  if (!model || entry.list) return own;
+  const generated = defaultWords(entry, model);
+  return {
+    ...own,
+    subject: own.subject || generated.subject,
+    ...(!own.text && entry.show !== "none" ? { text: generated.text } : {}),
+  };
+}
+
 /** A plain word of what a placeholder gives, where its name alone does not say. */
 function meaning(path: string, model?: ModelIR): string | undefined {
   if (path === "title") return "the record's title, as the app shows it";
@@ -210,7 +228,7 @@ export function OutgoingTemplate({
   // the app sends then, the details listed, in words that can be edited. One that lists nothing
   // keeps the text alone.
   const startsGenerated = !own.text && !list && Boolean(model) && o?.show !== "none";
-  const saved = { ...own, ...(startsGenerated ? { text: generated.text } : {}) };
+  const saved = o ? startWords(own, o, model) : own;
   const [draft, setDraft] = useState<
     Partial<Record<"subject" | "text", { text: string; base: string | undefined }>>
   >({});

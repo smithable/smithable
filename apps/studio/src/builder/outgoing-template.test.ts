@@ -1,6 +1,6 @@
 import type { ModelIR, OutgoingIR } from "@smithable/core";
 import { expect, test } from "vitest";
-import { defaultWords, resetChanges, resetWords, saveSteps } from "./OutgoingTemplate";
+import { defaultWords, resetChanges, resetWords, saveSteps, startWords } from "./OutgoingTemplate";
 
 const model = {
   name: "Booking",
@@ -101,4 +101,17 @@ test("Reset on a list mail leaves its settings alone; on a record it turns the l
   ).toEqual([["setTexts", { texts: { "outgoing.daily_bookings.subject": "Daily bookings" } }]]);
   const record = resetWords(entry({ show: ["guest"] }), model);
   expect(record.text !== "").toBe(true);
+});
+
+test("a record template opens with the generated subject and text where it has none (T2367)", () => {
+  expect(startWords({}, entry(), model)).toEqual({
+    subject: "Booking: {title}",
+    text: "Guest: {guest}\nDate: {date}\nNotes: {notes}",
+  });
+  expect(resetChanges(startWords({}, entry(), model), resetWords(entry(), model))).toBe(false);
+  expect(startWords({ subject: "Hi", text: "Own" }, entry(), model)).toEqual({
+    subject: "Hi",
+    text: "Own",
+  });
+  expect(startWords({}, entry({ show: "none" }), model)).toEqual({ subject: "Booking: {title}" });
 });
