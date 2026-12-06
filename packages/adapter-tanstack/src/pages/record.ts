@@ -124,7 +124,7 @@ const ${fn} = createServerFn().handler(async () => {
   const optionImports = options ? `${options.imports.join("\n")}\n` : "";
   if (pattern.kind === "settings") {
     imports
-      .add("@tanstack/react-router", "useRouter")
+      .add("@tanstack/react-router", "useRouter", "useRouterState")
       .add("react", "useState")
       .add(n.module, n.update);
     imports.add("#/kit/AppShell", "PageHeader");
@@ -140,6 +140,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  // Never show
 function ${component}() {
   const { row, canSave${options ? ", options" : ""} } = Route.useLoaderData();
   const router = useRouter();
+  const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
   const [saved, setSaved] = useState(false);
   return (
     <>
@@ -150,7 +151,8 @@ function ${component}() {
         app={app}
         schema={${n.schema}}
         initial={row ?? undefined}
-        readOnly={!canSave}${options ? "\n        options={options}" : ""}
+        readOnly={!canSave}
+        hold={fetching}${options ? "\n        options={options}" : ""}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           setSaved(false);
@@ -791,7 +793,7 @@ export function detailRoute(
         ]
       : []),
   ];
-  return `${HEADER}import { createFileRoute, ${links || document ? "Link, " : ""}notFound, useNavigate${router ? ", useRouter" : ""} } from "@tanstack/react-router";
+  return `${HEADER}import { createFileRoute, ${links || document ? "Link, " : ""}notFound, useNavigate${router ? ", useRouter" : ""}, useRouterState } from "@tanstack/react-router";
 ${
   // The contact block imports some of the same: each name once.
   history
@@ -865,6 +867,8 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 function ${component}() {
   const { row, canWrite, canDelete${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}
+  // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
+  const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
   const back = () => navigate({ to: ${JSON.stringify(page.route)} });${
     favorite
       ? `
@@ -989,7 +993,8 @@ ${sections
         app={app}
         schema={${n.schema}}${order}
         initial={row}
-        readOnly={!canWrite}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
+        readOnly={!canWrite}
+        hold={fetching}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
