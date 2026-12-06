@@ -481,13 +481,17 @@ export function OutgoingTemplate({
       <div className="space-y-4 p-4 md:p-5">
         <div className="grid items-start gap-5 md:grid-cols-2">
           <div className="min-w-0 space-y-3">
-            <label htmlFor={subjectId} className="block space-y-1 text-sm font-medium">
-              Subject
+            {/* The hint is the field's description, not part of its name ("Subject"). */}
+            <div className="space-y-1 text-sm font-medium">
+              <label htmlFor={subjectId} className="block">
+                Subject
+              </label>
               <Input
                 id={subjectId}
                 ref={subjectRef}
                 value={words.subject ?? ""}
                 disabled={saving}
+                aria-describedby={words.subject ? undefined : `${subjectId}-hint`}
                 onFocus={() => {
                   focused.current = "subject";
                 }}
@@ -495,13 +499,13 @@ export function OutgoingTemplate({
                 onChange={(event) => edit("subject", event.target.value)}
               />
               {!words.subject && (
-                <span className="block text-xs font-normal text-quiet">
+                <span id={`${subjectId}-hint`} className="block text-xs font-normal text-quiet">
                   {hint.thread
                     ? "Empty: the app sends the thread's title, which replies keep."
                     : "Empty: the app sends its own subject."}
                 </span>
               )}
-            </label>
+            </div>
             <label className="block space-y-1 text-sm font-medium">
               Text
               <textarea
