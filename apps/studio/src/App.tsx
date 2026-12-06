@@ -775,9 +775,10 @@ export function App() {
   // Beta events seen so far: a project read that was asked for before the last one carries the
   // beta file as it was, and must not bring back an intro its deletion took away (T2423).
   const betaEvents = useRef(0);
+  const lastBeta = useRef<Project["beta"] | null>(null);
   const sinceAsked = useCallback(
-    (asked: number) => (shown: Project | undefined, next: Project) =>
-      keepNewerBeta(shown, next, betaEvents.current !== asked),
+    (asked: number) => (next: Project) =>
+      keepNewerBeta(next, betaEvents.current === asked ? undefined : { beta: lastBeta.current }),
     [],
   );
   const refresh = useCallback(async () => {
@@ -786,7 +787,7 @@ export function App() {
     const next = await api.project().catch(() => undefined);
     if (!next) return;
     noticed(next);
-    setProject((p) => keepWaiting(p, sinceAsked(asked)(p, next)));
+    setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
     // The preview loads again only when the change touches the page it shows (studio-v2 §2):
     // another kind of record's field leaves it, and the person's place in it, as it is.
     const change = next.trace[0];
@@ -823,13 +824,14 @@ export function App() {
       // The hosted beta's facts, written at a sandbox's hand-over (smith-first.md §8).
       else if (event === "beta") {
         betaEvents.current++;
+        lastBeta.current = (data as Project["beta"] | null) ?? null;
         setProject((p) => p && { ...p, beta: (data as Project["beta"] | null) ?? undefined });
       }
       // After a reconnect: the project as it is now, without reloading the preview.
       else if (event === "open") {
         const asked = betaEvents.current;
         api.project().then(
-          (next) => setProject((p) => sinceAsked(asked)(p, noticed(next))),
+          (next) => setProject(sinceAsked(asked)(noticed(next))),
           () => {},
         );
       } else if (event === "people") setPeople(data as PeopleState);
