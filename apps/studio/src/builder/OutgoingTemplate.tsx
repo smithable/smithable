@@ -1,7 +1,7 @@
 // An outgoing entry's words in Content (docs/design/outgoing-templates.md §8 step 3): the
-// placeholders its texts may use, the fields its mail lists under the text (setOutgoingBody), and
-// a preview of the mail filled from the model's sample record, so it reads right without a
-// running app.
+// placeholders its texts may use, with an example of each, and a preview of the mail filled from
+// the model's sample record, so it reads right without a running app. A template with no text of
+// its own starts from one generated with the record's details as placeholders (T2367).
 import {
   type AuthIR,
   channelsOf,
@@ -17,7 +17,7 @@ import {
   titleField,
   USER_MODEL,
 } from "@smithable/core";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { parse } from "yaml";
 import { StudioOverlay } from "../StudioOverlay";
 import { Button, Input, useMedia } from "../ui";
@@ -77,6 +77,143 @@ function hops(
 const shown = (value: unknown): string | undefined =>
   value == null ? undefined : typeof value === "object" ? JSON.stringify(value) : String(value);
 
+/** The labels smithable.content.yml gives models and fields, else the humanized name. */
+export type Labels = {
+  model: (model: string) => string;
+  field: (model: string, field: string) => string;
+};
+type ContentLabels = {
+  models?: Record<string, { label?: string; fields?: Record<string, { label?: string }> }>;
+};
+export const labelsOf = (content: ContentLabels | undefined): Labels => ({
+  model: (m) => content?.models?.[m]?.label ?? humanize(m),
+  field: (m, f) => content?.models?.[m]?.fields?.[f]?.label ?? humanize(f),
+});
+
+/**
+ * The words a template starts from, and goes back to on Reset: no subject of its own (the app's
+ * stays, see appSubject), and a text with the details its mail lists, each as a placeholder under
+ * its label.
+ */
+export function defaultWords(
+  entry: OutgoingIR,
+  model: ModelIR | undefined,
+  labels: Labels = labelsOf(undefined),
+): Record<"subject" | "text", string> {
+  // A list mail and a custom action's have no record: no placeholder.
+  if (!model || entry.list) return { subject: "", text: "" };
+  const fields = model.fields.filter(sendable).map((f) => f.name);
+  const listed =
+    Array.isArray(entry.show) && !entry.show.includes("default")
+      ? entry.show.filter((n) => fields.includes(n))
+      : fields;
+  return {
+    subject: "",
+    text: listed.map((n) => `${labels.field(model.name, n)}: {${n}}`).join("\n"),
+  };
+}
+
+/**
+ * The subject the app sends when the template has none of its own, by the generator's rule
+ * (adapter-tanstack outgoing.ts): a mail thread's records keep the thread's title, which replies
+ * hang on; any other record its model's label and title; a list mail its entry's name.
+ */
+export function appSubject(
+  entry: OutgoingIR,
+  model: ModelIR | undefined,
+  ir: SpecIR,
+  labels: Labels = labelsOf(undefined),
+): { subject: string; thread: boolean } {
+  if (!model || entry.list) return { subject: humanize(entry.name), thread: false };
+  for (const i of ir.incoming ?? []) {
+    if (!i.reply || !i.create) continue;
+    if (i.create === model.name || i.reply.create === model.name)
+      return { subject: `The ${labels.model(i.create).toLowerCase()}'s title`, thread: true };
+  }
+  return { subject: `${labels.model(model.name)}: {title}`, thread: false };
+}
+
+/**
+ * The operations Save runs, in order: the texts, then the list under the text turned off when the
+ * text carries the details (a show setting saved before stays until then), then the changed-fields
+ * line. Each runs only when it changes something.
+ */
+export function saveSteps({
+  entry,
+  texts,
+  dropList,
+  show,
+  previous,
+}: {
+  entry: string;
+  texts: Partial<Record<"subject" | "text", string>>;
+  dropList: boolean;
+  show: OutgoingIR["show"];
+  previous?: boolean;
+}): [string, Record<string, unknown>][] {
+  const named = Object.entries(texts).map(([field, text]) => [`outgoing.${entry}.${field}`, text]);
+  return [
+    ...(named.length
+      ? [["setTexts", { texts: Object.fromEntries(named) }] as [string, Record<string, unknown>]]
+      : []),
+    ...(dropList && show !== "none"
+      ? [
+          ["setOutgoingBody", { outgoing: entry, show: ["none"] }] as [
+            string,
+            Record<string, unknown>,
+          ],
+        ]
+      : []),
+    ...(previous !== undefined
+      ? [["setOutgoingBody", { outgoing: entry, previous }] as [string, Record<string, unknown>]]
+      : []),
+  ];
+}
+
+/** The words Reset puts back: every detail of the record, whatever list was saved before. */
+export const resetWords = (entry: OutgoingIR, model: ModelIR | undefined, labels?: Labels) =>
+  defaultWords({ ...entry, show: undefined }, model, labels);
+
+/** Whether Reset would change the words in the editor. */
+export const resetChanges = (
+  words: Partial<Record<"subject" | "text", string>>,
+  to: Record<"subject" | "text", string>,
+) => (words.subject ?? "") !== to.subject || (words.text ?? "") !== to.text;
+
+/**
+ * The words the editor opens with: the template's own, and for a record template the generated
+ * text (unless it lists nothing) where it has none. The subject is never filled in: with none of
+ * its own the app's stays, shown as the field's hint.
+ */
+export function startWords(
+  own: Partial<Record<"subject" | "text", string>>,
+  entry: OutgoingIR,
+  model: ModelIR | undefined,
+  labels?: Labels,
+): Partial<Record<"subject" | "text", string>> {
+  if (!model || entry.list) return own;
+  return {
+    ...own,
+    ...(!own.text && entry.show !== "none"
+      ? { text: defaultWords(entry, model, labels).text }
+      : {}),
+  };
+}
+
+/** A plain word of what a placeholder gives, where its name alone does not say. */
+function meaning(path: string, model?: ModelIR): string | undefined {
+  if (path === "title") return "the record's title, as the app shows it";
+  if (path === "link") return "a link to the record";
+  if (path === "by") return "who made the change";
+  if (path === "count") return "how many records are listed";
+  if (path === "date") return "the date the mail is sent";
+  const field = model?.fields.find((f) => f.name === path);
+  if (field?.type.kind === "relation")
+    return `the ${humanize(field.type.model).toLowerCase()}'s title, as the app shows it`;
+  if (path.startsWith("before.")) return "the value before the change";
+  return undefined;
+}
+
 export function mailTemplates(ir?: SpecIR) {
   return ir?.outgoing.filter((entry) => channelsOf(entry)?.includes("mail")) ?? [];
 }
@@ -103,8 +240,10 @@ export function OutgoingTemplate({
   fromOutbox?: boolean;
 }) {
   const o = ir.outgoing.find((x) => x.name === entry);
-  const [copied, setCopied] = useState<string>();
   const subjectId = useId();
+  const subjectRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const focused = useRef<"subject" | "text">("text");
   const narrow = useMedia("(max-width: 1023px)");
   const on = o && "model" in o.when ? o.when.model : undefined;
   const model = ir.models.find((m) => m.name === on);
@@ -113,17 +252,33 @@ export function OutgoingTemplate({
   const offered = list ? ["count", "date"] : model ? placeholders(model, Boolean(changed)) : [];
   const fields = model?.fields.filter(sendable) ?? [];
   const listed = o?.show === "none" ? [] : (o?.show ?? fields.map((f) => f.name));
-  let saved: Partial<Record<"subject" | "text", string>> = {};
+  let own: Partial<Record<"subject" | "text", string>> = {};
+  let content: (ContentLabels & { outgoing?: Record<string, typeof own> }) | undefined;
   try {
-    saved =
-      (parse(contentText ?? "") as { outgoing?: Record<string, typeof saved> })?.outgoing?.[
-        entry
-      ] ?? {};
+    content = parse(contentText ?? "") ?? undefined;
   } catch {}
+  own = content?.outgoing?.[entry] ?? {};
+  const labels = labelsOf(content);
+  // Reset gives back every detail, whatever list was saved before, and the app's own subject.
+  const all = o ? resetWords(o, model, labels) : { subject: "", text: "" };
+  const hint = o ? appSubject(o, model, ir, labels) : { subject: "", thread: false };
+  // With no text of its own, a mail template on a record starts from the generated text: what
+  // the app sends then, the details listed, in words that can be edited. One that lists nothing
+  // keeps the text alone.
+  const startsGenerated = !own.text && !list && Boolean(model) && o?.show !== "none";
+  const saved = o ? startWords(own, o, model, labels) : own;
   const [draft, setDraft] = useState<
     Partial<Record<"subject" | "text", { text: string; base: string | undefined }>>
   >({});
   const [saving, setSaving] = useState(false);
+  // The text now carries the details (generated, or put back by Reset): the list under it goes
+  // with the next save, kept through a failed save until it is applied.
+  const [dropList, setDropList] = useState(false);
+  // "Say what the changed fields were" is part of the draft too: applied by Save, dropped by
+  // Discard.
+  const [previousDraft, setPrevious] = useState<boolean>();
+  const previous = previousDraft ?? Boolean(o?.previous);
+  const previousDirty = previous !== Boolean(o?.previous);
   const [failed, setFailed] = useState(false);
   const words = {
     subject: draft.subject?.text ?? saved.subject,
@@ -133,7 +288,11 @@ export function OutgoingTemplate({
     (field) => (words[field] ?? "") !== (saved[field] ?? ""),
   );
   const conflicted = dirty.some((field) => draft[field]?.base !== saved[field]);
-  usePendingEdit(saving || dirty.length > 0);
+  // The list's removal waits for Save, through a failed one too.
+  const pendingList =
+    (dropList || (startsGenerated && dirty.includes("text"))) && o?.show !== "none";
+  const unsaved = dirty.length > 0 || previousDirty || pendingList;
+  usePendingEdit(saving || unsaved);
   if (!o) return null;
   const edit = (field: "subject" | "text", text: string) => {
     setFailed(false);
@@ -146,11 +305,36 @@ export function OutgoingTemplate({
     setSaving(true);
     setFailed(false);
     try {
-      const texts = Object.fromEntries(
-        dirty.map((field) => [`outgoing.${entry}.${field}`, words[field] ?? ""]),
-      );
-      if (await run("setTexts", { texts })) setDraft({});
-      else setFailed(true);
+      const steps = saveSteps({
+        entry,
+        // With the list going, the text carrying the details is saved too, even when it was only
+        // shown (generated) and never saved.
+        texts: Object.fromEntries(
+          (["subject", "text"] as const)
+            .filter(
+              (f) =>
+                dirty.includes(f) ||
+                (f === "text" && pendingList && (own.text ?? "") !== (words.text ?? "")),
+            )
+            .map((field) => [field, words[field] ?? ""]),
+        ),
+        dropList: pendingList,
+        show: o?.show,
+        previous: previousDirty ? previous : undefined,
+      });
+      let done = true;
+      for (const [op, args] of steps)
+        if (!(await run(op, args))) {
+          done = false;
+          break;
+        }
+      // A failed save keeps the list's removal for the next one, even once the text is saved.
+      if (!done && steps.some(([, args]) => "show" in args)) setDropList(true);
+      if (done) {
+        setDropList(false);
+        setDraft({});
+        setPrevious(undefined);
+      } else setFailed(true);
     } finally {
       setSaving(false);
     }
@@ -192,50 +376,64 @@ export function OutgoingTemplate({
     const named = records(samples, target.name).find((r) => r[titleField(target)] === v);
     return shown(named?.[second]);
   };
-  const copy = async (path: string) => {
-    try {
-      await navigator.clipboard.writeText(`{${path}}`);
-      setCopied(path);
-    } catch {}
+  // A placeholder goes in at the cursor of the field last used, subject or text.
+  const insert = (path: string) => {
+    const field = focused.current;
+    const box = field === "subject" ? subjectRef.current : textRef.current;
+    const current = words[field] ?? "";
+    const at = box?.selectionStart ?? current.length;
+    const end = box?.selectionEnd ?? at;
+    const token = `{${path}}`;
+    edit(field, current.slice(0, at) + token + current.slice(end));
+    requestAnimationFrame(() => {
+      box?.focus();
+      box?.setSelectionRange(at + token.length, at + token.length);
+    });
   };
-  const setShow = (show: string[]) => void run("setOutgoingBody", { outgoing: entry, show });
+  const reset = () => {
+    edit("subject", all.subject);
+    edit("text", all.text);
+    // Only a text that carries the details takes the list's place (not a list mail's, nor a
+    // custom action's).
+    setDropList(all.text !== "");
+  };
+  const chip = (p: string) => {
+    const example = value(p);
+    const word = meaning(p, model);
+    return (
+      <li key={p}>
+        <button
+          type="button"
+          title={`Put {${p}} where the cursor is${word ? `: ${word}` : ""}`}
+          disabled={saving}
+          onClick={() => insert(p)}
+          className="flex w-full items-baseline gap-2 rounded px-1 py-0.5 text-left hover:bg-panel hover:text-accent"
+        >
+          <span className="font-mono">{`{${p}}`}</span>
+          {example !== undefined && <span className="truncate text-quiet">{example}</span>}
+          {word && <span className="text-muted">({word})</span>}
+        </button>
+      </li>
+    );
+  };
   const settings = (
     <div className="space-y-3 text-xs">
       {!model ? (
         <p className="text-muted">The texts for a custom action take no placeholders.</p>
       ) : (
         <div className="space-y-1">
-          <p className="font-medium">Placeholders for the subject and text</p>
-          <div className="flex flex-wrap gap-1">
-            {offered.map((p) => (
-              <button
-                key={p}
-                type="button"
-                title="Copy, to paste into the subject or the text"
-                onClick={() => void copy(p)}
-                className="rounded-full border border-line bg-panel px-2 py-0.5 font-mono hover:border-accent hover:text-accent"
-              >
-                {`{${p}}`}
-              </button>
-            ))}
-          </div>
+          <details>
+            <summary className="cursor-pointer font-medium">
+              Placeholders for the subject and text
+            </summary>
+            <ul className="mt-1 space-y-0.5">{offered.map(chip)}</ul>
+          </details>
           {further.map(({ ref, paths }) => (
-            <div key={ref} className="flex flex-wrap items-center gap-1">
-              <span className="text-quiet">{humanize(ref)}:</span>
-              {paths.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  title="Copy, to paste into the subject or the text"
-                  onClick={() => void copy(p)}
-                  className="rounded-full border border-line bg-panel px-2 py-0.5 font-mono hover:border-accent hover:text-accent"
-                >
-                  {`{${p}}`}
-                </button>
-              ))}
-            </div>
+            <details key={ref}>
+              <summary className="cursor-pointer text-quiet">{humanize(ref)}</summary>
+              <ul className="mt-1 space-y-0.5">{paths.map(chip)}</ul>
+            </details>
           ))}
-          {copied && <p className="text-quiet">{`{${copied}}`} copied: paste it into a text.</p>}
           {problems.map((p) => (
             <p
               key={p.path}
@@ -248,60 +446,17 @@ export function OutgoingTemplate({
           ))}
         </div>
       )}
-      {onClose && model && !list && (
-        <fieldset className="space-y-1">
-          <legend className="font-medium">Listed under the text</legend>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            {fields.map((f) => (
-              <label key={f.name} className="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  checked={listed.includes(f.name)}
-                  onChange={(e) =>
-                    setShow(
-                      e.target.checked
-                        ? fields
-                            .map((x) => x.name)
-                            .filter((n) => n === f.name || listed.includes(n))
-                        : listed.filter((n) => n !== f.name).length
-                          ? listed.filter((n) => n !== f.name)
-                          : ["none"],
-                    )
-                  }
-                />
-                {humanize(f.name)}
-              </label>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="text-accent underline"
-              onClick={() => setShow(["default"])}
-            >
-              As the record page shows it
-            </button>
-            <button
-              type="button"
-              className="text-accent underline"
-              onClick={() => setShow(["none"])}
-            >
-              The text alone
-            </button>
-          </div>
-          {changed && (
-            <label className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={Boolean(o.previous)}
-                onChange={(e) =>
-                  void run("setOutgoingBody", { outgoing: entry, previous: e.target.checked })
-                }
-              />
-              Say what the changed fields were
-            </label>
-          )}
-        </fieldset>
+      {/* In a mail it marks the listed fields only: with the list off it would do nothing. */}
+      {onClose && changed && !(o.to === "mail" && (o.show === "none" || pendingList)) && (
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={previous}
+            disabled={saving}
+            onChange={(e) => setPrevious(e.target.checked)}
+          />
+          Say what the changed fields were
+        </label>
       )}
     </div>
   );
@@ -330,16 +485,32 @@ export function OutgoingTemplate({
               Subject
               <Input
                 id={subjectId}
+                ref={subjectRef}
                 value={words.subject ?? ""}
                 disabled={saving}
+                onFocus={() => {
+                  focused.current = "subject";
+                }}
+                placeholder={hint.subject}
                 onChange={(event) => edit("subject", event.target.value)}
               />
+              {!words.subject && (
+                <span className="block text-xs font-normal text-quiet">
+                  {hint.thread
+                    ? "Empty: the app sends the thread's title, which replies keep."
+                    : "Empty: the app sends its own subject."}
+                </span>
+              )}
             </label>
             <label className="block space-y-1 text-sm font-medium">
               Text
               <textarea
+                ref={textRef}
                 value={words.text ?? ""}
                 disabled={saving}
+                onFocus={() => {
+                  focused.current = "text";
+                }}
                 onChange={(event) => edit("text", event.target.value)}
                 rows={7}
                 className="w-full rounded-md border border-line bg-surface px-2 py-1 text-sm"
@@ -363,11 +534,9 @@ export function OutgoingTemplate({
             )}
             <div className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm whitespace-pre-wrap wrap-break-word">
               <p className="font-semibold">
-                {fillText(
-                  words.subject || (model ? `${humanize(model.name)}: {title}` : humanize(entry)),
-                  value,
-                  true,
-                )}
+                {words.subject
+                  ? fillText(words.subject, value, true)
+                  : fillText(hint.subject, value, true)}
               </p>
               {words.text && <p>{fillText(words.text, value)}</p>}
               {list && sampleRecords.length > 0 && (
@@ -379,7 +548,7 @@ export function OutgoingTemplate({
                     .join("\n")}
                 </p>
               )}
-              {!list && listed.length > 0 && (
+              {!list && !startsGenerated && !pendingList && listed.length > 0 && (
                 <p className="text-muted">
                   {listed.map((n) => `${humanize(n)}: ${value(n) ?? ""}`).join("\n")}
                 </p>
@@ -399,16 +568,32 @@ export function OutgoingTemplate({
           </p>
         )}
         <div className="flex justify-end gap-2">
+          <Button
+            variant="ghost"
+            className="mr-auto"
+            disabled={
+              saving ||
+              !(
+                resetChanges(words, all) ||
+                // Words as the default already, with a saved list that repeats them: Reset (and
+                // Save) takes the list away.
+                (all.text !== "" && o.show !== "none" && !startsGenerated && !pendingList)
+              )
+            }
+            onClick={reset}
+          >
+            Reset to default
+          </Button>
           <Button variant="ghost" disabled={saving} onClick={onClose}>
             {fromOutbox
-              ? dirty.length
+              ? unsaved
                 ? "Discard and return to Mail"
                 : "Back to Mail"
-              : dirty.length
+              : unsaved
                 ? "Discard and close"
                 : "Close"}
           </Button>
-          <Button disabled={saving || conflicted || !dirty.length} onClick={() => void save()}>
+          <Button disabled={saving || conflicted || !unsaved} onClick={() => void save()}>
             {saving ? "Saving…" : "Save template"}
           </Button>
         </div>
