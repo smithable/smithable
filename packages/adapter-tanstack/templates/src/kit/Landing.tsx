@@ -137,7 +137,7 @@ function LandingLayoutView({
     return () => seen.disconnect();
   }, [compactOn]);
   // An open phone menu stands on the bar's own surface, not on the picture; so does the card.
-  const small = compact && !open;
+  const small = compactOn && compact && !open;
   const clear = onHero && !open && !small;
   const menu = (site?.menu ?? []).filter((m) => !m.access || allows(m.access, viewer ?? null));
   const contact = site?.contact;
@@ -840,7 +840,10 @@ function HeroView({
       {eyebrow && (
         <p
           data-part="eyebrow"
-          className="mb-4 text-sm font-semibold label-text opacity-90"
+          className={cn(
+            "mb-4 text-sm font-semibold label-text",
+            field !== "aurora" && "opacity-90",
+          )}
           {...mark(texts, "eyebrow")}
         >
           {eyebrow}
@@ -879,7 +882,9 @@ function HeroView({
         <dl data-part="facts" className="mt-10 flex flex-wrap gap-x-10 gap-y-4">
           {facts.map((fact) => (
             <div key={fact.label} className="flex flex-col-reverse">
-              <dt className="text-sm label-text opacity-80">{fact.label}</dt>
+              <dt className={cn("text-sm label-text", field !== "aurora" && "opacity-80")}>
+                {fact.label}
+              </dt>
               <dd className="text-3xl font-(--heading-weight) tabular-nums">
                 {fact.value >= 0 && fact.value < 10
                   ? `0${numberText(fact.value)}`
@@ -899,7 +904,7 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="plain"
-        data-field={field === "aurora" ? "light" : undefined}
+        data-aurora={field === "aurora" ? "light" : undefined}
         className={cn(
           "mx-auto max-w-(--landing-width) px-5 py-20 sm:py-28",
           more && "pb-6 sm:pb-6",
@@ -1958,7 +1963,7 @@ function CallToActionView({
       {...sectionHooks(texts)}
       {...frame(band, field ? "py-16" : "py-12")}
       {...pictureFrame(background)}
-      data-field={field ? "light" : undefined}
+      data-aurora={field ? "light" : undefined}
     >
       {background && <SectionBackdrop image={background} />}
       {field && <div aria-hidden data-field-layer="" />}
@@ -2339,7 +2344,7 @@ function MediaTextView({
       aria-labelledby={title ? `${id}-title` : undefined}
       data-layout={layout}
       {...frame(band, dark ? "py-20" : "py-12")}
-      data-field={dark ? "dark" : undefined}
+      data-aurora={dark ? "dark" : undefined}
     >
       {dark && <div aria-hidden data-field-layer="" />}
       <div

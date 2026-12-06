@@ -155,7 +155,7 @@
     min-height: 0 !important;
   }
   /* A plain hero on its field under a header standing over it starts below the bar. */
-  [data-header="over"] [data-hero][data-field] {
+  [data-header="over"] [data-hero][data-aurora] {
     padding-top: 8.5rem !important;
   }
 
@@ -166,7 +166,7 @@
      its strongest it is the color core checks. A hero's drifts once and settles (--field-motion: none without
      motion and under "reduce motion", shorter on a phone); the rest stay still. No picture, no
      script: the text is the section's own, on its own layer. */
-  [data-field] {
+  [data-aurora] {
     position: relative;
     isolation: isolate;
     --field-tint: var(--primary);
@@ -200,32 +200,32 @@
         transparent 70%
       );
   }
-  [data-field="light"] {
+  [data-aurora="light"] {
     --field-share: 15%;
   }
   /* On the light field the muted text and the primary as text (eyebrows, links) are the page's
      own text color: that pair is the one checked where the wash is strongest. */
-  [data-field="light"] > :not([data-field-layer]) {
+  [data-aurora="light"] > :not([data-field-layer]) {
     --muted-foreground: var(--foreground);
     --primary-text: var(--foreground);
   }
   /* The hero's fact labels, faded elsewhere, are full text on the field: the checked color. */
-  [data-field="light"] [data-part="facts"] dt {
+  [data-aurora="light"] [data-part="facts"] dt {
     opacity: 1;
   }
-  [data-field="dark"] {
+  [data-aurora="dark"] {
     --field-share: 35%;
   }
-  [data-hero][data-field] [data-field-layer]::before {
+  [data-hero][data-aurora] [data-field-layer]::before {
     animation: var(--field-motion) 9s cubic-bezier(0.2, 0, 0, 1) both;
   }
   @media (max-width: 40rem) {
-    [data-hero][data-field] [data-field-layer]::before {
+    [data-hero][data-aurora] [data-field-layer]::before {
       animation-duration: 4s;
     }
   }
   @media print {
-    [data-hero][data-field] [data-field-layer]::before {
+    [data-hero][data-aurora] [data-field-layer]::before {
       animation: none;
     }
   }
