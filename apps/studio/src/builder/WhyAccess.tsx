@@ -10,7 +10,7 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { useState } from "react";
-import { SHOW_CODE } from "../code-jump";
+import { SHOW_CODE, useCodeModeOn } from "../code-jump";
 
 /** What the question may be about: a page, a kind of record or an action, with what it takes. */
 interface Subject {
@@ -77,6 +77,7 @@ const showInCode = (file: string, path: string) =>
   window.dispatchEvent(new CustomEvent(SHOW_CODE, { detail: { file, path } }));
 
 export function WhyAccess({ ir, auth }: { ir: SpecIR; auth: AuthIR }) {
+  const codeMode = useCodeModeOn();
   const subjects = subjectsOf(ir);
   const firstRole = auth.roles.find((r) => r.name !== "admin")?.name ?? "";
   const [chosen, setAs] = useState(firstRole);
@@ -173,14 +174,16 @@ export function WhyAccess({ ir, auth }: { ir: SpecIR; auth: AuthIR }) {
               {answer.reasons.map((r) => (
                 <li key={`${r.at.file}:${r.at.path}:${r.text}`}>
                   {r.text}{" "}
-                  <button
-                    type="button"
-                    className="text-xs text-accent underline-offset-2 hover:underline"
-                    title="Show it in Code"
-                    onClick={() => showInCode(r.at.file, r.at.path)}
-                  >
-                    {r.at.file}: {r.at.path}
-                  </button>
+                  {codeMode && (
+                    <button
+                      type="button"
+                      className="text-xs text-accent underline-offset-2 hover:underline"
+                      title="Show it in Code"
+                      onClick={() => showInCode(r.at.file, r.at.path)}
+                    >
+                      {r.at.file}: {r.at.path}
+                    </button>
+                  )}
                 </li>
               ))}
             </ol>

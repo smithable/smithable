@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openWhen } from "./open-when";
+import { openWhen, settleOpen } from "./open-when";
 
 const entry = () => ({ open: false, dataset: {} as Record<string, string | undefined> });
 
@@ -46,5 +46,93 @@ describe("openWhen", () => {
     expect(models.open).toBe(false);
     openWhen(["models"], target)(models);
     expect(models.open).toBe(true);
+  });
+});
+
+describe("openWhen, an entry built again", () => {
+  const rebuilt = async () => await Promise.resolve();
+
+  it("starts as the one with its path was left, in the same commit", async () => {
+    const path = ["models", "Rebuilt"];
+    const first = entry();
+    const off = openWhen(path, undefined, "p:spec")(first);
+    first.open = true;
+    off?.();
+    const again = entry();
+    openWhen(path, ["pages", "customers"], "p:spec")(again);
+    expect(again.open).toBe(true);
+    await rebuilt();
+  });
+
+  it("keeps a close by hand, even while the target still leads to it", async () => {
+    const path = ["models", "Closed"];
+    const first = entry();
+    const off = openWhen(path, path, "p:spec")(first);
+    expect(first.open).toBe(true);
+    first.open = false;
+    off?.();
+    const again = entry();
+    openWhen(path, [...path], "p:spec")(again);
+    expect(again.open).toBe(false);
+    await rebuilt();
+  });
+
+  it("carries nothing to another project or file, or past the rebuild", async () => {
+    const path = ["models", "Customer"];
+    const first = entry();
+    const off = openWhen(path, undefined, "one:spec")(first);
+    first.open = true;
+    off?.();
+    const other = entry();
+    openWhen(path, undefined, "two:spec")(other);
+    expect(other.open).toBe(false);
+    await rebuilt();
+    const later = entry();
+    openWhen(path, undefined, "one:spec")(later);
+    expect(later.open).toBe(false);
+  });
+
+  it("gives nothing to an entry made in a later commit", () => {
+    const path = ["models", "Gone"];
+    const first = entry();
+    const off = openWhen(path, undefined, "p:spec")(first);
+    first.open = true;
+    off?.();
+    settleOpen();
+    const later = entry();
+    openWhen(path, undefined, "p:spec")(later);
+    expect(later.open).toBe(false);
+  });
+
+  it("starts afresh when React keeps the entry while the project changes", () => {
+    const path = ["models", "Customer"];
+    const node = entry();
+    openWhen(path, path, "one:spec")(node);
+    node.open = false;
+    openWhen(path, [...path], "one:spec")(node);
+    expect(node.open).toBe(false);
+    openWhen(path, [...path], "two:spec")(node);
+    expect(node.open).toBe(true);
+    node.open = true;
+    openWhen(path, undefined, "three:spec")(node);
+    expect(node.open).toBe(false);
+  });
+
+  it("settles one form's records without touching a sibling's", () => {
+    const path = ["models", "Customer"];
+    const a = entry();
+    const b = entry();
+    const offA = openWhen(path, undefined, "p/behavior:spec")(a);
+    const offB = openWhen(path, undefined, "p/who:auth")(b);
+    a.open = true;
+    b.open = true;
+    offA?.();
+    offB?.();
+    const a2 = entry();
+    openWhen(path, undefined, "p/behavior:spec")(a2);
+    settleOpen("p/behavior:");
+    const b2 = entry();
+    openWhen(path, undefined, "p/who:auth")(b2);
+    expect([a2.open, b2.open]).toEqual([true, true]);
   });
 });

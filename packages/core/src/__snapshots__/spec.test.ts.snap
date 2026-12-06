@@ -650,11 +650,6 @@ exports[`valid specs > ../../../examples/barbers/smithable.yml 1`] = `
             "name": "services",
           },
           {
-            "kind": "records",
-            "model": "Barber",
-            "name": "barbers",
-          },
-          {
             "kind": "contact",
             "name": "contact",
           },
@@ -675,11 +670,6 @@ exports[`valid specs > ../../../examples/barbers/smithable.yml 1`] = `
           "kind": "records",
           "model": "Service",
           "name": "services",
-        },
-        {
-          "kind": "records",
-          "model": "Barber",
-          "name": "barbers",
         },
         {
           "kind": "contact",
@@ -6757,14 +6747,14 @@ exports[`valid specs > ../../../examples/restaurant/smithable.yml 1`] = `
       "route": "/menu",
       "sections": [
         {
-          "component": "VisitToday",
-          "kind": "custom",
-          "name": "visit",
-        },
-        {
           "component": "ServiceMenu",
           "kind": "custom",
           "name": "food",
+        },
+        {
+          "component": "VisitToday",
+          "kind": "custom",
+          "name": "visit",
         },
       ],
     },
@@ -7307,11 +7297,6 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
         "kind": "landing",
         "sections": [
           {
-            "button": "history",
-            "kind": "hero",
-            "name": "hero",
-          },
-          {
             "kind": "records",
             "model": "Component",
             "name": "services",
@@ -7356,11 +7341,6 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
       },
       "route": "/",
       "sections": [
-        {
-          "button": "history",
-          "kind": "hero",
-          "name": "hero",
-        },
         {
           "kind": "records",
           "model": "Component",

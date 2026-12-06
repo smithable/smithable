@@ -1011,25 +1011,33 @@ function Thread({
   );
 }
 
-/** The thread's lines, oldest first: the change log's latest with what left no change. */
-function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
+/**
+ * The thread's lines, oldest first: the change log's latest with what left no change. Only what
+ * was asked of Smith is answered here; a change made with Studio's own controls (a panel, the
+ * template editor, Look) and its undo stay in the history alone (T2367).
+ */
+export function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
+  const asked = new Set(trace.flatMap((t) => (t.request && t.number ? [t.number] : [])));
   return [
-    ...trace.slice(0, 30).map((t) => {
-      const plain = t.operation && words?.(t.operation.op, t.operation.args);
-      const what = plain ?? t.description;
-      return {
-        id: t.id,
-        at: t.at,
-        request: t.request,
-        reply: t.isUndo
-          ? what.startsWith("Undid: ")
-            ? what
-            : `Undid: ${what}`
-          : t.undone
-            ? `${what} (undone)`
-            : `Done: ${what}`,
-      };
-    }),
+    ...trace
+      .filter((t) => (t.isUndo ? t.undoes !== undefined && asked.has(t.undoes) : !!t.request))
+      .slice(0, 30)
+      .map((t) => {
+        const plain = t.operation && words?.(t.operation.op, t.operation.args);
+        const what = plain ?? t.description;
+        return {
+          id: t.id,
+          at: t.at,
+          request: t.request,
+          reply: t.isUndo
+            ? what.startsWith("Undid: ")
+              ? what
+              : `Undid: ${what}`
+            : t.undone
+              ? `${what} (undone)`
+              : `Done: ${what}`,
+        };
+      }),
     ...said,
   ].sort((a, b) => a.at.localeCompare(b.at));
 }

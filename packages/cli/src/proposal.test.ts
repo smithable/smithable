@@ -1,0 +1,264 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PausedError, type Provider } from "@smithable/ai";
+import { expect, test } from "vitest";
+import { writeDraft } from "./content-draft.js";
+import { git } from "./git.js";
+import { type LibraryVersion, sha256, type VersionEntry } from "./picture-style.js";
+import { libraryBase } from "./pictures.js";
+import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
+import { pinnedPictureVersion } from "./studio-picture-styles.js";
+import { undo } from "./undo.js";
+
+const SPEC =
+  "smithable: 0.1\napp: { name: Roofs, description: Roof repair }\npages:\n  home:\n    route: /\n    landing:\n      hero: {}\n";
+
+function project(heroes: string[]) {
+  const dir = mkdtempSync(join(tmpdir(), "proposal-"));
+  const images = join(dir, "public/images");
+  mkdirSync(images, { recursive: true });
+  writeFileSync(join(dir, "smithable.yml"), SPEC);
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  const entries: VersionEntry[] = heroes.map((id) => ({
+    id,
+    kind: "hero",
+    generated: true,
+    tags: ["roof"],
+    alt: `A ${id}`,
+    sha256: sha256(Buffer.from(id)),
+    url: `${libraryBase()}/files/${id}.webp`,
+  }));
+  const version: LibraryVersion = { version: "v1", entries, styles: [] };
+  const first = entries.find((e) => e.id === heroes[0]) as VersionEntry;
+  writeFileSync(join(images, "hero.webp"), first.id);
+  writeFileSync(
+    join(images, "pictures.json"),
+    JSON.stringify({
+      "hero.webp": { generated: true, version: "v1", entry: first.id, role: "hero" },
+    }),
+  );
+  git(dir, ["init", "-q"]);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
+  const served: typeof fetch = async (input) =>
+    new Response(String(input).split("/files/")[1]?.replace(".webp", "") ?? "");
+  return { dir, images, fetchFn: pinnedPictureVersion(version, served) };
+}
+
+const quiet = () => {
+  const said: string[] = [];
+  return { io: { out: (t: string) => said.push(t), err: (t: string) => said.push(t) }, said };
+};
+const regenerate = async () => 0;
+
+test("a reload steps to the next hero as one change, and undo puts the first back", async () => {
+  const p = project(["roof-a", "roof-b"]);
+  try {
+    const before = readFileSync(join(p.images, "hero.webp"), "utf8");
+    const { io, said } = quiet();
+    const code = await reloadPicture(p.dir, io, "hero.webp", { fetchFn: p.fetchFn, regenerate });
+    expect(code).toBe(0);
+    const after = readFileSync(join(p.images, "hero.webp"), "utf8");
+    expect(after).not.toBe(before);
+    expect(proposalOf(p.dir).pictures[0]?.seed).toBeGreaterThan(0);
+    expect(git(p.dir, ["log", "-1", "--format=%s"]).out.trim()).toBe(
+      "smithable: Reload the picture hero.webp",
+    );
+    expect(said.join("")).toContain("Undo puts the last one back");
+    expect(undo(p.dir, io)).toBe(0);
+    expect(readFileSync(join(p.images, "hero.webp"), "utf8")).toBe(before);
+    expect(proposalOf(p.dir).pictures[0]?.seed).toBeUndefined();
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test("a slot with one fitting picture says so and changes nothing", async () => {
+  const p = project(["roof-a"]);
+  try {
+    const head = git(p.dir, ["rev-parse", "HEAD"]).out;
+    const { io, said } = quiet();
+    const code = await reloadPicture(p.dir, io, "hero.webp", { fetchFn: p.fetchFn, regenerate });
+    expect(code).toBe(0);
+    expect(said.join("")).toContain("Only one picture in the library fits hero.webp");
+    expect(git(p.dir, ["rev-parse", "HEAD"]).out).toBe(head);
+    expect(proposalOf(p.dir).pictures[0]?.seed).toBeUndefined();
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test("a picture that is a link is not written through, and nothing changes", async () => {
+  const p = project(["roof-a", "roof-b"]);
+  const outside = mkdtempSync(join(tmpdir(), "outside-"));
+  try {
+    writeFileSync(join(outside, "kept.webp"), "kept");
+    rmSync(join(p.images, "hero.webp"));
+    symlinkSync(join(outside, "kept.webp"), join(p.images, "hero.webp"));
+    git(p.dir, ["add", "-A"]);
+    git(p.dir, ["commit", "-q", "-m", "a link"]);
+    const head = git(p.dir, ["rev-parse", "HEAD"]).out;
+    const { io, said } = quiet();
+    expect(await reloadPicture(p.dir, io, "hero.webp", { fetchFn: p.fetchFn, regenerate })).toBe(1);
+    expect(said.join("")).toContain("is a link");
+    expect(readFileSync(join(outside, "kept.webp"), "utf8")).toBe("kept");
+    expect(git(p.dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("a change committed while the library was asked stops the reload; nothing is lost", async () => {
+  const p = project(["roof-a", "roof-b"]);
+  try {
+    let once = true;
+    const meanwhile: typeof fetch = async (input, init) => {
+      if (once) {
+        once = false;
+        writeFileSync(join(p.dir, "notes.md"), "mine");
+        git(p.dir, ["add", "-A"]);
+        git(p.dir, ["commit", "-q", "-m", "smithable: a change meanwhile"]);
+      }
+      return p.fetchFn(input, init);
+    };
+    const before = readFileSync(join(p.images, "hero.webp"), "utf8");
+    const { io, said } = quiet();
+    expect(await reloadPicture(p.dir, io, "hero.webp", { fetchFn: meanwhile, regenerate })).toBe(1);
+    expect(said.join("")).toContain("changed while the reload was asked");
+    expect(readFileSync(join(p.images, "hero.webp"), "utf8")).toBe(before);
+    expect(git(p.dir, ["log", "-1", "--format=%s"]).out.trim()).toBe(
+      "smithable: a change meanwhile",
+    );
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test("a regeneration that throws puts the tree back as it was", async () => {
+  const p = project(["roof-a", "roof-b"]);
+  try {
+    const head = git(p.dir, ["rev-parse", "HEAD"]).out;
+    const { io } = quiet();
+    const throwing = async (): Promise<number> => {
+      throw new Error("broken");
+    };
+    await expect(
+      reloadPicture(p.dir, io, "hero.webp", { fetchFn: p.fetchFn, regenerate: throwing }),
+    ).rejects.toThrow("broken");
+    expect(git(p.dir, ["rev-parse", "HEAD"]).out).toBe(head);
+    expect(git(p.dir, ["status", "--porcelain"]).out).toBe("");
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test("a draft says the slots with no good match, and opens on the content view", () => {
+  const p = project(["roof-a"]);
+  try {
+    expect(proposalOf(p.dir)).toMatchObject({ draft: false, misses: [] });
+    writeDraft(p.dir, {
+      version: 1,
+      described: true,
+      picks: [{ slot: "hero", file: "hero.webp", alt: "A roof-a", why: ["roof"] }],
+      misses: { hero: false, logo: true, models: ["Job"] },
+      looked: true,
+      sampleData: true,
+    });
+    expect(proposalOf(p.dir)).toMatchObject({
+      draft: true,
+      misses: ["the mark", "Job's records"],
+      pictures: [{ file: "hero.webp", alt: "A roof-a", why: ["roof"] }],
+    });
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test("a file the library did not place is refused", async () => {
+  const p = project(["roof-a"]);
+  try {
+    const { io, said } = quiet();
+    expect(await reloadPicture(p.dir, io, "../secret.webp", { regenerate })).toBe(1);
+    expect(said.join("")).toContain("not a picture the library placed");
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+function withDishes() {
+  const dir = mkdtempSync(join(tmpdir(), "proposal-samples-"));
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Zinc, description: A bistro }\nmodels:\n  Dish:\n    fields: { name: string!, photo: picture }\npages:\n  dishes: { crud: Dish }\n",
+  );
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  mkdirSync(join(dir, "samples"));
+  writeFileSync(
+    join(dir, "samples/Dish.yml"),
+    "- name: Old soup\n  photo: { file: dish-1.webp, alt: A soup photographed, generated: false }\n",
+  );
+  git(dir, ["init", "-q"]);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
+  return dir;
+}
+
+const model = (complete: Provider["complete"]): Provider => ({
+  name: "fake",
+  tier: "frontier",
+  location: "eu",
+  price: { input: 1, output: 3 },
+  complete,
+});
+
+test("new sample records keep the model's pictures, say their usage and undo as one", async () => {
+  const dir = withDishes();
+  try {
+    const before = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
+    const asked: string[] = [];
+    const providers = [
+      model(async (request) => {
+        asked.push(JSON.stringify(request));
+        return {
+          text: JSON.stringify({ Dish: [{ name: "Fish stew" }] }),
+          model: "fake",
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }),
+    ];
+    const { io, said } = quiet();
+    expect(await reloadSamples(dir, io, "Dish", { providers, regenerate })).toBe(0);
+    const after = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
+    expect(after).toContain("Fish stew");
+    expect(after).toContain("dish-1.webp");
+    // A photograph kept from the old records stays one: no badge on it.
+    expect(after).toMatch(/file: dish-1\.webp\s+alt: A soup photographed\s+generated: false/);
+    expect(said.join("")).toContain("tokens");
+    expect(asked.join("")).toContain("A bistro");
+    expect(undo(dir, io)).toBe(0);
+    expect(readFileSync(join(dir, "samples/Dish.yml"), "utf8")).toBe(before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("paused free building is said, and nothing changes", async () => {
+  const dir = withDishes();
+  try {
+    const head = git(dir, ["rev-parse", "HEAD"]).out;
+    const providers = [
+      model(async () => {
+        throw new PausedError({ reason: "day", until: "2026-12-07T00:00:00Z" });
+      }),
+    ];
+    const { io, said } = quiet();
+    expect(await reloadSamples(dir, io, "Dish", { providers, regenerate })).toBe(1);
+    expect(said.join("")).toContain("free building");
+    expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

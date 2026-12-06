@@ -7638,7 +7638,34 @@ async function visualChecks(dir, base) {
     await page.emulateMedia({ colorScheme: "light" });
     await open(page, `${base}${paths[0]}`);
     const shownAs = () => page.evaluate(() => document.documentElement.dataset.appearance);
-    const picker = page.locator('[data-part="appearance"] select >> visible=true').first();
+    // A public page's footer has the icon button (System, then Light, then Dark, then System); the
+    // menu has the labelled choice. The button shows the stored choice once its effect has read it.
+    const button = 'button[data-part="appearance"]';
+    // The icon button's cycle; each click is checked, so a missed one is named, not passed over.
+    const cycle = { system: "light", light: "dark", dark: "system" };
+    const pick = async (mode, from) => {
+      if (!(await page.locator(`${button} >> visible=true`).count())) {
+        // The menu's select; in a top bar or on a phone it is in the drawer, opened first.
+        const select = page.locator('[data-part="appearance"] select >> visible=true').first();
+        if (!(await select.count()))
+          // By its part, not its label: a translated app names it in its own language.
+          await page.locator('[data-part="open-menu"] >> visible=true').first().click();
+        await select.selectOption(mode);
+        if (await page.locator('[data-kit="drawer"][open]').count())
+          await page.keyboard.press("Escape");
+        return;
+      }
+      await page.locator(`${button}[data-choice="${from}"] >> visible=true`).first().waitFor();
+      const picker = page.locator(`${button} >> visible=true`).first();
+      for (let at = from; at !== mode; ) {
+        await picker.click();
+        at = cycle[at];
+        await page
+          .locator(`${button}[data-choice="${at}"] >> visible=true`)
+          .first()
+          .waitFor({ timeout: 5000 * P });
+      }
+    };
     const expectShown = async (mode, when) => {
       for (let i = 0; i < 20 && (await shownAs()) !== mode; i++)
         await new Promise((r) => setTimeout(r, 100));
@@ -7649,7 +7676,7 @@ async function visualChecks(dir, base) {
     await page.emulateMedia({ colorScheme: "dark" });
     await expectShown("dark", "the device turned dark");
     await page.emulateMedia({ colorScheme: "light" });
-    await picker.selectOption("dark");
+    await pick("dark", "system");
     await expectShown("dark", "Dark chosen on a light device");
     await page.reload({ waitUntil: "domcontentloaded" });
     if ((await shownAs()) !== "dark")
@@ -7657,7 +7684,7 @@ async function visualChecks(dir, base) {
         `appearance: Dark chosen, not shown before the app's code (${await shownAs()})`,
       );
     await page.locator("body[data-hydrated=true]").waitFor();
-    await picker.selectOption("system");
+    await pick("system", "dark");
     await expectShown("light", "System chosen again on a light device");
     const ok = problems.length === 0;
     console.log(

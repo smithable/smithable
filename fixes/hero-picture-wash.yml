@@ -1,0 +1,9 @@
+id: hero-picture-wash
+title: A hero with a picture under the brand's wash hid most of the picture, on a phone almost all of it.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx, src/kit/AppearancePicker.tsx]
+  features: [any]
+migration: none

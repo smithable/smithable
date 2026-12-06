@@ -30,11 +30,13 @@ import { checkPicturePicker } from "./picture-picker-browser.mjs";
 import { checkPorts } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
+import { receipt } from "./receipt.mjs";
 import { checkStaticStates } from "./static-state-checks.mjs";
 import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
+  codeModeOn as codeModeOnIn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -339,9 +341,11 @@ try {
     return found;
   };
   const entry = (scope, name) => openFormEntry(page, scope, name);
-  // No code and Code are the two views in All settings.
+  // Code mode is a switch in All settings, off at first (T2072); the steps that use Code turn it on.
+  const codeModeOn = () => codeModeOnIn(page);
+  // No code and Code are the two views in All settings once Code mode is on.
   const firstWindow = async (value) => {
-    await openSettings(page);
+    await codeModeOn();
     await page
       .getByRole("tab", { name: value === "code" ? "Code" : "No code", exact: true })
       .click();
@@ -434,6 +438,12 @@ try {
         throw new Error("No code shows before All settings opens it");
       await openSettings(page);
       await page.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
+      // Without Code mode: no No code/Code picker and no file names (T2072).
+      if (await page.getByRole("tab", { name: "Code", exact: true }).count())
+        throw new Error("the Code tab shows with Code mode off");
+      if (await page.getByText("smithable.yml").count())
+        throw new Error("a file name shows with Code mode off");
+      await codeModeOn();
       await page.getByRole("tab", { name: "No code", exact: true, selected: true }).waitFor();
       // The areas of the spec are closed at first.
       const models = page.locator('details[data-key="models"]');
@@ -603,8 +613,8 @@ try {
     async () => {
       await (await toolbarAction(page, "Leave feedback")).click();
       let dialog = page.getByRole("dialog", { name: "Leave feedback" });
-      await dialog.getByRole("checkbox", { name: "My app's spec files" }).waitFor();
-      if (await dialog.getByRole("checkbox", { name: "My app's spec files" }).isChecked())
+      await dialog.getByRole("checkbox", { name: "My app's description" }).waitFor();
+      if (await dialog.getByRole("checkbox", { name: "My app's description" }).isChecked())
         throw new Error("a part was ticked before the person ticked it");
       await dialog.getByText("anyone can read").waitFor();
       await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -627,6 +637,7 @@ try {
     async () => {
       if (await page.getByRole("region", { name: "The app in words" }).count())
         throw new Error("Behavior still shows the summary");
+      await codeModeOn();
       const tabs = page.locator("[data-subtabs]");
       await openReview("Summary");
       const summary = page.getByRole("region", { name: "Summary", exact: true });
@@ -993,8 +1004,8 @@ try {
         await card.waitFor({ state: "detached" });
         // Floating, the tour gives back the screen it found: the preview alone (§12.3).
         await fresh.getByRole("tab", { name: "Code", exact: true }).waitFor({ state: "detached" });
-        // With Code open, Guide is Code's own tour.
-        await openSettings(fresh);
+        // With Code open, Guide is Code's own tour (Code mode is a developer's setting).
+        await codeModeOnIn(fresh);
         await fresh.getByRole("tab", { name: "Code", exact: true }).click();
         await fresh.getByRole("region", { name: "Code" }).waitFor();
         const tour = () => openStudioGuide(fresh);
@@ -1458,7 +1469,7 @@ try {
       await sub("What happens");
       const map = page.getByRole("region", { name: "What happens" });
       const custom = map.locator('[data-behaviour-box="action:scheduleFollowUps"]');
-      await custom.getByText("custom code", { exact: true }).waitFor({ timeout: 30000 * P });
+      await custom.getByText("made for this app", { exact: true }).waitFor({ timeout: 30000 * P });
       await custom.getByText(/^Plan a series of follow-up notes/).waitFor({ timeout: 10000 * P });
       await map.locator(".react-flow__controls-fitview").click();
       await custom.getByRole("button", { name: "scheduleFollowUps" }).click();
@@ -2022,15 +2033,13 @@ try {
       const before = (await project()).files.spec;
       // Speech checks already left a greeting in the thread. Wait for this request's save,
       // so its late answer cannot clear the next question after these assertions see the old one.
-      const saved = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/said` &&
-          response.request().method() === "POST" &&
-          response.request().postDataJSON()?.request === "Hi",
-      );
       await page.getByLabel("Describe a change").fill("Hi");
-      await page.getByRole("button", { name: "Send", exact: true }).click();
-      const kept = await (await saved).json();
+      const { body: kept } = await receipt(
+        page,
+        "/api/said",
+        () => page.getByRole("button", { name: "Send", exact: true }).click(),
+        (sent) => sent?.request === "Hi",
+      );
       await page
         .getByRole("button", { name: "Working…", exact: true })
         .waitFor({ state: "hidden", timeout: 30000 * P });
@@ -2218,6 +2227,7 @@ try {
         return frame && Math.abs(frame.left) < 2 && frame.width > 700;
       });
       await edge("Show settings").click();
+      await codeModeOn();
       await page.getByRole("tab", { name: "Code", exact: true }).click();
       await page.waitForFunction(() => {
         const code = document.querySelector('section[aria-label="Code"]')?.getBoundingClientRect();
@@ -2941,6 +2951,7 @@ try {
     },
   );
   await step("a page's code is made the person's own from its entry in Behavior", async () => {
+    await codeModeOn();
     const customers = await entry(await area("pages"), "customers");
     await customers.getByRole("button", { name: "Make this page's code your own" }).click();
     await customers
@@ -4016,6 +4027,12 @@ try {
         .getByRole("button", { name: "Add" })
         .click();
       await waitFile("website: string");
+      // Studio has the new spec before the entry is opened: its refresh rebuilds the entry, and a
+      // click during it lands on a moving row ("element is not stable", two walks on 2026-12-05).
+      await status
+        .getByText("Customers: added a website")
+        .first()
+        .waitFor({ timeout: 60000 * P });
       // A field is renamed through renameField, which keeps its data.
       await customer.locator("summary", { hasText: /^website$/ }).click();
       await customer.getByLabel("New name for website").fill("homepage");
@@ -4029,8 +4046,13 @@ try {
       const homepage = customer.locator("details", {
         has: page.locator("summary", { hasText: /^homepage$/ }),
       });
-      if (!(await homepage.evaluate((d) => d.open)))
-        await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      // Studio rebuilds the entry when it takes up a new spec, closed unless Behavior points at it:
+      // open it again before each edit inside it (T2051).
+      const openHomepage = async () => {
+        if (!(await homepage.evaluate((d) => d.open)))
+          await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      };
+      await openHomepage();
       await homepage.getByLabel("Field type").selectOption({ label: "Web address" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       // Another type may lose values, so it is confirmed first.
@@ -4042,11 +4064,17 @@ try {
         .waitFor({ timeout: 60000 * P });
       // Where it is unique (uniqueness.md): a scope is the field's own key, through setFieldRules,
       // and back to not unique.
+      await openHomepage();
       await homepage
         .getByLabel("Unique", { exact: true })
         .selectOption({ label: "Unique in the whole app" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       await waitFile("unique: app");
+      // Studio has taken up the saved spec once the type change's line has gone: only then is the
+      // entry rebuilt, so opening it sooner could be undone before the next choice.
+      await status
+        .getByText("Customers: now a homepage (a web address)")
+        .waitFor({ state: "detached", timeout: 60000 * P });
       // The same: the form shows the scope written before it is taken away again.
       const unique = homepage.getByLabel("Unique", { exact: true });
       for (
@@ -4057,6 +4085,7 @@ try {
         i++
       )
         await new Promise((r) => setTimeout(r, 500));
+      await openHomepage();
       await unique.selectOption({ label: "Not unique" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       for (let i = 0; i < 60 * P && readFileSync(file, "utf8").includes("unique: app"); i++)

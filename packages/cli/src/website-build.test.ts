@@ -16,6 +16,7 @@ import { digest, installWebsiteInputCommand, parseWebsiteInput } from "./website
 
 const state = vi.hoisted(() => ({
   descriptions: [] as string[],
+  sampleRequests: [] as string[],
   artifact: "",
   personalEmail: "",
   draftLanguage: undefined as string | undefined,
@@ -25,6 +26,10 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@smithable/ai", async (original) => ({
   ...(await original<object>()),
+  draftSamples: async (options: { description: string; ir: unknown }) => {
+    state.sampleRequests.push(JSON.stringify(options));
+    return { samples: {}, usage: [] };
+  },
   clarifyProject: async (options: { description: string }) => {
     state.descriptions.push(options.description);
     return { starter: "barbers", questions: [], usage: [] };
@@ -55,6 +60,7 @@ vi.mock("@smithable/ai", async (original) => ({
     if (state.personalEmail) {
       const spec = new YamlEditor(files["smithable.yml"] ?? "");
       const description = `Contact ${state.personalEmail}. These ten very familiar words are copied from our website.`;
+      spec.set(["app", "name"], `Harbour ${state.personalEmail}`);
       if (spec.has(["app", "description"])) spec.set(["app", "description"], description);
       else spec.add(["app"], "description", description);
       files["smithable.yml"] = spec.text;
@@ -192,7 +198,21 @@ test("real multi-page extraction feeds only facts into the existing create pipel
     expect(readFileSync(join(dir, "smithable.content.yml"), "utf8")).not.toContain(
       "These ten very familiar words",
     );
-    expect(existsSync(join(dir, "samples"))).toBe(false);
+    // Sample records come from a site too (T2340), drafted from its description and the spec
+    // alone, and checked for its people as the rest is.
+    expect(state.sampleRequests).toHaveLength(1);
+    for (const request of state.sampleRequests) {
+      expect(request).not.toContain("These ten very familiar words");
+      expect(request).not.toContain("hello@example.test");
+      expect(request).not.toContain("3581812345");
+    }
+    expect(existsSync(join(dir, "samples"))).toBe(true);
+    const { readdirSync } = await import("node:fs");
+    for (const file of readdirSync(join(dir, "samples")).filter((name) => name.endsWith(".yml"))) {
+      const text = readFileSync(join(dir, "samples", file), "utf8");
+      expect(text).not.toContain("hello@example.test");
+      expect(text).not.toContain("3581812345");
+    }
     expect(assetReview(dir).diagnostics).toEqual([]);
     expect(existsSync(join(dir, "smithable.assets.json"))).toBe(true);
   } finally {
@@ -405,6 +425,7 @@ test("actual copy-repair branch retains earlier spec/auth sample fields and YAML
   vi.stubEnv("SMITHABLE_DRAFT", "files");
   vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
   state.personalEmail = "a@example.test";
+  state.sampleRequests.length = 0;
   try {
     expect(
       await create(dir, quiet, "barbers", {
@@ -420,6 +441,10 @@ test("actual copy-repair branch retains earlier spec/auth sample fields and YAML
     const content = readFileSync(join(dir, "smithable.content.yml"), "utf8");
     expect(spec).not.toContain(text);
     expect(content).not.toContain(text);
+    // The records are drafted before the copy repair: still none of the site's words or people.
+    expect(state.sampleRequests).toHaveLength(1);
+    expect(state.sampleRequests[0]).not.toContain("These ten very familiar words");
+    expect(state.sampleRequests[0]).not.toContain("a@example.test");
     expect(spec.trimStart()).not.toMatch(/^[{]/);
     expect(auth.trimStart()).not.toMatch(/^[{]/);
     expect(content.trimStart()).not.toMatch(/^[{]/);

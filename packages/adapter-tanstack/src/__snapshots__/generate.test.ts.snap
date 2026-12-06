@@ -14282,8 +14282,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -20927,18 +20927,15 @@ import { LandingLayout, Hero, RecordCards, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
 import { listServices, serviceUi } from "#/generated/service";
-import { listBarbers, barberUi } from "#/generated/barber";
 import { app } from "#/generated/app";
 import { moneyText } from "#/kit/format";
-import { List } from "lucide-react";
 
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
   loader: async () => {
     const services = (await listServices()).rows;
-    const barbers = (await listBarbers()).rows;
-    return { "services": services.slice(0, 6), "barbers": barbers.slice(0, 6) };
+    return { "services": services.slice(0, 6) };
   },
   component: HomePage,
 });
@@ -20970,18 +20967,6 @@ function HomePage() {
             title: String(row.name),
             text: row.summary ?? undefined,
             amount: row.price == null ? undefined : moneyText(row.price, app.currency),
-          }))}
-        />
-      <RecordCards
-          texts="pages.home.barbers"
-          id="barbers"
-          icon={List}
-          title={barberUi.pluralLabel}
-          cards={data["barbers"].map((row) => ({
-            key: row.id,
-            title: String(row.name),
-            picture: row.portrait ? { src: \`/files/barber/\${row.id}/portrait?v=\${row.portrait.file.slice(-29, -5)}\`, alt: row.portrait.alt, width: row.portrait.width, height: row.portrait.height, generated: row.portrait.generated, kind: row.portrait.kind } : undefined,
-            text: row.bio ?? undefined,
           }))}
         />
       <Contact
@@ -22268,8 +22253,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Calendar.tsx": "0b0139ae kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -22278,7 +22263,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
@@ -22363,7 +22348,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "6d5bab36 generated",
+  "src/routes/index.tsx": "6a31552f generated",
   "src/routes/privacy/index.tsx": "9fcb262e generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
   "src/routes/services/$id.tsx": "166aa1ab generated",
@@ -37925,8 +37910,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Articles.tsx": "b321bc42 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
@@ -37939,7 +37924,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
@@ -46095,8 +46080,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "77a395cc kit",
@@ -46106,7 +46091,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -51698,8 +51683,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
@@ -51707,7 +51692,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -61756,8 +61741,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -61767,7 +61752,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -72264,8 +72249,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -72277,7 +72262,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
@@ -84099,8 +84084,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
@@ -84108,7 +84093,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -89615,8 +89600,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -89627,7 +89612,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -96659,8 +96644,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "77a395cc kit",
@@ -96670,7 +96655,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
@@ -100836,8 +100821,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -100846,7 +100831,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -105646,8 +105631,8 @@ export const CARDS: Record<string, CardFacts> = {
       customSections: [
         { page: "home", section: "hero", component: "RestaurantHero" },
         { page: "home", section: "visit", component: "VisitToday" },
-        { page: "menu", section: "visit", component: "VisitToday" },
         { page: "menu", section: "food", component: "ServiceMenu" },
+        { page: "menu", section: "visit", component: "VisitToday" },
       ],
       customQueries: [],
       customIncoming: [],
@@ -106632,8 +106617,8 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 import { createFileRoute } from "@tanstack/react-router";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
-import { VisitToday } from "#/custom/sections/VisitToday";
 import { ServiceMenu } from "#/custom/sections/ServiceMenu";
+import { VisitToday } from "#/custom/sections/VisitToday";
 import { PageHeader } from "#/kit/AppShell";
 
 export const Route = createFileRoute("/menu/")({
@@ -106646,13 +106631,13 @@ function MenuPage() {
   return (
     <div data-kit="sections">
       <PageHeader page="menu" title={pageUi["menu"].title} />
-      <VisitToday
-          name="visit"
-          texts="pages.menu.visit"
-        />
       <ServiceMenu
           name="food"
           texts="pages.menu.food"
+        />
+      <VisitToday
+          name="visit"
+          texts="pages.menu.visit"
         />
     </div>
   );
@@ -108290,15 +108275,15 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -108347,7 +108332,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "38d83127 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
-  "src/lib/app-card.server.ts": "4e0e6697 generated",
+  "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "657d6921 generated",
@@ -108365,7 +108350,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/dishes/new.tsx": "eb5a9a82 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4acae87e generated",
-  "src/routes/menu/index.tsx": "e68100b9 generated",
+  "src/routes/menu/index.tsx": "f3c9fe97 generated",
   "src/routes/menus/$id.tsx": "42f58805 generated",
   "src/routes/menus/index.tsx": "b8590c03 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",
@@ -121258,13 +121243,13 @@ export const Route = createFileRoute("/incoming/chatCommand")({
 exports[`../../../examples/status/smithable.yml > file list and generated code > src/routes/index.tsx 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { pageAccess, pageHead } from "#/generated/pages";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
 import { authClient } from "#/lib/auth-client";
 import { rememberPerson } from "#/kit/time-text";
 import { forgetAsked } from "#/kit/Ask";
-import { LandingLayout, Hero, RecordCards } from "#/kit/Landing";
-import { w } from "#/kit/words";
+import { LandingLayout, RecordCards } from "#/kit/Landing";
+import { w, tx } from "#/kit/words";
 import { site } from "#/generated/site";
 import { listComponents, componentUi } from "#/generated/component";
 import { listIncidents, incidentUi } from "#/generated/incident";
@@ -121296,13 +121281,7 @@ function HomePage() {
   };
   return (
     <LandingLayout appName={app.name} page="home" link={viewer ? { to: "/overview", label: w.openApp(app.name) } : { to: "/sign-in", label: w.signIn }} footer={{ links: [], texts: "pages.home.footer" }} site={site} viewer={viewer} onSignOut={viewer ? signOut : undefined}>
-      <Hero
-          texts="pages.home.hero"
-          title="Northwind Status"
-          subtitle="Is it working? The state of our services, live."
-          link={{ to: "/history", label: "Get started" }}
-          more
-        />
+      <h1 className="sr-only">{tx(pageUi["home"].title)}</h1>
       <RecordCards
           texts="pages.home.services"
           id="services"
@@ -123040,8 +123019,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Articles.tsx": "b321bc42 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
@@ -123053,7 +123032,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
-  "src/kit/Landing.tsx": "d9ee3b18 kit",
+  "src/kit/Landing.tsx": "e2846309 kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "f90ea7e8 kit",
@@ -123150,7 +123129,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "8e719de2 generated",
-  "src/routes/index.tsx": "82ce7233 generated",
+  "src/routes/index.tsx": "d3ea4725 generated",
   "src/routes/maintenance/$id.tsx": "e887fdc2 generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
   "src/routes/maintenance/new.tsx": "569f7977 generated",
@@ -131381,8 +131360,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
   "src/kit/AppCard.tsx": "76e8455d kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "6dca6653 kit",
-  "src/kit/AppearancePicker.tsx": "0cd564d2 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Ask.tsx": "e5277427 kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
