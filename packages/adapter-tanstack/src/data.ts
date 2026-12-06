@@ -1252,9 +1252,31 @@ export function dataModule(
         f.default === undefined,
     )
     .map(dataKey);
-  const createValues = unfilled.length
+  const filled = unfilled.length
     ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`
     : given;
+  // What moves a record along is never a visitor's to set (T2459): on a create without a viewer,
+  // a choice an action sets (the record's stage) takes its default, else its first value, and a
+  // person the record names (an assignee) is left empty, whatever the request sent. The owner is
+  // ownerFor's, as above.
+  const visitorFixed = auth.public.create.includes(model.name)
+    ? storedFields(model).flatMap((f) => {
+        if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) return [];
+        const staged = ir.actions.some(
+          (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+        );
+        if (staged && f.type.kind === "choice")
+          return [
+            `${dataKey(f)}: ${JSON.stringify(typeof f.default === "string" ? f.default : f.type.values[0])}`,
+          ];
+        if (f.type.kind === "relation" && f.type.model === USER_MODEL)
+          return [`${dataKey(f)}: null`];
+        return [];
+      })
+    : [];
+  const createValues = visitorFixed.length
+    ? `{ ...${filled}, ...(viewer ? {} : { ${visitorFixed.join(", ")} }) }`
+    : filled;
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
   // API or Ask (an action's set may change a locked field it names, which is how a case is
   // reopened; `frees` lists them), and

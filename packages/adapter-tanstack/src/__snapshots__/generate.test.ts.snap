@@ -78084,7 +78084,7 @@ export const orderData = {
       row = db.transaction((tx) => {
         guard?.(tx);
         values = orderData.checkCreate(tx, viewer, values);
-        const made = tx.insert(schema.orders).values({ ...values, ownerId: personOf(viewer), number: nextInSequence(tx, "Order.number", tx.select({ n: max(schema.orders.number) }).from(schema.orders).get()?.n ?? 0) }).returning().get();
+        const made = tx.insert(schema.orders).values({ ...{ ...values, ownerId: personOf(viewer), number: nextInSequence(tx, "Order.number", tx.select({ n: max(schema.orders.number) }).from(schema.orders).get()?.n ?? 0) }, ...(viewer ? {} : { status: "new" }) }).returning().get();
         for (const chosen of lines ?? []) {
           const item = tx.select().from(schema.dishes).where(and(eq(schema.dishes.id, chosen.id), dishData.readable(viewer))).get();
           if (!item) throw new BadInput("order-item");
@@ -84064,7 +84064,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/order.import.server.ts": "c25ea634 generated",
   "src/generated/order.import.ts": "efdb6114 generated",
   "src/generated/order.schema.ts": "cf6bfc1f generated",
-  "src/generated/order.server.ts": "accdda53 generated",
+  "src/generated/order.server.ts": "59a3788f generated",
   "src/generated/order.ts": "1ffdc1e8 generated",
   "src/generated/outgoing.server.ts": "f1653b4c generated",
   "src/generated/pages.ts": "77feee0c generated",

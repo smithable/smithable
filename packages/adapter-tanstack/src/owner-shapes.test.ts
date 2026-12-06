@@ -129,8 +129,9 @@ describe("the support portal: an owner by address, and reading through a referen
     expect(cases).toContain(
       'throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");',
     );
+    // A visitor's case starts where its workflow does, whatever the request sent (T2459).
     expect(cases).toContain(
-      "values({ ...values, customerEmail: ownerFor(viewer, values.customerEmail) })",
+      'values({ ...{ ...values, customerEmail: ownerFor(viewer, values.customerEmail) }, ...(viewer ? {} : { status: "open" }) })',
     );
     // On a change: left out it stays; given, a chooser's as written, anyone else's own.
     expect(cases).toContain(
@@ -392,4 +393,28 @@ actions:
       "return or(eq(schema.orders.ownerId, viewer.id), inArray(schema.orders.customerId, db.select({ id: schema.customers.id }).from(schema.customers).where(customerData.readable(viewer)))) as SQL;",
     );
   });
+});
+
+test("a visitor's create never sets what moves the record along: its stage or a person it names (T2459)", () => {
+  // A contact form's model links to nothing (refused); a visitor creates through the API too.
+  const staged = spec
+    .replace("      contact: { form: SupportCase }\n", "")
+    .replace(
+      "      status: open | closed\n",
+      "      status: { type: waiting | open | closed, default: open }\n      assignee: User\n      priority: low | high\n",
+    );
+  const made = generate(staged, authText, uxText).file("src/generated/support-case.server.ts");
+  // The stage an action sets takes its default; a person is left empty; a choice no action sets is
+  // the visitor's to give.
+  expect(made).toContain('...(viewer ? {} : { status: "open", assigneeId: null }) })');
+  expect(made).not.toContain('priority: "low"');
+  // A stage without a default takes its first value.
+  const first = generate(
+    spec.replace("status: open | closed", "status: closed | open"),
+    authText,
+    uxText,
+  );
+  expect(first.file("src/generated/support-case.server.ts")).toContain(
+    '...(viewer ? {} : { status: "closed" }) })',
+  );
 });
