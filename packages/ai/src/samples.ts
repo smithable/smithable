@@ -23,10 +23,19 @@ A reference names a record of the other model by the field its description names
 Answer with JSON only.`;
 
 /** A field the sample file can hold that a person would fill in; undefined when it cannot. */
-function fieldSchema(field: FieldIR, models: Map<string, ModelIR>): object | undefined {
+function fieldSchema(
+  field: FieldIR,
+  models: Map<string, ModelIR>,
+  existing: Record<string, string[]> = {},
+): object | undefined {
   if (field.formula) return undefined;
   const t = field.type;
   if (t.kind === "choice") return { enum: t.values };
+  if (t.kind === "relation" && !t.many && existing[t.model]?.length)
+    return {
+      enum: existing[t.model],
+      description: `The ${titleField(models.get(t.model) as ModelIR)} of a ${t.model} record.`,
+    };
   if (t.kind === "relation")
     return !t.many && models.has(t.model)
       ? {
@@ -106,6 +115,12 @@ export function uniqueRows<T extends Record<string, unknown>>(model: ModelIR, ro
   });
 }
 
+/** Whether a value is one the field's schema allows by name (an enum), or any when it has none. */
+const named = (schema: unknown, value: unknown) => {
+  const allowed = (schema as { enum?: unknown[] } | undefined)?.enum;
+  return !allowed || allowed.includes(value);
+};
+
 /**
  * Up to `count` rows for each model the seed fills, from the cheapest allowed model in one
  * request. Without a model, or when it fails, none: the generated rows stay.
@@ -121,6 +136,11 @@ export async function draftSamples(options: {
   today?: string;
   /** Only these models' rows (Studio's reload of one record type, T2344); all when left out. */
   models?: string[];
+  /**
+   * The titles of the records other models' sample files already have, by model: a reference
+   * to a model not drafted now names one of them (a reloaded Dish names an existing Chef).
+   */
+  existing?: Record<string, string[]>;
 }): Promise<{ samples: DraftedSamples; usage: Usage[]; paused?: Paused }> {
   const usage: Usage[] = [];
   const count = options.count ?? 8;
@@ -128,12 +148,17 @@ export async function draftSamples(options: {
   const models = options.models ? sampled.filter((m) => options.models?.includes(m.name)) : sampled;
   const provider = options.providers[0];
   if (!provider || models.length === 0) return { samples: {}, usage };
-  // References keep every sampled model, so a filtered model's links still have their shape.
+  // References keep every sampled model, so a filtered model's links still have their shape;
+  // one to a model not drafted now names that model's existing records.
   const names = new Map(sampled.map((m) => [m.name, m]));
+  const drafting = new Set(models.map((m) => m.name));
+  const existing = Object.fromEntries(
+    Object.entries(options.existing ?? {}).filter(([name]) => !drafting.has(name)),
+  );
   const shapes = models.flatMap((model) => {
     const fields = Object.fromEntries(
       model.fields.flatMap((f) => {
-        const schema = fieldSchema(f, names);
+        const schema = fieldSchema(f, names, existing);
         return schema ? [[f.name, schema]] : [];
       }),
     );
@@ -201,7 +226,8 @@ ${lines.join("\n")}`;
                   Object.entries(row as Record<string, unknown>).filter(
                     ([k, v]) =>
                       k in fields &&
-                      (typeof v === "string" || typeof v === "number" || typeof v === "boolean"),
+                      (typeof v === "string" || typeof v === "number" || typeof v === "boolean") &&
+                      named(fields[k], v),
                   ),
                 ) as Record<string, string | number | boolean>,
               ]

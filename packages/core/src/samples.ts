@@ -551,6 +551,55 @@ export function fitSamples(
   return render(kept.filter((f) => f.records.length > 0));
 }
 
+/**
+ * The sample files whose records refer to `model`'s records, with those references moved from
+ * the old records to the new ones by position (the old third becomes the new third, round again
+ * when there are fewer): Studio's reload of one record type. Comments and the rest stay as they
+ * were; a reference that named no old record is left for validation to name.
+ */
+export function remapSampleReferences(
+  files: readonly { path: string; text: string }[],
+  ir: SpecIR,
+  model: string,
+  oldTitles: readonly string[],
+  newTitles: readonly string[],
+): { path: string; text: string }[] {
+  if (newTitles.length === 0) return [];
+  const moved = (value: unknown): string | undefined => {
+    const at =
+      typeof value === "number" && Number.isInteger(value) && value > 0
+        ? value - 1
+        : typeof value === "string"
+          ? oldTitles.indexOf(value)
+          : -1;
+    return at >= 0 ? newTitles[at % newTitles.length] : undefined;
+  };
+  return files.flatMap((file) => {
+    const owner = ir.models.find((m) => file.path === `samples/${m.name}.yml`);
+    const fields = (owner?.fields ?? []).filter(
+      (f) => f.type.kind === "relation" && f.type.model === model,
+    );
+    if (!owner || owner.name === model || fields.length === 0) return [];
+    const doc = parseDocument(file.text);
+    if (!isSeq(doc.contents)) return [];
+    let changed = false;
+    for (const item of doc.contents.items) {
+      if (!isMap(item)) continue;
+      for (const field of fields) {
+        const node = item.get(field.name, true);
+        for (const scalar of isSeq(node) ? node.items : [node]) {
+          if (!isScalar(scalar)) continue;
+          const next = moved(scalar.value);
+          if (next === undefined || next === scalar.value) continue;
+          scalar.value = next;
+          changed = true;
+        }
+      }
+    }
+    return changed ? [{ path: file.path, text: doc.toString({ lineWidth: 0 }) }] : [];
+  });
+}
+
 /** Sample records as a sample file's text (samples/<Model>.yml), under a comment line. */
 export function sampleFileText(records: readonly unknown[], comment: string): string {
   return `# ${comment}\n${stringify(records, { lineWidth: 0 })}`;

@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { draftSamples, type Provider } from "@smithable/ai";
+import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "@smithable/core";
 import { pausedText, providersFor, usageLine } from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
 import { generate } from "./generate.js";
@@ -307,6 +308,11 @@ export async function reloadSamples(
     providers,
     models: [model],
     count: 3,
+    existing: Object.fromEntries(
+      Object.keys(samples ?? {})
+        .filter((name) => name !== model)
+        .map((name) => [name, titlesOf(ir, samples, name).filter(Boolean)]),
+    ),
   });
   if (drafted.paused) {
     io.err(`${pausedText(drafted.paused)}\n`);
@@ -341,15 +347,43 @@ export async function reloadSamples(
   );
   const [written] = sampleFiles({ [model]: drafted.samples[model] }, ir, pictures);
   if (!written) return 1;
+  // Other records that named the old ones now name the new ones in their place.
+  const titleOf = titleField(ir.models.find((m) => m.name === model) as SpecIR["models"][number]);
+  const others = ir.models.flatMap((m) => {
+    const path = `samples/${m.name}.yml`;
+    return m.name !== model && existsSync(join(dir, path))
+      ? [{ path, text: readFileSync(join(dir, path), "utf8") }]
+      : [];
+  });
+  const remapped = remapSampleReferences(
+    others,
+    ir,
+    model,
+    titlesOf(ir, samples, model),
+    drafted.samples[model].map((row) => String(row[titleOf] ?? "")),
+  );
   const description = `Reload the sample records of ${model}`;
   const done = await oneChange(dir, io, {
     head,
-    paths: [written.path],
+    paths: [written.path, ...remapped.map((file) => file.path)],
     description,
     ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
-    write: () => writeTreeFile(join(dir, written.path), written.text),
+    write: () => {
+      for (const file of [written, ...remapped]) writeTreeFile(join(dir, file.path), file.text);
+    },
   });
   if (!done) return 1;
   io.out(`${description}. Undo puts the last ones back.\n`);
   return 0;
+}
+
+/** The titles of a model's sample records, in their order ("" for one without a title). */
+function titlesOf(ir: SpecIR, samples: SamplesIR | undefined, name: string): string[] {
+  const owner = ir.models.find((m) => m.name === name);
+  if (!owner) return [];
+  const field = titleField(owner);
+  return (samples?.[name] ?? []).map((record) => {
+    const value = record[field];
+    return typeof value === "string" ? value : "";
+  });
 }

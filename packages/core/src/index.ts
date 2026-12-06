@@ -326,6 +326,7 @@ export {
   type SampleRecordValue,
   type SamplesIR,
   sampleFileText,
+  remapSampleReferences,
   titleField,
   validateSamples,
 } from "./samples.js";
