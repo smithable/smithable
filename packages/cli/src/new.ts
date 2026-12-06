@@ -102,6 +102,29 @@ function knownStart(
  * `--describe "<sentence>"`, a model first adapts the closest starter to the description
  * (ARCHITECTURE §9.8), and the result is shown in plain language before it is used.
  */
+/**
+ * What a run from a site takes and the one question asked first (T2343): full content keeps the
+ * site's own pictures as well as its texts, unless --no-pictures; sample content takes its
+ * pictures only with --with-pictures. Nothing is asked for sample texts alone.
+ */
+export function siteConsent(options: {
+  contentMode?: "sample" | "full";
+  withPictures?: boolean;
+  noPictures?: boolean;
+}): { ownPictures: boolean; question?: string } {
+  const full = options.contentMode === "full";
+  const ownPictures = options.noPictures !== true && (options.withPictures === true || full);
+  const right = "Use them only for a site you own or have the right to make from it. Continue?";
+  if (full)
+    return {
+      ownPictures,
+      question: `The ${ownPictures ? "texts and pictures" : "texts"} on that site belong to whoever made it. ${right}`,
+    };
+  return ownPictures
+    ? { ownPictures, question: `These pictures belong to whoever made that site. ${right}` }
+    : { ownPictures };
+}
+
 export async function create(
   dir: string,
   io: Io,
@@ -114,6 +137,8 @@ export async function create(
     pictureData?: boolean;
     from?: string;
     withPictures?: boolean;
+    /** With --content full: the site's texts only, not its pictures. */
+    noPictures?: boolean;
     websiteInput?: WebsiteGenerationInput;
     contentMode?: "sample" | "full";
     instructions?: string;
@@ -195,16 +220,13 @@ export async function create(
   };
   let layout: ReturnType<typeof sourceLayout> = [];
   if (options.from) {
-    if (options.withPictures) {
-      const consent = await confirm(
-        io,
-        "These pictures belong to whoever made that site. Use them only for a site you own or have the right to make from it. Continue?",
-        options.yes === true,
-      );
+    const { ownPictures, question } = siteConsent(options);
+    if (question) {
+      const consent = await confirm(io, question, options.yes === true);
       if (consent !== true) return consent;
     }
     try {
-      const site = await readSite(options.from, { allowAssets: options.withPictures === true });
+      const site = await readSite(options.from, { allowAssets: ownPictures });
       if (options.contentMode === "full") layout = sourceLayout(site.bundle.pages);
       if (site.reading.tooLittle && options.contentMode !== "full")
         throw new PageError(
@@ -221,7 +243,7 @@ export async function create(
         authorization: {
           id: authorizationId,
           site: options.from,
-          images: options.withPictures === true,
+          images: ownPictures,
         },
         originals: site.originals.map((original) => ({
           id: original.id,
