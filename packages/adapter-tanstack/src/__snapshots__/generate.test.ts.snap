@@ -32350,7 +32350,7 @@ export const CARDS: Record<string, CardFacts> = {
     built: {
       customActions: [],
       customPages: [],
-      customSections: [],
+      customSections: [{ page: "home", section: "bookingGuide", component: "BookingGuide" }],
       customQueries: [],
       customIncoming: [],
       plugins: [],
@@ -32362,7 +32362,7 @@ export const CARDS: Record<string, CardFacts> = {
       assistantModel: true,
       apiKeys: false,
       privacy: { page: true, personal: true },
-      customCode: false,
+      customCode: true,
     },
   },
 };
@@ -35391,6 +35391,7 @@ import { w } from "#/kit/words";
 import { site } from "#/generated/site";
 import { listClassTypes, classTypeUi } from "#/generated/class-type";
 import { listPosts, postUi } from "#/generated/post";
+import { BookingGuide } from "#/custom/sections/BookingGuide";
 import { Calculator } from "#/kit/Calculator";
 import { homeEstimateCalculatorUi } from "#/generated/home-estimate-calculator";
 import { app } from "#/generated/app";
@@ -35440,6 +35441,10 @@ function HomePage() {
             text: row.summary ?? undefined,
             badge: classTypeUi.fields.find((f) => f.name === "level")?.choices?.find((c) => c.value === row.level)?.label,
           }))}
+        />
+      <BookingGuide
+          name="bookingGuide"
+          texts="pages.home.bookingGuide"
         />
       <Section
           texts="pages.home.estimate"
@@ -37658,6 +37663,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "kit: src/components/ui/input.tsx",
   "kit: src/components/ui/table.tsx",
   "custom: src/custom/hooks.ts",
+  "custom: src/custom/sections/BookingGuide.tsx",
   "custom: src/custom/styles.css",
   "kit: src/db/index.ts",
   "generated: src/db/schema.ts",
@@ -37913,6 +37919,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
+  "src/custom/sections/BookingGuide.tsx": "fdd1970e custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "ee00e875 generated",
@@ -38061,7 +38068,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "38d83127 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
-  "src/lib/app-card.server.ts": "72496fa8 generated",
+  "src/lib/app-card.server.ts": "ad630deb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "a5e9568e generated",
@@ -38109,7 +38116,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "8141551e generated",
+  "src/routes/index.tsx": "3e6478fd generated",
   "src/routes/instructors/$id.tsx": "3e511f99 generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
