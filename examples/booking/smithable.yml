@@ -123,6 +123,8 @@ pages:
     landing:
       hero: { button: schedule, secondButton: blog }
       classes: { records: ClassType }
+      bookingGuide:
+        custom: BookingGuide
       estimate:                         # does a monthly pass pay off? Worked out as you type
         calculator:
           fields:

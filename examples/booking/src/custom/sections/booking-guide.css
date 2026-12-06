@@ -1,0 +1,119 @@
+.booking-guide-steps {
+  display: grid;
+  gap: 2rem;
+  padding: 0;
+  margin: 0;
+  list-style: decimal inside;
+}
+
+.booking-guide-steps figure {
+  margin: 0;
+}
+
+.booking-guide-steps figcaption {
+  max-width: 38ch;
+}
+
+.booking-guide-steps h3 {
+  font-size: 1.25rem;
+  font-weight: 650;
+  margin-block: 0.75rem 0.25rem;
+}
+
+.booking-guide-card {
+  display: grid;
+  align-content: center;
+  gap: 0.35rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-inline-start: 0.35rem solid var(--primary);
+  border-radius: var(--radius, 0.5rem);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.booking-guide-card strong {
+  font-size: 1.35rem;
+}
+
+.booking-guide-stage {
+  display: none;
+}
+
+@media screen and (min-width: 60rem) and (min-height: 34rem) and (
+    prefers-reduced-motion: no-preference
+  ) {
+  @supports (animation-timeline: view()) and (animation-range: contain 0% contain 100%) {
+    .booking-guide {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
+      gap: 2rem;
+      view-timeline-name: --booking-guide-progress;
+      view-timeline-axis: block;
+    }
+
+    .booking-guide-steps {
+      gap: 0;
+    }
+
+    .booking-guide-steps li {
+      display: list-item;
+      padding-block-start: 14vh;
+      min-height: 52vh;
+    }
+
+    .booking-guide-inline {
+      display: none;
+    }
+
+    .booking-guide-stage {
+      position: sticky;
+      top: 16vh;
+      align-self: start;
+      height: 68vh;
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      perspective: 65rem;
+    }
+
+    .booking-guide-stage .booking-guide-card {
+      grid-area: 1 / 1;
+      width: 65%;
+      --lift: 0rem;
+      --depth: 0rem;
+      --spread: 0rem;
+      animation: booking-guide-open linear both;
+      animation-timeline: --booking-guide-progress;
+      animation-range: contain 0% contain 100%;
+    }
+
+    .booking-guide-stage .booking-guide-card:first-child {
+      --lift: -2rem;
+      --depth: -2rem;
+      --spread: -6.5rem;
+    }
+
+    .booking-guide-stage .booking-guide-card:last-child {
+      --lift: 2rem;
+      --depth: 2rem;
+      --spread: 6.5rem;
+    }
+
+    @keyframes booking-guide-open {
+      from {
+        transform: translateY(var(--lift));
+      }
+
+      to {
+        transform: translateY(var(--spread)) rotateX(10deg) translateZ(var(--depth));
+      }
+    }
+  }
+}
+
+@media print {
+  .booking-guide-steps li {
+    break-inside: avoid;
+  }
+}
