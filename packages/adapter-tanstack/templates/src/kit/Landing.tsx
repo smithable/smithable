@@ -90,9 +90,14 @@ function LandingLayoutView({
   link?: LandingLink;
   /**
    * The header's look: it stays at the top as the page scrolls unless
-   * scrolling; over the hero, on the hero's own wash (dark or brand) until the hero has passed.
+   * scrolling; over the hero, on the hero's own wash (dark or brand) or its field until the hero
+   * has passed; compact on scroll, drawn in to a smaller card once the page has left its top.
    */
-  header?: { position?: "sticky" | "scrolling"; over?: "dark" | "brand" };
+  header?: {
+    position?: "sticky" | "scrolling";
+    over?: "dark" | "brand" | "field";
+    compact?: "scroll";
+  };
   page?: string;
   /** How wide the content runs: contained (72rem) unless wide (80rem) or full. */
   width?: "wide" | "full";
@@ -118,8 +123,22 @@ function LandingLayoutView({
     seen.observe(hero);
     return () => seen.disconnect();
   }, [over]);
-  // An open phone menu stands on the bar's own surface, not on the picture.
-  const clear = onHero && !open;
+  // Compact on scroll: a line above the first section; once it has scrolled away the bar draws
+  // in to a smaller card in the same space (no layout moves), and back at the top it widens.
+  // Only a sticky header stays to be drawn in; a scrolling one has gone with the page.
+  const compactOn = header?.compact === "scroll" && header.position !== "scrolling";
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    if (!compactOn) return;
+    const top = document.querySelector("[data-compact-from]");
+    if (!top) return;
+    const seen = new IntersectionObserver(([entry]) => setCompact(!entry?.isIntersecting));
+    seen.observe(top);
+    return () => seen.disconnect();
+  }, [compactOn]);
+  // An open phone menu stands on the bar's own surface, not on the picture; so does the card.
+  const small = compactOn && compact && !open;
+  const clear = onHero && !open && !small;
   const menu = (site?.menu ?? []).filter((m) => !m.access || allows(m.access, viewer ?? null));
   const contact = site?.contact;
   const contactBand = footer?.contactBand && contact !== undefined;
@@ -189,8 +208,10 @@ function LandingLayoutView({
         data-part="header"
         data-position={header?.position}
         data-over={over && clear ? over : undefined}
+        data-compact={small ? "" : undefined}
         className={cn(
           "border-b",
+          small && "border-transparent! bg-transparent!",
           over
             ? cn(
                 "inset-x-0 top-0 z-30 transition-[background-color,color,border-color] duration-(--motion-slow) ease-(--motion-ease)",
@@ -198,13 +219,15 @@ function LandingLayoutView({
                 clear
                   ? over === "dark"
                     ? "border-transparent bg-transparent text-white"
-                    : "border-transparent bg-transparent text-primary-foreground dark:text-foreground"
+                    : over === "field"
+                      ? "border-transparent bg-transparent"
+                      : "border-transparent bg-transparent text-primary-foreground dark:text-foreground"
                   : "bg-card",
               )
             : cn("bg-card", header?.position !== "scrolling" && "sticky top-0 z-30"),
         )}
       >
-        {over && (
+        {over && over !== "field" && (
           // The hero's wash under the bar, faded out as the bar takes its own surface.
           <div
             aria-hidden
@@ -217,7 +240,16 @@ function LandingLayoutView({
             )}
           />
         )}
-        <div className="mx-auto flex h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5">
+        <div
+          className={cn(
+            "mx-auto flex h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
+            compactOn &&
+              "border border-transparent transition-[max-width,height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
+            // The card: 3.5rem and its two half-rem margins keep the bar's 4.5rem.
+            small &&
+              "mx-3 my-2 h-14 max-w-3xl rounded-xl border-border bg-card/95 text-card-foreground shadow-md sm:mx-auto",
+          )}
+        >
           {name}
           {menu.length > 0 && (
             <nav aria-label={w.site} className="hidden md:block">
@@ -228,7 +260,11 @@ function LandingLayoutView({
                       to={m.to}
                       {...(m.page ? menuItemMarker(m.page) : {})}
                       className="underline-offset-4 hover:underline"
-                      activeProps={{ "aria-current": "page", className: "text-primary-text" }}
+                      // Over a field the header's own color, which core checks there; underlined instead.
+                      activeProps={{
+                        "aria-current": "page",
+                        className: over === "field" && clear ? "underline" : "text-primary-text",
+                      }}
                     >
                       {m.label}
                     </Link>
@@ -251,6 +287,7 @@ function LandingLayoutView({
                   menu.length > 0 && "hidden md:inline-flex",
                   // On the hero's wash the button keeps only its outline, in the wash's text color.
                   clear &&
+                    over !== "field" &&
                     (over === "dark"
                       ? "border-white/70 bg-transparent! text-white! hover:bg-white/10!"
                       : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!"),
@@ -317,7 +354,16 @@ function LandingLayoutView({
           </nav>
         )}
       </header>
-      <main className="flex-1">{children}</main>
+      <main className="relative flex-1">
+        {compactOn && (
+          <div
+            aria-hidden
+            data-compact-from=""
+            className="pointer-events-none absolute inset-x-0 top-0 h-24"
+          />
+        )}
+        {children}
+      </main>
       <footer
         data-part="footer"
         className={cn(
@@ -656,6 +702,7 @@ function HeroView({
   layout: given = "split",
   imageSide = "right",
   overlay,
+  field,
   height,
   facts = [],
   stage,
@@ -687,6 +734,8 @@ function HeroView({
    * photo's own); each layout keeps its size and takes the other's wash (look-gap §4).
    */
   overlay?: "brand" | "dark";
+  /** A plain hero's field: two soft washes of the primary behind the text, settling once. */
+  field?: "none" | "aurora";
   /** auto: the content's height; full: the window's under the header; unsaid, the layout's own. */
   height?: "auto" | "full";
   /** A row of figures under the text: each model's count of the records the viewer may read. */
@@ -795,7 +844,10 @@ function HeroView({
       {eyebrow && (
         <p
           data-part="eyebrow"
-          className="mb-4 text-sm font-semibold label-text opacity-90"
+          className={cn(
+            "mb-4 text-sm font-semibold label-text",
+            field !== "aurora" && "opacity-90",
+          )}
           {...mark(texts, "eyebrow")}
         >
           {eyebrow}
@@ -834,7 +886,9 @@ function HeroView({
         <dl data-part="facts" className="mt-10 flex flex-wrap gap-x-10 gap-y-4">
           {facts.map((fact) => (
             <div key={fact.label} className="flex flex-col-reverse">
-              <dt className="text-sm label-text opacity-80">{fact.label}</dt>
+              <dt className={cn("text-sm label-text", field !== "aurora" && "opacity-80")}>
+                {fact.label}
+              </dt>
               <dd className="text-3xl font-(--heading-weight) tabular-nums">
                 {fact.value >= 0 && fact.value < 10
                   ? `0${numberText(fact.value)}`
@@ -854,11 +908,13 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="plain"
+        data-aurora={field === "aurora" ? "light" : undefined}
         className={cn(
           "mx-auto max-w-(--landing-width) px-5 py-20 sm:py-28",
           more && "pb-6 sm:pb-6",
         )}
       >
+        {field === "aurora" && <div aria-hidden data-field-layer="" />}
         {text}
         {shortcutList && <div className="mt-16 [&_nav]:mt-0 [&_nav]:px-0">{shortcutList}</div>}
         {cue && <div className="mt-8 sm:mt-12">{cue}</div>}
@@ -1891,6 +1947,7 @@ function CallToActionView({
   texts,
   background,
   band: givenBand = "none",
+  field: givenField,
   title,
   text,
   link,
@@ -1900,17 +1957,28 @@ function CallToActionView({
   link?: LandingLink;
   texts?: string;
   background?: LandingImage;
+  /** The light field in place of the primary box: the page's text on the washes, still. */
+  field?: "none" | "aurora";
 }) {
   const band = background ? "primary" : givenBand;
+  const field = givenField === "aurora" && !background && band === "none";
   return (
-    <section {...sectionHooks(texts)} {...frame(band, "py-12")} {...pictureFrame(background)}>
+    <section
+      {...sectionHooks(texts)}
+      {...frame(band, field ? "py-16" : "py-12")}
+      {...pictureFrame(background)}
+      data-aurora={field ? "light" : undefined}
+    >
       {background && <SectionBackdrop image={background} />}
+      {field && <div aria-hidden data-field-layer="" />}
       {/* On the primary band the band is its box: the words on it, the button inverse. */}
       <div
         className={
           band === "primary"
             ? "py-4"
-            : "rounded-xl bg-primary px-6 py-12 text-primary-foreground sm:px-12"
+            : field
+              ? "px-6 py-12 sm:px-12"
+              : "rounded-xl bg-primary px-6 py-12 text-primary-foreground sm:px-12"
         }
       >
         <h2
@@ -1928,7 +1996,7 @@ function CallToActionView({
           <Link
             to={link.to}
             className={cn(
-              buttonVariants({ variant: band === "primary" ? "default" : "secondary" }),
+              buttonVariants({ variant: band === "primary" || field ? "default" : "secondary" }),
               "mt-8 h-12 px-6 text-base",
             )}
           >
@@ -2243,8 +2311,11 @@ function MediaTextView({
   fit = "cover",
   aspect = "landscape",
   focal = "center",
+  field,
 }: Banded &
   MediaLook & {
+    /** An inverse band's dark aurora: two washes of the primary, its edges fading from the page. */
+    field?: "none" | "aurora";
     id: string;
     texts?: string;
     eyebrow?: string;
@@ -2270,13 +2341,16 @@ function MediaTextView({
       ? "auto, 100vw"
       : `auto, (min-width: 640px) calc(${Math.ceil(100 / pictures.length)}vw + 1rem), 50vw`;
   const show = (index: number) => setOpen((index + pictures.length) % pictures.length);
+  const dark = field === "aurora" && band === "inverse";
   return (
     <section
       {...sectionHooks(texts)}
       aria-labelledby={title ? `${id}-title` : undefined}
       data-layout={layout}
-      {...frame(band, "py-12")}
+      {...frame(band, dark ? "py-20" : "py-12")}
+      data-aurora={dark ? "dark" : undefined}
     >
+      {dark && <div aria-hidden data-field-layer="" />}
       <div
         className={cn("grid items-center gap-8", image && layout === "split" && "lg:grid-cols-2")}
       >

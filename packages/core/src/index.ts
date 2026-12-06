@@ -368,6 +368,8 @@ export {
   bandLowContrast,
   checkContrast,
   deriveTokens,
+  FIELD_SHARE,
+  fieldLowContrast,
   hardToRead,
   lowContrast,
   oppositeMode,
