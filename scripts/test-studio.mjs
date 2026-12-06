@@ -4277,7 +4277,7 @@ try {
           .then((r) => r.json())
           .catch((error) => [`no log: ${error.message}`]);
         throw new Error(
-          `the preview did not answer on the new app; Studio's log ends:\n${said.slice(-25).join("\n")}`,
+          `the preview did not answer on the new app; Studio's log ends:\n${Array.isArray(said) ? said.slice(-25).join("\n") : JSON.stringify(said)}`,
         );
       }
       await new Promise((r) => setTimeout(r, 250));
