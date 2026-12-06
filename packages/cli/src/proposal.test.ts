@@ -334,3 +334,34 @@ test("new records of a model others name move those references to the new record
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a chef with no title is offered by number, and a name for it is left out", async () => {
+  const dir = withChefs();
+  try {
+    const spec = join(dir, "smithable.yml");
+    writeFileSync(spec, readFileSync(spec, "utf8").replace("{ name: string! }", "{ name: string }"));
+    writeFileSync(join(dir, "samples/Chef.yml"), "- name: Ada\n- {}\n");
+    writeFileSync(join(dir, "samples/Dish.yml"), "- name: Old soup\n  chef: 2\n");
+    git(dir, ["commit", "-qam", "a chef with no name"]);
+    const asked: string[] = [];
+    const providers = answering(
+      {
+        Dish: [
+          { name: "Fish stew", chef: 2 },
+          { name: "Tart", chef: "Bo" },
+        ],
+      },
+      asked,
+    );
+    const { io, said } = quiet();
+    expect(await reloadSamples(dir, io, "Dish", { providers, regenerate }), said.join("")).toBe(0);
+    expect(asked.join("")).toContain('"enum":["Ada",2]');
+    const dishes = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
+    expect(dishes).toContain("chef: 2");
+    expect(dishes).not.toContain("chef: Bo\n  name: Tart");
+    expect(dishes).not.toMatch(/Tart\n\s+chef/);
+    expect(loadSpec(dir, io).ir, said.join("")).toBeTruthy();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

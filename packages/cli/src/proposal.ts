@@ -311,7 +311,7 @@ export async function reloadSamples(
     existing: Object.fromEntries(
       Object.keys(samples ?? {})
         .filter((name) => name !== model)
-        .map((name) => [name, titlesOf(ir, samples, name).filter(Boolean)]),
+        .map((name) => [name, refsOf(titlesOf(ir, samples, name))]),
     ),
   });
   if (drafted.paused) {
@@ -378,6 +378,11 @@ export async function reloadSamples(
 }
 
 /** The titles of a model's sample records, in their order ("" for one without a title). */
+/** Each record by its place: its title when that names it alone, else its 1-based number. */
+function refsOf(titles: string[]): (string | number)[] {
+  return titles.map((t, i) => (t && titles.indexOf(t) === titles.lastIndexOf(t) ? t : i + 1));
+}
+
 function titlesOf(ir: SpecIR, samples: SamplesIR | undefined, name: string): string[] {
   const owner = ir.models.find((m) => m.name === name);
   if (!owner) return [];

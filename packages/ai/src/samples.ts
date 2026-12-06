@@ -26,7 +26,7 @@ Answer with JSON only.`;
 function fieldSchema(
   field: FieldIR,
   models: Map<string, ModelIR>,
-  existing: Record<string, string[]> = {},
+  existing: Record<string, (string | number)[]> = {},
 ): object | undefined {
   if (field.formula) return undefined;
   const t = field.type;
@@ -34,7 +34,7 @@ function fieldSchema(
   if (t.kind === "relation" && !t.many && existing[t.model]?.length)
     return {
       enum: existing[t.model],
-      description: `The ${titleField(models.get(t.model) as ModelIR)} of a ${t.model} record.`,
+      description: `The ${titleField(models.get(t.model) as ModelIR)} of a ${t.model} record, or its number when it has none of its own.`,
     };
   if (t.kind === "relation")
     return !t.many && models.has(t.model)
@@ -140,7 +140,7 @@ export async function draftSamples(options: {
    * The titles of the records other models' sample files already have, by model: a reference
    * to a model not drafted now names one of them (a reloaded Dish names an existing Chef).
    */
-  existing?: Record<string, string[]>;
+  existing?: Record<string, (string | number)[]>;
 }): Promise<{ samples: DraftedSamples; usage: Usage[]; paused?: Paused }> {
   const usage: Usage[] = [];
   const count = options.count ?? 8;
