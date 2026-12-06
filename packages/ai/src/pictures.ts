@@ -270,8 +270,13 @@ export function pickPictures(
     const good = best ? all.filter((e) => asGood(e, best, ranking)) : [];
     // A reload steps on from the first pick: through the best, then the rest that fit (T2390).
     if (!seed || !good.length) return { all, chosen: good[n % (good.length || 1)] };
-    const from = [...good, ...all.filter((e) => !good.includes(e))];
-    return { all, chosen: from[((n % good.length) + seed) % from.length] };
+    // The tied best in turn from the first pick, then the rest in rank, then round again.
+    const rest = all.filter((e) => !good.includes(e));
+    const k = seed % (good.length + rest.length);
+    return {
+      all,
+      chosen: k < good.length ? good[(n + k) % good.length] : rest[k - good.length],
+    };
   };
   const heroSubject = options.heroSubject;
   const primaryWords = new Set(

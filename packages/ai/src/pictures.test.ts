@@ -380,6 +380,9 @@ test("a reload passes the tied best heroes, then reaches the others that fit (T2
     entry("hero-yoga-class", "hero", ["yoga"]),
   ];
   const description = "A yoga studio";
-  const seen = [0, 1, 2].map((seed) => pickPictures(tied, { description, seed }).hero?.id);
-  expect(new Set(seen)).toEqual(new Set(["hero-yoga-a", "hero-yoga-b", "hero-yoga-class"]));
+  const seen = [0, 1, 2, 3].map((seed) => pickPictures(tied, { description, seed }).hero?.id);
+  // Whichever tied one comes first, the other tied one is next, before the lower-ranked one.
+  expect(new Set(seen.slice(0, 2))).toEqual(new Set(["hero-yoga-a", "hero-yoga-b"]));
+  expect(seen[2]).toBe("hero-yoga-class");
+  expect(seen[3]).toBe(seen[0]);
 });
