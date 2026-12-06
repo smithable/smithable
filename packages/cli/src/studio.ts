@@ -100,7 +100,7 @@ import {
 import { previewProcess } from "./preview-process.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
-import { proposalOf, reloadPicture } from "./proposal.js";
+import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
 import { redo, redoTarget } from "./redo.js";
 import { releaseReview } from "./release-review.js";
 import {
@@ -2160,6 +2160,12 @@ export async function studio(
       if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
         const { file } = await body();
         const result = await capture((io) => reloadPicture(dir, io, String(file)));
+        if (result.ok) changed({});
+        return json(result);
+      }
+      if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
+        const { model } = await body();
+        const result = await capture((io) => reloadSamples(dir, io, String(model)));
         if (result.ok) changed({});
         return json(result);
       }

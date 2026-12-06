@@ -1,11 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PausedError, type Provider } from "@smithable/ai";
 import { expect, test } from "vitest";
 import { git } from "./git.js";
 import { type LibraryVersion, sha256, type VersionEntry } from "./picture-style.js";
 import { libraryBase } from "./pictures.js";
-import { proposalOf, reloadPicture } from "./proposal.js";
+import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
 import { pinnedPictureVersion } from "./studio-picture-styles.js";
 import { undo } from "./undo.js";
 
@@ -95,5 +96,79 @@ test("a file the library did not place is refused", async () => {
     expect(said.join("")).toContain("not a picture the library placed");
   } finally {
     rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+function withDishes() {
+  const dir = mkdtempSync(join(tmpdir(), "proposal-samples-"));
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Zinc, description: A bistro }\nmodels:\n  Dish:\n    fields: { name: string!, photo: picture }\npages:\n  dishes: { crud: Dish }\n",
+  );
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  mkdirSync(join(dir, "samples"));
+  writeFileSync(
+    join(dir, "samples/Dish.yml"),
+    "- name: Old soup\n  photo: { file: dish-1.webp, alt: A soup, generated: true }\n",
+  );
+  git(dir, ["init", "-q"]);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
+  return dir;
+}
+
+const model = (complete: Provider["complete"]): Provider => ({
+  name: "fake",
+  tier: "frontier",
+  location: "eu",
+  price: { input: 1, output: 3 },
+  complete,
+});
+
+test("new sample records keep the model's pictures, say their usage and undo as one", async () => {
+  const dir = withDishes();
+  try {
+    const before = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
+    const asked: string[] = [];
+    const providers = [
+      model(async (request) => {
+        asked.push(JSON.stringify(request));
+        return {
+          text: JSON.stringify({ Dish: [{ name: "Fish stew" }] }),
+          model: "fake",
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }),
+    ];
+    const { io, said } = quiet();
+    expect(await reloadSamples(dir, io, "Dish", { providers, regenerate })).toBe(0);
+    const after = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
+    expect(after).toContain("Fish stew");
+    expect(after).toContain("dish-1.webp");
+    expect(said.join("")).toContain("tokens");
+    expect(asked.join("")).toContain("A bistro");
+    expect(undo(dir, io)).toBe(0);
+    expect(readFileSync(join(dir, "samples/Dish.yml"), "utf8")).toBe(before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("paused free building is said, and nothing changes", async () => {
+  const dir = withDishes();
+  try {
+    const head = git(dir, ["rev-parse", "HEAD"]).out;
+    const providers = [
+      model(async () => {
+        throw new PausedError({ reason: "day", until: "2026-12-07T00:00:00Z" });
+      }),
+    ];
+    const { io, said } = quiet();
+    expect(await reloadSamples(dir, io, "Dish", { providers, regenerate })).toBe(1);
+    expect(said.join("")).toMatch(/paused/i);
+    expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

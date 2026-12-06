@@ -24,6 +24,7 @@ import { ExamplesTable } from "./ExamplesTable";
 import { Languages } from "./Languages";
 import { ChoiceTones, ContentIdentity, PageLayout } from "./Look";
 import { mailTemplates, OutgoingTemplate } from "./OutgoingTemplate";
+import { ProposalPart } from "./Proposal";
 import { PendingEdits, usePendingEdits } from "./pending-edit";
 import { PreviewNavigation, pageForPreviewPath } from "./preview-follow";
 import { ReferenceCreationProvider } from "./ReferenceCreationProvider";
@@ -556,6 +557,7 @@ export function NoCode({
                     onClose={() => setEditingMail(undefined)}
                   />
                 )}
+                <ProposalPart version={project.revision} />
                 <SpecForm
                   key={JSON.stringify(opened ?? null)}
                   files={project.files}

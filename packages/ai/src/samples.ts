@@ -11,7 +11,7 @@ import {
   titleField,
   USER_MODEL,
 } from "@smithable/core";
-import { completeJson, type Provider, type Usage } from "./provider.js";
+import { completeJson, type Paused, PausedError, type Provider, type Usage } from "./provider.js";
 
 /** Rows by model name, each a mapping of field names to values as a sample file writes them. */
 export type DraftedSamples = Record<string, Record<string, string | number | boolean>[]>;
@@ -121,7 +121,7 @@ export async function draftSamples(options: {
   today?: string;
   /** Only these models' rows (Studio's reload of one record type, T2344); all when left out. */
   models?: string[];
-}): Promise<{ samples: DraftedSamples; usage: Usage[] }> {
+}): Promise<{ samples: DraftedSamples; usage: Usage[]; paused?: Paused }> {
   const usage: Usage[] = [];
   const count = options.count ?? 8;
   const sampled = sampledModels(options.ir);
@@ -211,7 +211,10 @@ ${lines.join("\n")}`;
       if (unique.length) samples[model.name] = unique;
     }
     return { samples, usage };
-  } catch {
-    return { samples: {}, usage };
+  } catch (error) {
+    // Free building paused is said to the person (Studio's reload); any other failure is quiet.
+    return error instanceof PausedError
+      ? { samples: {}, usage, paused: error.paused }
+      : { samples: {}, usage };
   }
 }
