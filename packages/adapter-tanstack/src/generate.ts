@@ -99,7 +99,7 @@ import { STACK_INSTALL_INPUTS, STACK_PROFILE } from "./stack.js";
 import { STACK_PINS_HASH } from "./stack-pins.js";
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
-import { timersModule } from "./timers.js";
+import { timersModule, timersTestModule } from "./timers.js";
 import { rolesModule, usersReadme, usersServerModule, usersTestSource } from "./users.js";
 
 const SCAFFOLD = new Set([
@@ -1416,7 +1416,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     // What the app does on a clock (docs/design/timed-actions.md): the minute's tick.
     kit: [{ files: ["src/kit/clock.ts"], used: ({ ir }) => ir.timers.length > 0 }],
     files: ({ ir, t }) =>
-      ir.timers.length ? [generated("src/generated/timers.server.ts", timersModule(ir, t))] : [],
+      ir.timers.length
+        ? [
+            generated("src/generated/timers.server.ts", timersModule(ir, t)),
+            generated("src/generated/timers.test.ts", timersTestModule()),
+          ]
+        : [],
   },
   {
     key: "queries",
