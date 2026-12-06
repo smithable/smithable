@@ -195,6 +195,10 @@ export async function checkFirstLook(browser, base) {
     await overlay.waitFor();
     const openedOn = (await project()).revision;
     assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
+    // A change while the overlay is open (as the presentation's own answers make) moves the
+    // revision the page opened on.
+    const moved = await write("setApp", { timezone: "Europe/Mariehamn" });
+    assert.ok(moved.ok, moved.output);
     await overlay.getByRole("button", { name: "Skip", exact: true }).click();
     await overlay.waitFor({ state: "detached" });
     await picker.waitFor();
@@ -212,10 +216,10 @@ export async function checkFirstLook(browser, base) {
     await alternative.click();
     await picker.getByRole("button", { name: alternativeName, pressed: true }).waitFor();
     assert.deepEqual(sent, [], "a tried theme wrote something");
-    // The presentation changed the app while the picker waited, so the revision moved: Keep
+    // The app changed while the picker waited, so the revision moved: Keep
     // sends the moved one, never the one the page opened on, and is accepted (T2465's 409).
     const now = (await project()).revision;
-    assert.notEqual(now, openedOn, "the presentation did not move the revision: nothing is proved");
+    assert.notEqual(now, openedOn, "the change did not move the revision: nothing is proved");
     let keptRevision;
     const { status: keptStatus, body: keptResult } = await receipt(
       page,
