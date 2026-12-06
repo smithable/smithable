@@ -7,6 +7,8 @@ export const LANDING_WIDTHS = ["contained", "wide", "full"] as const;
 export const HEADER_LOOKS: Record<string, readonly string[]> = {
   position: ["sticky", "scrolling"],
   over: ["none", "hero"],
+  // Scroll: past the first screen's top the bar draws in to a smaller card, in the same space.
+  compact: ["none", "scroll"],
 };
 
 export interface UxCapability {
@@ -109,6 +111,21 @@ export const UX_CAPABILITIES = {
     rawPath: ["header", "over"],
     structural: true,
     themeDefault: true,
+  },
+  headerCompact: {
+    label: "Header on scroll",
+    operation: "setSectionLook",
+    argument: "value",
+    fixed: { section: "header", key: "compact" },
+    scope: "page",
+    kinds: ["landing"],
+    values: HEADER_LOOKS.compact ?? [],
+    reset: "inherit",
+    fallback: "none",
+    path: ["header", "compact"],
+    rawPath: ["header", "compact"],
+    structural: true,
+    themeDefault: false,
   },
   mark: {
     label: "Record marks",

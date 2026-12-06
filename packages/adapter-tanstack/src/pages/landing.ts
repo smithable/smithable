@@ -750,9 +750,22 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
   // "over: none" is the file's explicit choice (it masks a theme's over: hero) and draws nothing.
   const headerLook = Object.entries(ux.pages[page.id]?.header ?? {})
     .filter(([key, value]) => !(key === "over" && value === "none"))
+    // A compact bar that never draws in is drawn as nothing.
+    .filter(([key, value]) => !(key === "compact" && value === "none"))
     .map(([key, value]) =>
       key === "over"
-        ? [key, heroLook?.overlay ?? (heroLook?.layout === "cover" ? "brand" : "dark")]
+        ? [
+            key,
+            heroLook?.overlay ??
+              (heroLook?.layout === "cover"
+                ? "brand"
+                : // A text hero on its field: the bar on the field, unless a centered hero's
+                  // picture (under its dark veil) stands there.
+                  heroLook?.field === "aurora" &&
+                    (heroLook.layout === "plain" || !(hero && text(hero.name).image))
+                  ? "field"
+                  : "dark"),
+          ]
         : [key, value],
     );
   // A public page without a hero is headed by its title for screen readers and the smoke test;

@@ -154,6 +154,74 @@
   [data-hero][data-height="auto"] {
     min-height: 0 !important;
   }
+  /* A plain hero on its field under a header standing over it starts below the bar. */
+  [data-header="over"] [data-hero][data-field] {
+    padding-top: 8.5rem !important;
+  }
+
+  /* A field (a look's field: aurora, core's FIELD_SHARE): two soft washes of the primary, off
+     centre, behind the text on a layer of its own, across the window's width on a landing page.
+     The light one on the page's surface (a plain hero, a call to action), 15% of the primary at
+     its strongest; the dark aurora on an inverse band, a third, its edges fading in from the
+     page inside the section. A hero's drifts once and settles (--field-motion: none without
+     motion and under "reduce motion", shorter on a phone); the rest stay still. No picture, no
+     script: the text is the section's own, on its own layer. */
+  [data-field] {
+    position: relative;
+    isolation: isolate;
+    --field-tint: var(--primary);
+  }
+  [data-field-layer] {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  [data-kit="landing"] [data-field-layer] {
+    inset-inline: calc(50% - 50vw);
+  }
+  [data-field-layer]::before {
+    content: "";
+    position: absolute;
+    inset: -8%;
+    background:
+      radial-gradient(
+        55% 60% at 22% 30%,
+        color-mix(in oklab, var(--field-tint) var(--field-share), transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        45% 55% at 80% 72%,
+        color-mix(in oklab, var(--field-tint) calc(var(--field-share) * 0.6), transparent),
+        transparent 70%
+      );
+  }
+  [data-field="light"] {
+    --field-share: 15%;
+  }
+  /* On the light field the muted text and the primary as text (eyebrows, links) are the page's
+     own text color: that pair is the one checked where the wash is strongest. */
+  [data-field="light"] > :not([data-field-layer]) {
+    --muted-foreground: var(--foreground);
+    --primary-text: var(--foreground);
+  }
+  [data-field="dark"] {
+    --field-share: 35%;
+  }
+  [data-hero][data-field] [data-field-layer]::before {
+    animation: var(--field-motion) 9s cubic-bezier(0.2, 0, 0, 1) both;
+  }
+  @media (max-width: 40rem) {
+    [data-hero][data-field] [data-field-layer]::before {
+      animation-duration: 4s;
+    }
+  }
+  @media print {
+    [data-hero][data-field] [data-field-layer]::before {
+      animation: none;
+    }
+  }
 
   /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
      scrolling stops above it, not behind it. */
@@ -271,6 +339,13 @@
   from {
     opacity: 0;
     translate: 0 2rem;
+  }
+}
+
+/* A hero's field drifts into place once (--field-motion). */
+@keyframes kit-drift {
+  from {
+    translate: -6% 4%;
   }
 }
 

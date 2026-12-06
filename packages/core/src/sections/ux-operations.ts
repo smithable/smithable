@@ -875,6 +875,7 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
     "smithable.ux.yml:pages.*.sections.*.image",
     "smithable.ux.yml:pages.*.sections.*.band",
     "smithable.ux.yml:pages.*.sections.*.overlay",
+    "smithable.ux.yml:pages.*.sections.*.field",
     "smithable.ux.yml:pages.*.sections.*.mark",
     "smithable.ux.yml:pages.*.sections.*.eyebrow",
     "smithable.ux.yml:pages.*.sections.*.facts",
@@ -886,6 +887,7 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
     "smithable.ux.yml:pages.*.sections.*.highlight",
     "smithable.ux.yml:pages.*.header.position",
     "smithable.ux.yml:pages.*.header.over",
+    "smithable.ux.yml:pages.*.header.compact",
   ],
   schema: {
     type: "object",
@@ -900,7 +902,7 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, mark, eyebrow and facts); position for the header.",
+          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, mark, eyebrow and facts; a hero, mediaText or callToAction field); position, over or compact for the header.",
       },
       value: {
         type: "string",
@@ -997,6 +999,24 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       value !== "photo"
     )
       put(editors.ux, ["pages", page, "sections", section, "overlay"], undefined);
+    // A hero's field stands where the text is on the page's own surface: plain or centered.
+    if (
+      kind === "hero" &&
+      key === "layout" &&
+      value !== "default" &&
+      value !== "inherit" &&
+      value !== "plain" &&
+      value !== "centered"
+    )
+      put(editors.ux, ["pages", page, "sections", section, "field"], undefined);
+    // The dark aurora is an inverse band's; a call to action's light field goes with no band.
+    if (
+      key === "band" &&
+      (kind === "mediaText"
+        ? value !== "inverse"
+        : kind === "callToAction" && value !== "none" && value !== "default" && value !== "inherit")
+    )
+      put(editors.ux, ["pages", page, "sections", section, "field"], undefined);
     return [];
   },
 };
