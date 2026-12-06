@@ -598,6 +598,18 @@ export const api = {
       }),
     ),
   customize: (page: string) => changing(call<Result>("/api/customize", { page })),
+  /** What the proposal placed: each library picture and why, the models with sample records (T2344). */
+  proposal: () =>
+    call<{
+      draft: boolean;
+      pictures: { file: string; alt?: string; why: string[]; entry?: string; seed?: number }[];
+      samples: string[];
+      misses: string[];
+    }>("/api/proposal"),
+  /** A slot's next picture from the library, as one change undo takes back. */
+  reloadPicture: (file: string) => changing(call<Result>("/api/proposal/picture", { file })),
+  /** New sample records for one model, written by the configured model. */
+  reloadSamples: (model: string) => changing(call<Result>("/api/proposal/samples", { model })),
   /** The language's empty texts drafted by the configured model (smithable translate). */
   translate: (language: string) => changing(call<Result>("/api/translate", { language })),
   undo: () => changing(call<Result>("/api/undo", {})),

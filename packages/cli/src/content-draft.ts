@@ -47,6 +47,13 @@ const esc = (text: string) =>
   );
 
 /** draft.json and preview.html: every slot's picture and why, the misses, the sample records. */
+/** The slots the library had no good picture for, in words. */
+export const missedSlots = (draft: ContentDraft): string[] => [
+  ...(draft.misses.hero ? ["the hero"] : []),
+  ...(draft.misses.logo ? ["the mark"] : []),
+  ...draft.misses.models.map((m) => `${m}'s records`),
+];
+
 export function writeDraft(dir: string, draft: ContentDraft): string {
   const out = join(dir, DRAFT_DIR);
   mkdirSync(out, { recursive: true });
@@ -56,11 +63,7 @@ export function writeDraft(dir: string, draft: ContentDraft): string {
         .filter((f) => f.endsWith(".yml"))
         .sort()
     : [];
-  const missed = [
-    ...(draft.misses.hero ? ["the hero"] : []),
-    ...(draft.misses.logo ? ["the mark"] : []),
-    ...draft.misses.models.map((m) => `${m}'s records`),
-  ];
+  const missed = missedSlots(draft);
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Content draft</title>
 <style>body{font:15px system-ui;margin:2rem;max-width:60rem}figure{display:inline-block;margin:0 1rem 1rem 0;width:14rem;vertical-align:top}img{width:100%;border-radius:6px}figcaption{font-size:13px}pre{background:#f4f4f4;padding:1rem;overflow:auto}</style></head><body>

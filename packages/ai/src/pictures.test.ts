@@ -125,6 +125,13 @@ pages:
     ir: pictured,
   });
   expect(items.models.Item?.map((s) => s.id)).toEqual(["bike-red", "sofa-grey"]);
+  // Fewer fit than the slots: a reload still turns them, so each slot shows another (T2344).
+  const turned = pickPictures(index, {
+    description: "a site where people sell things",
+    ir: pictured,
+    seed: 1,
+  });
+  expect(turned.models.Item?.map((s) => s.id)).toEqual(["sofa-grey", "bike-red"]);
 });
 
 test("nothing fits: the calm abstract hero and no samples, deterministically", () => {
@@ -351,4 +358,17 @@ test("each pick says which of its tags the app's words said (T2340)", () => {
     description: "A yoga studio in Mariehamn with a class schedule",
   });
   expect(yoga.why?.["hero-yoga-studio"]).toEqual(["yoga", "studio"]);
+});
+
+test("a reload's seed steps to another picture that fits; none or 0 picks as before (T2344)", () => {
+  const description = "A yoga studio in Mariehamn with a class schedule";
+  const first = pickPictures(index, { description });
+  expect(pickPictures(index, { description, seed: 0 })).toEqual(first);
+  // The yoga hero fits best alone: a reload steps through the other heroes, then back round.
+  const seen = [1, 2, 3].map((seed) => pickPictures(index, { description, seed }).hero?.id);
+  expect(seen[0]).not.toBe(first.hero?.id);
+  expect(new Set(seen).size).toBe(3);
+  expect(pickPictures(index, { description, seed: 1 })).toEqual(
+    pickPictures(index, { description, seed: 1 }),
+  );
 });

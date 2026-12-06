@@ -11,7 +11,7 @@ import {
   titleField,
   USER_MODEL,
 } from "@smithable/core";
-import { completeJson, type Provider, type Usage } from "./provider.js";
+import { completeJson, type Paused, PausedError, type Provider, type Usage } from "./provider.js";
 
 /** Rows by model name, each a mapping of field names to values as a sample file writes them. */
 export type DraftedSamples = Record<string, Record<string, string | number | boolean>[]>;
@@ -119,13 +119,17 @@ export async function draftSamples(options: {
   count?: number;
   /** The day the records' dates fall around (YYYY-MM-DD); today unless a replay pins its own. */
   today?: string;
-}): Promise<{ samples: DraftedSamples; usage: Usage[] }> {
+  /** Only these models' rows (Studio's reload of one record type, T2344); all when left out. */
+  models?: string[];
+}): Promise<{ samples: DraftedSamples; usage: Usage[]; paused?: Paused }> {
   const usage: Usage[] = [];
   const count = options.count ?? 8;
-  const models = sampledModels(options.ir);
+  const sampled = sampledModels(options.ir);
+  const models = options.models ? sampled.filter((m) => options.models?.includes(m.name)) : sampled;
   const provider = options.providers[0];
   if (!provider || models.length === 0) return { samples: {}, usage };
-  const names = new Map(models.map((m) => [m.name, m]));
+  // References keep every sampled model, so a filtered model's links still have their shape.
+  const names = new Map(sampled.map((m) => [m.name, m]));
   const shapes = models.flatMap((model) => {
     const fields = Object.fromEntries(
       model.fields.flatMap((f) => {
@@ -207,7 +211,10 @@ ${lines.join("\n")}`;
       if (unique.length) samples[model.name] = unique;
     }
     return { samples, usage };
-  } catch {
-    return { samples: {}, usage };
+  } catch (error) {
+    // Free building paused is said to the person (Studio's reload); any other failure is quiet.
+    return error instanceof PausedError
+      ? { samples: {}, usage, paused: error.paused }
+      : { samples: {}, usage };
   }
 }
