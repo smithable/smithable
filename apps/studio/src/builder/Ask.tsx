@@ -486,9 +486,11 @@ export function Ask({
   const quiet = overlay || presenting || guiding || Boolean(guide);
   const optionalQuestion = !quiet && !busy && !proposal ? studioQuestion : undefined;
   const leftOpen = !quiet && partsSaid >= parts.length ? (show?.leftOpen ?? []) : [];
-  // A question of Smith's that waits for one of its answers (T2467, Johan 2026-12-06): the
-  // presentation's open one, one asked again, or a setup question. While it waits, the box and
-  // the mic are gone; the call stays, and what is said must answer it, else Smith asks again.
+  // The box is shown exactly when what is typed or said would be used (T2467, Johan
+  // 2026-12-06). The presentation's open question and one Smith asks again take only one of
+  // their answers: while one waits, the box and the mic are gone, the call stays, and what is
+  // said must answer it, else Smith asks again. Studio's own card (time zone, admins) may stay
+  // unanswered and lets a request through, so the box stays beside it.
   const shown = presenting ? parts[partsSaid - 1] : undefined;
   const assumed =
     (shown && assumptions.find((a) => a.part === shown.part && !show?.settled.has(a.question))) ||
@@ -507,12 +509,7 @@ export function Ask({
           return true;
         },
       }
-    : questionVisible && optionalQuestion
-      ? {
-          line: [optionalQuestion.text, ...optionalQuestion.choices.map((c) => c.label)].join(". "),
-          take: optionalQuestion.answer,
-        }
-      : undefined;
+    : undefined;
   // The preview started to run during the presentation: said with the next part, or at once
   // after the last (smith-first.md §12.1).
   const runsAt = show?.runsAt;
@@ -584,6 +581,10 @@ export function Ask({
       setRequest("");
       if (asking.take(text)) setOutput("");
       else setOutput(answerFirst(asking.line));
+      return;
+    }
+    if (questionVisible && optionalQuestion?.answer(request.trim())) {
+      setRequest("");
       return;
     }
     setJustApplied(false);

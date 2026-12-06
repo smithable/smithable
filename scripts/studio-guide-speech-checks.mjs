@@ -98,17 +98,6 @@ export async function checkStudioGuideSpeech(browser, base) {
     await card("preview").waitFor({ timeout: 30000 });
     await card("preview").getByText("Preview", { exact: true }).waitFor();
     const input = page.getByRole("textbox", { name: "Describe a change, or ask a question" });
-    // Once the guide ends, Studio's own question (time zone, admins) may wait: then Smith's
-    // box gives way to it until it is answered (T2467); otherwise the box is open again.
-    const inputFree = async () => {
-      const waits = page.locator("[data-answer-first]");
-      await input.or(waits).first().waitFor();
-      if (await waits.isVisible()) {
-        assert.equal(await input.count(), 0, "the box shows beside Smith's waiting question");
-        return;
-      }
-      assert.ok(await input.isEnabled());
-    };
     assert.ok(await input.isDisabled());
     assert.ok(await page.getByRole("button", { name: /^Mic:/ }).isDisabled());
     assert.ok(await page.getByRole("button", { name: "Send", exact: true }).isDisabled());
@@ -200,12 +189,12 @@ export async function checkStudioGuideSpeech(browser, base) {
     assert.ok(await input.isDisabled(), "guide's own Undo paused the remaining tour");
     await done.click();
     await page.locator("[data-guide-card]:visible").waitFor({ state: "detached" });
-    await inputFree();
+    assert.ok(await input.isEnabled());
     await resume();
     await reachDemo();
     await visibleCard.getByRole("button", { name: "Keep", exact: true }).click();
     await done.click();
-    await inputFree();
+    assert.ok(await input.isEnabled());
     // Keep is a real local operation; restore the fixture after checking that path too.
     const undo = await page.request.post(`${base}/api/undo`, {
       data: {},
