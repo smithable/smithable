@@ -886,16 +886,16 @@ try {
         if (!(await fresh.locator("main").evaluate((m) => Boolean(m.closest("[inert]")))))
           throw new Error("Studio behind the overlay is not inert");
         await overlay.getByRole("button", { name: "Skip", exact: true }).click();
-        await fresh
-          .getByRole("complementary", { name: "Smith" })
-          .locator('[data-part="app"]')
-          .waitFor();
         await overlay.waitFor({ state: "detached" });
         // The look picker comes after Smith's overlay (T2465), the guide after it.
         await fresh
           .getByRole("dialog", { name: "Choose a look", exact: true })
           .getByRole("button", { name: "Cancel", exact: true })
           .click();
+        await fresh
+          .getByRole("complementary", { name: "Smith" })
+          .locator('[data-part="app"]')
+          .waitFor();
         // Smith's line for the stop, in his thread (smith-first.md §7).
         const card = fresh.locator("[data-guide-card]");
         const seen = [];
