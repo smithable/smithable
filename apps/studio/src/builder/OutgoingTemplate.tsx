@@ -77,25 +77,60 @@ function hops(
 const shown = (value: unknown): string | undefined =>
   value == null ? undefined : typeof value === "object" ? JSON.stringify(value) : String(value);
 
+/** The labels smithable.content.yml gives models and fields, else the humanized name. */
+export type Labels = {
+  model: (model: string) => string;
+  field: (model: string, field: string) => string;
+};
+type ContentLabels = {
+  models?: Record<string, { label?: string; fields?: Record<string, { label?: string }> }>;
+};
+export const labelsOf = (content: ContentLabels | undefined): Labels => ({
+  model: (m) => content?.models?.[m]?.label ?? humanize(m),
+  field: (m, f) => content?.models?.[m]?.fields?.[f]?.label ?? humanize(f),
+});
+
 /**
- * The words a template starts from, and goes back to on Reset: the subject the app sends with no
- * subject of its own, and a text with the details its mail lists, each as a placeholder.
+ * The words a template starts from, and goes back to on Reset: no subject of its own (the app's
+ * stays, see appSubject), and a text with the details its mail lists, each as a placeholder under
+ * its label.
  */
 export function defaultWords(
   entry: OutgoingIR,
   model: ModelIR | undefined,
+  labels: Labels = labelsOf(undefined),
 ): Record<"subject" | "text", string> {
-  // A list mail and a custom action's have no record: the entry's name, no placeholder.
-  if (!model || entry.list) return { subject: humanize(entry.name), text: "" };
+  // A list mail and a custom action's have no record: no placeholder.
+  if (!model || entry.list) return { subject: "", text: "" };
   const fields = model.fields.filter(sendable).map((f) => f.name);
   const listed =
     Array.isArray(entry.show) && !entry.show.includes("default")
       ? entry.show.filter((n) => fields.includes(n))
       : fields;
   return {
-    subject: `${humanize(model.name)}: {title}`,
-    text: listed.map((n) => `${humanize(n)}: {${n}}`).join("\n"),
+    subject: "",
+    text: listed.map((n) => `${labels.field(model.name, n)}: {${n}}`).join("\n"),
   };
+}
+
+/**
+ * The subject the app sends when the template has none of its own, by the generator's rule
+ * (adapter-tanstack outgoing.ts): a mail thread's records keep the thread's title, which replies
+ * hang on; any other record its model's label and title; a list mail its entry's name.
+ */
+export function appSubject(
+  entry: OutgoingIR,
+  model: ModelIR | undefined,
+  ir: SpecIR,
+  labels: Labels = labelsOf(undefined),
+): { subject: string; thread: boolean } {
+  if (!model || entry.list) return { subject: humanize(entry.name), thread: false };
+  for (const i of ir.incoming ?? []) {
+    if (!i.reply || !i.create) continue;
+    if (i.create === model.name || i.reply.create === model.name)
+      return { subject: `The ${labels.model(i.create).toLowerCase()}'s title`, thread: true };
+  }
+  return { subject: `${labels.model(model.name)}: {title}`, thread: false };
 }
 
 /**
@@ -136,8 +171,8 @@ export function saveSteps({
 }
 
 /** The words Reset puts back: every detail of the record, whatever list was saved before. */
-export const resetWords = (entry: OutgoingIR, model: ModelIR | undefined) =>
-  defaultWords({ ...entry, show: undefined }, model);
+export const resetWords = (entry: OutgoingIR, model: ModelIR | undefined, labels?: Labels) =>
+  defaultWords({ ...entry, show: undefined }, model, labels);
 
 /** Whether Reset would change the words in the editor. */
 export const resetChanges = (
@@ -147,19 +182,21 @@ export const resetChanges = (
 
 /**
  * The words the editor opens with: the template's own, and for a record template the generated
- * subject and (unless it lists nothing) text where it has none, as the app sends them.
+ * text (unless it lists nothing) where it has none. The subject is never filled in: with none of
+ * its own the app's stays, shown as the field's hint.
  */
 export function startWords(
   own: Partial<Record<"subject" | "text", string>>,
   entry: OutgoingIR,
   model: ModelIR | undefined,
+  labels?: Labels,
 ): Partial<Record<"subject" | "text", string>> {
   if (!model || entry.list) return own;
-  const generated = defaultWords(entry, model);
   return {
     ...own,
-    subject: own.subject || generated.subject,
-    ...(!own.text && entry.show !== "none" ? { text: generated.text } : {}),
+    ...(!own.text && entry.show !== "none"
+      ? { text: defaultWords(entry, model, labels).text }
+      : {}),
   };
 }
 
@@ -215,20 +252,21 @@ export function OutgoingTemplate({
   const offered = list ? ["count", "date"] : model ? placeholders(model, Boolean(changed)) : [];
   const fields = model?.fields.filter(sendable) ?? [];
   const listed = o?.show === "none" ? [] : (o?.show ?? fields.map((f) => f.name));
-  const generated = o ? defaultWords(o, model) : { subject: "", text: "" };
-  // Reset gives back every detail, whatever list was saved before.
-  const all = o ? resetWords(o, model) : generated;
   let own: Partial<Record<"subject" | "text", string>> = {};
+  let content: (ContentLabels & { outgoing?: Record<string, typeof own> }) | undefined;
   try {
-    own =
-      (parse(contentText ?? "") as { outgoing?: Record<string, typeof own> })?.outgoing?.[entry] ??
-      {};
+    content = parse(contentText ?? "") ?? undefined;
   } catch {}
+  own = content?.outgoing?.[entry] ?? {};
+  const labels = labelsOf(content);
+  // Reset gives back every detail, whatever list was saved before, and the app's own subject.
+  const all = o ? resetWords(o, model, labels) : { subject: "", text: "" };
+  const hint = o ? appSubject(o, model, ir, labels) : { subject: "", thread: false };
   // With no text of its own, a mail template on a record starts from the generated text: what
   // the app sends then, the details listed, in words that can be edited. One that lists nothing
   // keeps the text alone.
   const startsGenerated = !own.text && !list && Boolean(model) && o?.show !== "none";
-  const saved = o ? startWords(own, o, model) : own;
+  const saved = o ? startWords(own, o, model, labels) : own;
   const [draft, setDraft] = useState<
     Partial<Record<"subject" | "text", { text: string; base: string | undefined }>>
   >({});
@@ -408,7 +446,8 @@ export function OutgoingTemplate({
           ))}
         </div>
       )}
-      {onClose && changed && (
+      {/* In a mail it marks the listed fields only: with the list off it would do nothing. */}
+      {onClose && changed && !(o.to === "mail" && (o.show === "none" || pendingList)) && (
         <label className="flex items-center gap-1">
           <input
             type="checkbox"
@@ -452,8 +491,16 @@ export function OutgoingTemplate({
                 onFocus={() => {
                   focused.current = "subject";
                 }}
+                placeholder={hint.subject}
                 onChange={(event) => edit("subject", event.target.value)}
               />
+              {!words.subject && (
+                <span className="block text-xs font-normal text-quiet">
+                  {hint.thread
+                    ? "Empty: the app sends the thread's title, which replies keep."
+                    : "Empty: the app sends its own subject."}
+                </span>
+              )}
             </label>
             <label className="block space-y-1 text-sm font-medium">
               Text
@@ -487,11 +534,9 @@ export function OutgoingTemplate({
             )}
             <div className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm whitespace-pre-wrap wrap-break-word">
               <p className="font-semibold">
-                {fillText(
-                  words.subject || (model ? `${humanize(model.name)}: {title}` : humanize(entry)),
-                  value,
-                  true,
-                )}
+                {words.subject
+                  ? fillText(words.subject, value, true)
+                  : fillText(hint.subject, value, true)}
               </p>
               {words.text && <p>{fillText(words.text, value)}</p>}
               {list && sampleRecords.length > 0 && (

@@ -1,6 +1,14 @@
-import type { ModelIR, OutgoingIR } from "@smithable/core";
+import type { ModelIR, OutgoingIR, SpecIR } from "@smithable/core";
 import { expect, test } from "vitest";
-import { defaultWords, resetChanges, resetWords, saveSteps, startWords } from "./OutgoingTemplate";
+import {
+  appSubject,
+  defaultWords,
+  labelsOf,
+  resetChanges,
+  resetWords,
+  saveSteps,
+  startWords,
+} from "./OutgoingTemplate";
 
 const model = {
   name: "Booking",
@@ -15,7 +23,7 @@ const entry = (more: Partial<OutgoingIR> = {}) =>
 
 test("a template starts from a text with the record's details as placeholders (T2367)", () => {
   expect(defaultWords(entry(), model)).toEqual({
-    subject: "Booking: {title}",
+    subject: "",
     text: "Guest: {guest}\nDate: {date}\nNotes: {notes}",
   });
   // A show setting saved before keeps its fields; after "none", Reset gives them all back.
@@ -25,9 +33,9 @@ test("a template starts from a text with the record's details as placeholders (T
   expect(defaultWords(entry({ show: "none" }), model).text).toBe(
     "Guest: {guest}\nDate: {date}\nNotes: {notes}",
   );
-  // A custom action's or a list mail's template has no record: its name as subject, no text.
+  // A custom action's or a list mail's template has no record: no text, and the app's subject.
   expect(defaultWords(entry({ name: "weekly_note" }), undefined)).toEqual({
-    subject: "Weekly note",
+    subject: "",
     text: "",
   });
 });
@@ -67,22 +75,19 @@ test("Save turns the list off once the text carries the details, and again on a 
 
 test("Reset gives every field back, and is open while a field is missing (T2367)", () => {
   const partial = entry({ show: ["guest"] });
-  const shown = { subject: "Booking: {title}", text: defaultWords(partial, model).text };
+  const shown = { subject: "", text: defaultWords(partial, model).text };
   expect(shown.text).toBe("Guest: {guest}");
   const all = resetWords(partial, model);
   expect(all.text).toBe("Guest: {guest}\nDate: {date}\nNotes: {notes}");
   expect(resetChanges(shown, all)).toBe(true);
   expect(resetChanges(all, all)).toBe(false);
-  // A list mail on a model: its name as subject, no record placeholder.
+  // A list mail on a model: no record placeholder, and the app's subject.
   expect(
     defaultWords(
       entry({ name: "daily_bookings", list: { columns: ["guest"] } } as Partial<OutgoingIR>),
       model,
     ),
-  ).toEqual({
-    subject: "Daily bookings",
-    text: "",
-  });
+  ).toEqual({ subject: "", text: "" });
 });
 
 test("Reset on a list mail leaves its settings alone; on a record it turns the list off on Save (T2367)", () => {
@@ -98,14 +103,13 @@ test("Reset on a list mail leaves its settings alone; on a record it turns the l
       dropList: words.text !== "",
       show: undefined,
     }),
-  ).toEqual([["setTexts", { texts: { "outgoing.daily_bookings.subject": "Daily bookings" } }]]);
+  ).toEqual([["setTexts", { texts: { "outgoing.daily_bookings.subject": "" } }]]);
   const record = resetWords(entry({ show: ["guest"] }), model);
   expect(record.text !== "").toBe(true);
 });
 
-test("a record template opens with the generated subject and text where it has none (T2367)", () => {
+test("a record template opens with the generated text where it has none, never a subject (T2367)", () => {
   expect(startWords({}, entry(), model)).toEqual({
-    subject: "Booking: {title}",
     text: "Guest: {guest}\nDate: {date}\nNotes: {notes}",
   });
   expect(resetChanges(startWords({}, entry(), model), resetWords(entry(), model))).toBe(false);
@@ -113,5 +117,34 @@ test("a record template opens with the generated subject and text where it has n
     subject: "Hi",
     text: "Own",
   });
-  expect(startWords({}, entry({ show: "none" }), model)).toEqual({ subject: "Booking: {title}" });
+  expect(startWords({}, entry({ show: "none" }), model)).toEqual({});
+});
+
+test("the subject hint follows the app's rule: a mail thread's title, else the label (T2367)", () => {
+  const labels = labelsOf({
+    models: { Booking: { label: "Reservation", fields: { guest: { label: "Guest name" } } } },
+  });
+  const plain = { incoming: [] } as unknown as SpecIR;
+  expect(appSubject(entry(), model, plain, labels)).toEqual({
+    subject: "Reservation: {title}",
+    thread: false,
+  });
+  expect(defaultWords(entry(), model, labels).text).toBe(
+    "Guest name: {guest}\nDate: {date}\nNotes: {notes}",
+  );
+  // A model a mail thread's replies are made in: the thread's title, and Reset saves no subject.
+  const threaded = {
+    incoming: [
+      {
+        name: "support",
+        create: "Ticket",
+        reply: { create: "Booking", ref: "ticket", mail: { body: "body" } },
+      },
+    ],
+  } as unknown as SpecIR;
+  expect(appSubject(entry(), model, threaded)).toEqual({
+    subject: "The ticket's title",
+    thread: true,
+  });
+  expect(resetWords(entry(), model).subject).toBe("");
 });
