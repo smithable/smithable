@@ -339,7 +339,10 @@ test("a chef with no title is offered by number, and a name for it is left out",
   const dir = withChefs();
   try {
     const spec = join(dir, "smithable.yml");
-    writeFileSync(spec, readFileSync(spec, "utf8").replace("{ name: string! }", "{ name: string }"));
+    writeFileSync(
+      spec,
+      readFileSync(spec, "utf8").replace("{ name: string! }", "{ name: string }"),
+    );
     writeFileSync(join(dir, "samples/Chef.yml"), "- name: Ada\n- {}\n");
     writeFileSync(join(dir, "samples/Dish.yml"), "- name: Old soup\n  chef: 2\n");
     git(dir, ["commit", "-qam", "a chef with no name"]);
