@@ -10,13 +10,6 @@ pages:
       button: Open the sample plan
     walkthrough:
       title: Follow a release from decision to delivery
-      items:
-        - title: Scope
-          text: Decide what belongs in this release. The reader can save a guide for offline use. Sharing saved guides waits.
-        - title: Handoff
-          text: Give the next person a check they can repeat. Open a saved guide in airplane mode before handing it to support.
-        - title: Release note
-          text: Tell readers where to find the change. Saved guides appear under Library, even when the device is offline.
     scopeView:
       title: Make the cut before work starts
       text: The sample team keeps saved guides in the release and puts shared collections aside. The decision stays beside its reason, ready for the next planning conversation.

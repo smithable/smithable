@@ -1,0 +1,119 @@
+.release-walkthrough-steps {
+  display: grid;
+  gap: 2rem;
+  padding: 0;
+  margin: 0;
+  list-style: decimal inside;
+}
+
+.release-walkthrough-steps figure {
+  margin: 0;
+}
+
+.release-walkthrough-steps figcaption {
+  max-width: 38ch;
+}
+
+.release-walkthrough-steps h3 {
+  font-size: 1.25rem;
+  font-weight: 650;
+  margin-block: 0.75rem 0.25rem;
+}
+
+.release-walkthrough-card {
+  display: grid;
+  align-content: center;
+  gap: 0.35rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-inline-start: 0.35rem solid var(--primary);
+  border-radius: var(--radius, 0.5rem);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.release-walkthrough-card strong {
+  font-size: 1.35rem;
+}
+
+.release-walkthrough-stage {
+  display: none;
+}
+
+@media screen and (min-width: 60rem) and (min-height: 34rem) and (
+    prefers-reduced-motion: no-preference
+  ) {
+  @supports (animation-timeline: view()) and (animation-range: contain 0% contain 100%) {
+    .release-walkthrough {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
+      gap: 2rem;
+      view-timeline-name: --release-walkthrough-progress;
+      view-timeline-axis: block;
+    }
+
+    .release-walkthrough-steps {
+      gap: 0;
+    }
+
+    .release-walkthrough-steps li {
+      display: list-item;
+      padding-block-start: 14vh;
+      min-height: 52vh;
+    }
+
+    .release-walkthrough-inline {
+      display: none;
+    }
+
+    .release-walkthrough-stage {
+      position: sticky;
+      top: 16vh;
+      align-self: start;
+      height: 68vh;
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      perspective: 65rem;
+    }
+
+    .release-walkthrough-stage .release-walkthrough-card {
+      grid-area: 1 / 1;
+      width: 65%;
+      --lift: 0rem;
+      --depth: 0rem;
+      --spread: 0rem;
+      animation: release-walkthrough-open linear both;
+      animation-timeline: --release-walkthrough-progress;
+      animation-range: contain 0% contain 100%;
+    }
+
+    .release-walkthrough-stage .release-walkthrough-card:first-child {
+      --lift: -2rem;
+      --depth: -2rem;
+      --spread: -6.5rem;
+    }
+
+    .release-walkthrough-stage .release-walkthrough-card:last-child {
+      --lift: 2rem;
+      --depth: 2rem;
+      --spread: 6.5rem;
+    }
+
+    @keyframes release-walkthrough-open {
+      from {
+        transform: translateY(var(--lift));
+      }
+
+      to {
+        transform: translateY(var(--spread)) rotateX(10deg) translateZ(var(--depth));
+      }
+    }
+  }
+}
+
+@media print {
+  .release-walkthrough-steps li {
+    break-inside: avoid;
+  }
+}

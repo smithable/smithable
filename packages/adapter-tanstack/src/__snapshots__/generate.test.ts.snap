@@ -97512,6 +97512,7 @@ import { guardPage } from "#/kit/page-guard";
 import { LandingLayout, Hero, CallToAction } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
+import { ReleaseWalkthrough } from "#/custom/sections/ReleaseWalkthrough";
 import { app } from "#/generated/app";
 
 export const Route = createFileRoute("/")({
@@ -97529,6 +97530,10 @@ function HomePage() {
           subtitle="Plan a software release from scope to handoff to release note."
           link={{ to: "/sample", label: "Get started" }}
           more
+        />
+      <ReleaseWalkthrough
+          name="walkthrough"
+          texts="pages.home.walkthrough"
         />
       <CallToAction
           texts="pages.home.callToAction"
@@ -97837,6 +97842,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   "kit: src/components/ui/card.tsx",
   "kit: src/components/ui/input.tsx",
   "kit: src/components/ui/table.tsx",
+  "custom: src/custom/sections/ReleaseWalkthrough.tsx",
   "custom: src/custom/styles.css",
   "kit: src/db/index.ts",
   "generated: src/db/schema.ts",
@@ -97949,6 +97955,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/components/ui/card.tsx": "8b030b21 kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/custom/sections/ReleaseWalkthrough.tsx": "8bb9f182 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "a7fcd2b2 generated",
@@ -98021,7 +98028,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "6cf854a2 generated",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "7b8cbe35 generated",
+  "src/routes/index.tsx": "966071e4 generated",
   "src/routes/robots[.]txt.ts": "886420eb generated",
   "src/routes/sample/index.tsx": "2b0ef5ea generated",
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
