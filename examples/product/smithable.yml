@@ -1,0 +1,37 @@
+smithable: 0.1
+app:
+  name: Foldmark
+  description: Plan a software release from scope to handoff to release note.
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+        button: sample
+      walkthrough:
+        features:
+      scopeView:
+        mediaText:
+      handoffView:
+        mediaText:
+      features:
+        features:
+      faq:
+        faq:
+      callToAction:
+        button: sample
+        callToAction:
+      footer:
+  sample:
+    route: /sample
+    landing:
+      hero:
+        button: home
+      scope:
+        features:
+      handoff:
+        features:
+      releaseNote:
+        text:
+      footer:
+navigation: [home, sample]

@@ -1,0 +1,19 @@
+smithableUx: 0.1
+theme:
+  preset: editorial
+  brand: { primary: "#604094", font: Inter }
+  motion: subtle
+pages:
+  home:
+    header: { over: hero, compact: scroll }
+    sections:
+      hero: { layout: plain, field: aurora }
+      scopeView: { layout: split, image: right, aspect: landscape, fit: contain, rhythm: airy }
+      handoffView: { layout: split, image: left, aspect: landscape, fit: contain, rhythm: airy, band: inverse, field: aurora }
+      faq: { layout: list }
+      callToAction: { field: aurora }
+  sample:
+    sections:
+      hero: { layout: plain }
+      scope: { columns: 2 }
+      handoff: { columns: 2 }

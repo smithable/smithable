@@ -1,0 +1,65 @@
+smithableContent: 0.1
+pages:
+  home:
+    title: Foldmark
+    description: A release plan that connects what ships, who checks it and what readers need to know.
+    hero:
+      eyebrow: Software release planning
+      title: Give every release a clear finish line.
+      subtitle: Put scope, handoff and release notes on one page. Follow a sample team as they prepare offline reading for launch.
+      button: Open the sample plan
+    walkthrough:
+      title: Follow a release from decision to delivery
+      items:
+        - title: Scope
+          text: Decide what belongs in this release. The reader can save a guide for offline use. Sharing saved guides waits.
+        - title: Handoff
+          text: Give the next person a check they can repeat. Open a saved guide in airplane mode before handing it to support.
+        - title: Release note
+          text: Tell readers where to find the change. Saved guides appear under Library, even when the device is offline.
+    scopeView:
+      title: Make the cut before work starts
+      text: The sample team keeps saved guides in the release and puts shared collections aside. The decision stays beside its reason, ready for the next planning conversation.
+      image: { src: images/scope.webp, alt: "The scope sheet includes saved guides for offline reading and sets shared collections aside." }
+    handoffView:
+      title: Give the next person a repeatable check
+      text: A reviewer saves a guide, turns on airplane mode and opens it from Library. Support can repeat that check before publishing the note.
+      image: { src: images/handoff.webp, alt: "A handoff card passes the airplane-mode check from review to support." }
+    features:
+      title: What stays with the plan
+      items:
+        - { title: Decision, text: Keep the boundary of the release beside the work it affects. }
+        - { title: Acceptance check, text: Describe a result that another person can see for themselves. }
+        - { title: Reader instructions, text: Give the final note the same names that appear in the product. }
+    faq:
+      title: About the sample
+      items:
+        - { question: Can I open the plan without an account?, answer: Yes. The sample plan is public and opens directly from this page. }
+        - { question: Does the sample change when I read it?, answer: It is a read-only example. Everyone sees the same decisions and handoff. }
+    callToAction:
+      title: Read the offline guides release plan
+      button: Open the sample plan
+  sample:
+    title: Sample plan
+    description: The public release plan for offline guides, from scope to the note readers see.
+    hero:
+      eyebrow: Sample release plan
+      title: Offline guides
+      subtitle: Let readers save a guide before a journey and open it when the connection drops.
+      button: About Foldmark
+    scope:
+      title: Scope
+      items:
+        - { title: Included, text: Save an individual guide to this device and read its text from Library while offline. }
+        - { title: Deferred, text: Shared collections wait until the team has agreed how changes should sync across devices. }
+    handoff:
+      title: Handoff
+      items:
+        - { title: Review, text: Save a guide while connected. Turn on airplane mode and reopen it from Library. Confirm the full text is visible. }
+        - { title: Support, text: Repeat the check on a second device using its own saved guide. Use the same menu labels in the help article. }
+    releaseNote:
+      title: Release note
+      text: |-
+        You can now read a saved guide offline. While connected, open a guide and choose Save to device.
+
+        When you lose your connection, open Library and choose the saved guide. It stays on the device where you saved it.
