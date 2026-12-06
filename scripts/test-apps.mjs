@@ -3127,8 +3127,12 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
         body: JSON.stringify({ title: "Ping rollback", fail }),
       });
     const refused = await again(true);
-    if (refused.status !== 422)
-      throw new Error(`a write that fails after its claim answers ${refused.status}`);
+    // The 422 is the project's own refusal after its claim, not one from claim(tx) itself (T2433).
+    const refusedBody = await refused.json().catch(() => ({}));
+    if (refused.status !== 422 || refusedBody.error !== "refused after its claim")
+      throw new Error(
+        `a write that fails after its claim answers ${refused.status} ${JSON.stringify(refusedBody)}`,
+      );
     const retried = await again(false);
     const retriedBody = await retried.json();
     if (retried.status !== 200 || retriedBody.repeat === true)
