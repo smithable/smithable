@@ -22,6 +22,7 @@ import { capitalize, plural } from "./naming.js";
 import { patternInfo } from "./patterns.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./sections/names.js";
 import { didYouMean } from "./suggest.js";
+import { visitorChoiceReads } from "./visitor-choices.js";
 
 /**
  * Who signs in, the roles, the default access and everything public, from
@@ -1085,6 +1086,33 @@ function checkAgainstSpec(
           "contact-form-closed",
           `The ${what} on the ${name} page adds a ${form}, but visitors may not add one, so nobody without an account can send it.`,
           `Add ${form} to "create" under "public".`,
+        );
+    }
+  }
+  // A choice visitors pick that the app reads (T2459): one that decides what people may do is
+  // the app's to set, one that only sorts lists is named.
+  for (const { name, at } of publicNodes.create ?? []) {
+    for (const [field, how] of visitorChoiceReads(ir, auth, name)) {
+      const first = ir.models
+        .find((m) => m.name === name)
+        ?.fields.find((f) => f.name === field)?.type;
+      const start = first?.kind === "choice" ? first.values[0] : undefined;
+      const hand = `setFieldRules ${name} ${field} --by app and setFieldDefault ${name} ${field} ${start}`;
+      const keep = `setFieldRules ${name} ${field} --by person`;
+      if (how === "decides")
+        ctx.warning(
+          at,
+          "public-create-stage",
+          `Visitors pick ${name}.${field} when they add one, and the app decides by it what people may do (an action, a rule or what visitors may read).`,
+          `Give it to the app, starting at ${start}: ${hand}. If the visitor really picks it: ${keep}.`,
+        );
+      else
+        ctx.note(
+          at,
+          "public-create-choice",
+          `Visitors pick ${name}.${field} when they add one, and lists, tiles or messages sort by it.`,
+          { op: "setFieldRules", args: { model: name, field, by: "person" } },
+          `Fine for a real choice (a topic); Apply keeps it asked and says so. If it is a stage staff move it through: ${hand}.`,
         );
     }
   }

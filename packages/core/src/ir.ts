@@ -344,6 +344,11 @@ export interface FieldIR extends SemanticText {
    */
   byApp?: true;
   /**
+   * `by: person`: the person who adds the record picks it, said outright, so a choice others
+   * read is not handed to the app on a model visitors may create (T2459).
+   */
+  byPerson?: true;
+  /**
    * `sequence: true` on an `int!`: the app gives each new record the next number from the
    * field's counter, never one given before (an order's, an invoice's); never entered, so it is
    * also `byApp`, and unique (orders.md §4).
