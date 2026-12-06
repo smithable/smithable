@@ -682,8 +682,8 @@ export function appStages(files: ProjectFiles, done: Step[]): ProjectFiles {
       if (how !== "decides" || type?.kind !== "choice" || !type.values[0]) continue;
       const steps: Step[] = [
         { op: "setFieldRules", args: { model, field, by: "app" } },
-        // A choice starts at its first value unless it says otherwise.
-        ...(found?.default === type.values[0]
+        // A default the draft gave (its own or the first value) stays; only "none" gets one.
+        ...(found?.default !== undefined
           ? []
           : [{ op: "setFieldDefault", args: { model, field, value: type.values[0] } }]),
       ];

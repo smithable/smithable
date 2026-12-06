@@ -1162,6 +1162,31 @@ actions:
   expect(again).toEqual([]);
 });
 
+test("a draft's own default on a choice handed to the app stays (T2459)", () => {
+  const files: ProjectFiles = {
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, status: { type: new | open | answered, default: open } }
+pages:
+  home: { landing: { contact: { form: Message } } }
+actions:
+  answer:
+    on: Message
+    when: { status: open }
+    set: { status: answered }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  };
+  const done: { op: string; args: Record<string, unknown> }[] = [];
+  const next = appStages(files, done);
+  expect(done).toEqual([
+    { op: "setFieldRules", args: { model: "Message", field: "status", by: "app" } },
+  ]);
+  expect(next.spec).toMatch(/status: \{[^}]*default: open/);
+});
+
 test("a draft's choice on a visitor's form that says not whose it is goes back once; one that says so does not (T2459)", () => {
   const florist = (status: string) => ({
     spec: `smithable: 0.1
