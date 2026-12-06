@@ -3032,12 +3032,18 @@ async function customIncomingFlow(dir, base) {
       join(dir, "src/custom/incoming/ping.ts"),
       `import { existsSync, writeFileSync } from "node:fs";
 import { incidentData } from "#/generated/incident.server";
-import type { db } from "#/db";
+import { db } from "#/db";
 import type { Viewer } from "#/kit/access";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => void): Promise<void> {
+  // A write that fails after its claim: the claim is undone with it, and a retry acts (T2397).
+  if ((body as { fail?: unknown }).fail === true)
+    db.transaction((tx) => {
+      claim?.(tx);
+      throw new Error("refused after its claim");
+    });
   // Says it holds the call, then writes only when the test lets it: no timing decides the order.
   writeFileSync(${JSON.stringify(entered)}, "");
   for (let i = 0; i < 600 && !existsSync(${JSON.stringify(go)}); i++) await new Promise((r) => setTimeout(r, 100));
@@ -3108,8 +3114,35 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
       );
     const [{ n }] = query(dir, "select count(*) as n from incidents where title = 'Ping twice'");
     if (n !== 1) throw new Error(`the incident was made ${n} times`);
+    // A write that fails after claim(tx) rolls the claim back with it: the id is given back and the
+    // same call sent again acts (T2397).
+    const again = (fail) =>
+      fetch(`${base}/incoming/ping`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer ping-secret",
+          "idempotency-key": "ping-2",
+        },
+        body: JSON.stringify({ title: "Ping rollback", fail }),
+      });
+    const refused = await again(true);
+    if (refused.status !== 422)
+      throw new Error(`a write that fails after its claim answers ${refused.status}`);
+    const retried = await again(false);
+    const retriedBody = await retried.json();
+    if (retried.status !== 200 || retriedBody.repeat === true)
+      throw new Error(
+        `the retry after a rolled-back claim answers ${retried.status} ${JSON.stringify(retriedBody)}`,
+      );
+    const [{ n: rolled }] = query(
+      dir,
+      "select count(*) as n from incidents where title = 'Ping rollback'",
+    );
+    if (rolled !== 1)
+      throw new Error(`after a rolled-back claim the incident was made ${rolled} times`);
     console.log(
-      "  ✓ custom incoming call: its code's claim(tx) marks the call done in its write; a second delivery before the write is asked to come back, one after the write (the first still running) and one after the call are repeats; one incident",
+      "  ✓ custom incoming call: its code's claim(tx) marks the call done in its write; a second delivery before the write is asked to come back, one after the write (the first still running) and one after the call are repeats; one incident; a write that fails after its claim rolls it back and the retry acts",
     );
   } catch (error) {
     console.log(`  ✗ custom incoming call: ${error.message.split("\n")[0]}`);
