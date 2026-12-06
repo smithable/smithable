@@ -11,7 +11,7 @@ export const BANDS = ["none", "muted", "inverse", "primary"] as const;
 export type Band = (typeof BANDS)[number];
 /**
  * A field: two soft washes of the primary on the section's own surface, behind its text. One
- * recipe, no colours of its own: the light one on a plain or centered hero and a call to action,
+ * recipe, no colours of its own: the light one on a plain hero and a call to action,
  * the dark aurora on an inverse mediaText band.
  */
 export const FIELDS = ["none", "aurora"] as const;

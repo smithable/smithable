@@ -260,7 +260,11 @@ function LandingLayoutView({
                       to={m.to}
                       {...(m.page ? menuItemMarker(m.page) : {})}
                       className="underline-offset-4 hover:underline"
-                      activeProps={{ "aria-current": "page", className: "text-primary-text" }}
+                      // Over a field the header's own color, which core checks there; underlined instead.
+                      activeProps={{
+                        "aria-current": "page",
+                        className: over === "field" && clear ? "underline" : "text-primary-text",
+                      }}
                     >
                       {m.label}
                     </Link>
