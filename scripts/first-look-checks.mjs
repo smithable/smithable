@@ -197,8 +197,13 @@ export async function checkFirstLook(browser, base) {
     assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
     // A change while the overlay is open (as the presentation's own answers make) moves the
     // revision the page opened on.
+    // Studio reads the project again on the change's event, as it does for any change.
+    const reread = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/project" && r.request().method() === "GET",
+    );
     const moved = await write("setApp", { timezone: "Europe/Mariehamn" });
     assert.ok(moved.ok, moved.output);
+    await reread;
     await overlay.getByRole("button", { name: "Skip", exact: true }).click();
     await overlay.waitFor({ state: "detached" });
     await picker.waitFor();
