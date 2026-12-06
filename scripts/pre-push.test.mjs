@@ -52,6 +52,16 @@ esac
 `,
   );
   chmodSync(join(bin, "docker"), 0o755);
+  // The pull requests of the pushed branch: GH_DRAFTS is what the lookup prints, a line each.
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+[ -z "$GH_DOWN" ] || exit 1
+[ -z "$GH_DRAFTS" ] || echo "$GH_DRAFTS"
+`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
   const work = join(dir, "work");
   const env = {
     ...process.env,
@@ -62,6 +72,10 @@ esac
     GIT_COMMITTER_EMAIL: "t@example.invalid",
     FAKE_DOWN: "",
     FAKE_LEAK: "",
+    GH_DOWN: "",
+    GH_DRAFTS: "false",
+    GH_LOG: join(dir, "gh.log"),
+    GH_REPO: "",
   };
   delete env.GIT_DIR;
   delete env.GIT_INDEX_FILE;
@@ -83,7 +97,7 @@ esac
   return { work, run };
 }
 
-test("a code change is refused until lint is marked; without the test marker it goes with a warning", () => {
+test("a code change is refused until lint and the units are marked on its tree", () => {
   const { run } = scratch();
   run("echo 'export const a = 2;' > code.ts && git commit -qam change");
   let r = run("git push -q origin c/x");
@@ -92,11 +106,58 @@ test("a code change is refused until lint is marked; without the test marker it 
   assert.match(r.stderr, /Run: scripts\/verify\.sh --lint/);
   assert.equal(run("scripts/mark-verified.sh --lint").status, 0);
   r = run("git push -q origin c/x");
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /warning: the unit tests have no passing run on this tree; CI runs them/);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /the unit tests have no passing run on this tree/);
+  assert.match(r.stderr, /Run: scripts\/verify\.sh --maxWorkers=4/);
+  assert.equal(run("scripts/mark-verified.sh").status, 0);
+  assert.equal(run("git push -q origin c/x").status, 0);
 });
 
-test("with the test marker the push goes without a warning", () => {
+test("a run before an amend does not stand for the amended tree", () => {
+  const { run } = scratch();
+  run(
+    "echo 'export const a = 11;' > code.ts && git commit -qam change && scripts/mark-verified.sh",
+  );
+  run(
+    "echo 'export const a = 12;' > code.ts && git commit -qa --amend --no-edit && scripts/mark-verified.sh --lint",
+  );
+  const r = run("git push -q origin c/x");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /the unit tests have no passing run/);
+});
+
+test("the units' record is asked only of a branch with an open pull request that is not a draft", () => {
+  const { run } = scratch();
+  run(
+    "echo 'export const a = 14;' > code.ts && git commit -qam change && scripts/mark-verified.sh --lint",
+  );
+  assert.notEqual(run("git push -q origin c/x").status, 0);
+  assert.notEqual(run("git push -q origin c/x", { GH_DRAFTS: "true\nfalse" }).status, 0);
+  for (const [branch, env] of [
+    ["c/none", { GH_DRAFTS: "" }],
+    ["c/draft", { GH_DRAFTS: "true" }],
+  ]) {
+    const r = run(`git push -q origin c/x:${branch}`, env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /warning/);
+  }
+  let r = run("git push -q origin c/x:c/offline", { GH_DOWN: "1" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /warning: gh could not say/);
+  assert.match(run('cat "$GH_LOG"').stdout, /--head c\/offline /);
+  r = run("git tag v1 && git push -q origin v1");
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("without lint's record a branch with no pull request is refused too", () => {
+  const { run } = scratch();
+  run("echo 'export const a = 15;' > code.ts && git commit -qam change");
+  const r = run("git push -q origin c/x", { GH_DRAFTS: "" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /lint has not passed/);
+});
+
+test("with the test marker the push goes", () => {
   const { run } = scratch();
   run("echo 'export const a = 9;' > code.ts && git commit -qam change");
   assert.equal(run("scripts/mark-verified.sh").status, 0);
@@ -155,6 +216,21 @@ test("a merge of main into a pushed head needs no new marker; other merges do", 
     git switch -q c/x && git merge -q --no-edit side`);
   r = run("git push -q origin c/x");
   assert.notEqual(r.status, 0);
+  // Main merged into a head nobody pushed, with lint's record alone: its units never ran.
+  run(`git switch -q -c c/y main~1 && echo y > y.ts && git add -A && git commit -qm y &&
+    scripts/mark-verified.sh --lint && git merge -q --no-edit main`);
+  assert.notEqual(run("git push -q origin c/y").status, 0);
+  // A draft needs lint alone, and the first parent's lint record is enough for it.
+  r = run("git push -q origin c/y:c/y-draft", { GH_DRAFTS: "true" });
+  assert.equal(r.status, 0, r.stderr);
+  // A merge onto a head nobody pushed is its own tree: its conflicts' answers ran nowhere.
+  run(
+    "git reset -q --hard HEAD~1 && scripts/mark-verified.sh && git merge -q --no-edit main && scripts/mark-verified.sh --lint",
+  );
+  assert.notEqual(run("git push -q origin c/y").status, 0);
+  run("scripts/mark-verified.sh");
+  r = run("git push -q origin c/y");
+  assert.equal(r.status, 0, r.stderr);
 });
 
 test("the scan refuses on a finding or without Docker, even with a marker", () => {
