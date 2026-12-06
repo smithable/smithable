@@ -22,13 +22,7 @@ export function visitorChoiceReads(
   if (!found || !auth.public.create.includes(model)) return reads;
   const asked = new Set(
     found.fields
-      .filter(
-        (f) =>
-          f.type.kind === "choice" &&
-          !f.formula &&
-          !f.byApp &&
-          !f.byPerson,
-      )
+      .filter((f) => f.type.kind === "choice" && !f.formula && !f.byApp && !f.byPerson)
       .map((f) => f.name),
   );
   const mark = (field: string, how: VisitorChoiceRead) => {
