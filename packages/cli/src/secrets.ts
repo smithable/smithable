@@ -178,6 +178,11 @@ export function sealScratch(dir: string): void {
   if (projectUser()) chmodSync(dir, 0o2750);
 }
 
+/** Lets the project user remove its draft after the CLI has finished reading it. */
+export function reopenScratchForCleanup(dir: string): void {
+  if (projectUser()) chmodSync(dir, 0o2770);
+}
+
 /** Folders this process made and alone writes in, held open until handed on (the staged app in replace). */
 const own = new Set<number>();
 

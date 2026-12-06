@@ -6,10 +6,11 @@ import {
   implementationIndex,
 } from "@smithable/adapter-tanstack";
 import { generate, hashFile, readRecord } from "./generate.js";
-import { discardChanges, ensureRepository, git, uncommittedRefusal } from "./git.js";
+import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
+import { projectCommand } from "./project-command.js";
+import { withProjectWrites } from "./project-writes.js";
 import { treeText } from "./secrets.js";
-import { writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 
 /**
@@ -17,11 +18,20 @@ import { loadSpec } from "./validate.js";
  * starting from the generated one, or from a hand edit of the generated route, which moves
  * there (ARCHITECTURE §6.5). The route stays generated. A checkpoint, like an operation.
  */
-export async function customize(
+export function customize(
   dir: string,
   io: Io,
   target: string | undefined,
   via = "cli",
+): Promise<number> {
+  return projectCommand(dir, io, (root) => customizeLocked(root, io, target, via));
+}
+
+async function customizeLocked(
+  dir: string,
+  io: Io,
+  target: string | undefined,
+  via: string,
 ): Promise<number> {
   const pageId = /^page:([\w-]+)$/.exec(target ?? "")?.[1];
   if (!pageId) {
@@ -78,23 +88,28 @@ export async function customize(
   } else {
     source = customPageSource(ir, pageId, options);
   }
-  writeTreeFile(join(dir, customPath), source);
-  const code = await generate(dir, io, {
-    tools: true,
-    force: false,
-    overwrite: [routePath],
-    onlyChanged: true,
+  return withProjectWrites(dir, io, async (writes) => {
+    writes.change([{ path: join(dir, customPath), data: source, fresh: true }]);
+    const code = await generate(dir, io, {
+      tools: true,
+      force: false,
+      overwrite: [routePath],
+      onlyChanged: true,
+      writes,
+    });
+    if (code !== 0) {
+      io.err("Regenerating the app failed.\n");
+      return 1;
+    }
+    const description = `Customize page ${pageId}${edited ? " (moving the hand edit of its route)" : ""}`;
+    const commit = writes.commit(`smithable: ${description}\n\nSmithable-Snapshot: none\n`);
+    if (!commit.ok) {
+      io.err(`Could not checkpoint the customization: ${commit.out}\n`);
+      return 1;
+    }
+    io.out(
+      `${description}: the page is now ${customPath}, which is yours. The route keeps loading and access. Undo with: ${via === "mcp" ? "smithable_undo" : "smithable undo"}\n`,
+    );
+    return 0;
   });
-  if (code !== 0) {
-    discardChanges(dir);
-    io.err("Regenerating the app failed. Nothing was changed.\n");
-    return 1;
-  }
-  git(dir, ["add", "-A"]);
-  const description = `Customize page ${pageId}${edited ? " (moving the hand edit of its route)" : ""}`;
-  git(dir, ["commit", "-q", "-m", `smithable: ${description}\n\nSmithable-Snapshot: none\n`]);
-  io.out(
-    `${description}: the page is now ${customPath}, which is yours. The route keeps loading and access. Undo with: ${via === "mcp" ? "smithable_undo" : "smithable undo"}\n`,
-  );
-  return 0;
 }

@@ -10,6 +10,7 @@ import {
   typeKey,
 } from "@smithable/core";
 import { useState } from "react";
+import type { OperationEnvelope } from "../api";
 import { useCodeModeOn } from "../code-jump";
 import type { Spec } from "../engine";
 import { Button, Check, Input, Label, Select } from "../ui";
@@ -26,6 +27,7 @@ export type Run = (
   args: Record<string, unknown>,
   confirm?: boolean,
   file?: { path: string; data: string },
+  envelope?: OperationEnvelope,
 ) => Promise<boolean>;
 
 const KINDS: [string, string][] = [

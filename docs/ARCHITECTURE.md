@@ -622,7 +622,7 @@ Models are poor judges of their own confidence, so Smithable does not rely on se
 - Local models: use an existing small open model with optional download; never bundle weights. The Smithable model (tier 2) is later fine-tuned on (request, semantic context, accepted operation) triples from curated, synthetic or consented data, and may be published as open weights for local use.
 
 - A proposal is dry-run with `applyOperation`, repaired once with the error, then escalated. Every proposal is shown first, in the summary's words, and waits for Apply (Discard, Change it in the forms, or Refine it in a few more words); one that leads to custom code says which file a model writes. Undo takes an applied one back. Every AI commit carries a `Smithable-AI` trailer (tier, model, tokens, cost). Details: [as-built.md](as-built.md#m12-smithables-own-ai).
-- Custom code comes from a coder that is not trusted: Smithable checks every file it changed (tracked, untracked and ignored, and the Git hooks) against its area, runs the type check and tests itself, and undoes everything otherwise. Details: [as-built.md](as-built.md#m13-custom-code).
+- A coder drafts custom code in a disposable copy of the committed project, with its own copy of the installed packages. Smithable checks the draft against the allowed area, applies the allowed changes to the live project under the mutation lock, and keeps a checkpoint only if the type check and tests pass. Details: [as-built.md](as-built.md#m13-custom-code).
 - Project plugins (§5.1) load in the CLI and in Studio's tab; a plugin's generator writes only `src/generated/plugins/<key>/**`. Details: [as-built.md](as-built.md#m13-teach-smithable).
 
 ### 9.6 External agents via MCP

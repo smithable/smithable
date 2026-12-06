@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { generateProject } from "./generate.js";
 import { withProjectMutation } from "./project-mutation.js";
 
 const deferred = () => {
@@ -70,5 +71,42 @@ test("OS coordination locks release after a crashed process, without stale-lock 
   } finally {
     child.kill();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("standalone generation reads the spec only after the current writer releases the lock", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-mutex-generate-"));
+  const entered = deferred();
+  const release = deferred();
+  try {
+    const writing = withProjectMutation(dir, async () => {
+      entered.resolve();
+      await release.promise;
+      writeFileSync(
+        join(dir, "smithable.yml"),
+        "smithable: 0.1\napp: { name: Shared }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  items: { crud: Item }\n",
+      );
+      writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+    });
+    await entered.promise;
+    const errors: string[] = [];
+    const generated = generateProject(
+      dir,
+      { out: () => {}, err: (error) => errors.push(error) },
+      {
+        tools: false,
+        force: false,
+      },
+    );
+    await Promise.resolve();
+    expect(errors).toEqual([]);
+    expect(existsSync(join(dir, "package.json"))).toBe(false);
+    release.resolve();
+    await writing;
+    expect(await generated, errors.join("")).toBe(0);
+    expect(existsSync(join(dir, "package.json"))).toBe(true);
+  } finally {
+    release.resolve();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -16,6 +16,7 @@ import {
   api,
   EXPECT_RELOAD,
   type Making as MakingState,
+  type OperationEnvelope,
   type PeopleState,
   type Project,
   type TraceEntry,
@@ -116,6 +117,8 @@ interface Pending {
   name: string;
   args: Record<string, unknown>;
   impact: string;
+  file?: { path: string; data: string };
+  envelope?: OperationEnvelope;
   /** An undo of these changes that loses data, asked first like any change. */
   undo?: string[];
 }
@@ -1007,6 +1010,7 @@ export function App() {
       args: Record<string, unknown>,
       confirm?: boolean,
       file?: { path: string; data: string },
+      envelope?: OperationEnvelope,
       fromGuide = false,
     ) => {
       if (!fromGuide) pauseGuide();
@@ -1015,18 +1019,20 @@ export function App() {
       setMessage(undefined);
       let result: Awaited<ReturnType<typeof api.operation>>;
       try {
-        result = await api.operation(name, args, confirm ?? false, file);
+        result = await api.operation(name, args, confirm ?? false, file, envelope);
       } catch (error) {
         setMessage({ ok: false, text: (error as Error).message, failure: true });
         return false;
       } finally {
         setBusy(false);
       }
-      if (result.needsConfirm) {
+      if (result.confirmation) {
         setPending({
           name,
           args,
-          impact: result.output.replace(/\n?Run again with --yes to apply it\.$/, ""),
+          file,
+          impact: result.confirmation.impact,
+          envelope: { ...envelope, confirmationDigest: result.confirmation.digest },
         });
         return false;
       }
@@ -1608,6 +1614,7 @@ export function App() {
             "addField",
             { model: bare.name, field: "notes", type: "text" },
             false,
+            undefined,
             undefined,
             true,
           ))
@@ -2201,7 +2208,7 @@ export function App() {
                       onClick={() =>
                         pending.undo
                           ? undoChanges(pending.undo, true)
-                          : run(pending.name, pending.args, true)
+                          : run(pending.name, pending.args, true, pending.file, pending.envelope)
                       }
                     >
                       Apply anyway

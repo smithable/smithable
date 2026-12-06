@@ -98,6 +98,7 @@ import {
   writePreviewConfig as writeConfig,
 } from "./preview-editor.js";
 import { previewProcess } from "./preview-process.js";
+import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
 import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
@@ -1686,6 +1687,7 @@ export async function studio(
           name,
           args,
           confirm,
+          confirmationDigest,
           file,
           lookProject: expectedLookProject,
           expectedRevision,
@@ -1693,6 +1695,7 @@ export async function studio(
           pictureOffer,
           inkWashOffer,
         } = await body();
+        const openedProject = lookProject;
         const timing = timeChange(String(name));
         if (expectedLookProject !== undefined && expectedLookProject !== lookProject)
           return json(
@@ -1785,9 +1788,6 @@ export async function studio(
             { ok: false, output: "Apply needs the source revision its draft was opened on." },
             400,
           );
-        // The editor's text that only formats the file (studio-v3.md §7): no change, silently.
-        if (unchangedEdit(dir, String(name), (args ?? {}) as Record<string, unknown>))
-          return json({ ok: true, output: "Nothing to change.", unchanged: true });
         const given = file as { path?: unknown; data?: unknown } | undefined;
         let bytes = typeof given?.data === "string" ? Buffer.from(given.data, "base64") : undefined;
         const refused =
@@ -1825,10 +1825,25 @@ export async function studio(
         const packages = installed();
         let diagnostics: Diagnostic[] | undefined;
         let themeChange: { change: string; revision: string } | undefined;
+        let confirmation: { digest: string; impact: string } | undefined;
+        let unchanged = false;
         const result = await during(timing, () =>
           capture((io) =>
             runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
               yes: confirm === true,
+              confirmation: {
+                project: openedProject,
+                digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
+                mediaChoice:
+                  expectedLookProject === openedProject && typeof expectedRevision === "string",
+                offer: (digest, impact) => {
+                  confirmation = { digest, impact };
+                },
+              },
+              skipUnchanged: (root) => {
+                unchanged = unchangedEdit(root, String(name), (args ?? {}) as OperationArgs);
+                return unchanged;
+              },
               ...(filled ? { from: "host" as const } : {}),
               onResult: (result) => {
                 if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
@@ -1845,13 +1860,9 @@ export async function studio(
                     revision: projectRevision(dir),
                   };
               },
-              ...(expectedLookProject !== undefined
-                ? {
-                    projectCheck: () =>
-                      expectedLookProject === lookProject &&
-                      (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
-                  }
-                : {}),
+              projectCheck: () =>
+                openedProject === lookProject &&
+                (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
               ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
               ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
               ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
@@ -1873,8 +1884,7 @@ export async function studio(
             }),
           ),
         );
-        // A destructive operation stops to ask; the Studio shows the impact and a confirm button.
-        const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
+        if (unchanged) return json({ ...result, unchanged: true });
         // The change the edit made, for the Changes window to open at.
         const change =
           result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
@@ -1890,7 +1900,8 @@ export async function studio(
         const report = result.ok ? undefined : offerReport(asked);
         return json({
           ...result,
-          needsConfirm,
+          needsConfirm: confirmation !== undefined,
+          ...(confirmation ? { confirmation } : {}),
           report,
           ...(change ? { change } : {}),
           ...themeChange,
@@ -2317,35 +2328,37 @@ export async function studio(
         const { id } = await body();
         if (typeof id !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
           return json({ ok: false, message: "There is no such fix." }, 400);
-        const ref = `refs/smithable/fix/${id}`;
-        const branch = `fix/${id}`;
-        const held = git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok;
-        const there = git(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok;
-        // The service removes a held version's ref once a newer rebuild replaces it (A 247); the
-        // owner's branch stays, and opens as they left it, saying so.
-        if (!held && !there)
-          return json(
-            { ok: false, message: `This project has no held version for the fix ${id}.` },
-            404,
-          );
-        if (git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim() === branch)
-          return json({ ok: true, branch, ...(held ? {} : { replaced: true }) });
-        const dirty = uncommittedRefusal(dir, "before the fix is opened");
-        if (dirty) return json({ ok: false, message: dirty }, 409);
-        const packages = installed();
-        // Today's dev data kept, so the held version's migrations go when the owner leaves.
-        rememberBeforeFix(dir, branch);
-        // The branch as the owner left it when it is there already; else made at the held version.
-        const done = git(dir, there ? ["checkout", branch] : ["checkout", "-b", branch, ref]);
-        if (!done.ok) return json({ ok: false, message: done.out.trim() }, 500);
-        restored(packages);
-        // The owner's branch from an earlier held version, when the service has held a newer one.
-        const newer = there && held && !git(dir, ["merge-base", "--is-ancestor", ref, branch]).ok;
-        return json({
-          ok: true,
-          branch,
-          ...(newer ? { newer: true } : {}),
-          ...(held ? {} : { replaced: true }),
+        return withProjectMutationSync(dir, (dir) => {
+          const ref = `refs/smithable/fix/${id}`;
+          const branch = `fix/${id}`;
+          const held = git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok;
+          const there = git(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok;
+          // The service removes a held version's ref once a newer rebuild replaces it (A 247); the
+          // owner's branch stays, and opens as they left it, saying so.
+          if (!held && !there)
+            return json(
+              { ok: false, message: `This project has no held version for the fix ${id}.` },
+              404,
+            );
+          if (git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim() === branch)
+            return json({ ok: true, branch, ...(held ? {} : { replaced: true }) });
+          const dirty = uncommittedRefusal(dir, "before the fix is opened");
+          if (dirty) return json({ ok: false, message: dirty }, 409);
+          const packages = installed();
+          // Today's dev data kept, so the held version's migrations go when the owner leaves.
+          rememberBeforeFix(dir, branch);
+          // The branch as the owner left it when it is there already; else made at the held version.
+          const done = git(dir, there ? ["checkout", branch] : ["checkout", "-b", branch, ref]);
+          if (!done.ok) return json({ ok: false, message: done.out.trim() }, 500);
+          restored(packages);
+          // The owner's branch from an earlier held version, when the service has held a newer one.
+          const newer = there && held && !git(dir, ["merge-base", "--is-ancestor", ref, branch]).ok;
+          return json({
+            ok: true,
+            branch,
+            ...(newer ? { newer: true } : {}),
+            ...(held ? {} : { replaced: true }),
+          });
         });
       }
       if (req.method === "POST" && url.pathname === "/api/undo") {
@@ -2427,7 +2440,7 @@ export async function studio(
       else
         json(
           { ok: false, output: error instanceof Error ? error.message : String(error) },
-          error instanceof TooLarge ? 413 : 500,
+          error instanceof TooLarge ? 413 : error instanceof ProjectBusyError ? 409 : 500,
         );
     }
   });
