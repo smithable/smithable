@@ -349,6 +349,7 @@ export function OutgoingTemplate({
         <button
           type="button"
           title={`Put {${p}} where the cursor is${word ? `: ${word}` : ""}`}
+          disabled={saving}
           onClick={() => insert(p)}
           className="flex w-full items-baseline gap-2 rounded px-1 py-0.5 text-left hover:bg-panel hover:text-accent"
         >
@@ -507,7 +508,15 @@ export function OutgoingTemplate({
           <Button
             variant="ghost"
             className="mr-auto"
-            disabled={saving || !resetChanges(words, all)}
+            disabled={
+              saving ||
+              !(
+                resetChanges(words, all) ||
+                // Words as the default already, with a saved list that repeats them: Reset (and
+                // Save) takes the list away.
+                (all.text !== "" && o.show !== "none" && !startsGenerated && !pendingList)
+              )
+            }
             onClick={reset}
           >
             Reset to default
