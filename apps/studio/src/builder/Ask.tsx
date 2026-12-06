@@ -489,11 +489,6 @@ export function Ask({
   // A question of Smith's that waits for one of its answers (T2467, Johan 2026-12-06): the
   // presentation's open one, one asked again, or a setup question. While it waits, the box and
   // the mic are gone; the call stays, and what is said must answer it, else Smith asks again.
-  const plain = (text: string) =>
-    text
-      .trim()
-      .toLowerCase()
-      .replace(/[.!?]+$/, "");
   const shown = presenting ? parts[partsSaid - 1] : undefined;
   const assumed =
     (shown && assumptions.find((a) => a.part === shown.part && !show?.settled.has(a.question))) ||
@@ -502,15 +497,13 @@ export function Ask({
     ? {
         line: [assumed.question, ...assumed.options].join(". "),
         take: (text) => {
-          const words = plain(text);
-          const option = [assumed.chosen, ...assumed.options].find((o) => plain(o) === words);
-          if (words === "keep it" || option === assumed.chosen) {
+          const option = answerOf(assumed, text);
+          if (option === undefined) return false;
+          if (option !== assumed.chosen) answer(assumed, option);
+          else {
             show?.settle(assumed, assumed.chosen);
             setReasked(undefined);
-            return true;
           }
-          if (!option) return false;
-          answer(assumed, option);
           return true;
         },
       }
@@ -590,7 +583,7 @@ export function Ask({
       const text = request.trim();
       setRequest("");
       if (asking.take(text)) setOutput("");
-      else setOutput(`Please answer my question first. ${asking.line}`);
+      else setOutput(answerFirst(asking.line));
       return;
     }
     setJustApplied(false);
@@ -1232,9 +1225,11 @@ function Presentation({
                 <p>{p.text}</p>
                 {current && !overlay && (
                   <div className="flex flex-wrap gap-1.5">
-                    <button type="button" onClick={onNext} className={CHIP_MAIN}>
-                      Next
-                    </button>
+                    {!open && (
+                      <button type="button" onClick={onNext} className={CHIP_MAIN}>
+                        Next
+                      </button>
+                    )}
                     <button type="button" onClick={onSkip} className={CHIP}>
                       Skip
                     </button>
@@ -1361,6 +1356,21 @@ function AssumptionLine({
   );
 }
 
+/** The option words answer, the draft's own for "keep it"; none when they answer nothing. */
+export function answerOf(a: Assumption, text: string): string | undefined {
+  const plain = (words: string) =>
+    words
+      .trim()
+      .toLowerCase()
+      .replace(/[.!?]+$/, "");
+  const said = plain(text);
+  if (said === "keep it") return a.chosen;
+  return [a.chosen, ...a.options].find((o) => plain(o) === said);
+}
+
+/** Smith's word when what was said answers nothing: the answer first, and the question again. */
+export const answerFirst = (question: string) => `Please answer my question first. ${question}`;
+
 /** Smith's presentation as Studio holds it (usePresentation). */
 export interface Showing {
   parts: Part[];
@@ -1387,9 +1397,9 @@ export interface Showing {
 /**
  * The presentation's state, held by Studio so the thread can move between the overlay, the
  * floating panel and the window without losing it (smith-first.md §12.3). A part follows after a
- * moment. Its assumptions already have a chosen answer and may stay unanswered; on the overlay
- * the last part waits for the person's
- * word (`hold`), elsewhere the presentation ends after it.
+ * moment. A part with a question waits until it is answered (Keep it is an answer): Johan's
+ * words of 2026-12-06 replaced the earlier rule that left it optional (T2467). On the overlay the
+ * last part waits for the person's word (`hold`), elsewhere the presentation ends after it.
  */
 export function usePresentation(parts: Part[], assumptions: Assumption[], hold: boolean): Showing {
   const [said, setSaid] = useState(0);
@@ -1401,12 +1411,14 @@ export function usePresentation(parts: Part[], assumptions: Assumption[], hold: 
     if (said < parts.length) setSaid(said + 1);
     else setGoing(false);
   };
+  const part = parts[said - 1]?.part;
+  const open = assumptions.some((a) => a.part === part && !settled.has(a.question));
   // biome-ignore lint/correctness/useExhaustiveDependencies: each part once
   useEffect(() => {
-    if (!going || (hold && said >= parts.length)) return;
+    if (!going || open || (hold && said >= parts.length)) return;
     const later = setTimeout(next, 4000);
     return () => clearTimeout(later);
-  }, [going, said, hold]);
+  }, [going, said, hold, open]);
   return {
     parts,
     said,
