@@ -372,3 +372,14 @@ test("a reload's seed steps to another picture that fits; none or 0 picks as bef
     pickPictures(index, { description, seed: 1 }),
   );
 });
+
+test("a reload passes the tied best heroes, then reaches the others that fit (T2390)", () => {
+  const tied = [
+    entry("hero-yoga-a", "hero", ["yoga", "studio"]),
+    entry("hero-yoga-b", "hero", ["yoga", "studio"]),
+    entry("hero-yoga-class", "hero", ["yoga"]),
+  ];
+  const description = "A yoga studio";
+  const seen = [0, 1, 2].map((seed) => pickPictures(tied, { description, seed }).hero?.id);
+  expect(new Set(seen)).toEqual(new Set(["hero-yoga-a", "hero-yoga-b", "hero-yoga-class"]));
+});

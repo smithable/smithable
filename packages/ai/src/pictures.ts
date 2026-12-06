@@ -268,9 +268,10 @@ export function pickPictures(
       .sort(byScore(ranking));
     const best = all[0];
     const good = best ? all.filter((e) => asGood(e, best, ranking)) : [];
-    // A reload steps on among the best, or through all that fit when the best is alone.
-    const from = seed && good.length < 2 ? all : good;
-    return { all, chosen: from[(n + seed) % (from.length || 1)] };
+    // A reload steps on from the first pick: through the best, then the rest that fit (T2390).
+    if (!seed || !good.length) return { all, chosen: good[n % (good.length || 1)] };
+    const from = [...good, ...all.filter((e) => !good.includes(e))];
+    return { all, chosen: from[((n % good.length) + seed) % from.length] };
   };
   const heroSubject = options.heroSubject;
   const primaryWords = new Set(
