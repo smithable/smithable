@@ -321,12 +321,12 @@ export {
   ASK_FILE,
   fitSamples,
   PEOPLE_FILE,
+  remapSampleReferences,
   SAMPLE_OWNER,
   type SamplePicture,
   type SampleRecordValue,
   type SamplesIR,
   sampleFileText,
-  remapSampleReferences,
   titleField,
   validateSamples,
 } from "./samples.js";
