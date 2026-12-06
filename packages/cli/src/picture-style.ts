@@ -75,6 +75,8 @@ export interface PictureRecord {
   rule?: "ink-wash-b90" | "none";
   /** How many times Studio's content view reloaded this slot (T2344); none when it never did. */
   seed?: number;
+  /** A reloaded picture's words, for the content view (the draft's are the first pick's). */
+  alt?: string;
   fallback?: "theme" | "picture" | "codec";
 }
 

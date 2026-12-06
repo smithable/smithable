@@ -538,14 +538,18 @@ export function App() {
   // A content draft not yet built opens on its proposal (T2344): No code, Content. Only in a
   // session with no place of its own, so a person who moved on is never moved back.
   const fresh = useRef(sessionStorage.getItem("smithable:place") === null);
+  const placeNow = useRef(place);
+  placeNow.current = place;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, at the first load.
   useEffect(() => {
     if (!fresh.current) return;
     fresh.current = false;
+    const asked = placeNow.current;
     api
       .proposal()
       .then((p) => {
-        if (!p.draft) return;
+        // A person who went somewhere while it was asked stays there.
+        if (!p.draft || placeNow.current !== asked) return;
         nocodePlace({ sub: "content" });
         showWindow("nocode");
       })

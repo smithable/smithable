@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PausedError, type Provider } from "@smithable/ai";
@@ -85,6 +85,27 @@ test("a slot with one fitting picture says so and changes nothing", async () => 
     expect(proposalOf(p.dir).pictures[0]?.seed).toBeUndefined();
   } finally {
     rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test("a picture that is a link is not written through, and nothing changes", async () => {
+  const p = project(["roof-a", "roof-b"]);
+  const outside = mkdtempSync(join(tmpdir(), "outside-"));
+  try {
+    writeFileSync(join(outside, "kept.webp"), "kept");
+    rmSync(join(p.images, "hero.webp"));
+    symlinkSync(join(outside, "kept.webp"), join(p.images, "hero.webp"));
+    git(p.dir, ["add", "-A"]);
+    git(p.dir, ["commit", "-q", "-m", "a link"]);
+    const head = git(p.dir, ["rev-parse", "HEAD"]).out;
+    const { io, said } = quiet();
+    expect(await reloadPicture(p.dir, io, "hero.webp", { fetchFn: p.fetchFn, regenerate })).toBe(1);
+    expect(said.join("")).toContain("is a link");
+    expect(readFileSync(join(outside, "kept.webp"), "utf8")).toBe("kept");
+    expect(git(p.dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 });
 

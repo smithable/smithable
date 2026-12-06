@@ -125,6 +125,13 @@ pages:
     ir: pictured,
   });
   expect(items.models.Item?.map((s) => s.id)).toEqual(["bike-red", "sofa-grey"]);
+  // Fewer fit than the slots: a reload still turns them, so each slot shows another (T2344).
+  const turned = pickPictures(index, {
+    description: "a site where people sell things",
+    ir: pictured,
+    seed: 1,
+  });
+  expect(turned.models.Item?.map((s) => s.id)).toEqual(["sofa-grey", "bike-red"]);
 });
 
 test("nothing fits: the calm abstract hero and no samples, deterministically", () => {
