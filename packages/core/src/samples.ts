@@ -565,14 +565,20 @@ export function remapSampleReferences(
   newTitles: readonly string[],
 ): { path: string; text: string }[] {
   if (newTitles.length === 0) return [];
-  const moved = (value: unknown): string | undefined => {
+  // A reference to an old record names the new one at its place, by title when that title is
+  // there and names one record only, else by its number. One that named no old record is left
+  // for validation to report.
+  const moved = (value: unknown): string | number | undefined => {
     const at =
       typeof value === "number" && Number.isInteger(value) && value > 0
         ? value - 1
         : typeof value === "string"
           ? oldTitles.indexOf(value)
           : -1;
-    return at >= 0 ? newTitles[at % newTitles.length] : undefined;
+    if (at < 0 || at >= oldTitles.length) return undefined;
+    const to = at % newTitles.length;
+    const title = newTitles[to];
+    return title && newTitles.indexOf(title) === newTitles.lastIndexOf(title) ? title : to + 1;
   };
   return files.flatMap((file) => {
     const owner = ir.models.find((m) => file.path === `samples/${m.name}.yml`);
