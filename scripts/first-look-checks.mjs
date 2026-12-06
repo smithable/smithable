@@ -55,6 +55,21 @@ export async function asNewApp(target) {
 }
 
 /**
+ * A new app opens on Smith's overlay, and the first look picker comes once it is closed
+ * (T2465). For a check about the picker alone: skip the overlay when it comes first.
+ */
+export async function pastOverlay(page) {
+  const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+  const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
+  await overlay.or(picker).first().waitFor();
+  if (await overlay.count()) {
+    assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
+    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
+    await overlay.waitFor({ state: "detached" });
+  }
+}
+
+/**
  * While the picker is open only the preview and the picker show; closing brings back the rest.
  * A theme card is only tried on in the preview (T1164): no operation, and Cancel takes it off.
  */
@@ -74,6 +89,7 @@ async function checkPickerAlone(browser, base) {
     page.locator("[data-window]:visible").evaluateAll((all) => all.map((w) => w.dataset.window));
   try {
     await page.goto(base);
+    await pastOverlay(page);
     const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
     await picker.waitFor();
     // The preview is its own box, not a [data-window]: beside the picker it is all that shows.
@@ -174,6 +190,12 @@ export async function checkFirstLook(browser, base) {
       await asNewApp(context);
       await page.goto(base);
     }
+    // Smith presents the new app first; the picker waits until the overlay is closed (T2465).
+    const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+    await overlay.waitFor();
+    assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
+    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
+    await overlay.waitFor({ state: "detached" });
     await picker.waitFor();
     await picker.getByText("Hi, I’m Smith. Let’s give your app a look.", { exact: true }).waitFor();
     await picker.getByRole("heading", { name: "Which look feels right?", exact: true }).waitFor();
@@ -193,7 +215,8 @@ export async function checkFirstLook(browser, base) {
     await picker.waitFor({ state: "detached" });
     assert.deepEqual(sent, ["setTheme"], "Keep made other changes than one setTheme");
     const kept = await project();
-    await page.getByRole("dialog", { name: /^Smith presents / }).waitFor();
+    // Keep applied (one setTheme, accepted above): the overlay does not come back after it.
+    assert.equal(await overlay.count(), 0, "Smith's overlay came back after the picker");
     // Look in the toolbar opens the panel beside the preview, independent of the presentation.
     await page.goto(`${base}/?guide=off`);
     const look = page.getByRole("button", { name: "Look", exact: true });

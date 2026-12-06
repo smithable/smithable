@@ -159,6 +159,9 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
     try {
       console.log(`  ${layout}: fresh browser, ${choice}`);
       await page.goto(base);
+      // Smith presents the app first; the look picker after it (T2465).
+      await presentation.getByRole("button", { name: "Skip", exact: true }).click();
+      await presentation.waitFor({ state: "detached" });
       await look.waitFor();
       const readUx = () =>
         page.evaluate(async () => (await (await fetch("/api/project")).json()).files.ux);
@@ -175,8 +178,6 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       const savedUx = await readUx();
       if (choice === "Cancel") assert.equal(savedUx, openingUx, "Cancel saved a theme");
       else assert.notEqual(savedUx, openingUx, "Keep did not save the chosen theme");
-      await presentation.getByRole("button", { name: "Skip", exact: true }).click();
-      await presentation.waitFor({ state: "detached" });
       const lookHint = page.getByRole("button", {
         name: "Look opens this again when you want another theme.",
         exact: true,
