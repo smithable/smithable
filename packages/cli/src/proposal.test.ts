@@ -197,7 +197,7 @@ function withDishes() {
   mkdirSync(join(dir, "samples"));
   writeFileSync(
     join(dir, "samples/Dish.yml"),
-    "- name: Old soup\n  photo: { file: dish-1.webp, alt: A soup, generated: true }\n",
+    "- name: Old soup\n  photo: { file: dish-1.webp, alt: A soup photographed, generated: false }\n",
   );
   git(dir, ["init", "-q"]);
   git(dir, ["add", "-A"]);
@@ -234,6 +234,8 @@ test("new sample records keep the model's pictures, say their usage and undo as 
     const after = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
     expect(after).toContain("Fish stew");
     expect(after).toContain("dish-1.webp");
+    // A photograph kept from the old records stays one: no badge on it.
+    expect(after).toMatch(/file: dish-1\.webp\s+alt: A soup photographed\s+generated: false/);
     expect(said.join("")).toContain("tokens");
     expect(asked.join("")).toContain("A bistro");
     expect(undo(dir, io)).toBe(0);

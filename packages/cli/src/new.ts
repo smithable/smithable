@@ -1482,7 +1482,7 @@ const sampleModel = (path: string) => path.replace(/^.*[\\/]/, "").replace(/\.ya
 export function sampleFiles(
   samples: DraftedSamples,
   ir: SpecIR,
-  pictures: { file: string; alt: string; model?: string }[],
+  pictures: { file: string; alt: string; model?: string; generated?: boolean }[],
   fromPage = false,
 ): { path: string; text: string }[] {
   return Object.entries(samples).flatMap(([name, rows]) => {
@@ -1492,7 +1492,12 @@ export function sampleFiles(
       ? pictures.map((p) => ({ file: p.file, alt: p.alt }))
       : pictures
           .filter((p) => p.model === name)
-          .map((p) => ({ file: p.file.replace(/^samples\//, ""), alt: p.alt, generated: true }));
+          .map((p) => ({
+            file: p.file.replace(/^samples\//, ""),
+            alt: p.alt,
+            // A photograph kept from the old records stays one; a library pick is generated.
+            generated: p.generated ?? true,
+          }));
     const records = rows.map((row, i) => {
       const record: Record<string, unknown> = { ...row };
       const picture = pool[i % (pool.length || 1)];

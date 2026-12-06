@@ -322,13 +322,9 @@ export function pickPictures(
     const ranked = fitting.sort(
       (a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     );
-    // A reload takes the next ones in rank, round to the start; with no more than fill the
-    // slots, it turns them by one, so every reload still shows another picture in each.
-    const at = !ranked.length
-      ? 0
-      : ranked.length > count
-        ? (seed * count) % ranked.length
-        : seed % ranked.length;
+    // A reload turns the ranked ones by one, round to the start: every slot shows another
+    // picture, and in turn every one that fits.
+    const at = ranked.length ? seed % ranked.length : 0;
     models[model.name] = [...ranked.slice(at), ...ranked.slice(0, at)].slice(0, count);
     for (const e of models[model.name] ?? []) why[e.id] = matched(e, wordSet, own);
   }

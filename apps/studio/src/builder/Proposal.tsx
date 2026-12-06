@@ -58,9 +58,7 @@ export function ProposalPart({ version }: { version: unknown }) {
                 className="aspect-video w-full rounded object-cover"
               />
               <p className="font-medium">{placeOf(p.file)}</p>
-              <p className="text-quiet">
-                {p.why.length ? `Picked for: ${p.why.join(", ")}` : "The closest fit"}
-              </p>
+              <p className="text-quiet">{p.why.length > 0 && `Picked for: ${p.why.join(", ")}`}</p>
               <Button
                 variant="ghost"
                 className="h-7 border border-line text-xs"
