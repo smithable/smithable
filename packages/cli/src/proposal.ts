@@ -99,26 +99,35 @@ async function oneChange(
         io.err(refused);
         return false;
       }
-      change.write();
-      const code = await (
-        change.regenerate ??
-        ((d, o) => generate(d, o, { tools: true, force: false, onlyChanged: true }))
-      )(dir, io);
-      if (code !== 0) {
+      // The tree was clean at the check: any failure from here puts it back, still under the lock.
+      try {
+        change.write();
+        const code = await (
+          change.regenerate ??
+          ((d, o) => generate(d, o, { tools: true, force: false, onlyChanged: true }))
+        )(dir, io);
+        if (code !== 0) {
+          discardChanges(dir);
+          io.err("Regenerating the app failed. Nothing was changed.\n");
+          return false;
+        }
+        const done =
+          git(dir, ["add", "-A"]).ok &&
+          git(dir, [
+            "commit",
+            "-q",
+            "-m",
+            `smithable: ${change.description}\n\nSmithable-Snapshot: none\n`,
+          ]).ok;
+        if (!done) {
+          discardChanges(dir);
+          io.err(`The change could not be saved in the history: ${change.description}.\n`);
+        }
+        return done;
+      } catch (error) {
         discardChanges(dir);
-        io.err("Regenerating the app failed. Nothing was changed.\n");
-        return false;
+        throw error;
       }
-      const done =
-        git(dir, ["add", "-A"]).ok &&
-        git(dir, [
-          "commit",
-          "-q",
-          "-m",
-          `smithable: ${change.description}\n\nSmithable-Snapshot: none\n`,
-        ]).ok;
-      if (!done) io.err(`The change could not be saved in the history: ${change.description}.\n`);
-      return done;
     });
   } catch (error) {
     if (error instanceof ProjectBusyError || error instanceof ProjectLockError) {

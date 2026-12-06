@@ -135,6 +135,24 @@ test("a change committed while the library was asked stops the reload; nothing i
   }
 });
 
+test("a regeneration that throws puts the tree back as it was", async () => {
+  const p = project(["roof-a", "roof-b"]);
+  try {
+    const head = git(p.dir, ["rev-parse", "HEAD"]).out;
+    const { io } = quiet();
+    const throwing = async (): Promise<number> => {
+      throw new Error("broken");
+    };
+    await expect(
+      reloadPicture(p.dir, io, "hero.webp", { fetchFn: p.fetchFn, regenerate: throwing }),
+    ).rejects.toThrow("broken");
+    expect(git(p.dir, ["rev-parse", "HEAD"]).out).toBe(head);
+    expect(git(p.dir, ["status", "--porcelain"]).out).toBe("");
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
 test("a file the library did not place is refused", async () => {
   const p = project(["roof-a"]);
   try {
