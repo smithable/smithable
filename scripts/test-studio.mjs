@@ -3369,8 +3369,21 @@ try {
       // Escape with nothing selected ends Select.
       await page.keyboard.press("Escape");
       await select.and(page.locator('[aria-pressed="false"]')).waitFor({ timeout: 5000 * P });
-      // A change shows on another page: the preview stays, and Show me opens it there.
-      await op("addField", { model: "Customer", field: "walkPhone", type: "string" });
+      // A change asked of Smith shows on another page: the preview stays, and Show me opens it
+      // there. Only an asked change gets a Thread line (T2367, decisions.smith-silent-on-own-changes).
+      const ask = (path, body) =>
+        fetch(`${base}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-smithable": "1" },
+          body: JSON.stringify(body),
+        }).then((r) => r.json());
+      const proposal = await ask("/api/ask", { request: "Add a walk phone field to customers" });
+      if (!proposal.id) throw new Error(`ask: ${JSON.stringify(proposal)}`);
+      const applied = await ask("/api/ask/apply", { id: proposal.id });
+      if (!applied.ok) throw new Error(`apply: ${JSON.stringify(applied)}`);
+      const field = /walk ?phone/i;
+      if (!field.test((await project()).files.spec))
+        throw new Error("the asked field is not in the spec");
       const showMe = page
         .getByRole("list", { name: "Thread" })
         .getByRole("button", { name: "Show me", exact: true });
@@ -3388,7 +3401,7 @@ try {
         });
         if (!undone.ok) throw new Error(`undo ${undo} answered ${undone.status}`);
       }
-      for (let i = 0; (await project()).files.spec.includes("walkPhone"); i++) {
+      for (let i = 0; field.test((await project()).files.spec); i++) {
         if (i > 60 * P) throw new Error("the field was not undone");
         await page.waitForTimeout(1000);
       }
