@@ -159,7 +159,10 @@ test("the wait for that file ends without it, and when its folder goes (T2325)",
     await new Promise((done) => setTimeout(done, 1000));
     assert.equal(job.exitCode, null, "it waits while the folder is there");
     rmSync(folder, { recursive: true });
+    // A job that misses it fails the test in seconds, not at the timeout above (T2338).
+    const late = setTimeout(() => job.kill(), 10_000);
     assert.equal(await ended, 1, "no folder, no wait");
+    clearTimeout(late);
     writeFileSync(join(home, "left"), "1\n");
     assert.equal(wait(home, 2).status, 0, "the file is there");
   } finally {
