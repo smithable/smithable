@@ -1615,12 +1615,15 @@ export function App() {
         150,
       );
     },
-    inCode: () =>
-      window.dispatchEvent(
-        new CustomEvent(SHOW_CODE, {
-          detail: { file: "smithable.yml", path: `models.${bare.name}.fields.notes` },
-        }),
-      ),
+    // With Code mode off the change is shown by Smith and by hand only (T2407).
+    ...(codeMode && {
+      inCode: () =>
+        window.dispatchEvent(
+          new CustomEvent(SHOW_CODE, {
+            detail: { file: "smithable.yml", path: `models.${bare.name}.fields.notes` },
+          }),
+        ),
+    }),
     end: (keep) => {
       const now = live.current;
       if (!keep) {

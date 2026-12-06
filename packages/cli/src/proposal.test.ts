@@ -10,6 +10,7 @@ import { libraryBase } from "./pictures.js";
 import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
 import { pinnedPictureVersion } from "./studio-picture-styles.js";
 import { undo } from "./undo.js";
+import { loadSpec } from "./validate.js";
 
 const SPEC =
   "smithable: 0.1\napp: { name: Roofs, description: Roof repair }\npages:\n  home:\n    route: /\n    landing:\n      hero: {}\n";
@@ -258,6 +259,111 @@ test("paused free building is said, and nothing changes", async () => {
     expect(await reloadSamples(dir, io, "Dish", { providers, regenerate })).toBe(1);
     expect(said.join("")).toContain("free building");
     expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function withChefs() {
+  const dir = mkdtempSync(join(tmpdir(), "proposal-related-"));
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Zinc, description: A bistro }\nmodels:\n  Chef:\n    fields: { name: string! }\n  Dish:\n    fields: { name: string!, chef: Chef }\npages:\n  dishes: { crud: Dish }\n  chefs: { crud: Chef }\n",
+  );
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  mkdirSync(join(dir, "samples"));
+  writeFileSync(join(dir, "samples/Chef.yml"), "- name: Ada\n- name: Bo\n");
+  writeFileSync(
+    join(dir, "samples/Dish.yml"),
+    "# Kept as written\n- name: Old soup\n  chef: Bo\n- name: Old pie\n  chef: 1\n",
+  );
+  git(dir, ["init", "-q"]);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
+  return dir;
+}
+
+const answering = (answer: unknown, asked: string[] = []) => [
+  model(async (request) => {
+    asked.push(JSON.stringify(request));
+    return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+  }),
+];
+
+test("new records of a model that names another name that model's existing records", async () => {
+  const dir = withChefs();
+  try {
+    const asked: string[] = [];
+    const providers = answering(
+      {
+        Dish: [
+          { name: "Fish stew", chef: "Ada" },
+          { name: "Tart", chef: "Nobody" },
+        ],
+      },
+      asked,
+    );
+    const { io, said } = quiet();
+    expect(await reloadSamples(dir, io, "Dish", { providers, regenerate })).toBe(0);
+    // The model is offered the chefs there are, and a name outside them is left out.
+    expect(asked.join("")).toContain('"enum":["Ada","Bo"]');
+    const dishes = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
+    expect(dishes).toContain("chef: Ada");
+    expect(dishes).not.toContain("Nobody");
+    expect(loadSpec(dir, io).ir, said.join("")).toBeTruthy();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("new records of a model others name move those references to the new records", async () => {
+  const dir = withChefs();
+  try {
+    const providers = answering({ Chef: [{ name: "Cleo" }, { name: "Dan" }, { name: "Eve" }] });
+    const { io, said } = quiet();
+    expect(await reloadSamples(dir, io, "Chef", { providers, regenerate })).toBe(0);
+    const dishes = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
+    // The old second chef becomes the new second, the first (by number) the new first.
+    expect(dishes).toBe(
+      "# Kept as written\n- name: Old soup\n  chef: Dan\n- name: Old pie\n  chef: Cleo\n",
+    );
+    expect(loadSpec(dir, io).ir, said.join("")).toBeTruthy();
+    expect(undo(dir, io)).toBe(0);
+    expect(readFileSync(join(dir, "samples/Dish.yml"), "utf8")).toContain("chef: Bo");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a chef with no title is offered by number, and a name for it is left out", async () => {
+  const dir = withChefs();
+  try {
+    const spec = join(dir, "smithable.yml");
+    writeFileSync(
+      spec,
+      readFileSync(spec, "utf8").replace("{ name: string! }", "{ name: string }"),
+    );
+    writeFileSync(join(dir, "samples/Chef.yml"), "- name: Ada\n- {}\n");
+    writeFileSync(join(dir, "samples/Dish.yml"), "- name: Old soup\n  chef: 2\n");
+    git(dir, ["commit", "-qam", "a chef with no name"]);
+    const asked: string[] = [];
+    const providers = answering(
+      {
+        Dish: [
+          { name: "Fish stew", chef: 2 },
+          { name: "Tart", chef: "Bo" },
+        ],
+      },
+      asked,
+    );
+    const { io, said } = quiet();
+    expect(await reloadSamples(dir, io, "Dish", { providers, regenerate }), said.join("")).toBe(0);
+    expect(asked.join("")).toContain('"enum":["Ada",2]');
+    const dishes = readFileSync(join(dir, "samples/Dish.yml"), "utf8");
+    expect(dishes).toContain("chef: 2");
+    expect(dishes).not.toContain("chef: Bo\n  name: Tart");
+    expect(dishes).not.toMatch(/Tart\n\s+chef/);
+    expect(loadSpec(dir, io).ir, said.join("")).toBeTruthy();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -951,7 +951,8 @@ try {
             const spec = () => readFileSync(join(dir, "smithable.yml"), "utf8");
             const before = spec();
             await card.getByRole("button", { name: "Yes", exact: true }).click();
-            for (const place of ["shown-smith", "shown-byHand", "shown-code"]) {
+            // Code mode is off here (the default), so there is no Code step (T2407).
+            for (const place of ["shown-smith", "shown-byHand"]) {
               await fresh
                 .locator(`[data-guide-lit="${place}"]`)
                 .waitFor({ state: "attached", timeout: 30000 * P });
@@ -984,6 +985,9 @@ try {
               }
               await card.getByRole("button", { name: "Next", exact: true }).click();
             }
+            await card.getByRole("button", { name: "Undo", exact: true }).waitFor();
+            if (await fresh.locator('[data-guide-lit="shown-code"]').count())
+              throw new Error("the tour showed the Code step with Code mode off");
             await card.getByRole("button", { name: "Undo", exact: true }).click();
             const deadline = Date.now() + 30000 * P;
             while (spec() !== before) {

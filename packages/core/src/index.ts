@@ -321,6 +321,7 @@ export {
   ASK_FILE,
   fitSamples,
   PEOPLE_FILE,
+  remapSampleReferences,
   SAMPLE_OWNER,
   type SamplePicture,
   type SampleRecordValue,
