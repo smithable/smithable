@@ -3141,8 +3141,56 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
     );
     if (rolled !== 1)
       throw new Error(`after a rolled-back claim the incident was made ${rolled} times`);
+    // A first call pending past ten minutes is taken over by a retry: the first's write is refused
+    // in its transaction and it is asked to come back (409), not told it failed (T2408).
+    for (const f of [entered, go]) rmSync(f, { force: true });
+    const takeover = () =>
+      fetch(`${base}/incoming/ping`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer ping-secret",
+          "idempotency-key": "ping-3",
+        },
+        body: JSON.stringify({ title: "Ping takeover" }),
+      });
+    const entering = async () => {
+      for (let i = 0; i < 300 * P && !existsSync(entered); i++)
+        await new Promise((r) => setTimeout(r, 100));
+      if (!existsSync(entered)) throw new Error("a takeover delivery never reached its handler");
+      rmSync(entered, { force: true });
+    };
+    const stale = takeover();
+    await entering();
+    // Its claim now eleven minutes old, as if its process had stopped.
+    run(
+      "node",
+      [
+        "-e",
+        `const D=require("better-sqlite3");new D("data/db/app.db").prepare("update incoming_seen set at = at - 660000 where key = 'ping-3'").run()`,
+      ],
+      dir,
+    );
+    const fresh = takeover();
+    await entering();
+    writeFileSync(go, "");
+    const [lost, won] = await Promise.all([stale, fresh]);
+    const lostBody = await lost.json();
+    if (
+      lost.status !== 409 ||
+      lostBody.pending !== true ||
+      lost.headers.get("retry-after") !== "30"
+    )
+      throw new Error(`the call taken over answers ${lost.status} ${JSON.stringify(lostBody)}`);
+    if (won.status !== 200)
+      throw new Error(`the takeover answers ${won.status}: ${await won.text()}`);
+    const [{ n: taken }] = query(
+      dir,
+      "select count(*) as n from incidents where title = 'Ping takeover'",
+    );
+    if (taken !== 1) throw new Error(`after a takeover the incident was made ${taken} times`);
     console.log(
-      "  ✓ custom incoming call: its code's claim(tx) marks the call done in its write; a second delivery before the write is asked to come back, one after the write (the first still running) and one after the call are repeats; one incident; a write that fails after its claim rolls it back and the retry acts",
+      "  ✓ custom incoming call: a call taken over is asked to come back; its code's claim(tx) marks the call done in its write; a second delivery before the write is asked to come back, one after the write (the first still running) and one after the call are repeats; one incident; a write that fails after its claim rolls it back and the retry acts",
     );
   } catch (error) {
     console.log(`  ✗ custom incoming call: ${error.message.split("\n")[0]}`);
