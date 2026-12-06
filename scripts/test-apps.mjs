@@ -3024,11 +3024,13 @@ async function customIncomingFlow(dir, base) {
     const added = smithable(dir, "op", "addIncoming", "ping", "--custom", "--as", "staff");
     if (added.code !== 0) throw new Error(added.out);
     const release = join(dir, ".ping-release");
-    rmSync(release, { force: true });
+    const entered = join(dir, ".ping-entered");
+    const go = join(dir, ".ping-go");
+    for (const f of [release, entered, go]) rmSync(f, { force: true });
     // The project's code: it waits, then makes the incident with the claim in its own transaction.
     writeFileSync(
       join(dir, "src/custom/incoming/ping.ts"),
-      `import { existsSync } from "node:fs";
+      `import { existsSync, writeFileSync } from "node:fs";
 import { incidentData } from "#/generated/incident.server";
 import type { db } from "#/db";
 import type { Viewer } from "#/kit/access";
@@ -3036,7 +3038,9 @@ import type { Viewer } from "#/kit/access";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => void): Promise<void> {
-  await new Promise((r) => setTimeout(r, 1500));
+  // Says it holds the call, then writes only when the test lets it: no timing decides the order.
+  writeFileSync(${JSON.stringify(entered)}, "");
+  for (let i = 0; i < 600 && !existsSync(${JSON.stringify(go)}); i++) await new Promise((r) => setTimeout(r, 100));
   const title = String((body as { title?: unknown }).title);
   await incidentData.createGuarded(caller, { title, status: "investigating", detectedAt: new Date(), summary: null }, (tx) => claim?.(tx));
   // Held after its write until the test releases it: a delivery now is a repeat only if the claim
@@ -3056,19 +3060,23 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
         },
         body: JSON.stringify({ title: "Ping twice" }),
       });
-    // The dev server finds the new route a moment after the change, and may restart for it (a
-    // refused connection): a first answer that is neither is the first delivery's.
+    // The dev server finds the new route a moment after the change, and may restart for it (a 404
+    // or a refused connection): the first delivery is the one whose handler says it has started.
     let first;
-    for (let i = 0; i < 60 * P; i++) {
-      first = call();
-      const early = await Promise.race([
-        first.catch((e) => e),
-        new Promise((r) => setTimeout(() => r(null), 300)),
-      ]);
-      if (early === null || (!(early instanceof Error) && early.status !== 404)) break;
-      await new Promise((r) => setTimeout(r, 500));
+    for (let i = 0; i < 60 * P && !existsSync(entered); i++) {
+      first = call().catch((e) => e);
+      while (!existsSync(entered)) {
+        const answered = await Promise.race([
+          first,
+          new Promise((r) => setTimeout(() => r(null), 100)),
+        ]);
+        if (answered !== null) break;
+      }
+      if (!existsSync(entered)) await new Promise((r) => setTimeout(r, 500));
     }
+    if (!existsSync(entered)) throw new Error("the first delivery never reached its handler");
     const during = await call();
+    writeFileSync(go, "");
     if (during.status !== 409 || during.headers.get("retry-after") !== "30")
       throw new Error(`a delivery during the first answers ${during.status}`);
     // The incident is written while the first call is held: a delivery now finds the call done.
@@ -3087,6 +3095,7 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
         `a delivery after the write, the first still held, answers ${committed.status} ${JSON.stringify(early)}`,
       );
     const done = await first;
+    if (done instanceof Error) throw done;
     if (done.status !== 200)
       throw new Error(`the first answers ${done.status}: ${await done.text()}`);
     const after = await call();
@@ -3105,6 +3114,7 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
     failures.push("custom incoming call");
   } finally {
     writeFileSync(join(dir, ".ping-release"), "");
+    writeFileSync(join(dir, ".ping-go"), "");
     smithable(dir, "op", "removeIncoming", "ping");
   }
 }
