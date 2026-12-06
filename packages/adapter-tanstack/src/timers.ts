@@ -103,7 +103,7 @@ export function timersModule(ir: SpecIR, t: Texts): string {
 /** ${timer.name}: for each record whose time has come, in the window since \`from\`. */
 const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
   let missed = 0;${prelude}
-  const rows = (only?: number) => ${query};
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => ${query.replace(/^db\./, "q.")};
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return ${instant}${shift};
@@ -120,8 +120,9 @@ const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
     await attempt(run, ${JSON.stringify(m.name)}, (owned) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
-      const still = () => {
-        const again = rows(row.id)[0];
+      // Read through the action's own transaction when inside it (T2272).
+      const still = (q?: Pick<typeof db, "select">) => {
+        const again = rows(row.id, q)[0];
         return again?.at != null && dueOf(again.at) === due;
       };
       if (!still()) return Promise.resolve("skipped");
@@ -129,7 +130,7 @@ const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
       // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return ${camel(timer.name)}Record(row.id, (tx) => {
         owned(tx);
-        if (!still()) throw new NotOurs();
+        if (!still(tx)) throw new NotOurs();
       }, owned);
     });
   }
