@@ -867,10 +867,6 @@ try {
         await fresh.addInitScript(() => localStorage.setItem("smithable:smith", "floating"));
         await asNewApp(fresh);
         await fresh.goto(base);
-        await fresh
-          .getByRole("dialog", { name: "Choose a look", exact: true })
-          .getByRole("button", { name: "Cancel", exact: true })
-          .click();
         // A new project: Smith presents it on the overlay, Studio behind it (smith-first.md
         // §12.1); Enter brings the next part, Skip closes it into his floating panel, then the
         // guide.
@@ -895,6 +891,11 @@ try {
           .locator('[data-part="app"]')
           .waitFor();
         await overlay.waitFor({ state: "detached" });
+        // The look picker comes after Smith's overlay (T2465), the guide after it.
+        await fresh
+          .getByRole("dialog", { name: "Choose a look", exact: true })
+          .getByRole("button", { name: "Cancel", exact: true })
+          .click();
         // Smith's line for the stop, in his thread (smith-first.md §7).
         const card = fresh.locator("[data-guide-card]");
         const seen = [];
