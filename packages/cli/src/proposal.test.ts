@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PausedError, type Provider } from "@smithable/ai";
 import { expect, test } from "vitest";
+import { writeDraft } from "./content-draft.js";
 import { git } from "./git.js";
 import { type LibraryVersion, sha256, type VersionEntry } from "./picture-style.js";
 import { libraryBase } from "./pictures.js";
@@ -148,6 +149,28 @@ test("a regeneration that throws puts the tree back as it was", async () => {
     ).rejects.toThrow("broken");
     expect(git(p.dir, ["rev-parse", "HEAD"]).out).toBe(head);
     expect(git(p.dir, ["status", "--porcelain"]).out).toBe("");
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test("a draft says the slots with no good match, and opens on the content view", () => {
+  const p = project(["roof-a"]);
+  try {
+    expect(proposalOf(p.dir)).toMatchObject({ draft: false, misses: [] });
+    writeDraft(p.dir, {
+      version: 1,
+      described: true,
+      picks: [{ slot: "hero", file: "hero.webp", alt: "A roof-a", why: ["roof"] }],
+      misses: { hero: false, logo: true, models: ["Job"] },
+      looked: true,
+      sampleData: true,
+    });
+    expect(proposalOf(p.dir)).toMatchObject({
+      draft: true,
+      misses: ["the mark", "Job's records"],
+      pictures: [{ file: "hero.webp", alt: "A roof-a", why: ["roof"] }],
+    });
   } finally {
     rmSync(p.dir, { recursive: true, force: true });
   }

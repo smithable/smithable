@@ -86,6 +86,11 @@ export function ProposalPart({ version }: { version: unknown }) {
           ))}
         </ul>
       )}
+      {proposal.misses.length > 0 && (
+        <p className="text-xs text-quiet" data-misses>
+          No good match in the library for {proposal.misses.join(", ")}: the closest fit is shown.
+        </p>
+      )}
       <p className="text-xs text-quiet">Each reload is one change: undo puts the last one back.</p>
       {said && (
         <p

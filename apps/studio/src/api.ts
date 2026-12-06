@@ -604,6 +604,7 @@ export const api = {
       draft: boolean;
       pictures: { file: string; alt?: string; why: string[]; entry?: string; seed?: number }[];
       samples: string[];
+      misses: string[];
     }>("/api/proposal"),
   /** A slot's next picture from the library, as one change undo takes back. */
   reloadPicture: (file: string) => changing(call<Result>("/api/proposal/picture", { file })),

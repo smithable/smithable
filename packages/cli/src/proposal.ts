@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { draftSamples, type Provider } from "@smithable/ai";
 import { pausedText, providersFor, usageLine } from "./ask.js";
-import { readDraft } from "./content-draft.js";
+import { missedSlots, readDraft } from "./content-draft.js";
 import { generate } from "./generate.js";
 import { discardChanges, git, ownRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
@@ -23,6 +23,8 @@ export interface Proposal {
   draft: boolean;
   pictures: { file: string; alt?: string; why: string[]; entry?: string; seed?: number }[];
   samples: string[];
+  /** The draft's slots with no good match in the library, in words. */
+  misses: string[];
 }
 
 const SLOT = /^(hero|logo)\.webp$|^samples\/[a-z0-9-]+-\d+\.webp$/;
@@ -166,6 +168,7 @@ export function proposalOf(dir: string): Proposal {
       ...(records[file]?.seed ? { seed: records[file]?.seed } : {}),
     })),
     samples,
+    misses: typeof draft === "string" ? [] : missedSlots(draft),
   };
 }
 
