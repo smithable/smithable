@@ -3056,13 +3056,16 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
         },
         body: JSON.stringify({ title: "Ping twice" }),
       });
-    // The dev server finds the new route a moment after the change; a first answer that is not
-    // 404 is the first delivery's.
+    // The dev server finds the new route a moment after the change, and may restart for it (a
+    // refused connection): a first answer that is neither is the first delivery's.
     let first;
     for (let i = 0; i < 60 * P; i++) {
       first = call();
-      const early = await Promise.race([first, new Promise((r) => setTimeout(() => r(null), 300))]);
-      if (early === null || early.status !== 404) break;
+      const early = await Promise.race([
+        first.catch((e) => e),
+        new Promise((r) => setTimeout(() => r(null), 300)),
+      ]);
+      if (early === null || (!(early instanceof Error) && early.status !== 404)) break;
       await new Promise((r) => setTimeout(r, 500));
     }
     const during = await call();
