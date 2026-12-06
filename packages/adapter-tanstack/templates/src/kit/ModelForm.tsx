@@ -49,6 +49,11 @@ interface ModelFormProps<S extends z.ZodType> {
   trash?: boolean;
   /** Shows the record without letting it be changed. */
   readOnly?: boolean;
+  /**
+   * Save and Delete wait: the page is still fetching the record it shows (a copy loaded on hover
+   * can be older than what is stored, and a save from it would be refused as changed since).
+   */
+  hold?: boolean;
   /** On the read-only view, the record's first picture field large: aside the fields or on top. */
   pictures?: "aside" | "top";
   /**
@@ -80,6 +85,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     onDelete,
     trash,
     readOnly,
+    hold,
     fixed,
     tells,
     pictures: picturesLook,
@@ -161,6 +167,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (hold) return;
     const { result, messages, ok } = problems(storedValues(ui, inputs, app.timeZone));
     setErrors(messages);
     const wrong = ui.fields.filter((f) => messages[f.name]).map((f) => f.name);
@@ -272,7 +279,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   }
   /** A delete leaves the page when it goes through: the edits on the form go with the record. */
   const remove = async (together?: boolean) => {
-    if (!onDelete) return;
+    if (!onDelete || hold) return;
     leaving.current = true;
     if (!(await run(() => onDelete(together)))) leaving.current = false;
   };
@@ -560,7 +567,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           className={`${props.stickyActions === false ? "" : "sticky bottom-0 z-10 "}-mx-card flex flex-wrap items-center gap-3 border-t bg-card px-card py-4${onDelete ? "" : " -mb-card rounded-b-lg"}`}
         >
           {!readOnly && (
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || hold}>
               {busy ? w.saving : submitLabel}
             </Button>
           )}
@@ -584,7 +591,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               type="button"
               variant="outline"
               className="border-destructive text-destructive"
-              disabled={busy}
+              disabled={busy || hold}
               onClick={() => (trash ? remove() : confirmDelete.current?.showModal())}
             >
               {trash ? w.moveToTrash : w.delete}
