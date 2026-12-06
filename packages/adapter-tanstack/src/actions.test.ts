@@ -44,7 +44,7 @@ pages:
 test("a record page whose only action is a copy has no router (the copy opens the new record)", () => {
   const copyOnly = generate("duplicate", "{ on: Task, copy: { status: open } }");
   expect(copyOnly("src/routes/tasks/$id.tsx")).toContain("duplicate");
-  expect(copyOnly("src/routes/tasks/$id.tsx")).not.toContain("useRouter");
+  expect(copyOnly("src/routes/tasks/$id.tsx")).not.toMatch(/\buseRouter\b/);
   const change = generate("finish", "{ on: Task, when: { status: open }, set: { status: done } }");
   expect(change("src/routes/tasks/$id.tsx")).toContain("await router.invalidate();");
 });
@@ -318,4 +318,13 @@ test("a single record's form starts again from the record when the record is rea
   expect(file("src/routes/tasks/$id.tsx")).toContain(
     "key={`${row.id}-${new Date(row.updatedAt).getTime()}`}",
   );
+});
+
+test("a record page holds Save and Delete while its row is still being fetched (a copy loaded on hover can be older)", () => {
+  const page = generate(
+    "duplicate",
+    "{ on: Task, copy: { status: open } }",
+  )("src/routes/tasks/$id.tsx");
+  expect(page).toContain("m.routeId === Route.id && Boolean(m.isFetching)");
+  expect(page).toContain("hold={fetching}");
 });
