@@ -353,7 +353,7 @@ test("the shared media looks never take a key a section sets itself (the hero's 
   expect(Object.keys(MEDIA_LOOKS)).not.toContain("image");
 });
 
-test("a field is aurora on a plain or centered hero, an inverse mediaText band or a call to action without a band", () => {
+test("a field is aurora on a plain hero, an inverse mediaText band or a call to action without a band", () => {
   const fieldSpec = `smithable: 0.1
 app: { name: Site }
 models:
@@ -379,7 +379,7 @@ pages:
       fir,
     ).diagnostics.filter((d) => d.severity === "error");
   expect(read("{ hero: { layout: plain, field: aurora } }")).toEqual([]);
-  expect(read("{ hero: { layout: centered, field: aurora } }")).toEqual([]);
+  expect(read("{ hero: { layout: centered, field: aurora } }")).not.toEqual([]);
   expect(read("{ hero: { layout: split, field: aurora } }")).not.toEqual([]);
   expect(read("{ office: { band: inverse, field: aurora } }")).toEqual([]);
   expect(read("{ office: { field: aurora } }")).not.toEqual([]);
@@ -418,6 +418,15 @@ test("a hero layout that takes no field drops it; a field whose text would not r
     value: "split",
   });
   expect(split.ok && split.files.ux).not.toContain("field");
+  // A reset leaves no field the layout that results may not take (the default is split).
+  const reset = applyOperation(set.files, "setSectionLook", {
+    page: "home",
+    section: "hero",
+    key: "layout",
+    value: "default",
+  });
+  if (!reset.ok) throw new Error(reset.message);
+  expect(reset.files.ux).not.toContain("field");
   const modern = themeNamed("modern");
   if (!modern) throw new Error("no modern");
   const pale = { ...modern, name: "pale", light: { ...modern.light, foreground: "#9aa3b8" } };
@@ -430,4 +439,36 @@ test("a hero layout that takes no field drops it; a field whose text would not r
     [pale],
   );
   expect(read.diagnostics.map((d) => d.code)).toContain("field-contrast");
+});
+
+test("a call to action's band left to the theme drops its field, as any band does", () => {
+  const ctaSpec = `smithable: 0.1
+app: { name: Site }
+models:
+  Item: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      callToAction: { button: items }
+  items: { crud: Item }
+`;
+  const set = applyOperation({ spec: ctaSpec }, "setSectionLook", {
+    page: "home",
+    section: "callToAction",
+    key: "field",
+    value: "aurora",
+  });
+  if (!set.ok) throw new Error(set.message);
+  for (const value of ["inherit", "muted"]) {
+    const banded = applyOperation(set.files, "setSectionLook", {
+      page: "home",
+      section: "callToAction",
+      key: "band",
+      value,
+    });
+    if (!banded.ok) throw new Error(banded.message);
+    expect(banded.files.ux).not.toContain("field");
+  }
 });

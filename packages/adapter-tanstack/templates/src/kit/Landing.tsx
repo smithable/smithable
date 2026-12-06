@@ -125,7 +125,8 @@ function LandingLayoutView({
   }, [over]);
   // Compact on scroll: a line above the first section; once it has scrolled away the bar draws
   // in to a smaller card in the same space (no layout moves), and back at the top it widens.
-  const compactOn = header?.compact === "scroll";
+  // Only a sticky header stays to be drawn in; a scrolling one has gone with the page.
+  const compactOn = header?.compact === "scroll" && header.position !== "scrolling";
   const [compact, setCompact] = useState(false);
   useEffect(() => {
     if (!compactOn) return;

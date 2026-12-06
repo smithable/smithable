@@ -759,10 +759,8 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
             heroLook?.overlay ??
               (heroLook?.layout === "cover"
                 ? "brand"
-                : // A text hero on its field: the bar on the field, unless a centered hero's
-                  // picture (under its dark veil) stands there.
-                  heroLook?.field === "aurora" &&
-                    (heroLook.layout === "plain" || !(hero && text(hero.name).image))
+                : // A plain hero on its field: the bar on the field.
+                  heroLook?.field === "aurora"
                   ? "field"
                   : "dark"),
           ]

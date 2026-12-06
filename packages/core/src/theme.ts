@@ -682,7 +682,8 @@ export const FIELD_SHARE = { light: 0.15, dark: 0.35 } as const;
 /**
  * A field's text that would not read where its wash is strongest (under 4.5:1): the page's text
  * on the light field (where the kit draws muted and primary text in it too); the background's
- * color on the dark aurora of an inverse band.
+ * color on the dark aurora of an inverse band. Buttons keep their own surface on a field, so their
+ * labels are the theme's own pair, not checked here.
  */
 export function fieldLowContrast(
   tokens: Tokens,

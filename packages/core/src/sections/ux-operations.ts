@@ -999,22 +999,16 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       value !== "photo"
     )
       put(editors.ux, ["pages", page, "sections", section, "overlay"], undefined);
-    // A hero's field stands where the text is on the page's own surface: plain or centered.
-    if (
-      kind === "hero" &&
-      key === "layout" &&
-      value !== "default" &&
-      value !== "inherit" &&
-      value !== "plain" &&
-      value !== "centered"
-    )
+    // A hero's field stands where the text is on the page's own surface: a plain hero. Any other
+    // layout drops it, the default and the theme's included (neither is plain for sure).
+    if (kind === "hero" && key === "layout" && value !== "plain")
       put(editors.ux, ["pages", page, "sections", section, "field"], undefined);
-    // The dark aurora is an inverse band's; a call to action's light field goes with no band.
+    // The dark aurora is an inverse band's (a band left to the theme is not one for sure); a call
+    // to action's light field goes with no band, the theme's included.
     if (
       key === "band" &&
-      (kind === "mediaText"
-        ? value !== "inverse"
-        : kind === "callToAction" && value !== "none" && value !== "default" && value !== "inherit")
+      ((kind === "mediaText" && value !== "inverse") ||
+        (kind === "callToAction" && value !== "none"))
     )
       put(editors.ux, ["pages", page, "sections", section, "field"], undefined);
     return [];

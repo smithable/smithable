@@ -162,14 +162,17 @@
   /* A field (a look's field: aurora, core's FIELD_SHARE): two soft washes of the primary, off
      centre, behind the text on a layer of its own, across the window's width on a landing page.
      The light one on the page's surface (a plain hero, a call to action), 15% of the primary at
-     its strongest; the dark aurora on an inverse band, a third, its edges fading in from the
-     page inside the section. A hero's drifts once and settles (--field-motion: none without
+     its strongest; the dark aurora on an inverse band, 35%. Mixed into the surface itself, so at
+     its strongest it is the color core checks. A hero's drifts once and settles (--field-motion: none without
      motion and under "reduce motion", shorter on a phone); the rest stay still. No picture, no
      script: the text is the section's own, on its own layer. */
   [data-field] {
     position: relative;
     isolation: isolate;
     --field-tint: var(--primary);
+    /* The surface it stands on, resolved here (a band's children take the band's colors): at its
+       strongest the wash is the primary mixed into it, the color core's field-contrast checks. */
+    --field-surface: var(--band-surface, var(--background));
   }
   [data-field-layer] {
     position: absolute;
@@ -188,12 +191,12 @@
     background:
       radial-gradient(
         55% 60% at 22% 30%,
-        color-mix(in oklab, var(--field-tint) var(--field-share), transparent),
+        color-mix(in oklab, var(--field-tint) var(--field-share), var(--field-surface)),
         transparent 70%
       ),
       radial-gradient(
         45% 55% at 80% 72%,
-        color-mix(in oklab, var(--field-tint) calc(var(--field-share) * 0.6), transparent),
+        color-mix(in oklab, var(--field-tint) calc(var(--field-share) * 0.6), var(--field-surface)),
         transparent 70%
       );
   }
@@ -205,6 +208,10 @@
   [data-field="light"] > :not([data-field-layer]) {
     --muted-foreground: var(--foreground);
     --primary-text: var(--foreground);
+  }
+  /* The hero's fact labels, faded elsewhere, are full text on the field: the checked color. */
+  [data-field="light"] [data-part="facts"] dt {
+    opacity: 1;
   }
   [data-field="dark"] {
     --field-share: 35%;

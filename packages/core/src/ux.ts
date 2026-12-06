@@ -326,7 +326,7 @@ export interface SectionLook {
   columns?: number;
   highlight?: string;
   band?: Band;
-  /** A field behind the text (FIELDS): a plain or centered hero, an inverse mediaText, a call to action. */
+  /** A field behind the text (FIELDS): a plain hero, an inverse mediaText, a call to action. */
   field?: "none" | "aurora";
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
@@ -1944,13 +1944,14 @@ function readSectionLooks(
           `"overlay" goes with cover or photo, where the text stands on the picture.`,
         );
       }
-      // A field stands behind text on the page's own surface: a plain or centered hero.
-      if (look.field === "aurora" && look.layout !== "plain" && look.layout !== "centered") {
+      // A field stands behind text on the page's own surface: a plain hero (a centered one
+      // stands on its picture).
+      if (look.field === "aurora" && look.layout !== "plain") {
         delete look.field;
         ctx.error(
           options.find((o) => o.key === "field")?.keyNode ?? null,
           "invalid-key",
-          `"field" goes with a plain or centered hero, where the text stands on the page's own surface.`,
+          `"field" goes with a plain hero, where the text stands on the page's own surface.`,
         );
       }
       // The stage: the list page named, or the navigation's first, which visitors of a public
