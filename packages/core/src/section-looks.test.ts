@@ -352,3 +352,123 @@ test("the shared media looks never take a key a section sets itself (the hero's 
     expect(looks?.image).toEqual(expect.arrayContaining(["left", "right"]));
   expect(Object.keys(MEDIA_LOOKS)).not.toContain("image");
 });
+
+test("a field is aurora on a plain hero, an inverse mediaText band or a call to action without a band", () => {
+  const fieldSpec = `smithable: 0.1
+app: { name: Site }
+models:
+  Item: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      office: { mediaText: true }
+      callToAction: { button: items }
+      footer:
+  items: { crud: Item }
+`;
+  const fir = validateSpec({ path: "smithable.yml", text: fieldSpec }).ir;
+  if (!fir) throw new Error("no ir");
+  const read = (sections: string, header = "") =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages:\n  home:\n${header}    sections: ${sections}\n`,
+      },
+      fir,
+    ).diagnostics.filter((d) => d.severity === "error");
+  expect(read("{ hero: { layout: plain, field: aurora } }")).toEqual([]);
+  expect(read("{ hero: { layout: centered, field: aurora } }")).not.toEqual([]);
+  expect(read("{ hero: { layout: split, field: aurora } }")).not.toEqual([]);
+  expect(read("{ office: { band: inverse, field: aurora } }")).toEqual([]);
+  expect(read("{ office: { field: aurora } }")).not.toEqual([]);
+  expect(read("{ callToAction: { field: aurora } }")).toEqual([]);
+  expect(read("{ callToAction: { band: muted, field: aurora } }")).not.toEqual([]);
+  expect(read("{ hero: { field: glow } }")).not.toEqual([]);
+  expect(
+    read(
+      "{ hero: { layout: plain, field: aurora } }",
+      "    header: { over: hero, compact: scroll }\n",
+    ),
+  ).toEqual([]);
+  expect(read("{}", "    header: { compact: shrink }\n")).not.toEqual([]);
+});
+
+test("a hero layout that takes no field drops it; a field whose text would not read warns", () => {
+  const plain = applyOperation({ spec }, "setSectionLook", {
+    page: "home",
+    section: "hero",
+    key: "layout",
+    value: "plain",
+  });
+  if (!plain.ok) throw new Error(plain.message);
+  const set = applyOperation(plain.files, "setSectionLook", {
+    page: "home",
+    section: "hero",
+    key: "field",
+    value: "aurora",
+  });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.ux).toContain("field: aurora");
+  const split = applyOperation(set.files, "setSectionLook", {
+    page: "home",
+    section: "hero",
+    key: "layout",
+    value: "split",
+  });
+  expect(split.ok && split.files.ux).not.toContain("field");
+  // A reset leaves no field the layout that results may not take (the default is split).
+  const reset = applyOperation(set.files, "setSectionLook", {
+    page: "home",
+    section: "hero",
+    key: "layout",
+    value: "default",
+  });
+  if (!reset.ok) throw new Error(reset.message);
+  expect(reset.files.ux).not.toContain("field");
+  const modern = themeNamed("modern");
+  if (!modern) throw new Error("no modern");
+  const pale = { ...modern, name: "pale", light: { ...modern.light, foreground: "#9aa3b8" } };
+  const read = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\ntheme: { preset: pale }\npages:\n  home:\n    sections: { hero: { layout: plain, field: aurora } }\n",
+    },
+    ir,
+    [pale],
+  );
+  expect(read.diagnostics.map((d) => d.code)).toContain("field-contrast");
+});
+
+test("a call to action's band left to the theme drops its field, as any band does", () => {
+  const ctaSpec = `smithable: 0.1
+app: { name: Site }
+models:
+  Item: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      callToAction: { button: items }
+  items: { crud: Item }
+`;
+  const set = applyOperation({ spec: ctaSpec }, "setSectionLook", {
+    page: "home",
+    section: "callToAction",
+    key: "field",
+    value: "aurora",
+  });
+  if (!set.ok) throw new Error(set.message);
+  for (const value of ["inherit", "muted"]) {
+    const banded = applyOperation(set.files, "setSectionLook", {
+      page: "home",
+      section: "callToAction",
+      key: "band",
+      value,
+    });
+    if (!banded.ok) throw new Error(banded.message);
+    expect(banded.files.ux).not.toContain("field");
+  }
+});

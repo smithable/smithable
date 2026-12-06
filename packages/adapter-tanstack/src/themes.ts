@@ -277,6 +277,7 @@ ${block(look.tokens.light, "  ")}
   --motion-distance: ${motion.distance};
   --landing-motion: ${from.theme.motion === "lively" ? "kit-rise" : "none"};
   --hero-motion: ${from.theme.motion === "lively" ? "kit-settle" : "none"};
+  --field-motion: ${from.theme.motion === "none" ? "none" : "kit-drift"};
 ${block(styleVariables(theme, font), "  ")}
 ${HOVER.light}
 }`,
@@ -337,6 +338,7 @@ ${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.ligh
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --field-motion: none;
   }
 }
 

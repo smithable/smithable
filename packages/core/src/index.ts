@@ -368,6 +368,8 @@ export {
   bandLowContrast,
   checkContrast,
   deriveTokens,
+  FIELD_SHARE,
+  fieldLowContrast,
   hardToRead,
   lowContrast,
   oppositeMode,
@@ -467,3 +469,4 @@ export {
   type Verification,
   verificationBefore,
 } from "./verification.js";
+export { type VisitorChoiceRead, visitorChoiceReads } from "./visitor-choices.js";

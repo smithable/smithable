@@ -26,6 +26,7 @@ import { didYouMean } from "./suggest.js";
 import {
   bandLowContrast,
   FONTS,
+  fieldLowContrast,
   type ThemeIR,
   themeNamed,
   themeNames,
@@ -325,6 +326,8 @@ export interface SectionLook {
   columns?: number;
   highlight?: string;
   band?: Band;
+  /** A field behind the text (FIELDS): a plain hero, an inverse mediaText, a call to action. */
+  field?: "none" | "aurora";
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
   /** A cover or photo hero's wash over its picture: the brand's, or a dark scrim (look-gap §4). */
@@ -388,6 +391,8 @@ export { BANDS, type Band, SECTION_LOOKS } from "./section-looks.js";
 export interface HeaderLook {
   position?: "sticky" | "scrolling";
   over?: "hero" | "none";
+  /** scroll: the bar draws in to a smaller card once the page has scrolled; none, it stays. */
+  compact?: "none" | "scroll";
 }
 
 /**
@@ -817,6 +822,7 @@ export function validateUx(
   const ctx = new UxDefaultContext(file.path, lines);
   const ux = emptyUx();
   const bands: BandAt[] = [];
+  const fieldLooks: FieldAt[] = [];
   const done = () => {
     const inherited = ctx.prepared && finishUxDefaults(ux, ctx.prepared);
     if (inherited) ux.inherited = inherited;
@@ -1302,7 +1308,16 @@ export function validateUx(
             continue;
           }
           if (part.key === "sections") {
-            result.looks = readSectionLooks(ctx, part.value, spec, where, bands, ir, auth);
+            result.looks = readSectionLooks(
+              ctx,
+              part.value,
+              spec,
+              where,
+              bands,
+              fieldLooks,
+              ir,
+              auth,
+            );
             continue;
           }
           if (part.key === "header") {
@@ -1645,7 +1660,11 @@ export function validateUx(
             spec.pattern.kind === "landing"
               ? spec.sections.find((s) => s.kind === "hero")
               : undefined;
-          const layout = hero ? result.looks?.[hero.name]?.layout : undefined;
+          const heroLook = hero ? result.looks?.[hero.name] : undefined;
+          const layout = heroLook?.layout;
+          // A text hero on its field: the bar stands on the field, in the page's own text color,
+          // which the field's contrast check reads (checkFields).
+          const field = heroLook?.field === "aurora";
           // The bar is fixed at the top: the hero must be what the page starts with.
           const first =
             spec.pattern.kind === "landing" && spec.pattern.sections[0]?.kind === "hero";
@@ -1657,11 +1676,11 @@ export function validateUx(
             );
             delete result.header.over;
             if (!Object.keys(result.header).length) delete result.header;
-          } else if (layout !== "cover" && layout !== "photo") {
+          } else if (layout !== "cover" && layout !== "photo" && !field) {
             ctx.error(
               (doc.getIn(["pages", page.key, "header", "over"], true) as ParsedNode) ?? headerNode,
               "invalid-value",
-              `"over: hero" needs a cover or photo hero, whose picture runs across the width; ${page.key}'s hero is ${hero ? (layout ?? "split") : "missing"}.`,
+              `"over: hero" needs a cover or photo hero, whose picture runs across the width, or a hero on its field; ${page.key}'s hero is ${hero ? (layout ?? "split") : "missing"}.`,
             );
             delete result.header.over;
             if (!Object.keys(result.header).length) delete result.header;
@@ -1690,12 +1709,59 @@ export function validateUx(
       ...(own.summaryFields
         ? { summaryReason: "No summary fields are selected on this page." }
         : {}),
-      headerOverHero: !!hero && ["cover", "photo"].includes(own.looks?.[hero.name]?.layout ?? ""),
+      headerOverHero:
+        !!hero &&
+        (["cover", "photo"].includes(own.looks?.[hero.name]?.layout ?? "") ||
+          own.looks?.[hero.name]?.field === "aurora"),
     });
     if (problem) ctx.prepared?.skipped.set(fact, problem);
   }
   checkBands(ctx, ux, bands, themes);
+  checkFields(ctx, ux, fieldLooks, themes);
   return done();
+}
+
+/** A field a section's look gives: the light one, or an inverse band's dark aurora. */
+type FieldAt = { page: string; section: string; field: "light" | "dark"; node: ParsedNode | null };
+
+/** A page's theme's tokens in a mode, the brand's colours on top, as the kit draws them. */
+function pageTokens(
+  ux: UxIR,
+  page: string,
+  mode: "light" | "dark",
+  themes: readonly ThemeIR[] | undefined,
+) {
+  const own = { ...ux.theme, ...ux.pages[page]?.theme };
+  const named = themeNamed(own.preset ?? "modern", themes);
+  if (!named) return undefined;
+  const theme = (own.background && withBackground(named, own.background)) || named;
+  // With a brand colour the app's primary, ring and accent are the brand's (brandColors), so
+  // the band is checked with those, not the preset's own (kiosk's false warning, 2026-11-01).
+  return tokensOf(
+    theme,
+    mode,
+    own.primary && /^#[0-9a-f]{6}$/i.test(own.primary) ? brandColors(own.primary, theme, mode) : {},
+  );
+}
+
+/** A field whose text would not read where its wash is strongest: a warning, as a band's. */
+function checkFields(
+  ctx: ParseContext,
+  ux: UxIR,
+  fields: FieldAt[],
+  themes: readonly ThemeIR[] | undefined,
+): void {
+  for (const f of fields)
+    for (const mode of ["light", "dark"] as const) {
+      const tokens = pageTokens(ux, f.page, mode, themes);
+      if (tokens && fieldLowContrast(tokens, f.field).length)
+        ctx.warning(
+          f.node,
+          "field-contrast",
+          `On the field of ${f.section} (page "${f.page}"), in ${mode} mode, the text may be hard to read.`,
+          `Take the field away (setSectionLook ${f.page} ${f.section} field none), or choose a theme or brand colour that reads on it.`,
+        );
+    }
 }
 
 /** A band a section's look gives, where it is written. */
@@ -1713,20 +1779,9 @@ function checkBands(
   themes: readonly ThemeIR[] | undefined,
 ): void {
   for (const b of bands) {
-    const own = { ...ux.theme, ...ux.pages[b.page]?.theme };
-    const named = themeNamed(own.preset ?? "modern", themes);
-    if (!named) continue;
-    const theme = (own.background && withBackground(named, own.background)) || named;
     for (const mode of ["light", "dark"] as const) {
-      // With a brand colour the app's primary, ring and accent are the brand's (brandColors), so
-      // the band is checked with those, not the preset's own (kiosk's false warning, 2026-11-01).
-      const tokens = tokensOf(
-        theme,
-        mode,
-        own.primary && /^#[0-9a-f]{6}$/i.test(own.primary)
-          ? brandColors(own.primary, theme, mode)
-          : {},
-      );
+      const tokens = pageTokens(ux, b.page, mode, themes);
+      if (!tokens) break;
       const low = bandLowContrast(tokens, b.band);
       if (low.length)
         ctx.warning(
@@ -1770,6 +1825,8 @@ function readSectionLooks(
   where: string,
   /** The bands given, for their contrast once the themes are read. */
   bands: BandAt[],
+  /** The fields given, for their contrast once the themes are read. */
+  fields: FieldAt[],
   ir: SpecIR,
   auth?: AuthIR,
 ): Record<string, SectionLook> {
@@ -1885,6 +1942,16 @@ function readSectionLooks(
           overlay?.keyNode ?? null,
           "invalid-key",
           `"overlay" goes with cover or photo, where the text stands on the picture.`,
+        );
+      }
+      // A field stands behind text on the page's own surface: a plain hero (a centered one
+      // stands on its picture).
+      if (look.field === "aurora" && look.layout !== "plain") {
+        delete look.field;
+        ctx.error(
+          options.find((o) => o.key === "field")?.keyNode ?? null,
+          "invalid-key",
+          `"field" goes with a plain hero, where the text stands on the page's own surface.`,
         );
       }
       // The stage: the list page named, or the navigation's first, which visitors of a public
@@ -2005,6 +2072,33 @@ function readSectionLooks(
         delete look.line;
       }
     }
+    // The dark aurora is an inverse band's; a call to action's light field is on the page's own
+    // surface, in place of its primary box, under no band.
+    if (look.field === "aurora" && section.kind !== "hero") {
+      const fieldNode = options.find((o) => o.key === "field");
+      const refused =
+        section.kind === "mediaText"
+          ? look.band !== "inverse" && `"field" on a mediaText goes with band: inverse.`
+          : look.band !== undefined &&
+            look.band !== "none" &&
+            `"field" on a call to action goes with no band.`;
+      if (refused) {
+        delete look.field;
+        ctx.error(fieldNode?.keyNode ?? null, "invalid-key", refused);
+      } else
+        fields.push({
+          page: page.id,
+          section: entry.key,
+          field: section.kind === "mediaText" ? "dark" : "light",
+          node: fieldNode?.value ?? entry.value,
+        });
+    } else if (look.field === "aurora")
+      fields.push({
+        page: page.id,
+        section: entry.key,
+        field: "light",
+        node: options.find((o) => o.key === "field")?.value ?? entry.value,
+      });
     if (look.band && look.band !== "none")
       bands.push({
         page: page.id,

@@ -18,7 +18,8 @@ export function PageShell({ ux, page, run }: { ux: UxIR; page?: PageIR; run: Run
     page?.pattern.kind === "landing"
       ? page.pattern.sections.find((s) => s.kind === "hero")
       : undefined;
-  const layout = hero && ux.pages[page?.id ?? ""]?.looks?.[hero.name]?.layout;
+  const heroLook = hero && ux.pages[page?.id ?? ""]?.looks?.[hero.name];
+  const layout = heroLook?.layout;
   return (
     <>
       {page?.pattern.kind === "landing" && (
@@ -30,9 +31,14 @@ export function PageShell({ ux, page, run }: { ux: UxIR; page?: PageIR; run: Run
             id="headerOver"
             data={ux.pages[page.id] ?? {}}
             page={page.id}
-            context={{ kind: "landing", headerOverHero: layout === "cover" || layout === "photo" }}
+            context={{
+              kind: "landing",
+              headerOverHero:
+                layout === "cover" || layout === "photo" || heroLook?.field === "aurora",
+            }}
             run={run}
           />
+          <UxChoice id="headerCompact" data={ux.pages[page.id] ?? {}} page={page.id} run={run} />
         </fieldset>
       )}
     </>

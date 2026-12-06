@@ -796,6 +796,12 @@
                     "inverse",
                     "primary"
                   ]
+                },
+                "field": {
+                  "enum": [
+                    "none",
+                    "aurora"
+                  ]
                 }
               }
             },
@@ -859,6 +865,12 @@
                   "enum": [
                     "auto",
                     "full"
+                  ]
+                },
+                "field": {
+                  "enum": [
+                    "none",
+                    "aurora"
                   ]
                 }
               }
@@ -1083,6 +1095,12 @@
                     "muted",
                     "inverse",
                     "primary"
+                  ]
+                },
+                "field": {
+                  "enum": [
+                    "none",
+                    "aurora"
                   ]
                 }
               }
