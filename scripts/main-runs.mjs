@@ -1,12 +1,19 @@
 // Main's full checks since the last read: node scripts/main-runs.mjs [days, default 1].
 // Gates run what a change needs (scripts/gate-plan.mjs), so what main's scheduled and
-// hand-started runs find is read every day. Lists each run since then by its `full` job (a run
+// hand-started runs find is read every day. Lists each run since then by its `full-result` job, or `full` for runs before the hosted check (a run
 // that skipped it, main unchanged, checked nothing), and names the last COMPLETED one. Exit 1
 // when that one failed, or when none completed in the time: then start one by hand.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const DONE = new Set(["success", "failure", "timed_out"]);
+
+/** The job that stands for a run's full check: `full-result` (hosted parts, T2254), or `full` for runs
+ * before that. A skipped one is passed over for one that ran; only when all are skipped it is "skipped". */
+export function fullOf(jobs) {
+  const all = jobs.filter((j) => j.name === "full-result" || j.name === "full");
+  return all.find((j) => j.conclusion !== "skipped") ?? all[0];
+}
 
 /** runs, newest first: { createdAt, url, full } where full is the job's conclusion or status. */
 export function report(runs, since) {
@@ -40,7 +47,7 @@ function main(days) {
   const runs = [];
   for (const run of listed) {
     const { jobs } = gh("run", "view", String(run.databaseId), "--json", "jobs");
-    const job = jobs.find((j) => j.name === "full");
+    const job = fullOf(jobs);
     const full = job ? job.conclusion || job.status : "not started";
     runs.push({ ...run, full });
     // Older runs than the time asked for matter only until one that completed.

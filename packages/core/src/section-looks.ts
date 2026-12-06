@@ -9,6 +9,12 @@ export const MEDIA_LOOKS = {
 const RHYTHM = { rhythm: RHYTHMS };
 export const BANDS = ["none", "muted", "inverse", "primary"] as const;
 export type Band = (typeof BANDS)[number];
+/**
+ * A field: two soft washes of the primary on the section's own surface, behind its text. One
+ * recipe, no colours of its own: the light one on a plain hero and a call to action,
+ * the dark aurora on an inverse mediaText band.
+ */
+export const FIELDS = ["none", "aurora"] as const;
 
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's
@@ -28,6 +34,7 @@ export const SECTION_LOOKS: Partial<
     layout: ["split", "stacked", "collage"],
     image: ["left", "right"],
     band: BANDS,
+    field: FIELDS,
   },
   hero: {
     layout: ["split", "centered", "plain", "cover", "photo", "inset", "stage", "tiles"],
@@ -41,6 +48,7 @@ export const SECTION_LOOKS: Partial<
     stage: "page",
     // Unsaid, the layout's own height; auto, the content's; full, the window's under the header.
     height: ["auto", "full"],
+    field: FIELDS,
   },
   features: { ...RHYTHM, columns: [3, 2, 4, 5, 6], band: BANDS },
   // Records' columns: the first (3) is for cards; a grid's own is 4 (RECORD_GRID_COLUMNS), a list has none.
@@ -57,9 +65,8 @@ export const SECTION_LOOKS: Partial<
   // An FAQ's columns are its list's (every answer shown); the accordion is one column.
   faq: { ...RHYTHM, layout: ["accordion", "list"], columns: [1, 2], band: BANDS },
   gallery: { ...RHYTHM, ...MEDIA_LOOKS, columns: [3, 2, 4, 5, 6], band: BANDS },
-  callToAction: { ...RHYTHM, band: BANDS },
-  // A map of the place, loaded on a click (docs/design/contact-map.md); off unless said.
-  contact: { ...RHYTHM, band: BANDS, map: [false, true] },
+  callToAction: { ...RHYTHM, band: BANDS, field: FIELDS },
+  contact: { ...RHYTHM, band: BANDS },
   footer: { layout: ["standard", "contactBand"] },
   text: { ...RHYTHM, measure: READING_MEASURES, band: BANDS },
   calculator: { ...RHYTHM, band: BANDS },

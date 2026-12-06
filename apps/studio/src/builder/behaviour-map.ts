@@ -11,6 +11,7 @@ import {
   type RecipientIR,
   type SpecIR,
   type TimerScheduleIR,
+  words,
 } from "@smithable/core";
 
 export interface BehaviourNode {
@@ -80,9 +81,11 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
         kind: "custom",
         title: a.name,
         lines: [
-          "custom code",
+          "made for this app",
           ...(a.intent ? [a.intent] : []),
-          ...(a.output?.length ? [`gives ${a.output.map((f) => f.name).join(", ")}`] : []),
+          ...(a.output?.length
+            ? [`gives ${a.output.map((f) => words(f.name).join(" ")).join(", ")}`]
+            : []),
         ],
       });
       const writes = a.touches?.writes ?? [];

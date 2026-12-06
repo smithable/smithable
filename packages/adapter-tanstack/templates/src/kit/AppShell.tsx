@@ -102,6 +102,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
           <button
             type="button"
             aria-label={w.openMenu}
+            data-part="open-menu"
             className={`${sidebarItem} size-11 justify-center px-0 ${top ? "lg:hidden" : ""}`}
             onClick={() => drawer.current?.showModal()}
           >
@@ -210,6 +211,7 @@ function TopLinks({
         <button
           type="button"
           aria-label={w.openMenu}
+          data-part="open-menu"
           className={`${sidebarItem} ml-auto size-11 shrink-0 justify-center px-0`}
           onClick={onMenu}
         >

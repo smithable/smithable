@@ -118,6 +118,21 @@ pages:
     index,
   });
   expect(content(drafted["smithable.content.yml"] ?? "")).toEqual([]);
+  // A slot whose file cannot be fetched is told as missed, not as filled (T2340).
+  let misses: { hero: boolean } | undefined;
+  await addLibraryPictures({
+    description: "a café with its menu",
+    ir,
+    files: { "smithable.content.yml": "smithableContent: 0.1\n" },
+    io: { out: () => {}, err: () => {} } as never,
+    fetchFn: async (url) =>
+      String(url).includes("cafe") ? new Response("", { status: 404 }) : fakeFetch(url),
+    index,
+    onPicked: (picked) => {
+      misses = picked.misses;
+    },
+  });
+  expect(misses?.hero).toBe(true);
   expect(out.join("")).toContain("Pictures from the Smithable image library");
   const dir = temp();
   writePictures(dir, written);

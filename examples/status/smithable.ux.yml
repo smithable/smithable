@@ -8,7 +8,6 @@ pages:
   home:
     sections:
       recent: { layout: list }         # the resolved incidents as quiet rows
-      hero: { layout: plain }          # no picture: the state of the services comes first
       planned: { band: muted }
   incidents:
     table: { sort: -detectedAt }       # newest first, by when it happened

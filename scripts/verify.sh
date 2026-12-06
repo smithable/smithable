@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lint, build and unit tests, then the markers the pre-push hook reads (scripts/mark-verified.sh): the
-# lint marker as soon as lint passes (the hook refuses without it), the test marker at the end (the
-# hook warns without it). scripts/verify.sh --lint runs lint alone and writes its marker. Other
+# lint marker as soon as lint passes (the hook refuses without it), the test marker at the end (the hook
+# asks for it on a branch with an open pull request). scripts/verify.sh --lint runs lint alone and writes its marker. Other
 # arguments go to the unit tests (scripts/verify.sh --maxWorkers=4). The tests in
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
 # --lint runs, when the change touches packages/core, the one test that compares the committed JSON
@@ -15,6 +15,8 @@
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 before=$(scripts/mark-verified.sh --tree) || exit 1
+# The gates' own check (scripts/gate.sh --idle) also counts a unit run; this script asks about gates alone.
+export GATE_IDLE_GATES_ONLY=1
 # A committed generated file that no longer matches its sources gets no marker: the push guard then
 # refuses, and the build's own rewrite cannot hide it. The full run goes on past it, so that the
 # build rewrites the file, and ends without markers (the tree changed).
@@ -60,6 +62,11 @@ changed_checks() {
   pnpm exec vitest run "${tests[@]}"
 }
 if [ "${1:-}" = --lint ]; then gently pnpm lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
+# The unit run says so for as long as it goes, so that a heavy job's turn and gate.sh --idle see it (T2417).
+home=${GATE_HOME:-/var/lib/smithable-gate}
+[ -n "${GATE_HOME:-}" ] || [ -w "$home" ] || home=$HOME/repos
+note=$home/.verify.$$
+printf '%s\t%s\n' "${SESSION:-?}" "$PWD" > "$note" 2>/dev/null && trap 'rm -f "$note"' EXIT
 # Beside a running or waiting gate, the units take two workers whatever was asked (T1522): a full
 # suite beside a gate's browser phase slows both.
 args=("$@")

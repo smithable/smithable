@@ -32,7 +32,7 @@ test("a landing page's width: contained unsaid, wide or full (A 215)", () => {
   expect(orders.diagnostics[0]?.message).toBe("A width is for a landing page; orders is not one.");
 });
 
-test("a header over the hero needs a cover or photo hero; none is kept as the explicit choice", () => {
+test("a header over the hero needs a cover or photo hero or a field; none is kept as the explicit choice", () => {
   const photo = read("    header: { over: hero }\n    sections: { hero: { layout: photo } }\n");
   expect(photo.diagnostics).toEqual([]);
   expect(photo.ux?.pages.where?.header).toEqual({ over: "hero" });
@@ -40,7 +40,7 @@ test("a header over the hero needs a cover or photo hero; none is kept as the ex
     read("    header: { over: hero }\n    sections: { hero: { layout: split } }\n").diagnostics[0]
       ?.message,
   ).toBe(
-    '"over: hero" needs a cover or photo hero, whose picture runs across the width; where\'s hero is split.',
+    '"over: hero" needs a cover or photo hero, whose picture runs across the width, or a hero on its field; where\'s hero is split.',
   );
   expect(read("    header: { over: none }\n").ux?.pages.where?.header).toEqual({ over: "none" });
 });

@@ -52,8 +52,8 @@ const CODE: Stop[] = [
  * his own way, the same change by hand and in the text, and the end.
  */
 export const SHOWN = {
-  title: "One change, three ways",
-  offer: () => "Shall I show you one change made three ways?",
+  title: "One change, by Smith and by hand",
+  offer: () => "Shall I show you one change, made by me and by hand?",
   smith: (label: string) =>
     `My way: I added a notes field to each ${label}. Here it is, in the form for a new one.`,
   byHand: () =>

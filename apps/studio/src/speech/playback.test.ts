@@ -96,3 +96,14 @@ test("one failed sentence does not discard subsequent replies", () => {
   utterances[1]?.onend?.({} as SpeechSynthesisEvent);
   expect(player.busy).toBe(false);
 });
+
+test("a browser that refuses to play holds every later line until the voice is turned on (T2368)", () => {
+  const { player, synth, utterances, voice } = fixture();
+  player.speak("Hello. Again.", voice, 1);
+  utterances[0]?.onerror?.({ error: "not-allowed" } as SpeechSynthesisErrorEvent);
+  player.speak("Done: Show the hero section of home with layout photo", voice, 1);
+  expect(synth.speak).toHaveBeenCalledOnce();
+  player.resume();
+  player.speak("Now heard.", voice, 1);
+  expect(utterances.at(-1)?.text).toBe("Now heard.");
+});

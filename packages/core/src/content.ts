@@ -117,16 +117,6 @@ export interface SectionContent {
   email?: string;
   hours?: string;
   thanks?: string;
-  /**
-   * A contact section's place for its map (docs/design/contact-map.md), given, never looked up;
-   * confirmedFor is the owner's confirmation of this address and point (confirmationOf).
-   */
-  at?: { lat: number; lon: number; confirmedFor?: string };
-  /** The map placeholder's notice and buttons; the kit's words where not given. */
-  mapNotice?: string;
-  mapShow?: string;
-  mapSkip?: string;
-  mapHide?: string;
   /** A privacy page's operator: who runs the app, their country, where it is hosted. */
   name?: string;
   country?: string;
@@ -218,6 +208,9 @@ export const FILM_SHORT_SIDE = 1080;
 /** Whether a kind of section shows one picture of its own (a hero, a media-and-text section). */
 export const sectionTakesPicture = (kind: string) => SECTION_TEXTS[kind]?.image === true;
 
+/** A contact section's keys from its map, taken out: an old file that has them is told to remove them. */
+const MAP_KEYS = ["at", "mapNotice", "mapShow", "mapSkip", "mapHide"];
+
 /** The keys of a kind of section's items that are plain texts (a pricing plan's features and a gallery's picture are not); none when its items are not texts alone. */
 export function sectionItemTexts(kind: string): string[] | undefined {
   if (kind === "gallery") return undefined;
@@ -254,21 +247,7 @@ const SECTION_TEXTS: Record<
   callToAction: { texts: ["title", "text", "button"], image: true },
   // Opening hours one per line; "thanks" is shown once a visitor has sent the form.
   contact: {
-    texts: [
-      "eyebrow",
-      "title",
-      "text",
-      "address",
-      "phone",
-      "email",
-      "hours",
-      "button",
-      "thanks",
-      "mapNotice",
-      "mapShow",
-      "mapSkip",
-      "mapHide",
-    ],
+    texts: ["eyebrow", "title", "text", "address", "phone", "email", "hours", "button", "thanks"],
   },
   // A record page's contact block; the kit's words where a text is not given.
   contactBlock: { texts: ["title", "text", "button", "thanks"] },
@@ -915,14 +894,23 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
       continue;
     }
     const partWhere = `"${entry.key}" of ${where}`;
-    const known = checkKeys(ctx, mapEntries(ctx, entry.value, partWhere) ?? [], partWhere, {
+    // The contact map was taken out (docs/design/contact-map.md): its keys are said with what to do.
+    const given = (mapEntries(ctx, entry.value, partWhere) ?? []).filter((e) => {
+      if (kind !== "contact" || !MAP_KEYS.includes(e.key)) return true;
+      ctx.warning(
+        e.keyNode,
+        "removed-key",
+        `"${e.key}" of ${partWhere} is no longer read: a contact section shows its address and a link to a map. Take "${e.key}" out.`,
+      );
+      return false;
+    });
+    const known = checkKeys(ctx, given, partWhere, {
       allowed: [
         ...rules.texts,
         ...(rules.items ? ["items"] : []),
         ...(rules.image ? ["image"] : []),
         ...(rules.fields ? ["fields"] : []),
         ...(kind === "hero" ? ["tiles"] : []),
-        ...(kind === "contact" ? ["at"] : []),
       ],
     });
     const section: SectionContent = readTexts(
@@ -931,12 +919,7 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
       partWhere,
       [],
       known.filter(
-        (e) =>
-          e.key !== "items" &&
-          e.key !== "image" &&
-          e.key !== "fields" &&
-          e.key !== "tiles" &&
-          e.key !== "at",
+        (e) => e.key !== "items" && e.key !== "image" && e.key !== "fields" && e.key !== "tiles",
       ),
     );
     const fields = known.find((e) => e.key === "fields");
@@ -1002,35 +985,6 @@ function readPage(ctx: ParseContext, node: ParsedNode | null, id: string, ir: Sp
         }
         section.tiles[tile.key] = read;
       }
-    }
-    // A contact section's place: two finite numbers in range, never looked up.
-    const at = known.find((e) => e.key === "at");
-    if (at) {
-      const point = Object.fromEntries(
-        (mapEntries(ctx, at.value, `the place of ${partWhere}`) ?? []).map((p) => [
-          p.key,
-          // A list or a mapping stays a node, so it fails the checks below instead of passing as absent.
-          isScalar(p.value) ? p.value.value : p.value,
-        ]),
-      );
-      const { lat, lon, confirmedFor } = point;
-      if (
-        Object.keys(point).some((k) => k !== "lat" && k !== "lon" && k !== "confirmedFor") ||
-        (confirmedFor !== undefined &&
-          (typeof confirmedFor !== "string" || !/^[0-9a-f]{64}$/.test(confirmedFor))) ||
-        typeof lat !== "number" ||
-        typeof lon !== "number" ||
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lon) ||
-        Math.abs(lat) > 90 ||
-        Math.abs(lon) > 180
-      )
-        ctx.error(
-          at.value,
-          "invalid-value",
-          `The place of ${partWhere} is { lat: 60.0973, lon: 19.9348 }: lat from -90 to 90, lon from -180 to 180; confirmedFor, when given, is 64 lowercase hex digits.`,
-        );
-      else section.at = { lat, lon, ...(typeof confirmedFor === "string" ? { confirmedFor } : {}) };
     }
     result.sections = { ...result.sections, [entry.key]: section };
   }

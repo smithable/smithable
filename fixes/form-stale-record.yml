@@ -1,0 +1,8 @@
+id: form-stale-record
+title: A record's page saved every field the form showed, and deleted the record, without checking that the record was still as the page showed it; a change made meanwhile by someone else was overwritten or deleted unseen.
+severity: fix
+exposure: Two people editing the same record, or an action or an import changing it while a form was open, lost the earlier change without a word.
+introduced: unknown
+affects:
+  features: [section:pages]
+migration: none

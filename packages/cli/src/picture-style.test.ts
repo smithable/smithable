@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -506,4 +506,43 @@ test("the AI badge by the placed pictures' kinds: realistic ones count, drawn on
   expect(badgeExplained(dir, undefined)).toContain("1 placed picture(s) badged, 0 drawn");
   expect(badgeExplained(dir, true)).toContain("on");
   expect(badgeExplained(dir, false)).toContain("off");
+});
+
+test("a reloaded picture's words and provenance follow it, in any YAML form (T2344)", async () => {
+  const { pictureWords } = await import("./picture-style.js");
+  const dir = mkdtempSync(join(tmpdir(), "picture-words-"));
+  try {
+    writeFileSync(
+      join(dir, "Dish.yml"),
+      "- name: Soup\n  photo:\n    file: dish-1.webp\n    alt: A soup\n    generated: true\n    width: 800\n- name: Pie\n  photo: { file: dish-2.webp, alt: A pie }\n",
+    );
+    const sample = pictureWords(join(dir, "Dish.yml"), "file", "dish-1.webp", {
+      alt: "A stew, photographed",
+      generated: false,
+    });
+    expect(sample).toContain("alt: A stew, photographed");
+    expect(sample).toContain("generated: false");
+    expect(sample).not.toContain("width");
+    expect(sample).toContain("{ file: dish-2.webp, alt: A pie }");
+    const second = pictureWords(join(dir, "Dish.yml"), "file", "dish-2.webp", {
+      alt: "A tart",
+      generated: true,
+    });
+    expect(second).toMatch(/file: dish-2\.webp, alt: A tart, generated: true/);
+    writeFileSync(
+      join(dir, "content.yml"),
+      "logo: { src: images/logo.webp, alt: A mark, generated: true }\n",
+    );
+    expect(
+      pictureWords(join(dir, "content.yml"), "src", "images/logo.webp", {
+        alt: "A drawn leaf",
+        generated: false,
+      }),
+    ).toBe("logo: { src: images/logo.webp, alt: A drawn leaf, generated: false }\n");
+    expect(pictureWords(join(dir, "content.yml"), "src", "images/hero.webp", { alt: "x" })).toBe(
+      undefined,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

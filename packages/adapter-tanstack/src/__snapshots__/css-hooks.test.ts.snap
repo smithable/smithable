@@ -22,6 +22,7 @@ exports[`every kit component's hooks, as they are 1`] = `
   "src/kit/AppShell.tsx": [
     "data-kit="app-shell"",
     "data-part="header"",
+    "data-part="open-menu"",
     "data-kit="nav-top"",
     "data-kit="drawer"",
     "data-part="count"",
@@ -63,9 +64,6 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/Consent.tsx": [
     "data-part="consent"",
-  ],
-  "src/kit/ContactFrame.tsx": [
-    "data-kit="contact-map"",
   ],
   "src/kit/ContactOwner.tsx": [
     "data-kit="contact-owner"",

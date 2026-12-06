@@ -7,12 +7,24 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test } from "node:test";
+import { dirname, join } from "node:path";
+import { afterEach, test } from "node:test";
 import { walkFiles, walkRecord } from "./walk-record.mjs";
+
+/** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
+const made = [];
+function scratchDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
 
 // The push guard (.githooks/pre-push, scripts/mark-verified.sh) in a scratch clone with a bare
 // origin. A stand-in docker answers for the scan: FAKE_DOWN makes Docker absent, FAKE_LEAK a finding.
@@ -27,7 +39,7 @@ const ci = `on:
 `;
 
 function scratch() {
-  const dir = mkdtempSync(join(tmpdir(), "pre-push-"));
+  const dir = scratchDir("pre-push-");
   const bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(
@@ -40,6 +52,16 @@ esac
 `,
   );
   chmodSync(join(bin, "docker"), 0o755);
+  // The pull requests of the pushed branch: GH_DRAFTS is what the lookup prints, a line each.
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+[ -z "$GH_DOWN" ] || exit 1
+[ -z "$GH_DRAFTS" ] || echo "$GH_DRAFTS"
+`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
   const work = join(dir, "work");
   const env = {
     ...process.env,
@@ -50,6 +72,10 @@ esac
     GIT_COMMITTER_EMAIL: "t@example.invalid",
     FAKE_DOWN: "",
     FAKE_LEAK: "",
+    GH_DOWN: "",
+    GH_DRAFTS: "false",
+    GH_LOG: join(dir, "gh.log"),
+    GH_REPO: "",
   };
   delete env.GIT_DIR;
   delete env.GIT_INDEX_FILE;
@@ -71,7 +97,7 @@ esac
   return { work, run };
 }
 
-test("a code change is refused until lint is marked; without the test marker it goes with a warning", () => {
+test("a code change is refused until lint and the units are marked on its tree", () => {
   const { run } = scratch();
   run("echo 'export const a = 2;' > code.ts && git commit -qam change");
   let r = run("git push -q origin c/x");
@@ -80,11 +106,58 @@ test("a code change is refused until lint is marked; without the test marker it 
   assert.match(r.stderr, /Run: scripts\/verify\.sh --lint/);
   assert.equal(run("scripts/mark-verified.sh --lint").status, 0);
   r = run("git push -q origin c/x");
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /warning: the unit tests have no passing run on this tree; CI runs them/);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /the unit tests have no passing run on this tree/);
+  assert.match(r.stderr, /Run: scripts\/verify\.sh --maxWorkers=4/);
+  assert.equal(run("scripts/mark-verified.sh").status, 0);
+  assert.equal(run("git push -q origin c/x").status, 0);
 });
 
-test("with the test marker the push goes without a warning", () => {
+test("a run before an amend does not stand for the amended tree", () => {
+  const { run } = scratch();
+  run(
+    "echo 'export const a = 11;' > code.ts && git commit -qam change && scripts/mark-verified.sh",
+  );
+  run(
+    "echo 'export const a = 12;' > code.ts && git commit -qa --amend --no-edit && scripts/mark-verified.sh --lint",
+  );
+  const r = run("git push -q origin c/x");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /the unit tests have no passing run/);
+});
+
+test("the units' record is asked only of a branch with an open pull request that is not a draft", () => {
+  const { run } = scratch();
+  run(
+    "echo 'export const a = 14;' > code.ts && git commit -qam change && scripts/mark-verified.sh --lint",
+  );
+  assert.notEqual(run("git push -q origin c/x").status, 0);
+  assert.notEqual(run("git push -q origin c/x", { GH_DRAFTS: "true\nfalse" }).status, 0);
+  for (const [branch, env] of [
+    ["c/none", { GH_DRAFTS: "" }],
+    ["c/draft", { GH_DRAFTS: "true" }],
+  ]) {
+    const r = run(`git push -q origin c/x:${branch}`, env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /warning/);
+  }
+  let r = run("git push -q origin c/x:c/offline", { GH_DOWN: "1" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /warning: gh could not say/);
+  assert.match(run('cat "$GH_LOG"').stdout, /--head c\/offline /);
+  r = run("git tag v1 && git push -q origin v1");
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("without lint's record a branch with no pull request is refused too", () => {
+  const { run } = scratch();
+  run("echo 'export const a = 15;' > code.ts && git commit -qam change");
+  const r = run("git push -q origin c/x", { GH_DRAFTS: "" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /lint has not passed/);
+});
+
+test("with the test marker the push goes", () => {
   const { run } = scratch();
   run("echo 'export const a = 9;' > code.ts && git commit -qam change");
   assert.equal(run("scripts/mark-verified.sh").status, 0);
@@ -143,6 +216,21 @@ test("a merge of main into a pushed head needs no new marker; other merges do", 
     git switch -q c/x && git merge -q --no-edit side`);
   r = run("git push -q origin c/x");
   assert.notEqual(r.status, 0);
+  // Main merged into a head nobody pushed, with lint's record alone: its units never ran.
+  run(`git switch -q -c c/y main~1 && echo y > y.ts && git add -A && git commit -qm y &&
+    scripts/mark-verified.sh --lint && git merge -q --no-edit main`);
+  assert.notEqual(run("git push -q origin c/y").status, 0);
+  // A draft needs lint alone, and the first parent's lint record is enough for it.
+  r = run("git push -q origin c/y:c/y-draft", { GH_DRAFTS: "true" });
+  assert.equal(r.status, 0, r.stderr);
+  // A merge onto a head nobody pushed is its own tree: its conflicts' answers ran nowhere.
+  run(
+    "git reset -q --hard HEAD~1 && scripts/mark-verified.sh && git merge -q --no-edit main && scripts/mark-verified.sh --lint",
+  );
+  assert.notEqual(run("git push -q origin c/y").status, 0);
+  run("scripts/mark-verified.sh");
+  r = run("git push -q origin c/y");
+  assert.equal(r.status, 0, r.stderr);
 });
 
 test("the scan refuses on a finding or without Docker, even with a marker", () => {
@@ -167,7 +255,7 @@ test("a branch is deleted without the checks", () => {
 test("prepare turns the hook on only on the maintainers' machine and never in CI", () => {
   const { work, run } = scratch();
   run("git config --unset core.hooksPath");
-  const home = mkdtempSync(join(tmpdir(), "home-"));
+  const home = scratchDir("home-");
   const prepare = (extra) =>
     spawnSync("node", [join(repoRoot, "scripts", "git-hooks.mjs")], {
       cwd: work,
@@ -245,7 +333,7 @@ test("the walks' files are what their entries import, without the support they s
 });
 
 test("a walk outside a Git clone passes without a note", () => {
-  const dir = mkdtempSync(join(tmpdir(), "walk-"));
+  const dir = scratchDir("walk-");
   writeFileSync(join(dir, "walk.mjs"), "");
   const before = process.env.GIT_CEILING_DIRECTORIES;
   process.env.GIT_CEILING_DIRECTORIES = tmpdir();
@@ -285,4 +373,61 @@ test("a tag that points straight at a big blob is refused too", () => {
   const r = run("git push -q origin bigtag", { PRE_PUSH_MAX_BYTES: "1000" });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /a file is over 100 MB/);
+});
+
+test("a commit message that names a word on the outside list is refused, unless it carries Names-ok", () => {
+  const { run, work } = scratch();
+  const words = join(dirname(work), "words.txt");
+  writeFileSync(words, "# a comment\n\nzorblax\n");
+  const extra = { PRE_PUSH_WORDS_FILE: words };
+  run(
+    "echo 'export const a = 11;' > code.ts && git commit -qam 'read by Zorblax, fixed' && scripts/mark-verified.sh",
+  );
+  let r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /names a reviewer or review tool \("Zorblax"\)/);
+  assert.equal(
+    run("git push -q origin c/x", { PRE_PUSH_WORDS_FILE: join(work, "none.txt") }).status,
+    0,
+  );
+  run(
+    "git switch -q -c c/y main && echo 'export const a = 12;' > code.ts && git commit -qam 'zorblaxes are fine' && scripts/mark-verified.sh",
+  );
+  assert.equal(run("git push -q origin c/y", extra).status, 0, "a longer word is not the word");
+  run(
+    "git switch -q -c c/z main && echo 'export const a = 13;' > code.ts && scripts/mark-verified.sh",
+  );
+  run("git commit -q -am 'zorblax said so' -m 'Names-ok: the product has a zorblax feature'");
+  r = run("git push -q origin c/z", extra);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("the outside list is read as literal words, and a Names-ok without a reason does not pass", () => {
+  const { run, work } = scratch();
+  const words = join(dirname(work), "words.txt");
+  writeFileSync(words, "zor.lax\n");
+  const extra = { PRE_PUSH_WORDS_FILE: words };
+  let r;
+  run("echo 'export const a = 14;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'zorxlax is not the word' -m 'Names-ok:  '");
+  assert.equal(run("git push -q origin c/x", extra).status, 0, "a dot is not a wildcard");
+  run("echo 'export const a = 15;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'zor.lax said so' -m 'Names-ok:  '");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0, "a blank reason is no reason");
+  assert.match(r.stderr, /names a reviewer or review tool \("zor\.lax"\)/);
+  run("git reset -q --hard HEAD~1");
+  run("echo 'export const a = 16;' > code.ts && scripts/mark-verified.sh");
+  run("git commit -q -am 'Names-ok: zor.lax in the subject is no trailer' -m 'body'");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0, "a subject is not a trailer");
+  assert.match(r.stderr, /names a reviewer/);
+  run("git reset -q --hard HEAD~1");
+  run(
+    "echo 'export const a = 17;' > code.ts && git commit -qam 'clean' && scripts/mark-verified.sh",
+  );
+  run("chmod 000 ../words.txt");
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /cannot be read/);
 });

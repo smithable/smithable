@@ -30,11 +30,13 @@ import { checkPicturePicker } from "./picture-picker-browser.mjs";
 import { checkPorts } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
+import { receipt } from "./receipt.mjs";
 import { checkStaticStates } from "./static-state-checks.mjs";
 import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
+  codeModeOn as codeModeOnIn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -144,8 +146,10 @@ async function step(name, fn, shotPage = page) {
       .catch(() => "");
     // A fetch that failed says only "fetch failed": its cause (the socket's error) is the clue.
     const cause = error.cause ? ` (${error.cause.code ?? error.cause.message ?? error.cause})` : "";
+    // Twelve lines: a Playwright timeout says why it waited (hidden, disabled, no such option) only
+    // after the first lines of its call log (T2259).
     console.log(
-      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 3).join("\n    ")}${cause}\n    see ${shot}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}`,
+      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 12).join("\n    ")}${cause}\n    see ${shot}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}`,
     );
     failed = true;
     throw error;
@@ -337,9 +341,11 @@ try {
     return found;
   };
   const entry = (scope, name) => openFormEntry(page, scope, name);
-  // No code and Code are the two views in All settings.
+  // Code mode is a switch in All settings, off at first (T2072); the steps that use Code turn it on.
+  const codeModeOn = () => codeModeOnIn(page);
+  // No code and Code are the two views in All settings once Code mode is on.
   const firstWindow = async (value) => {
-    await openSettings(page);
+    await codeModeOn();
     await page
       .getByRole("tab", { name: value === "code" ? "Code" : "No code", exact: true })
       .click();
@@ -432,6 +438,12 @@ try {
         throw new Error("No code shows before All settings opens it");
       await openSettings(page);
       await page.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
+      // Without Code mode: no No code/Code picker and no file names (T2072).
+      if (await page.getByRole("tab", { name: "Code", exact: true }).count())
+        throw new Error("the Code tab shows with Code mode off");
+      if (await page.getByText("smithable.yml").count())
+        throw new Error("a file name shows with Code mode off");
+      await codeModeOn();
       await page.getByRole("tab", { name: "No code", exact: true, selected: true }).waitFor();
       // The areas of the spec are closed at first.
       const models = page.locator('details[data-key="models"]');
@@ -601,8 +613,8 @@ try {
     async () => {
       await (await toolbarAction(page, "Leave feedback")).click();
       let dialog = page.getByRole("dialog", { name: "Leave feedback" });
-      await dialog.getByRole("checkbox", { name: "My app's spec files" }).waitFor();
-      if (await dialog.getByRole("checkbox", { name: "My app's spec files" }).isChecked())
+      await dialog.getByRole("checkbox", { name: "My app's description" }).waitFor();
+      if (await dialog.getByRole("checkbox", { name: "My app's description" }).isChecked())
         throw new Error("a part was ticked before the person ticked it");
       await dialog.getByText("anyone can read").waitFor();
       await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -625,6 +637,7 @@ try {
     async () => {
       if (await page.getByRole("region", { name: "The app in words" }).count())
         throw new Error("Behavior still shows the summary");
+      await codeModeOn();
       const tabs = page.locator("[data-subtabs]");
       await openReview("Summary");
       const summary = page.getByRole("region", { name: "Summary", exact: true });
@@ -938,7 +951,8 @@ try {
             const spec = () => readFileSync(join(dir, "smithable.yml"), "utf8");
             const before = spec();
             await card.getByRole("button", { name: "Yes", exact: true }).click();
-            for (const place of ["shown-smith", "shown-byHand", "shown-code"]) {
+            // Code mode is off here (the default), so there is no Code step (T2407).
+            for (const place of ["shown-smith", "shown-byHand"]) {
               await fresh
                 .locator(`[data-guide-lit="${place}"]`)
                 .waitFor({ state: "attached", timeout: 30000 * P });
@@ -971,6 +985,9 @@ try {
               }
               await card.getByRole("button", { name: "Next", exact: true }).click();
             }
+            await card.getByRole("button", { name: "Undo", exact: true }).waitFor();
+            if (await fresh.locator('[data-guide-lit="shown-code"]').count())
+              throw new Error("the tour showed the Code step with Code mode off");
             await card.getByRole("button", { name: "Undo", exact: true }).click();
             const deadline = Date.now() + 30000 * P;
             while (spec() !== before) {
@@ -991,8 +1008,8 @@ try {
         await card.waitFor({ state: "detached" });
         // Floating, the tour gives back the screen it found: the preview alone (§12.3).
         await fresh.getByRole("tab", { name: "Code", exact: true }).waitFor({ state: "detached" });
-        // With Code open, Guide is Code's own tour.
-        await openSettings(fresh);
+        // With Code open, Guide is Code's own tour (Code mode is a developer's setting).
+        await codeModeOnIn(fresh);
         await fresh.getByRole("tab", { name: "Code", exact: true }).click();
         await fresh.getByRole("region", { name: "Code" }).waitFor();
         const tour = () => openStudioGuide(fresh);
@@ -1456,7 +1473,7 @@ try {
       await sub("What happens");
       const map = page.getByRole("region", { name: "What happens" });
       const custom = map.locator('[data-behaviour-box="action:scheduleFollowUps"]');
-      await custom.getByText("custom code", { exact: true }).waitFor({ timeout: 30000 * P });
+      await custom.getByText("made for this app", { exact: true }).waitFor({ timeout: 30000 * P });
       await custom.getByText(/^Plan a series of follow-up notes/).waitFor({ timeout: 10000 * P });
       await map.locator(".react-flow__controls-fitview").click();
       await custom.getByRole("button", { name: "scheduleFollowUps" }).click();
@@ -1904,41 +1921,70 @@ try {
       // A page that had its stylesheet never said otherwise before this step.
       if (before) throw new Error(`the preview was started again ${before} times for no reason`);
       // As the preview editor says it when the theme's variables are missing once the page loaded.
+      // Run in the page, waiting out a frame that is between two pages; any other error is
+      // the step's own and fails it at once.
+      const between = /Timeout|context was destroyed|detached|Target closed|navigat/i;
+      const inPage = async (fn, what) => {
+        for (const deadline = Date.now() + 120000 * P; ; ) {
+          if (Date.now() > deadline) throw new Error(what);
+          const done = await preview
+            .locator("body")
+            .evaluate(fn, undefined, { timeout: 2000 })
+            .then(() => true)
+            .catch((e) => {
+              if (!between.test(String(e?.message ?? e))) throw e;
+              return false;
+            });
+          if (done) return;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      };
       const say = () =>
-        preview
-          .locator("body")
-          .evaluate(() =>
-            window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*"),
-          );
+        inPage(
+          () => window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*"),
+          "the preview could not say it is unstyled",
+        );
+      // Marks the page and says it in one evaluation, so the page waited away is the one that spoke.
+      const markAndSay = () =>
+        inPage(() => {
+          window.smOldPage = true;
+          window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*");
+        }, "the preview could not say it is unstyled");
       // The undo before reloads the preview (without a restart, a second later): until Studio
       // has had its "changed" the undo is the change under way, and a frame still loading is
       // about:blank, whose messages carry Studio's own origin and are rightly not the preview's.
       await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
       await preview.locator("body[data-hydrated]").waitFor({ timeout: 120000 * P });
       // The first time the page is only loaded again: the server may have been rebuilding.
-      await preview.locator("body").evaluate(() => {
-        window.smOldPage = true;
-      });
-      await say();
-      for (const deadline = Date.now() + 120000 * P; ; ) {
-        const fresh = await preview
-          .locator("body")
-          .evaluate((body) => !window.smOldPage && body.dataset.hydrated === "true", undefined, {
-            timeout: 2000,
-          })
-          .catch(() => false);
-        if (fresh) break;
-        if (Date.now() > deadline) throw new Error("the unstyled page was not loaded again");
-        await new Promise((r) => setTimeout(r, 500));
-      }
+      // A page that is not the one marked before: the old page still says it is hydrated while
+      // its replacement loads, and a frame between the two has no body for a while.
+      const freshPage = async (what) => {
+        for (const deadline = Date.now() + 120000 * P; ; ) {
+          if (Date.now() > deadline) throw new Error(what);
+          const fresh = await preview
+            .locator("body")
+            .evaluate((body) => !window.smOldPage && body.dataset.hydrated === "true", undefined, {
+              timeout: 2000,
+            })
+            .catch((e) => {
+              if (!between.test(String(e?.message ?? e))) throw e;
+              return false;
+            });
+          if (fresh) return;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      };
+      await markAndSay();
+      await freshPage("the unstyled page was not loaded again");
       if ((await unstyled()) !== before) throw new Error("the first unstyled page restarted");
-      await say();
+      await markAndSay();
       for (const deadline = Date.now() + 30000 * P; (await unstyled()) === before; ) {
         if (Date.now() > deadline) throw new Error("the preview was not started again");
         await new Promise((r) => setTimeout(r, 500));
       }
-      // It comes back; said again without a change in between, it is not started again.
-      await preview.locator("body[data-hydrated]").waitFor({ timeout: 120000 * P });
+      // It comes back as a new page; said again without a change in between, it is not started
+      // again.
+      await freshPage("the restarted preview did not come back");
       await say();
       await say();
       await new Promise((r) => setTimeout(r, 2000));
@@ -1991,15 +2037,13 @@ try {
       const before = (await project()).files.spec;
       // Speech checks already left a greeting in the thread. Wait for this request's save,
       // so its late answer cannot clear the next question after these assertions see the old one.
-      const saved = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/said` &&
-          response.request().method() === "POST" &&
-          response.request().postDataJSON()?.request === "Hi",
-      );
       await page.getByLabel("Describe a change").fill("Hi");
-      await page.getByRole("button", { name: "Send", exact: true }).click();
-      const kept = await (await saved).json();
+      const { body: kept } = await receipt(
+        page,
+        "/api/said",
+        () => page.getByRole("button", { name: "Send", exact: true }).click(),
+        (sent) => sent?.request === "Hi",
+      );
       await page
         .getByRole("button", { name: "Working…", exact: true })
         .waitFor({ state: "hidden", timeout: 30000 * P });
@@ -2187,6 +2231,7 @@ try {
         return frame && Math.abs(frame.left) < 2 && frame.width > 700;
       });
       await edge("Show settings").click();
+      await codeModeOn();
       await page.getByRole("tab", { name: "Code", exact: true }).click();
       await page.waitForFunction(() => {
         const code = document.querySelector('section[aria-label="Code"]')?.getBoundingClientRect();
@@ -2910,6 +2955,7 @@ try {
     },
   );
   await step("a page's code is made the person's own from its entry in Behavior", async () => {
+    await codeModeOn();
     const customers = await entry(await area("pages"), "customers");
     await customers.getByRole("button", { name: "Make this page's code your own" }).click();
     await customers
@@ -2978,31 +3024,42 @@ try {
       await lookDialog.getByRole("button", { name: "Close look editor", exact: true }).click();
       await sub("Layout");
       await page.getByLabel("Page to style").selectOption("home");
-      // Moving Contact up puts it above Hero. Read the receipt as it arrives, before
-      // navigation can discard the response body.
+      // Moving Contact up puts it above Hero. The preview reloads at once, which can discard the
+      // reply's body before it is read (T2297), so the status is read and the file is the receipt:
+      // Hero, Contact, Footer before the click, Contact, Hero, Footer after it.
+      const homeOrder = () => {
+        const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+        const from = spec.indexOf("\n  home:");
+        if (from < 0) return "";
+        // Home's own lines only: up to the next key at its indent or less (the next page) or the end.
+        const next = spec.slice(from + 1).search(/\n {0,2}[^ \n]/);
+        const home = next < 0 ? spec.slice(from) : spec.slice(from, from + 1 + next);
+        return ["contact", "hero", "footer"]
+          .map((key) => [key, home.indexOf(`${key}:`)])
+          .filter(([, at]) => at >= 0)
+          .sort((a, b) => a[1] - b[1])
+          .map(([key]) => key)
+          .join(", ");
+      };
+      if (homeOrder() !== "hero, contact, footer")
+        throw new Error(`before the move Home is ${homeOrder()}, not hero, contact, footer`);
       const [move] = await Promise.all([
-        page
-          .waitForResponse(
-            (response) =>
-              response.url() === `${base}/api/op` &&
-              response.request().method() === "POST" &&
-              response.request().postDataJSON()?.name === "moveSection",
-          )
-          .then((response) => response.json()),
+        page.waitForResponse(
+          (response) =>
+            response.url() === `${base}/api/op` &&
+            response.request().method() === "POST" &&
+            response.request().postDataJSON()?.name === "moveSection",
+        ),
         page
           .getByRole("list", { name: "Sections of Home", exact: true })
           .getByRole("button", { name: "Move Contact up", exact: true })
           .click(),
       ]);
-      if (!move.ok) throw new Error(`moveSection: ${move.output}`);
-      const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
-      const home = spec.slice(spec.indexOf("\n  home:"));
-      if (
-        home.indexOf("contact:") < 0 ||
-        home.indexOf("contact:") > home.indexOf("hero:") ||
-        home.indexOf("hero:") > home.indexOf("footer:")
-      )
-        throw new Error("the sections are not Contact, Hero, Footer after the move");
+      if (!move.ok()) throw new Error(`moveSection: HTTP ${move.status()}`);
+      const moved = () => homeOrder() === "contact, hero, footer";
+      for (let i = 0; i < 50 && !moved(); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!moved())
+        throw new Error(`after the move Home is ${homeOrder()}, not contact, hero, footer`);
       // The panel follows: Contact is first and can still move down.
       await page
         .getByRole("list", { name: "Sections of Home" })
@@ -3316,8 +3373,21 @@ try {
       // Escape with nothing selected ends Select.
       await page.keyboard.press("Escape");
       await select.and(page.locator('[aria-pressed="false"]')).waitFor({ timeout: 5000 * P });
-      // A change shows on another page: the preview stays, and Show me opens it there.
-      await op("addField", { model: "Customer", field: "walkPhone", type: "string" });
+      // A change asked of Smith shows on another page: the preview stays, and Show me opens it
+      // there. Only an asked change gets a Thread line (T2367, decisions.smith-silent-on-own-changes).
+      const ask = (path, body) =>
+        fetch(`${base}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-smithable": "1" },
+          body: JSON.stringify(body),
+        }).then((r) => r.json());
+      const proposal = await ask("/api/ask", { request: "Add a walk phone field to customers" });
+      if (!proposal.id) throw new Error(`ask: ${JSON.stringify(proposal)}`);
+      const applied = await ask("/api/ask/apply", { id: proposal.id });
+      if (!applied.ok) throw new Error(`apply: ${JSON.stringify(applied)}`);
+      const field = /walk ?phone/i;
+      if (!field.test((await project()).files.spec))
+        throw new Error("the asked field is not in the spec");
       const showMe = page
         .getByRole("list", { name: "Thread" })
         .getByRole("button", { name: "Show me", exact: true });
@@ -3335,7 +3405,7 @@ try {
         });
         if (!undone.ok) throw new Error(`undo ${undo} answered ${undone.status}`);
       }
-      for (let i = 0; (await project()).files.spec.includes("walkPhone"); i++) {
+      for (let i = 0; field.test((await project()).files.spec); i++) {
         if (i > 60 * P) throw new Error("the field was not undone");
         await page.waitForTimeout(1000);
       }
@@ -3974,6 +4044,12 @@ try {
         .getByRole("button", { name: "Add" })
         .click();
       await waitFile("website: string");
+      // Studio has the new spec before the entry is opened: its refresh rebuilds the entry, and a
+      // click during it lands on a moving row ("element is not stable", two walks on 2026-12-05).
+      await status
+        .getByText("Customers: added a website")
+        .first()
+        .waitFor({ timeout: 60000 * P });
       // A field is renamed through renameField, which keeps its data.
       await customer.locator("summary", { hasText: /^website$/ }).click();
       await customer.getByLabel("New name for website").fill("homepage");
@@ -3987,8 +4063,13 @@ try {
       const homepage = customer.locator("details", {
         has: page.locator("summary", { hasText: /^homepage$/ }),
       });
-      if (!(await homepage.evaluate((d) => d.open)))
-        await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      // Studio rebuilds the entry when it takes up a new spec, closed unless Behavior points at it:
+      // open it again before each edit inside it (T2051).
+      const openHomepage = async () => {
+        if (!(await homepage.evaluate((d) => d.open)))
+          await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+      };
+      await openHomepage();
       await homepage.getByLabel("Field type").selectOption({ label: "Web address" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       // Another type may lose values, so it is confirmed first.
@@ -4000,11 +4081,17 @@ try {
         .waitFor({ timeout: 60000 * P });
       // Where it is unique (uniqueness.md): a scope is the field's own key, through setFieldRules,
       // and back to not unique.
+      await openHomepage();
       await homepage
         .getByLabel("Unique", { exact: true })
         .selectOption({ label: "Unique in the whole app" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       await waitFile("unique: app");
+      // Studio has taken up the saved spec once the type change's line has gone: only then is the
+      // entry rebuilt, so opening it sooner could be undone before the next choice.
+      await status
+        .getByText("Customers: now a homepage (a web address)")
+        .waitFor({ state: "detached", timeout: 60000 * P });
       // The same: the form shows the scope written before it is taken away again.
       const unique = homepage.getByLabel("Unique", { exact: true });
       for (
@@ -4015,6 +4102,7 @@ try {
         i++
       )
         await new Promise((r) => setTimeout(r, 500));
+      await openHomepage();
       await unique.selectOption({ label: "Not unique" });
       await homepage.getByRole("button", { name: "Change field" }).click();
       for (let i = 0; i < 60 * P && readFileSync(file, "utf8").includes("unique: app"); i++)
@@ -4183,7 +4271,15 @@ try {
         )
       )
         break;
-      if (i === 240 * P - 1) throw new Error("the preview did not answer on the new app");
+      if (i === 240 * P - 1) {
+        // Rare (T2402): what Studio's log said last, so the failure names its cause.
+        const said = await fetch(`${studio}/api/logs`)
+          .then((r) => r.json())
+          .catch((error) => [`no log: ${error.message}`]);
+        throw new Error(
+          `the preview did not answer on the new app; Studio's log ends:\n${Array.isArray(said) ? said.slice(-25).join("\n") : JSON.stringify(said)}`,
+        );
+      }
       await new Promise((r) => setTimeout(r, 250));
     }
     await new Promise((r) => setTimeout(r, 2000));

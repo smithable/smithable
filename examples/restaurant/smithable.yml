@@ -53,8 +53,8 @@ pages:
       footer:
   menu:
     sections:
-      visit: { custom: VisitToday }
       food: { custom: ServiceMenu }
+      visit: { custom: VisitToday }
   menus:
     crud: Menu
     filters: [kind, status]

@@ -1,0 +1,8 @@
+id: action-stale-record
+title: An action or a copy checked whether it fits, and worked out what it writes, on the record as read before its write; a change in between (another person's, meanwhile) was overwritten with values planned on the old record.
+severity: fix
+exposure: Two people acting on the same record at nearly the same time, or an edit landing while an action ran, could let an action run where it no longer fits (a second "close" or "mark paid") or write values computed from fields that had changed.
+introduced: unknown
+affects:
+  features: [section:actions]
+migration: none

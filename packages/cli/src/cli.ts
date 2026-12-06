@@ -14,6 +14,7 @@ import { build } from "./build.js";
 import { card } from "./card.js";
 import { writeCode } from "./code.js";
 import { complete, script } from "./completion.js";
+import { restyleDraft } from "./content-draft.js";
 import { context } from "./context.js";
 import { customize } from "./customize.js";
 import { deploy } from "./deploy.js";
@@ -28,7 +29,7 @@ import { inspect, test } from "./inspect.js";
 import { type Io, keepStdoutForProtocol, processIo } from "./io.js";
 import { mcp } from "./mcp.js";
 import { mediaInUseCommand } from "./media-cache.js";
-import { clarify, create } from "./new.js";
+import { buildDraft, clarify, create } from "./new.js";
 import { op } from "./op.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
@@ -318,8 +319,11 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       implementation: values.implementation === true,
       json: values.json === true,
     });
-  if (args.length > 1) {
-    io.err(`${command} takes at most one path.\n\n${help()}`);
+  // content alone takes two: the description, then the directory.
+  if (args.length > (command === "content" ? 2 : 1)) {
+    io.err(
+      `${command === "content" ? "content takes a description and a directory" : `${command} takes at most one path`}.\n\n${help()}`,
+    );
     return 2;
   }
   const dir = args[0] ?? ".";
@@ -374,6 +378,51 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       return values.approve
         ? approveAssetReviewCommand(dir, values.approve, io)
         : readWebsiteAssetReviewCommand(dir, io);
+    case "content": {
+      const known = new Set(COMMANDS.find((entry) => entry.name === "content")?.options);
+      const unused = Object.keys(values).find((option) => !known.has(option));
+      if (unused) {
+        io.err(
+          `Unknown option for content: --${unused}. Run "smithable content --help" for its options.\n`,
+        );
+        return 2;
+      }
+      if (values.restyle) return restyleDraft(args[0] ?? ".", values.restyle, io);
+      if (values.from) {
+        if (!args[0]) {
+          io.err(
+            "content --from <website> needs a directory, like: smithable content --from https://example.org my-app\n",
+          );
+          return 2;
+        }
+        const code = await create(args[0], io, undefined, {
+          from: values.from,
+          stopAt: "content",
+          sampleData: values["no-sample-data"] !== true,
+          ...(values.admin ? { admin: values.admin } : {}),
+          ...(values.name ? { name: values.name } : {}),
+          ...(values.timezone ? { timezone: values.timezone } : {}),
+          yes: values.yes === true,
+        });
+        return code === 0 && values.style ? restyleDraft(args[0], values.style, io) : code;
+      }
+      if (!args[0] || !args[1]) {
+        io.err(
+          'content needs a description and a directory, like: smithable content "a tool library" my-app\n',
+        );
+        return 2;
+      }
+      const code = await create(args[1], io, undefined, {
+        describe: args[0],
+        stopAt: "content",
+        sampleData: values["no-sample-data"] !== true,
+        ...(values.admin ? { admin: values.admin } : {}),
+        ...(values.name ? { name: values.name } : {}),
+        ...(values.timezone ? { timezone: values.timezone } : {}),
+        yes: values.yes === true,
+      });
+      return code === 0 && values.style ? restyleDraft(args[1], values.style, io) : code;
+    }
     case "new": {
       const known = new Set(COMMANDS.find((entry) => entry.name === "new")?.options);
       const unused = Object.keys(values).find((option) => !known.has(option));
@@ -413,6 +462,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         io.err(`new needs a directory, like: smithable new my-app\n`);
         return 2;
       }
+      if (values["from-draft"]) {
+        if (Object.keys(values).some((option) => option !== "from-draft")) {
+          io.err("--from-draft takes no other option: the draft holds what it was made with.\n");
+          return 2;
+        }
+        return buildDraft(dir, io);
+      }
       return create(dir, io, values.starter, {
         ...(values.describe ? { describe: values.describe } : {}),
         ...(values.answers ? { answers: values.answers } : {}),
@@ -424,6 +480,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.admin ? { admin: values.admin } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
         withPictures: values["with-pictures"] === true,
+        noPictures: values["no-pictures"] === true,
         interpretSiteImages: values["interpret-site-images"] === true,
         yes: values.yes === true,
         sampleData: values["no-sample-data"] !== true,
@@ -574,6 +631,10 @@ const CONFIG = {
     timezone: { type: "string" },
     use: { type: "boolean" },
     "with-pictures": { type: "boolean" },
+    "no-pictures": { type: "boolean" },
+    "from-draft": { type: "boolean" },
+    restyle: { type: "string" },
+    style: { type: "string" },
     open: { type: "boolean" },
     starter: { type: "string" },
     describe: { type: "string" },

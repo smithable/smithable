@@ -220,13 +220,6 @@ export const w = {
   less: "Mindre",
   loading: "Laddar…",
   makeAKey: "Skapa en nyckel",
-  mapFailed: "Kartan kunde inte laddas. Adressen ovan räcker.",
-  mapHide: "Dölj kartan",
-  mapNotice: (host: string) =>
-    `Kartan ritas av ${host}. Visar du den får de din adress på nätet och sidans adress, och de kan sätta kakor.`,
-  mapOf: (place: string) => `Karta: ${place}`,
-  mapShow: "Visa kartan",
-  mapSkip: "Fortsätt med adressen",
   menu: "Meny",
   message: "Meddelande",
   messageKept:
@@ -610,6 +603,8 @@ export const w = {
   range: (from: string, to: string, total: string) => `${from}–${to} av ${total}`,
   removeFilter: (label: string) => `Ta bort filtret ${label.toLowerCase()}`,
   cannotChangeNow: (label: string) => `${label} kan inte ändras nu.`,
+  changedSinceShown:
+    "Någon har ändrat posten sedan den visades för dig. Titta på den igen och försök sedan igen.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,
   someNotThere: "En post den hänvisar till finns inte. Ange id för poster som finns.",

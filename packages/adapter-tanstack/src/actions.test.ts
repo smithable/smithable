@@ -92,13 +92,37 @@ test("a standard action writes only the fields it sets, and frees only those fro
     'values: taskSettable.partial().parse({\n      status: "done",\n    }),',
   );
   expect(server).not.toContain("...row,");
-  expect(server).toContain('return taskData.update(viewer, id, one.values, "close", ["status"]);');
+  expect(server).toContain(
+    'return taskData.update(viewer, id, one.values, "close", ["status"], (tx) => {',
+  );
+});
+
+test("an action and a copy refuse a record changed since they read it: the check and the plan were worked out on it", () => {
+  const close = generate("close", "{ on: Task, set: { status: done } }");
+  const server = close("src/generated/actions/close.server.ts");
+  // Read as stored before the page's read, compared in the write's own transaction.
+  expect(server).toContain("const seen = db.select()");
+  expect(server.indexOf("const seen = db.select()")).toBeLessThan(
+    server.indexOf("await taskData.get(viewer, id)"),
+  );
+  expect(server).toContain(
+    "    guard?.(tx);\n    const now = tx.select().from(schema.tasks).where(eq(schema.tasks.id, id)).get();\n    if (now) unchanged(now, seen);",
+  );
+  // Changed and changed back is a change: its time of change is compared too.
+  expect(server).toContain(
+    "at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0",
+  );
+  // Run on several: each record against what was read of it.
+  expect(server).toContain("plans.push({ ...plan(viewer, row), seen });");
+  const copy = generate("again", "{ on: Task, copy: {} }")("src/generated/actions/again.server.ts");
+  expect(copy).toContain("unchanged(now, seen);");
+  expect(copy).toContain('import { eq } from "drizzle-orm";');
 });
 
 test("the fields freed from their locks are the set's columns, never an asked one", () => {
   const assign = generate("assign", "{ on: Task, set: { status: done, title: } }");
   const server = assign("src/generated/actions/assign.server.ts");
-  expect(server).toContain('"assign", ["status"]);');
+  expect(server).toContain('"assign", ["status"], (tx) => {');
 });
 
 test("an action sets what a form cannot: a field the app fills", () => {
@@ -119,7 +143,7 @@ test("an action sets what a form cannot: a field the app fills", () => {
     'values: taskSettable.partial().parse({\n      status: "done",\n    }),',
   );
   expect(confirm("src/generated/task.server.ts")).toContain(
-    'values: Partial<TaskSettable>, what = "changed"',
+    'values: Partial<TaskSettable> | ((before: typeof schema.tasks.$inferSelect) => Partial<TaskSettable>), what = "changed"',
   );
   // A record an action adds may get the app's fields too.
   const noted = generate(
@@ -229,7 +253,7 @@ models:
     capacity: { per: session, max: session.places }
 actions:
   close: { on: Session, set: { status: closed }, add: { Booking: {} } }
-  again: { on: Session, copy: { status: open } }
+  again: { on: Session, copy: { status: open }, with: [bookings] }
 pages:
   sessions: { crud: Session, actions: [close, again] }
 `,
@@ -255,6 +279,15 @@ pages:
   expect(file("src/generated/actions/again.server.ts")).toContain(
     "...sessionData.checkCreate(tx, viewer, values)",
   );
+  // Each booking copied is checked as read: still there, still on this session, unchanged since.
+  const again = file("src/generated/actions/again.server.ts");
+  expect(again).toContain(
+    "const seenbookings = db.select().from(schema.bookings).where(eq(schema.bookings.sessionId, id)).all();",
+  );
+  expect(again).toContain(
+    "if (!was || !still || still.sessionId !== id) unchanged({}, undefined);",
+  );
+  expect(again).toContain("else unchanged(still, was);");
   // The checks are written once, in the data modules, and create() and update() call them.
   const session = file("src/generated/session.server.ts");
   expect(session).toContain(
@@ -263,4 +296,26 @@ pages:
   const booking = file("src/generated/booking.server.ts");
   expect(booking).toContain("values = bookingData.checkCreate(tx, viewer, values);");
   expect(booking.match(/throw new Conflict\("full"\)/g)).toHaveLength(2);
+});
+
+test("a form's change or delete is refused when the record changed since the page showed it", () => {
+  const file = generate("finish", "{ on: Task, set: { status: done } }");
+  const data = file("src/generated/task.server.ts");
+  expect(data).toContain("guard?: (tx: Tx) => void, seen?: number)");
+  expect(data).toContain("together = false, seen?: number)");
+  expect(
+    data.match(/updatedAt\.getTime\(\) !== seen\) throw new BadInput\(w\.changedSinceShown\)/g),
+  ).toHaveLength(2);
+  const fns = file("src/generated/task.ts");
+  expect(fns).toContain("seen: z.number().optional()");
+  const page = file("src/routes/tasks/$id.tsx");
+  expect(page).toContain("values, seen: new Date(row.updatedAt).getTime() } })");
+  expect(page).toContain("together, seen: new Date(row.updatedAt).getTime() } })");
+});
+
+test("a single record's form starts again from the record when the record is read again", () => {
+  const file = generate("finish", "{ on: Task, set: { status: done } }");
+  expect(file("src/routes/tasks/$id.tsx")).toContain(
+    "key={`${row.id}-${new Date(row.updatedAt).getTime()}`}",
+  );
 });

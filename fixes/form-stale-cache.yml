@@ -1,0 +1,8 @@
+id: form-stale-cache
+title: A record's page shown again soon after a save showed its earlier copy while it reloaded, and a delete or save clicked then was refused as changed since, with the refusal cleared by the reload.
+severity: fix
+exposure: Saving a record, going back to the list and at once deleting or saving it again was refused without a word shown.
+introduced: unknown
+affects:
+  features: [section:pages]
+migration: none

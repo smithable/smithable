@@ -39,7 +39,9 @@ export function Visualize({
       </div>
       <div className="min-h-0 flex-1">
         {!ir ? (
-          <p className="p-3 text-sm text-quiet">The spec has errors; fix them in Code mode.</p>
+          <p className="p-3 text-sm text-quiet">
+            The app's description has a mistake; ask Smith to fix it.
+          </p>
         ) : view === "data" ? (
           <DataMap ir={ir} auth={auth} onOpen={onOpen} />
         ) : view === "card" ? (

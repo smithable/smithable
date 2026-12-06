@@ -101,6 +101,7 @@ import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
+import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
 import { redo, redoTarget } from "./redo.js";
 import { releaseReview } from "./release-review.js";
 import {
@@ -2162,6 +2163,20 @@ export async function studio(
       if (req.method === "POST" && url.pathname === "/api/translate") {
         const { language } = await body();
         const result = await capture((io) => translate(dir, io, String(language)));
+        if (result.ok) changed({});
+        return json(result);
+      }
+      // The content view (T2344): what the proposal placed, and a slot's next picture.
+      if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
+      if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
+        const { file } = await body();
+        const result = await capture((io) => reloadPicture(dir, io, String(file)));
+        if (result.ok) changed({});
+        return json(result);
+      }
+      if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
+        const { model } = await body();
+        const result = await capture((io) => reloadSamples(dir, io, String(model)));
         if (result.ok) changed({});
         return json(result);
       }

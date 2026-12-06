@@ -17,6 +17,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "card.ts": "the --out file",
   "claude-code.ts": "removes its own scratch folder",
   "code.ts": "removes its own draft parent after the working copy is removed through changeTree",
+  "content-draft.ts":
+    "sets the command line's draft aside beside the project or in the system's temporary folder, never inside it",
   "database.ts": "inside asProject",
   "deploy.ts": "the command line's deploy, on a project of the person's own",
   "detach.ts": "the command line's detach, on a project of the person's own",

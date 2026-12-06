@@ -101,6 +101,8 @@ export interface PlacedPicture {
   credit?: PictureCredit;
   /** The model whose sample records name it (samples/<model>-<n>.webp). */
   model?: string;
+  /** The library entry's tags that the app's words said: why it was picked (a content run shows it). */
+  why?: string[];
   sourceUrl?: string;
   /** Which library entry of which version it is, for public/images/pictures.json (first-look §4.2). */
   record?: Omit<PictureRecord, "generated">;
@@ -150,7 +152,13 @@ export async function addLibraryPictures(options: {
   cacheDir?: string;
   /** A business import uses library illustrations without replacing its identity. */
   website?: boolean;
+  /** Only the records' pictures: a site's start, whose hero and mark are its own (T2340). */
+  samplesOnly?: boolean;
+  /** Told what was picked and what nothing fitted, before anything is fetched. */
+  onPicked?: (picked: ReturnType<typeof pickPictures>) => void;
   heroSubject?: string;
+  /** A reload's number (pickPictures): the content view's next picture for a slot. */
+  seed?: number;
   /** The library version already read (libraryVersion), so it is read once. */
   version?: LibraryVersion | string;
 }): Promise<PlacedPicture[]> {
@@ -172,11 +180,17 @@ export async function addLibraryPictures(options: {
     ir: options.ir,
     ...(options.content ? { content: options.content } : {}),
     ...(options.heroSubject === undefined ? {} : { heroSubject: options.heroSubject }),
+    ...(options.seed ? { seed: options.seed } : {}),
   });
   if (options.website) {
     picked.logo = undefined;
     picked.models = {};
     picked.misses = { ...picked.misses, logo: false, models: [] };
+  }
+  if (options.samplesOnly) {
+    picked.hero = undefined;
+    picked.logo = undefined;
+    picked.misses = { ...picked.misses, hero: false, logo: false };
   }
   logMisses(options.description, options.ir, picked.misses);
   const written: PlacedPicture[] = [];
@@ -186,6 +200,7 @@ export async function addLibraryPictures(options: {
     return {
       generated: madeByAi(entry),
       sourceUrl: entry.url,
+      ...(picked.why?.[entry.id] ? { why: picked.why[entry.id] } : {}),
       ...(entry.credit ? { credit: entry.credit } : {}),
       ...(versioned && hash
         ? {
@@ -293,6 +308,22 @@ export async function addLibraryPictures(options: {
       options.files["smithable.content.yml"] = editor.text;
     }
   }
+  // What was picked, with a slot whose file could not be fetched counted as missed too.
+  const placed = new Set(written.map((w) => w.model ?? w.file));
+  options.onPicked?.({
+    ...picked,
+    misses: {
+      hero:
+        picked.misses.hero || Boolean(picked.hero && landing && hero && !placed.has("hero.webp")),
+      logo: picked.misses.logo || Boolean(picked.logo && !placed.has("logo.webp")),
+      models: [
+        ...picked.misses.models,
+        ...Object.entries(picked.models)
+          .filter(([m, e]) => drafted.has(m) && e.length && !placed.has(m))
+          .map(([m]) => m),
+      ],
+    },
+  });
   const wanted = pictured || (picked.hero && landing && hero) || picked.logo;
   options.io.out(
     written.length

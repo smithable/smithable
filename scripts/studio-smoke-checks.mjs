@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { stubPictureCatalogue } from "./first-look-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
+  codeModeOn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -56,12 +57,12 @@ async function checkBuilder(page, phone) {
   await selectionHint.waitFor();
   await select.click();
   await showEditor();
-  const settingsHint = hint("No code changes the app. Code shows its files.");
+  const settingsHint = hint("Here you change the app, part by part.");
   assert.equal(await settingsHint.count(), 0, "the settings hint waits for the selection hint");
   await selectionHint.click();
   await settingsHint.click();
   await settingsHint.waitFor({ state: "detached" });
-  await tab("No code").click();
+  // Without Code mode the No code view is the only one, with no tab of its own (T2072).
   await tab("Content").click();
   const pages = page
     .getByRole("region", { name: "The texts" })
@@ -83,7 +84,7 @@ async function checkBuilder(page, phone) {
   await undo();
   await preview("Overview");
 
-  await showEditor();
+  await codeModeOn(page);
   await tab("Code").click();
   const file = "smithable.content.yml";
   await page.getByLabel("File", { exact: true }).selectOption(file);
@@ -224,7 +225,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       await checkStudioHistory(page, phone, evidence);
       if (phone) await checkAppOwnsPhoneSwipe(page);
       else {
-        await openSettings(page);
+        await codeModeOn(page);
         await page.getByRole("tab", { name: "Code", exact: true }).click();
         await page.getByRole("region", { name: "Code", exact: true }).waitFor();
         await openStudioGuide(page);
