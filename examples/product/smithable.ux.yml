@@ -13,7 +13,7 @@ pages:
       faq: { layout: list }
       callToAction: { field: aurora }
   sample:
+    frame: site
     sections:
-      hero: { layout: plain }
       scope: { columns: 2 }
       handoff: { columns: 2 }

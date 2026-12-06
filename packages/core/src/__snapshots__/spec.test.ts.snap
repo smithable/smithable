@@ -6340,37 +6340,13 @@ exports[`valid specs > ../../../examples/product/smithable.yml 1`] = `
     {
       "id": "sample",
       "pattern": {
-        "kind": "landing",
-        "sections": [
-          {
-            "button": "home",
-            "kind": "hero",
-            "name": "hero",
-          },
-          {
-            "kind": "features",
-            "name": "scope",
-          },
-          {
-            "kind": "features",
-            "name": "handoff",
-          },
-          {
-            "kind": "text",
-            "name": "releaseNote",
-          },
-          {
-            "kind": "footer",
-            "name": "footer",
-          },
-        ],
+        "kind": "sections",
       },
       "route": "/sample",
       "sections": [
         {
-          "button": "home",
-          "kind": "hero",
-          "name": "hero",
+          "kind": "text",
+          "name": "intro",
         },
         {
           "kind": "features",
@@ -6383,10 +6359,6 @@ exports[`valid specs > ../../../examples/product/smithable.yml 1`] = `
         {
           "kind": "text",
           "name": "releaseNote",
-        },
-        {
-          "kind": "footer",
-          "name": "footer",
         },
       ],
     },

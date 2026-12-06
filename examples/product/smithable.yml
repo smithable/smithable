@@ -24,14 +24,13 @@ pages:
       footer:
   sample:
     route: /sample
-    landing:
-      hero:
-        button: home
+    sections:
+      intro:
+        text:
       scope:
         features:
       handoff:
         features:
       releaseNote:
         text:
-      footer:
 navigation: [home, sample]
