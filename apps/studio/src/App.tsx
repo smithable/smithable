@@ -21,6 +21,7 @@ import {
   type TraceEntry,
   waking,
 } from "./api";
+import { keepNewerBeta } from "./beta-read";
 import wordmark from "./brand/wordmark.svg";
 import wordmarkDark from "./brand/wordmark-dark.svg";
 import { Ask, type AudioActivity, usePresentation } from "./builder/Ask";
@@ -771,12 +772,21 @@ export function App() {
   // The newest change the preview has had: a "changed" without a new one (a file edited by hand,
   // a restart) always loads it again.
   const seen = useRef<string>(undefined);
+  // Beta events seen so far: a project read that was asked for before the last one carries the
+  // beta file as it was, and must not bring back an intro its deletion took away (T2423).
+  const betaEvents = useRef(0);
+  const sinceAsked = useCallback(
+    (asked: number) => (shown: Project | undefined, next: Project) =>
+      keepNewerBeta(shown, next, betaEvents.current !== asked),
+    [],
+  );
   const refresh = useCallback(async () => {
+    const asked = betaEvents.current;
     // While the daemon restarts, what is shown stays; the next event brings it up to date.
     const next = await api.project().catch(() => undefined);
     if (!next) return;
     noticed(next);
-    setProject((p) => keepWaiting(p, next));
+    setProject((p) => keepWaiting(p, sinceAsked(asked)(p, next)));
     // The preview loads again only when the change touches the page it shows (studio-v2 §2):
     // another kind of record's field leaves it, and the person's place in it, as it is.
     const change = next.trace[0];
@@ -798,7 +808,7 @@ export function App() {
     )
       setVersion((v) => v + 1);
     setUpdating(false);
-  }, [noticed]);
+  }, [noticed, sinceAsked]);
 
   useEffect(() => {
     refresh();
@@ -811,18 +821,21 @@ export function App() {
       else if (event === "waiting")
         setProject((p) => p && { ...p, waiting: (data as string[] | null) ?? undefined });
       // The hosted beta's facts, written at a sandbox's hand-over (smith-first.md §8).
-      else if (event === "beta")
+      else if (event === "beta") {
+        betaEvents.current++;
         setProject((p) => p && { ...p, beta: (data as Project["beta"] | null) ?? undefined });
+      }
       // After a reconnect: the project as it is now, without reloading the preview.
-      else if (event === "open")
+      else if (event === "open") {
+        const asked = betaEvents.current;
         api.project().then(
-          (next) => setProject(noticed(next)),
+          (next) => setProject((p) => sinceAsked(asked)(p, noticed(next))),
           () => {},
         );
-      else if (event === "people") setPeople(data as PeopleState);
+      } else if (event === "people") setPeople(data as PeopleState);
       else logStore.push(String(data));
     });
-  }, [refresh, noticed]);
+  }, [refresh, noticed, sinceAsked]);
 
   const spec = useSpec(project);
   const selectingCode = slotOf("code") !== undefined && slotOf("nocode") === undefined;
