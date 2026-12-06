@@ -877,10 +877,18 @@ export function App() {
     window.addEventListener("message", receiveSelection);
     return () => window.removeEventListener("message", receiveSelection);
   }, [clearSelection, stopSelecting, reveal, selectingCode]);
+  // Smith presents a new app first, on the overlay; the look picker comes once it is closed,
+  // then the guide (T2465: the picker came first, with the overlay waiting behind it).
+  const firstVisit = project && !project.making && !guideOff() && !seenGuide(project.name);
+  const [layer, setLayer] = useState<LayerMode>();
+  const overlaid = layer === "overlay" || layer === "closing";
+  const [presented, setPresented] = useState(false);
   const lookApp = project?.localDir ?? project?.name ?? "";
   const initialLook = Boolean(
     project &&
       !project.making &&
+      !overlaid &&
+      (presented || !firstVisit) &&
       project.lookProject &&
       project.revision &&
       // Only a new app, read from its history: never an app changed since it was made (T1163).
@@ -1173,7 +1181,6 @@ export function App() {
     Boolean(pending) ||
     spec.diagnostics?.some((d) => d.severity === "error");
   const tour = manual === "code" && slotOf("code") !== undefined && !narrow ? "code" : "nocode";
-  const firstVisit = project && !project.making && !guideOff() && !seenGuide(project.name);
   // The first tour waits for the preview's page (its second stop points at the running app),
   // or twenty seconds when the preview is slow to start.
   const [previewUp, setPreviewUp] = useState(false);
@@ -1313,8 +1320,6 @@ export function App() {
   // A new project: Smith presents it on the overlay, Studio loading behind; the overlay closes on
   // the person's word, then the guide (smith-first.md §12.1). A reload between the two gives the
   // guide alone; an app with nothing to present goes straight to the guide.
-  const [layer, setLayer] = useState<LayerMode>();
-  const overlaid = layer === "overlay" || layer === "closing";
   const studioQuestion = useStudioQuestion({
     app: project?.name,
     spec: project?.files.spec,
@@ -1344,7 +1349,6 @@ export function App() {
           (phoneWindow !== "smith" || (phone.changesUnderSmith && phoneSub !== "smith"))
         : slotOf("smith") === undefined);
   const show = usePresentation(parts, assumptions, layer === "overlay");
-  const [presented, setPresented] = useState(false);
   useEffect(() => {
     if (
       !lookWasKept ||
@@ -1370,12 +1374,12 @@ export function App() {
   const decided = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the app is read
   useEffect(() => {
-    if (!firstVisit || initialLook || pickingLook || decided.current || !spec.ir) return;
+    if (!firstVisit || pickingLook || decided.current || !spec.ir) return;
     decided.current = true;
     if (!parts.length || seenOverlay(project?.name ?? "")) return setPresented(true);
     setLayer("overlay");
     show.start();
-  }, [firstVisit, spec.ir, initialLook, pickingLook]);
+  }, [firstVisit, spec.ir, pickingLook]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the preview is up and the overlay is closed
   useEffect(() => {
     if (firstVisit && previewUp && presented && !initialLook && !pickingLook) startGuide();
@@ -2662,7 +2666,9 @@ export function App() {
         )}
         {pickingLook && (
           <FirstLook
-            project={pickingLook.project}
+            // The project as it is now, not as it was when the picker opened: its revision and
+            // look project move with the app, and a Keep refused on old ones is refused for good.
+            project={project?.name === pickingLook.project.name ? project : pickingLook.project}
             spec={spec}
             preset={pickingLook.preset}
             aiBadge={spec.ux?.aiBadge}
