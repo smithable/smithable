@@ -308,3 +308,13 @@ test("website model limits are positive integers and require a source URL", asyn
     expect(io.stderr).toContain("needs a positive integer and --from <website>");
   }
 });
+
+test("content takes its description and its directory, as its help says", async () => {
+  // A restyle of a folder with no draft answers at once, with no model: the two words got through.
+  const two = captureIo();
+  expect(await run(["content", "a tool library", "my-app", "--restyle", "pencil"], two)).toBe(1);
+  expect(two.stderr).toContain("holds no content draft");
+  const three = captureIo();
+  expect(await run(["content", "a", "b", "c"], three)).toBe(2);
+  expect(three.stderr).toContain("content takes a description and a directory.");
+});
