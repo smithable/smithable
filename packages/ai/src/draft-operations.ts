@@ -677,13 +677,15 @@ export function appStages(files: ProjectFiles, done: Step[]): ProjectFiles {
   let next = files;
   for (const model of auth.public.create)
     for (const [field, how] of visitorChoiceReads(ir, auth, model)) {
-      const type = ir.models
-        .find((m) => m.name === model)
-        ?.fields.find((f) => f.name === field)?.type;
+      const found = ir.models.find((m) => m.name === model)?.fields.find((f) => f.name === field);
+      const type = found?.type;
       if (how !== "decides" || type?.kind !== "choice" || !type.values[0]) continue;
       const steps: Step[] = [
         { op: "setFieldRules", args: { model, field, by: "app" } },
-        { op: "setFieldDefault", args: { model, field, value: type.values[0] } },
+        // A choice starts at its first value unless it says otherwise.
+        ...(found?.default === type.values[0]
+          ? []
+          : [{ op: "setFieldDefault", args: { model, field, value: type.values[0] } }]),
       ];
       // Both or neither: a field handed to the app with no start would be empty.
       let tried: ProjectFiles | undefined = next;
@@ -731,20 +733,13 @@ export function visitorFlaws(files: ProjectFiles): string[] {
 
 /**
  * The choices on a model visitors may create that say neither whose they are (by: person) nor
- * the app's (by: app, or a default): sent back to the model once, which knows what the
+ * the app's (by: app): sent back to the model once, which knows what the
  * description meant; never decided here (T2459).
  */
 export function unsaidChoices(ir: SpecIR, auth: AuthIR): { model: string; field: string }[] {
   return auth.public.create.flatMap((model) =>
     (ir.models.find((m) => m.name === model)?.fields ?? [])
-      .filter(
-        (f) =>
-          f.type.kind === "choice" &&
-          f.default === undefined &&
-          !f.formula &&
-          !f.byApp &&
-          !f.byPerson,
-      )
+      .filter((f) => f.type.kind === "choice" && !f.formula && !f.byApp && !f.byPerson)
       .map((f) => ({ model, field: f.name })),
   );
 }

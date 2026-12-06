@@ -22,7 +22,7 @@ const auth = (ir: ReturnType<typeof spec>, create = ", create: [Message]") =>
   validateAuth(
     {
       path: "smithable.auth.yml",
-      text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\nroles: { admin: {} }\npublic: { pages: [home]${create} }\n`,
+      text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home]${create} }\n`,
     },
     ir,
   );
@@ -49,11 +49,10 @@ test("a choice an action goes by is the app's stage; a topic only a list filters
   });
 });
 
-test("nothing is named for a model visitors may not create, or a choice with a start, by: app or by: person", () => {
+test("nothing is named for a model visitors may not create, or a choice by: app or by: person", () => {
   const ir = spec(undefined, ANSWER);
   expect(readsOf(ir, "").size).toBe(0);
   for (const status of [
-    "{ type: new | answered, default: new }",
     "{ type: new | answered, by: app }",
     "{ type: new | answered, by: person }",
   ]) {

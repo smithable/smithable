@@ -9,7 +9,7 @@ import type { Condition, SpecIR } from "./ir.js";
 export type VisitorChoiceRead = "decides" | "lists";
 
 /**
- * The choice fields of `model` a visitor fills in (no default, not `by: app`, not `by: person`)
+ * The choice fields of `model` a visitor fills in (not `by: app`, not `by: person`; a default only starts the form at it)
  * that something else reads, and how: "decides" wins over "lists".
  */
 export function visitorChoiceReads(
@@ -25,8 +25,6 @@ export function visitorChoiceReads(
       .filter(
         (f) =>
           f.type.kind === "choice" &&
-          f.default === undefined &&
-          !f.defaultFormula &&
           !f.formula &&
           !f.byApp &&
           !f.byPerson,

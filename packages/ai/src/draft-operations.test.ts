@@ -1147,17 +1147,14 @@ actions:
     when: { status: new }
     set: { status: answered }
 `,
-    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
   };
   const done: { op: string; args: Record<string, unknown> }[] = [];
   const next = appStages(files, done);
   expect(done).toEqual([
     { op: "setFieldRules", args: { model: "Message", field: "status", by: "app" } },
-    { op: "setFieldDefault", args: { model: "Message", field: "status", value: "new" } },
   ]);
-  expect(next.spec).toMatch(
-    /status: \{[^}]*by: app[^}]*default: new|status: \{[^}]*default: new[^}]*by: app/,
-  );
+  expect(next.spec).toContain("status: { type: new | answered, by: app }");
   expect(next.spec).toContain("topic: wedding | funeral");
   // Run again, nothing is left to change.
   const again: typeof done = [];
@@ -1175,7 +1172,7 @@ models:
 pages:
   home: { landing: { contact: { form: Message } } }
 `,
-    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
   });
   // The florist's enquiry: a stage nothing reads, so nothing decides it here; the model is asked.
   expect(visitorFlaws(florist("new | answered")).join("\n")).toContain(
