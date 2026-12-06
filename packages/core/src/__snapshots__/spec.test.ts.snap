@@ -6247,6 +6247,139 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
 }
 `;
 
+exports[`valid specs > ../../../examples/product/smithable.yml 1`] = `
+{
+  "actions": [],
+  "app": {
+    "description": "Plan a software release from scope to handoff to release note.",
+    "name": "Foldmark",
+  },
+  "extensions": {},
+  "incoming": [],
+  "models": [],
+  "navigation": [
+    {
+      "name": "main",
+      "pages": [
+        "home",
+        "sample",
+      ],
+    },
+  ],
+  "outgoing": [],
+  "pages": [
+    {
+      "id": "home",
+      "pattern": {
+        "kind": "landing",
+        "sections": [
+          {
+            "button": "sample",
+            "kind": "hero",
+            "name": "hero",
+          },
+          {
+            "kind": "features",
+            "name": "walkthrough",
+          },
+          {
+            "kind": "mediaText",
+            "name": "scopeView",
+          },
+          {
+            "kind": "mediaText",
+            "name": "handoffView",
+          },
+          {
+            "kind": "features",
+            "name": "features",
+          },
+          {
+            "kind": "faq",
+            "name": "faq",
+          },
+          {
+            "button": "sample",
+            "kind": "callToAction",
+            "name": "callToAction",
+          },
+          {
+            "kind": "footer",
+            "name": "footer",
+          },
+        ],
+      },
+      "route": "/",
+      "sections": [
+        {
+          "button": "sample",
+          "kind": "hero",
+          "name": "hero",
+        },
+        {
+          "kind": "features",
+          "name": "walkthrough",
+        },
+        {
+          "kind": "mediaText",
+          "name": "scopeView",
+        },
+        {
+          "kind": "mediaText",
+          "name": "handoffView",
+        },
+        {
+          "kind": "features",
+          "name": "features",
+        },
+        {
+          "kind": "faq",
+          "name": "faq",
+        },
+        {
+          "button": "sample",
+          "kind": "callToAction",
+          "name": "callToAction",
+        },
+        {
+          "kind": "footer",
+          "name": "footer",
+        },
+      ],
+    },
+    {
+      "id": "sample",
+      "pattern": {
+        "kind": "sections",
+      },
+      "route": "/sample",
+      "sections": [
+        {
+          "kind": "text",
+          "name": "intro",
+        },
+        {
+          "kind": "features",
+          "name": "scope",
+        },
+        {
+          "kind": "features",
+          "name": "handoff",
+        },
+        {
+          "kind": "text",
+          "name": "releaseNote",
+        },
+      ],
+    },
+  ],
+  "payments": [],
+  "queries": [],
+  "specVersion": "0.1",
+  "timers": [],
+}
+`;
+
 exports[`valid specs > ../../../examples/records/smithable.yml 1`] = `
 {
   "actions": [],
