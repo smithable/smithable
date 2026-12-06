@@ -125,6 +125,21 @@ export function siteConsent(options: {
     : { ownPictures };
 }
 
+/**
+ * Asks siteConsent's question before anything is read from the site. --yes answers it, and the
+ * statement is still printed, so what was agreed to is on screen (T2343).
+ */
+export async function askSiteConsent(
+  io: Io,
+  options: Parameters<typeof siteConsent>[0] & { yes?: boolean },
+): Promise<true | number> {
+  const { question } = siteConsent(options);
+  if (!question) return true;
+  if (options.yes === true)
+    io.out(`${question.replace(/ Continue\?$/, "")} (accepted with --yes)\n`);
+  return confirm(io, question, options.yes === true);
+}
+
 export async function create(
   dir: string,
   io: Io,
@@ -220,11 +235,9 @@ export async function create(
   };
   let layout: ReturnType<typeof sourceLayout> = [];
   if (options.from) {
-    const { ownPictures, question } = siteConsent(options);
-    if (question) {
-      const consent = await confirm(io, question, options.yes === true);
-      if (consent !== true) return consent;
-    }
+    const { ownPictures } = siteConsent(options);
+    const consent = await askSiteConsent(io, options);
+    if (consent !== true) return consent;
     try {
       const site = await readSite(options.from, { allowAssets: ownPictures });
       if (options.contentMode === "full") layout = sourceLayout(site.bundle.pages);
