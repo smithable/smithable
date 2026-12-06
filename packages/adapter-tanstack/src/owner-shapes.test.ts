@@ -417,4 +417,13 @@ test("a visitor's create never sets what moves the record along: its stage or a 
   expect(first.file("src/generated/support-case.server.ts")).toContain(
     '...(viewer ? {} : { status: "closed" }) })',
   );
+  expect(made).not.toContain("if (!viewer) throw new AccessDenied(false);");
+  // A person the record must name: a visitor's create is refused, never left to the database.
+  const required = generate(
+    staged.replace("assignee: User\n", "assignee: { type: User, required: true }\n"),
+    authText,
+    uxText,
+  ).file("src/generated/support-case.server.ts");
+  expect(required).toContain("if (!viewer) throw new AccessDenied(false);");
+  expect(required).toContain('...(viewer ? {} : { status: "open" }) })');
 });

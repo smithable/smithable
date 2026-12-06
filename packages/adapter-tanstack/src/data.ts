@@ -1259,21 +1259,25 @@ export function dataModule(
   // a choice an action sets (the record's stage) takes its default, else its first value, and a
   // person the record names (an assignee) is left empty, whatever the request sent. The owner is
   // ownerFor's, as above.
-  const visitorFixed = auth.public.create.includes(model.name)
-    ? storedFields(model).flatMap((f) => {
-        if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) return [];
-        const staged = ir.actions.some(
-          (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+  const visitorFixed: string[] = [];
+  // A person the record must name cannot be left empty, and a visitor may not choose one: a
+  // visitor's create of such a record is refused as not allowed, never failed by the database.
+  let visitorRefused = false;
+  if (auth.public.create.includes(model.name))
+    for (const f of storedFields(model)) {
+      if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
+      const staged = ir.actions.some(
+        (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+      );
+      if (staged && f.type.kind === "choice")
+        visitorFixed.push(
+          `${dataKey(f)}: ${JSON.stringify(typeof f.default === "string" ? f.default : f.type.values[0])}`,
         );
-        if (staged && f.type.kind === "choice")
-          return [
-            `${dataKey(f)}: ${JSON.stringify(typeof f.default === "string" ? f.default : f.type.values[0])}`,
-          ];
-        if (f.type.kind === "relation" && f.type.model === USER_MODEL)
-          return [`${dataKey(f)}: null`];
-        return [];
-      })
-    : [];
+      else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
+        if (f.required) visitorRefused = true;
+        else visitorFixed.push(`${dataKey(f)}: null`);
+      }
+    }
   const createValues = visitorFixed.length
     ? `{ ...${filled}, ...(viewer ? {} : { ${visitorFixed.join(", ")} }) }`
     : filled;
@@ -1488,7 +1492,7 @@ ${updateBody}
           ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
         }`
       : "";
-  const insertAudited = `const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines}
+  const insertAudited = `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines}
         audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
           payEntry && mails
             ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
