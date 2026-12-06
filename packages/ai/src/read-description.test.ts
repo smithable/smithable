@@ -199,3 +199,16 @@ test("generic business words beside a trade never make it the business starter",
   expect(readDescription("A plumber company website for our employees").kind).not.toBe("business");
   expect(readDescription("A florist's website with our employees").kind).toBe("business");
 });
+
+test("a look said not to happen keeps the app closed (T2452)", () => {
+  for (const said of [
+    "People outside the yard must not see the board.",
+    "Customers can't view it.",
+    "Nobody else should ever see the list; anyone outside will never see it.",
+  ]) {
+    const read = readDescription(
+      `A job board for the staff of a ferry repair yard: the foreman posts jobs, mechanics claim them. ${said}`,
+    );
+    expect(read.visitors).toBe("nothing");
+  }
+});

@@ -328,7 +328,14 @@ export function readDescription(given: string): Reading {
     if (does) {
       // not a look
     } else if (LOOK.has(w) && ownLooks.has(i)) as.push("own");
-    else if (LOOK.has(w)) {
+    else if (
+      LOOK.has(w) &&
+      words.slice(Math.max(0, i - 2), i).some((x) => NOT.has(x.toLowerCase()) || /n[’']t$/i.test(x))
+    ) {
+      // "Must not see", "can't view": a look said not to happen is a word for closed (T2452).
+      closed++;
+      as.push("closed");
+    } else if (LOOK.has(w)) {
       who.look++;
       as.push("looks");
     }

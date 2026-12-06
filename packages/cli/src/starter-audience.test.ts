@@ -305,3 +305,15 @@ test("the first builds the validator refused build and validate without a model"
     expect(closedFindings(kept.files), description).toEqual([]);
   }
 });
+
+test("a board for staff that people outside must not see is built closed (T2452)", () => {
+  const description =
+    "A job board for the staff of a ferry repair yard: the foreman posts jobs, mechanics claim them and mark them done. People outside the yard must not see the board.";
+  const picked = starterFor(description, "marketplace").name;
+  const built = keptPrivate(
+    STARTERS[picked] as Record<string, string>,
+    description,
+    STARTERS[picked] as Record<string, string>,
+  );
+  expect(readable(built.files)).toEqual([]);
+});
