@@ -193,6 +193,7 @@ export async function checkFirstLook(browser, base) {
     // Smith presents the new app first; the picker waits until the overlay is closed (T2465).
     const overlay = page.getByRole("dialog", { name: /^Smith presents / });
     await overlay.waitFor();
+    const openedOn = (await project()).revision;
     assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
     await overlay.getByRole("button", { name: "Skip", exact: true }).click();
     await overlay.waitFor({ state: "detached" });
@@ -211,7 +212,24 @@ export async function checkFirstLook(browser, base) {
     await alternative.click();
     await picker.getByRole("button", { name: alternativeName, pressed: true }).waitFor();
     assert.deepEqual(sent, [], "a tried theme wrote something");
-    await picker.getByRole("button", { name: "Keep this look", exact: true }).click();
+    // The presentation changed the app while the picker waited, so the revision moved: Keep
+    // sends the moved one, never the one the page opened on, and is accepted (T2465's 409).
+    const now = (await project()).revision;
+    assert.notEqual(now, openedOn, "the presentation did not move the revision: nothing is proved");
+    let keptRevision;
+    const { status: keptStatus, body: keptResult } = await receipt(
+      page,
+      "/api/op",
+      () => picker.getByRole("button", { name: "Keep this look", exact: true }).click(),
+      (body) => {
+        if (body?.name !== "setTheme") return false;
+        keptRevision = body.expectedRevision;
+        return true;
+      },
+    );
+    assert.equal(keptRevision, now, "Keep sent a revision older than the app's");
+    assert.equal(keptStatus, 200, `Keep was refused: ${JSON.stringify(keptResult).slice(0, 200)}`);
+    assert.ok(keptResult.ok, keptResult.output);
     await picker.waitFor({ state: "detached" });
     assert.deepEqual(sent, ["setTheme"], "Keep made other changes than one setTheme");
     const kept = await project();
