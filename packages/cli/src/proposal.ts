@@ -7,7 +7,7 @@ import { generate } from "./generate.js";
 import { discardChanges, git, ownRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
-import { creditsText, heroWords, readRecords, recordsText } from "./picture-style.js";
+import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
@@ -49,27 +49,6 @@ function writeRefusal(dir: string, paths: string[]): string | undefined {
   return link
     ? `${link} is a link, so a reload does not write it. Nothing was changed.\n`
     : undefined;
-}
-
-/**
- * The sample records naming a reloaded picture describe the new one: the `alt` beside its
- * `file` on the same line, as the drafted files write them. A file that is a link is left.
- */
-function newSampleAlt(dir: string, file: string, alt: string): void {
-  const name = file.slice("samples/".length);
-  if (!existsSync(join(dir, "samples"))) return;
-  for (const yml of readdirSync(join(dir, "samples")).filter((f) => f.endsWith(".yml"))) {
-    const path = `samples/${yml}`;
-    if (linked(dir, path)) continue;
-    const text = readFileSync(join(dir, path), "utf8");
-    const lines = text.split("\n");
-    const out = lines.map((line) =>
-      line.includes(`file: ${name},`) || line.includes(`file: ${name} `)
-        ? line.replace(/alt: (?:"(?:[^"\\]|\\.)*"|[^,}]*)/, () => `alt: ${JSON.stringify(alt)}`)
-        : line,
-    );
-    if (out.join("\n") !== text) writeTreeFile(join(dir, path), out.join("\n"));
-  }
 }
 
 const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out.trim();
@@ -163,7 +142,7 @@ export function proposalOf(dir: string): Proposal {
         : why.get(file)?.alt
           ? { alt: why.get(file)?.alt }
           : {}),
-      why: records[file]?.seed ? [] : (why.get(file)?.why ?? []),
+      why: records[file]?.seed ? (records[file]?.why ?? []) : (why.get(file)?.why ?? []),
       ...(records[file]?.entry ? { entry: records[file]?.entry } : {}),
       ...(records[file]?.seed ? { seed: records[file]?.seed } : {}),
     })),
@@ -237,6 +216,15 @@ export async function reloadPicture(
   }
   const images = (name: string) => `public/images/${name}`;
   const chosen = next;
+  // The files that name the slot: the content (the hero, the mark), or the sample records.
+  const sampleFilesNow = existsSync(join(dir, "samples"))
+    ? readdirSync(join(dir, "samples"))
+        .filter((f) => f.endsWith(".yml"))
+        .map((f) => `samples/${f}`)
+    : [];
+  const named: [string, "src" | "file", string][] = file.startsWith("samples/")
+    ? sampleFilesNow.map((p) => [p, "file", file.slice("samples/".length)])
+    : [["smithable.content.yml", "src", `images/${file}`]];
   const updated = {
     ...records,
     [file]: {
@@ -244,13 +232,14 @@ export async function reloadPicture(
       ...next.record,
       ...(next.credit ? { credit: next.credit } : {}),
       ...(next.alt ? { alt: next.alt } : {}),
+      ...(next.why?.length ? { why: next.why } : {}),
       seed,
     },
   };
   const description = `Reload the picture ${file}`;
   const done = await oneChange(dir, io, {
     head,
-    paths: [images(file), images("pictures.json"), images("CREDITS.md"), "smithable.content.yml"],
+    paths: [images(file), images("pictures.json"), images("CREDITS.md"), ...named.map((n) => n[0])],
     description,
     ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
     write: () => {
@@ -261,10 +250,11 @@ export async function reloadPicture(
       if (credits) writeTreeFile(join(dir, images("CREDITS.md")), credits);
       else if (existsSync(join(dir, images("CREDITS.md"))))
         changeTree([{ path: join(dir, images("CREDITS.md")), data: null }]);
-      if (file.startsWith("samples/") && chosen.alt) newSampleAlt(dir, file, chosen.alt);
-      if (file === "hero.webp") {
-        const words = heroWords(dir, { alt: chosen.alt, generated: chosen.generated ?? true });
-        if (words !== undefined) writeTreeFile(join(dir, "smithable.content.yml"), words);
+      // Every file naming the old picture describes the new one: its words and provenance.
+      const entry = { alt: chosen.alt, generated: chosen.generated ?? true };
+      for (const [path, key, name] of named) {
+        const words = pictureWords(join(dir, path), key, name, entry);
+        if (words !== undefined) writeTreeFile(join(dir, path), words);
       }
     },
   });

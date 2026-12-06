@@ -32,7 +32,11 @@ export function ProposalPart({ version }: { version: unknown }) {
   // Read again after every change, an undo too: a reload's seed and picture follow the history.
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is the change signal.
   useEffect(() => read(), [version]);
-  if (!proposal || (!proposal.pictures.length && !proposal.samples.length)) return null;
+  if (
+    !proposal ||
+    (!proposal.pictures.length && !proposal.samples.length && !proposal.misses.length)
+  )
+    return null;
   const reload = async (key: string, run: () => Promise<{ ok: boolean; output: string }>) => {
     setBusy(key);
     setSaid(undefined);
@@ -88,7 +92,7 @@ export function ProposalPart({ version }: { version: unknown }) {
       )}
       {proposal.misses.length > 0 && (
         <p className="text-xs text-quiet" data-misses>
-          No good match in the library for {proposal.misses.join(", ")}: the closest fit is shown.
+          No good match in the library for {proposal.misses.join(", ")}.
         </p>
       )}
       <p className="text-xs text-quiet">Each reload is one change: undo puts the last one back.</p>
