@@ -469,3 +469,4 @@ export {
   type Verification,
   verificationBefore,
 } from "./verification.js";
+export { type VisitorChoiceRead, visitorChoiceReads } from "./visitor-choices.js";

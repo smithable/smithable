@@ -2,6 +2,7 @@ import { applyOperation, type ProjectFiles } from "@smithable/core";
 import { expect, test } from "vitest";
 import { checkSpecFiles } from "./draft.js";
 import {
+  appStages,
   BLANK,
   blankFor,
   computedField,
@@ -1128,4 +1129,84 @@ test("a first answer whose list cannot be read is asked for once more, with its 
     expect(twice.result.message).toContain(
       "The answer has no operations: operations was a string that is not JSON.",
     );
+});
+
+test("a draft's choice visitors pick and an action goes by is given to the app at its first value; a topic stays theirs (T2459)", () => {
+  const files: ProjectFiles = {
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, message: text!, topic: wedding | funeral, status: new | answered }
+pages:
+  home: { landing: { contact: { form: Message } } }
+  messages: { crud: Message, filters: [topic] }
+actions:
+  answer:
+    on: Message
+    when: { status: new }
+    set: { status: answered }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  };
+  const done: { op: string; args: Record<string, unknown> }[] = [];
+  const next = appStages(files, done);
+  expect(done).toEqual([
+    { op: "setFieldRules", args: { model: "Message", field: "status", by: "app" } },
+  ]);
+  expect(next.spec).toContain("status: { type: new | answered, by: app }");
+  expect(next.spec).toContain("topic: wedding | funeral");
+  // Run again, nothing is left to change.
+  const again: typeof done = [];
+  expect(appStages(next, again)).toBe(next);
+  expect(again).toEqual([]);
+});
+
+test("a draft's own default on a choice handed to the app stays (T2459)", () => {
+  const files: ProjectFiles = {
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, status: { type: new | open | answered, default: open } }
+pages:
+  home: { landing: { contact: { form: Message } } }
+actions:
+  answer:
+    on: Message
+    when: { status: open }
+    set: { status: answered }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  };
+  const done: { op: string; args: Record<string, unknown> }[] = [];
+  const next = appStages(files, done);
+  expect(done).toEqual([
+    { op: "setFieldRules", args: { model: "Message", field: "status", by: "app" } },
+  ]);
+  expect(next.spec).toMatch(/status: \{[^}]*default: open/);
+});
+
+test("a draft's choice on a visitor's form that says not whose it is goes back once; one that says so does not (T2459)", () => {
+  const florist = (status: string) => ({
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, message: text!, status: ${status} }
+pages:
+  home: { landing: { contact: { form: Message } } }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  });
+  // The florist's enquiry: a stage nothing reads, so nothing decides it here; the model is asked.
+  expect(visitorFlaws(florist("new | answered")).join("\n")).toContain(
+    "Message.status is a choice that does not say whose it is",
+  );
+  // A real pick, said so, and a stage given to the app: nothing goes back.
+  for (const said of [
+    "{ type: wedding | funeral, by: person }",
+    "{ type: new | answered, by: app, default: new }",
+  ])
+    expect(visitorFlaws(florist(said)).join("\n")).not.toContain("does not say whose it is");
 });

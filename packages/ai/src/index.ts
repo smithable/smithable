@@ -9,6 +9,7 @@ export {
   starterScore,
 } from "./draft.js";
 export {
+  appStages,
   BLANK,
   closeShared,
   type DraftHarness,
