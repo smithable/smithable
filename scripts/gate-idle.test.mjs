@@ -349,7 +349,7 @@ test("a format error in a changed file stops a heavy run before it queues (T1780
 // A unit run (scripts/verify.sh) names itself beside the lock; the test's stand-in is any live process
 // whose command line says verify.sh (T2417).
 const unitRun = (home, t) => {
-  const run = spawn("bash", ["-c", "sleep 600; :", "verify.sh"]);
+  const run = spawn("bash", ["-c", "exec -a verify.sh sleep 600", "x"]);
   t.after(() => run.kill());
   writeFileSync(join(home, `.verify.${run.pid}`), "x\t/tmp/wt-x\n");
   return run;
