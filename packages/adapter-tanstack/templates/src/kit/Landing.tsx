@@ -2156,7 +2156,11 @@ function ContactView({
         {details}
         {form &&
           (sent ? (
-            <Card ref={thanksRef} tabIndex={-1} className="p-card outline-none">
+            <Card
+              ref={thanksRef}
+              tabIndex={-1}
+              className="p-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
               <p role="status" className="text-lg" {...mark(texts, "thanks")}>
                 {thanks ?? w.thankYou}
               </p>

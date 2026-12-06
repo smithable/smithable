@@ -1459,9 +1459,12 @@ async function visitorMailFlow(dir, base) {
       .first()
       .waitFor({ timeout: 15000 * P });
     // The thanks take the focus, so a screen reader reads them and a phone scrolls to them (T2093).
-    const focused = await page.evaluate(() => document.activeElement?.textContent ?? "");
-    if (!focused.includes("Thank you!"))
-      throw new Error(`the thanks are not focused: "${focused}"`);
+    // Not the page's body, which holds the thanks too.
+    const focused = await page.evaluate(() =>
+      document.activeElement === document.body ? "" : (document.activeElement?.textContent ?? ""),
+    );
+    if (!focused.includes("Thank you!") || focused.length > 400)
+      throw new Error(`the thanks are not focused: "${focused.slice(0, 80)}"`);
     for (let i = 0; i < 100 * P && mails().length === before; i++) await page.waitForTimeout(100);
     await page.waitForTimeout(500);
     const sent = mails()
