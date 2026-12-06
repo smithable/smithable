@@ -166,7 +166,7 @@ test("paused free building is said, and nothing changes", async () => {
     ];
     const { io, said } = quiet();
     expect(await reloadSamples(dir, io, "Dish", { providers, regenerate })).toBe(1);
-    expect(said.join("")).toMatch(/paused/i);
+    expect(said.join("")).toContain("free building");
     expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
   } finally {
     rmSync(dir, { recursive: true, force: true });

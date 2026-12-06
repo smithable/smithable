@@ -203,9 +203,9 @@ export async function reloadSamples(
   const pictures = (samples?.[model] ?? []).flatMap((record) =>
     Object.values(record).flatMap((value) =>
       (Array.isArray(value) ? value : [value]).flatMap((given) => {
-        const v = given as unknown as { file?: unknown; alt?: unknown } | null;
-        return v && typeof v === "object" && typeof v.file === "string"
-          ? [{ file: `samples/${v.file}`, alt: String(v.alt ?? ""), model }]
+        const v = given as unknown as { picture?: unknown; alt?: unknown } | null;
+        return v && typeof v === "object" && typeof v.picture === "string"
+          ? [{ file: `samples/${v.picture}`, alt: String(v.alt ?? ""), model }]
           : [];
       }),
     ),
