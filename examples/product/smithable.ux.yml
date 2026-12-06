@@ -1,7 +1,7 @@
 smithableUx: 0.1
 theme:
   preset: editorial
-  brand: { primary: "#604094", font: Inter }
+  brand: { font: Inter }
   motion: subtle
 pages:
   home:
