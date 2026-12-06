@@ -308,3 +308,15 @@ test("website model limits are positive integers and require a source URL", asyn
     expect(io.stderr).toContain("needs a positive integer and --from <website>");
   }
 });
+
+test("content takes its description and its directory, as its help says", async () => {
+  // A restyle reads its folder first (an empty one: no draft) and answers with no model, so two
+  // words got through.
+  const dir = tempDir("smithable-content-args-");
+  const two = captureIo();
+  expect(await run(["content", dir, "my-app", "--restyle", "pencil"], two)).toBe(1);
+  expect(two.stderr).toContain("holds no content draft");
+  const three = captureIo();
+  expect(await run(["content", "a", "b", "c"], three)).toBe(2);
+  expect(three.stderr).toContain("content takes a description and a directory.");
+});

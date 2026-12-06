@@ -319,8 +319,11 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       implementation: values.implementation === true,
       json: values.json === true,
     });
-  if (args.length > 1) {
-    io.err(`${command} takes at most one path.\n\n${help()}`);
+  // content alone takes two: the description, then the directory.
+  if (args.length > (command === "content" ? 2 : 1)) {
+    io.err(
+      `${command === "content" ? "content takes a description and a directory" : `${command} takes at most one path`}.\n\n${help()}`,
+    );
     return 2;
   }
   const dir = args[0] ?? ".";
