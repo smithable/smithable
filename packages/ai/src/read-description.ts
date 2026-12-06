@@ -180,7 +180,7 @@ function lookingAtOwn(description: string): Set<number> {
 // What anyone may see.
 const OPEN = set("public site website online");
 const CLOSED = set("internal private");
-const NOT = set("nothing not no never without");
+const NOT = set("nothing not no never without nobody");
 // Words for the people of a team are who uses it, never a thing it keeps.
 const NOT_THINGS = set("team colleague staff member");
 // Shapes that face outward: who signs in and what is seen are never taken from "my" or "our".
@@ -330,9 +330,16 @@ export function readDescription(given: string): Reading {
     } else if (LOOK.has(w) && ownLooks.has(i)) as.push("own");
     else if (
       LOOK.has(w) &&
-      words.slice(Math.max(0, i - 2), i).some((x) => NOT.has(x.toLowerCase()) || /n[’']t$/i.test(x))
+      words
+        .slice(Math.max(0, i - 4), i)
+        .some(
+          (x, j, near) =>
+            (NOT.has(x.toLowerCase()) || x.toLowerCase() === "cannot" || /n[’']t$/i.test(x)) &&
+            near[j + 1]?.toLowerCase() !== "only",
+        )
     ) {
-      // "Must not see", "can't view": a look said not to happen is a word for closed (T2452).
+      // "Must not see", "can't view", "cannot be able to see": a look said not to happen is a word
+      // for closed (T2452); "not only see … but" is no denial.
       closed++;
       as.push("closed");
     } else if (LOOK.has(w)) {

@@ -204,11 +204,21 @@ test("a look said not to happen keeps the app closed (T2452)", () => {
   for (const said of [
     "People outside the yard must not see the board.",
     "Customers can't view it.",
-    "Nobody else should ever see the list; anyone outside will never see it.",
+    "Nobody else should ever see the list.",
+    "Anyone outside will never see it.",
+    "Visitors must not be able to see the board.",
+    "Customers cannot view it.",
   ]) {
     const read = readDescription(
       `A job board for the staff of a ferry repair yard: the foreman posts jobs, mechanics claim them. ${said}`,
     );
     expect(read.visitors).toBe("nothing");
   }
+});
+
+test("'not only see … but' is no denial (T2452)", () => {
+  const read = readDescription(
+    "A job board for the staff of a ferry repair yard: the foreman posts jobs. Mechanics not only see the board but claim jobs on it.",
+  );
+  expect(read.visitors).not.toBe("nothing");
 });

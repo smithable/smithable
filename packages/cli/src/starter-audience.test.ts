@@ -316,4 +316,15 @@ test("a board for staff that people outside must not see is built closed (T2452)
     STARTERS[picked] as Record<string, string>,
   );
   expect(readable(built.files)).toEqual([]);
+  // The same starter is open to visitors when the description says they look.
+  const open = description.replace(
+    "People outside the yard must not see the board.",
+    "Anyone can see the board.",
+  );
+  const shown = keptPrivate(
+    STARTERS[picked] as Record<string, string>,
+    open,
+    STARTERS[picked] as Record<string, string>,
+  );
+  expect(readable(shown.files)).not.toEqual([]);
 });
