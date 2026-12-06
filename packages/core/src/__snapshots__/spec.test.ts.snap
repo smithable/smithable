@@ -1332,6 +1332,11 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
             "name": "classes",
           },
           {
+            "component": "BookingGuide",
+            "kind": "custom",
+            "name": "bookingGuide",
+          },
+          {
             "calculator": {
               "examples": [
                 {
@@ -1477,6 +1482,11 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "kind": "records",
           "model": "ClassType",
           "name": "classes",
+        },
+        {
+          "component": "BookingGuide",
+          "kind": "custom",
+          "name": "bookingGuide",
         },
         {
           "calculator": {
