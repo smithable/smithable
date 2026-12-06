@@ -227,9 +227,15 @@ export function pickPictures(
     count?: number;
     /** A sample website's observed offering. Empty asks for an abstract hero. */
     heroSubject?: string;
+    /**
+     * A reload's number (Studio's content view, T2344): each one steps to the next picture that
+     * fits, among the best and then the rest. None or 0 picks as before, byte for byte.
+     */
+    seed?: number;
   },
 ): PickedPictures {
   const count = options.count ?? 6;
+  const seed = options.seed ?? 0;
   const said = new Map<string, number>();
   for (const word of words(
     [options.description, options.ir?.app.name ?? "", options.ir?.app.description ?? ""].join(" "),
@@ -262,7 +268,9 @@ export function pickPictures(
       .sort(byScore(ranking));
     const best = all[0];
     const good = best ? all.filter((e) => asGood(e, best, ranking)) : [];
-    return { all, chosen: good[n % (good.length || 1)] };
+    // A reload steps on among the best, or through all that fit when the best is alone.
+    const from = seed && good.length < 2 ? all : good;
+    return { all, chosen: from[(n + seed) % (from.length || 1)] };
   };
   const heroSubject = options.heroSubject;
   const primaryWords = new Set(
@@ -311,9 +319,12 @@ export function pickPictures(
         e.tags.some((t) => subject(t) && tagParts(t).some((p) => named.has(p))),
       );
     const rank = (e: PictureEntry) => 2 * modelFit(e, own) + 0.5 * score(e, wordSet);
-    models[model.name] = fitting
-      .sort((a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      .slice(0, count);
+    const ranked = fitting.sort(
+      (a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    // A reload takes the next ones in rank, round to the start.
+    const at = ranked.length ? (seed * count) % ranked.length : 0;
+    models[model.name] = [...ranked.slice(at), ...ranked.slice(0, at)].slice(0, count);
     for (const e of models[model.name] ?? []) why[e.id] = matched(e, wordSet, own);
   }
   if (hero)

@@ -119,13 +119,17 @@ export async function draftSamples(options: {
   count?: number;
   /** The day the records' dates fall around (YYYY-MM-DD); today unless a replay pins its own. */
   today?: string;
+  /** Only these models' rows (Studio's reload of one record type, T2344); all when left out. */
+  models?: string[];
 }): Promise<{ samples: DraftedSamples; usage: Usage[] }> {
   const usage: Usage[] = [];
   const count = options.count ?? 8;
-  const models = sampledModels(options.ir);
+  const sampled = sampledModels(options.ir);
+  const models = options.models ? sampled.filter((m) => options.models?.includes(m.name)) : sampled;
   const provider = options.providers[0];
   if (!provider || models.length === 0) return { samples: {}, usage };
-  const names = new Map(models.map((m) => [m.name, m]));
+  // References keep every sampled model, so a filtered model's links still have their shape.
+  const names = new Map(sampled.map((m) => [m.name, m]));
   const shapes = models.flatMap((model) => {
     const fields = Object.fromEntries(
       model.fields.flatMap((f) => {

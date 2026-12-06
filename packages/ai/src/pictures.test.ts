@@ -352,3 +352,16 @@ test("each pick says which of its tags the app's words said (T2340)", () => {
   });
   expect(yoga.why?.["hero-yoga-studio"]).toEqual(["yoga", "studio"]);
 });
+
+test("a reload's seed steps to another picture that fits; none or 0 picks as before (T2344)", () => {
+  const description = "A yoga studio in Mariehamn with a class schedule";
+  const first = pickPictures(index, { description });
+  expect(pickPictures(index, { description, seed: 0 })).toEqual(first);
+  // The yoga hero fits best alone: a reload steps through the other heroes, then back round.
+  const seen = [1, 2, 3].map((seed) => pickPictures(index, { description, seed }).hero?.id);
+  expect(seen[0]).not.toBe(first.hero?.id);
+  expect(new Set(seen).size).toBe(3);
+  expect(pickPictures(index, { description, seed: 1 })).toEqual(
+    pickPictures(index, { description, seed: 1 }),
+  );
+});
