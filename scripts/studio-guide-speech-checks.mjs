@@ -172,7 +172,7 @@ export async function checkStudioGuideSpeech(browser, base) {
       for (const words of [
         "My way: I added a notes field",
         "The same change, by hand",
-        "And this is the line it became",
+        // Code mode is off here, so there is no Code step (T2407).
       ]) {
         await visibleCard.getByText(words, { exact: false }).waitFor({ timeout: 60000 });
         console.log(`  ✓ Guide demonstration: ${words}`);
