@@ -3041,6 +3041,7 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
   // Says it holds the call, then writes only when the test lets it: no timing decides the order.
   writeFileSync(${JSON.stringify(entered)}, "");
   for (let i = 0; i < 600 && !existsSync(${JSON.stringify(go)}); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!existsSync(${JSON.stringify(go)})) throw new Error("never let go");
   const title = String((body as { title?: unknown }).title);
   await incidentData.createGuarded(caller, { title, status: "investigating", detectedAt: new Date(), summary: null }, (tx) => claim?.(tx));
   // Held after its write until the test releases it: a delivery now is a repeat only if the claim
@@ -3063,16 +3064,17 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
     // The dev server finds the new route a moment after the change, and may restart for it (a 404
     // or a refused connection): the first delivery is the one whose handler says it has started.
     let first;
-    for (let i = 0; i < 60 * P && !existsSync(entered); i++) {
+    const deadline = Date.now() + 60_000 * P;
+    while (!existsSync(entered) && Date.now() < deadline) {
       first = call().catch((e) => e);
-      while (!existsSync(entered)) {
-        const answered = await Promise.race([
-          first,
-          new Promise((r) => setTimeout(() => r(null), 100)),
-        ]);
-        if (answered !== null) break;
-      }
-      if (!existsSync(entered)) await new Promise((r) => setTimeout(r, 500));
+      let answered = null;
+      while (!existsSync(entered) && answered === null && Date.now() < deadline)
+        answered = await Promise.race([first, new Promise((r) => setTimeout(() => r(null), 100))]);
+      if (existsSync(entered)) break;
+      // Only the route not found yet (404) or the server restarting (a refused connection) is retried.
+      if (answered !== null && !(answered instanceof Error) && answered.status !== 404)
+        throw new Error(`the first delivery answers ${answered.status} before its handler started`);
+      await new Promise((r) => setTimeout(r, 500));
     }
     if (!existsSync(entered)) throw new Error("the first delivery never reached its handler");
     const during = await call();
