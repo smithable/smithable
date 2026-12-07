@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
@@ -63,6 +63,21 @@ test("a change is refused over uncommitted edits, which it lists", () => {
   expect(uncommittedRefusal(dir, "so the upgrade can be undone on its own")).toBe(
     "Commit or discard these changes first, so the upgrade can be undone on its own:\n  ?? notes.txt\n",
   );
+});
+
+test("the route tree alone, rewritten after the commit, is put back; beside a changed route it refuses (T2509)", () => {
+  const dir = tempDir("smithable-git-");
+  mkdirSync(join(dir, "src/routes"), { recursive: true });
+  writeFileSync(join(dir, "src/routeTree.gen.ts"), "// tree\n");
+  writeFileSync(join(dir, "src/routes/index.tsx"), "export {};\n");
+  ensureRepository(dir);
+  writeFileSync(join(dir, "src/routeTree.gen.ts"), "// rewritten\n");
+  expect(uncommittedRefusal(dir)).toBeUndefined();
+  expect(readFileSync(join(dir, "src/routeTree.gen.ts"), "utf8")).toBe("// tree\n");
+  writeFileSync(join(dir, "src/routeTree.gen.ts"), "// rewritten\n");
+  writeFileSync(join(dir, "src/routes/index.tsx"), "export const x = 1;\n");
+  expect(uncommittedRefusal(dir)).toContain("M src/routeTree.gen.ts");
+  expect(readFileSync(join(dir, "src/routeTree.gen.ts"), "utf8")).toBe("// rewritten\n");
 });
 
 test("a trailer is read from a commit body", () => {
