@@ -1305,11 +1305,23 @@ export function dataModule(
         if (owns) for (const r of asOwner) runs.add(r);
         const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
         if (auth.roles.every((r) => runs.has(r.name))) return [];
-        const exempt = ownerOnly.length
-          ? `(${JSON.stringify([...runs].sort())}.includes(viewer.role) || (${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role)))`
-          : `${JSON.stringify([...runs].sort())}.includes(viewer.role)`;
+        // Each part only when it names a role: `[].includes(role)` does not type-check (never[]).
+        const exempt = [
+          ...(runs.size ? [`${JSON.stringify([...runs].sort())}.includes(viewer.role)`] : []),
+          ...(ownerOnly.length
+            ? [
+                `(${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role))`,
+              ]
+            : []),
+        ];
+        const exempted =
+          exempt.length === 1
+            ? ` && !${exempt[0]}`
+            : exempt.length
+              ? ` && !(${exempt.join(" || ")})`
+              : "";
         return [
-          `...(viewer && !viewer.system && !${exempt} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+          `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
         ];
       })
     : [];
