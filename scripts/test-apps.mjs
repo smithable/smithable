@@ -1464,12 +1464,16 @@ async function visitorMailFlow(dir, base) {
     const focused = await page.evaluate(() => {
       const card = document.activeElement;
       const status = card?.querySelector(':scope > p[role="status"]');
-      return card && card !== document.body && card.children.length === 1 && status
-        ? (status.textContent ?? "")
-        : `not the thanks card: ${card?.tagName ?? "none"} "${(card?.textContent ?? "").slice(0, 60)}"`;
+      const ok =
+        !!card &&
+        card !== document.body &&
+        card.children.length === 1 &&
+        !!status &&
+        (status.textContent ?? "").includes("Thank you!");
+      return { ok, seen: `${card?.tagName ?? "none"} "${(card?.textContent ?? "").slice(0, 60)}"` };
     });
-    if (!focused.includes("Thank you!"))
-      throw new Error(`the thanks are not focused: ${focused.slice(0, 120)}`);
+    // The verdict apart from the text shown with it, so a wrapper's text cannot pass it.
+    if (!focused.ok) throw new Error(`the thanks card is not focused: ${focused.seen}`);
     for (let i = 0; i < 100 * P && mails().length === before; i++) await page.waitForTimeout(100);
     await page.waitForTimeout(500);
     const sent = mails()
