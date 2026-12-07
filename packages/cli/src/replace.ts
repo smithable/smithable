@@ -428,7 +428,12 @@ export async function replaceProject(
     progress("arriving");
     unmark();
     sync(beside, dir);
-    if (!control) removeTree(join(dir, ".git"));
+    // A history of its own from here, as for a finished one above (T2466): without it a reload,
+    // an undo or a publish of the new app is refused as having no history.
+    if (!control) {
+      removeTree(join(dir, ".git"));
+      ensureRepository(dir);
+    }
     reopenDatabase(dir);
     return 0;
   } finally {
