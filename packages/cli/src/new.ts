@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
@@ -476,7 +476,6 @@ export async function create(
   };
   // Prepared dependencies (node_modules, possibly a link, and the lockfile they were installed
   // from, as hosted workspaces provide) do not count: the install then has little to do.
-  const PREPARED = ["node_modules", "pnpm-lock.yaml"];
   if (existsSync(dir) && readdirSync(dir).some((f) => !PREPARED.includes(f))) {
     io.err(`${dir} already exists and is not empty.\n`);
     return 1;
@@ -901,6 +900,9 @@ const sampleSpec = <T>(ir: T, map: Parameters<typeof replaceSitePersonalText>[1]
     ),
   );
 
+/** What may be in a new project's folder before it is made: its packages, put in place. */
+const PREPARED = ["node_modules", "pnpm-lock.yaml"];
+
 /** `smithable new --from-draft <dir>`: build what `smithable content` drafted, as `new` would. */
 export async function buildDraft(
   dir: string,
@@ -954,7 +956,16 @@ async function build(
   });
   if (code !== 0) return code;
   if (website) {
-    replaceWebsitePersonalArtifacts(dir, website, true);
+    try {
+      replaceWebsitePersonalArtifacts(dir, website, true);
+    } catch (error) {
+      // Stopped on the source's details (T2561): nothing generated stays behind to be served or
+      // opened as if it were made; what was prepared before (the packages) is kept.
+      for (const entry of readdirSync(dir))
+        if (!PREPARED.includes(entry)) rmSync(join(dir, entry), { recursive: true, force: true });
+      io.err(`${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
+    }
     const review = assetReview(dir);
     if (review.diagnostics.length) {
       io.err(`${review.diagnostics.join("\n")}\n`);

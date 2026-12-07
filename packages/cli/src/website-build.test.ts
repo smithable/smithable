@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   copiedText: "",
   privacyOnly: false,
   exposeDuringPlacement: false,
+  codeContact: "",
 }));
 vi.mock("@smithable/ai", async (original) => ({
   ...(await original<object>()),
@@ -106,6 +107,10 @@ vi.mock("./generate.js", async (original) => ({
     expect(loaded.ir, messages.join("\n")).toBeDefined();
     expect(loaded.auth, messages.join("\n")).toBeDefined();
     writeFileSync(join(dir, "package.json"), '{"name":"fixture"}');
+    if (state.codeContact) {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src/contact.ts"), `export const mail = "${state.codeContact}";\n`);
+    }
     return 0;
   },
 }));
@@ -278,6 +283,43 @@ test("resumed owner-description fallback ignores ambiguous identity and original
     expect(existsSync(join(dir, "smithable.assets.json"))).toBe(true);
     expect(assetReview(dir).diagnostics).toEqual([]);
   } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a build stopped on the source's contact in generated code names the file and leaves nothing made (T2561)", async () => {
+  const { extractSiteFacts } = await import("./site-facts.js");
+  const { parseWebsiteInput } = await import("./website-input.js");
+  const url = "https://business.example/";
+  const html =
+    '<meta property="og:site_name" content="Harbour"><h1>Harbour</h1><a href="mailto:hello@example.test">Email</a>';
+  const input = parseWebsiteInput({
+    version: 1,
+    facts: extractSiteFacts(html, url),
+    images: [],
+    sourceCorpus: { version: 1, pages: [] },
+    originals: [],
+    authorization: { id: "auth", site: url, images: false },
+  });
+  state.artifact = "/this-fixture-does-not-exist";
+  state.codeContact = "hello@example.test";
+  const dir = join(tempDir("website-stop-"), "app");
+  const errors: string[] = [];
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    expect(
+      await create(dir, { ...quiet, err: (message) => errors.push(message) }, "barbers", {
+        websiteInput: input,
+        yes: true,
+        unattended: true,
+        admin: "owner@example.test",
+        pictureData: false,
+      }),
+    ).toBe(1);
+    expect(errors.join("")).toContain("source contact details (src/contact.ts)");
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+  } finally {
+    state.codeContact = "";
     vi.unstubAllEnvs();
   }
 });

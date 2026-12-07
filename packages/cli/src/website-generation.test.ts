@@ -1265,3 +1265,29 @@ test("UX reference arrays are schema-anchored rather than matching page ids or n
   expect(value.get(["pages", "status", "form", "sections", "0", "fields", "0"])).toBe("Anna");
   expect(value.get(["pages", "orders", "record", "detail", "0"])).toBe("Anna");
 });
+
+test("a migration snapshot's built-in index names are names, not people (T2561)", async () => {
+  // The sign-in tables' index names are fixed literals (table_column_idx); a source person whose
+  // name is one of their words must not stop the build. A contact value there still does.
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Verification Holt"}</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  expect(context.personalMap.entries.some((e) => e.original === "Verification Holt")).toBe(true);
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  const dir = tempDir("website-snapshot-");
+  mkdirSync(join(dir, "drizzle/meta"), { recursive: true });
+  const snapshot = (index: string) =>
+    `${JSON.stringify({ tables: { verification: { indexes: { [index]: { name: index } } } } })}\n`;
+  writeFileSync(
+    join(dir, "drizzle/meta/0000_snapshot.json"),
+    snapshot("verification_identifier_idx"),
+  );
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  writeFileSync(join(dir, "drizzle/meta/0000_snapshot.json"), snapshot("a@example.test"));
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+});

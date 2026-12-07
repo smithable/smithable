@@ -560,11 +560,15 @@ function programHasPersonalText(
     } catch {
       throw new Error("Generated website data could not be checked.");
     }
+    // A migration snapshot holds the database's names (tables, columns, indexes), as its SQL does:
+    // they are names in code, so one word of a source person's name in them is not that person
+    // (T2561); a contact value still stops, as in code.
+    const values = /^drizzle\/.*\.json$/.test(file) ? "code" : "text";
     const pending: { value: unknown; name: boolean }[] = [{ value, name: false }];
     while (pending.length) {
       const { value: item, name } = pending.pop() as { value: unknown; name: boolean };
       if (typeof item === "string" || typeof item === "number") {
-        if (changed(String(item), name ? "name" : "text")) return true;
+        if (changed(String(item), name ? "name" : values)) return true;
       } else if (Array.isArray(item)) {
         for (const child of item) pending.push({ value: child, name });
       } else if (item && typeof item === "object")
@@ -733,7 +737,7 @@ export function replaceWebsitePersonalArtifacts(
             (expected?.actual !== source && inertSampleContactText(checkedSource) !== checkedSource)
           )
             throw new Error(
-              "Generated website code still contains source contact details; generation stopped.",
+              `Generated website code still contains source contact details (${name}); generation stopped.`,
             );
         }
       }
