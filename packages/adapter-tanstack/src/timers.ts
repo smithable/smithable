@@ -60,6 +60,8 @@ import { attempt, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "smithable test", EFFECT = "smithable test effect";
+// Each run its own keys, so a second run against the same database starts clean.
+const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
 const at = (due: string) => and(eq(timerRuns.timer, TIMER), eq(timerRuns.record, 1), eq(timerRuns.due, due));
 const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(at(due)).get()?.outcome;
@@ -68,7 +70,7 @@ let made = 0;
 const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
 
 test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
-  const due = "t2274-changed";
+  const due = \`t2274-changed-\${RUN}\`;
   await attempt(runOf(due), undefined, async (owned) => {
     db.transaction((tx) => {
       owned(tx);
@@ -82,7 +84,7 @@ test("a timer's recheck that fails inside its write commits neither the effect n
 });
 
 test("a timer's write committed and then interrupted is given up, its effect once; a stale tick never takes it again (T2274)", async () => {
-  const due = "t2274-interrupted";
+  const due = \`t2274-interrupted-\${RUN}\`;
   let calls = 0;
   const work = async (owned: (tx: Tx) => void) => {
     calls++;
