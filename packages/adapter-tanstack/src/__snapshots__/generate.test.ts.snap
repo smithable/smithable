@@ -31489,13 +31489,13 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). */
-class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
+export class NotOurs extends Error {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
-/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. */
-async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -31562,7 +31562,7 @@ const morningTimer: ClockTimer = {
 /** remind: for each record whose time has come, in the window since \`from\`. */
 const remindTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  const rows = (only?: number) => db.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))))).all();
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return row.at.getTime() - 86400000;
@@ -31579,8 +31579,9 @@ const remindTimer: RecordTimer = async (now, from, late) => {
     await attempt(run, "Booking", (owned) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
-      const still = () => {
-        const again = rows(row.id)[0];
+      // Read through the action's own transaction when inside it (T2272).
+      const still = (q?: Pick<typeof db, "select">) => {
+        const again = rows(row.id, q)[0];
         return again?.at != null && dueOf(again.at) === due;
       };
       if (!still()) return Promise.resolve("skipped");
@@ -31588,7 +31589,7 @@ const remindTimer: RecordTimer = async (now, from, late) => {
       // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return remindRecord(row.id, (tx) => {
         owned(tx);
-        if (!still()) throw new NotOurs();
+        if (!still(tx)) throw new NotOurs();
       }, owned);
     });
   }
@@ -31607,7 +31608,7 @@ async function remindRecord(id: number, owned: Owned, _claim: Owned = owned): Pr
 /** publish: for each record whose time has come, in the window since \`from\`. */
 const publishTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  const rows = (only?: number) => db.select({ id: schema.posts.id, at: schema.posts.publishedOn }).from(schema.posts).where(and(only === undefined ? undefined : eq(schema.posts.id, only), eq(schema.posts.status, "draft"))).all();
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.posts.id, at: schema.posts.publishedOn }).from(schema.posts).where(and(only === undefined ? undefined : eq(schema.posts.id, only), eq(schema.posts.status, "draft"))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return instantOf(\`\${row.at}T00:00\`, app.timeZone).getTime();
@@ -31624,8 +31625,9 @@ const publishTimer: RecordTimer = async (now, from, late) => {
     await attempt(run, "Post", (owned) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
-      const still = () => {
-        const again = rows(row.id)[0];
+      // Read through the action's own transaction when inside it (T2272).
+      const still = (q?: Pick<typeof db, "select">) => {
+        const again = rows(row.id, q)[0];
         return again?.at != null && dueOf(again.at) === due;
       };
       if (!still()) return Promise.resolve("skipped");
@@ -31633,7 +31635,7 @@ const publishTimer: RecordTimer = async (now, from, late) => {
       // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return publishRecord(row.id, (tx) => {
         owned(tx);
-        if (!still()) throw new NotOurs();
+        if (!still(tx)) throw new NotOurs();
       }, owned);
     });
   }
@@ -31721,6 +31723,60 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
     setTimeout(() => void tick().catch((error) => log.error("The timers' tick failed", { error })).finally(next), 60_000 - (Date.now() % 60_000) + 1000).unref();
   next();
 }
+"
+`;
+
+exports[`../../../examples/booking/smithable.yml > file list and generated code > src/generated/timers.test.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { and, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import { timerRuns } from "#/db/schema";
+import { attempt, NotOurs } from "./timers.server";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const TIMER = "smithable test", EFFECT = "smithable test effect";
+// Each run its own keys, so a second run against the same database starts clean.
+const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
+const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
+const at = (due: string) => and(eq(timerRuns.timer, TIMER), eq(timerRuns.record, 1), eq(timerRuns.due, due));
+const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(at(due)).get()?.outcome;
+const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
+let made = 0;
+const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
+  const due = \`t2274-changed-\${RUN}\`;
+  await attempt(runOf(due), undefined, async (owned) => {
+    db.transaction((tx) => {
+      owned(tx);
+      // The record no longer fits: the condition changed between the claim and the write.
+      throw new NotOurs();
+    });
+    return "done";
+  });
+  expect(effects(due)).toBe(0);
+  expect(outcome(due)).toBe("skipped");
+});
+
+test("a timer's write committed and then interrupted is given up, its effect once; a stale tick never takes it again (T2274)", async () => {
+  const due = \`t2274-interrupted-\${RUN}\`;
+  let calls = 0;
+  const work = async (owned: (tx: Tx) => void) => {
+    calls++;
+    db.transaction((tx) => { owned(tx); effect(tx, due); });
+    throw new Error("stopped after its write");
+  };
+  await attempt(runOf(due), undefined, work);
+  expect(effects(due)).toBe(1);
+  expect(outcome(due)).toBe("given up");
+  // A process that stopped right after the commit leaves the run acting: past the stale time, a tick still does not take it.
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(due)).run();
+  await attempt(runOf(due), undefined, work);
+  expect(calls).toBe(1);
+  expect(effects(due)).toBe(1);
+  expect(outcome(due)).toBe("acting");
+});
 "
 `;
 
@@ -37713,6 +37769,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "generated: src/generated/session.ts",
   "generated: src/generated/site.ts",
   "generated: src/generated/timers.server.ts",
+  "generated: src/generated/timers.test.ts",
   "generated: src/generated/uploads.ts",
   "generated: src/generated/user-choices.server.ts",
   "generated: src/generated/users.ts",
@@ -37967,7 +38024,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "2d84d37d generated",
   "src/generated/session.ts": "75b9a376 generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "14e7345c generated",
+  "src/generated/timers.server.ts": "63dcf160 generated",
+  "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "11494e99 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.ts": "f77bb99b generated",
@@ -69184,13 +69242,13 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). */
-class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
+export class NotOurs extends Error {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
-/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. */
-async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -69242,7 +69300,7 @@ function seen(timer: string, now: Date): number {
 /** markOverdue: for each record whose time has come, in the window since \`from\`. */
 const markOverdueTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  const rows = (only?: number) => db.select({ id: schema.invoices.id, at: schema.invoices.dueOn }).from(schema.invoices).where(and(only === undefined ? undefined : eq(schema.invoices.id, only), eq(schema.invoices.status, "sent"))).all();
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.invoices.id, at: schema.invoices.dueOn }).from(schema.invoices).where(and(only === undefined ? undefined : eq(schema.invoices.id, only), eq(schema.invoices.status, "sent"))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return instantOf(\`\${new Date(Date.parse(\`\${row.at}T00:00:00Z\`) + 604800000).toISOString().slice(0, 10)}T00:00\`, app.timeZone).getTime();
@@ -69259,8 +69317,9 @@ const markOverdueTimer: RecordTimer = async (now, from, late) => {
     await attempt(run, "Invoice", (owned) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
-      const still = () => {
-        const again = rows(row.id)[0];
+      // Read through the action's own transaction when inside it (T2272).
+      const still = (q?: Pick<typeof db, "select">) => {
+        const again = rows(row.id, q)[0];
         return again?.at != null && dueOf(again.at) === due;
       };
       if (!still()) return Promise.resolve("skipped");
@@ -69268,7 +69327,7 @@ const markOverdueTimer: RecordTimer = async (now, from, late) => {
       // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return markOverdueRecord(row.id, (tx) => {
         owned(tx);
-        if (!still()) throw new NotOurs();
+        if (!still(tx)) throw new NotOurs();
       }, owned);
     });
   }
@@ -69354,6 +69413,60 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
     setTimeout(() => void tick().catch((error) => log.error("The timers' tick failed", { error })).finally(next), 60_000 - (Date.now() % 60_000) + 1000).unref();
   next();
 }
+"
+`;
+
+exports[`../../../examples/invoicing/smithable.yml > file list and generated code > src/generated/timers.test.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { and, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import { timerRuns } from "#/db/schema";
+import { attempt, NotOurs } from "./timers.server";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const TIMER = "smithable test", EFFECT = "smithable test effect";
+// Each run its own keys, so a second run against the same database starts clean.
+const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
+const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
+const at = (due: string) => and(eq(timerRuns.timer, TIMER), eq(timerRuns.record, 1), eq(timerRuns.due, due));
+const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(at(due)).get()?.outcome;
+const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
+let made = 0;
+const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
+  const due = \`t2274-changed-\${RUN}\`;
+  await attempt(runOf(due), undefined, async (owned) => {
+    db.transaction((tx) => {
+      owned(tx);
+      // The record no longer fits: the condition changed between the claim and the write.
+      throw new NotOurs();
+    });
+    return "done";
+  });
+  expect(effects(due)).toBe(0);
+  expect(outcome(due)).toBe("skipped");
+});
+
+test("a timer's write committed and then interrupted is given up, its effect once; a stale tick never takes it again (T2274)", async () => {
+  const due = \`t2274-interrupted-\${RUN}\`;
+  let calls = 0;
+  const work = async (owned: (tx: Tx) => void) => {
+    calls++;
+    db.transaction((tx) => { owned(tx); effect(tx, due); });
+    throw new Error("stopped after its write");
+  };
+  await attempt(runOf(due), undefined, work);
+  expect(effects(due)).toBe(1);
+  expect(outcome(due)).toBe("given up");
+  // A process that stopped right after the commit leaves the run acting: past the stale time, a tick still does not take it.
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(due)).run();
+  await attempt(runOf(due), undefined, work);
+  expect(calls).toBe(1);
+  expect(effects(due)).toBe(1);
+  expect(outcome(due)).toBe("acting");
+});
 "
 `;
 
@@ -72144,6 +72257,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "generated: src/generated/roles.ts",
   "generated: src/generated/site.ts",
   "generated: src/generated/timers.server.ts",
+  "generated: src/generated/timers.test.ts",
   "generated: src/generated/uploads.ts",
   "kit: src/kit/ActionButton.tsx",
   "kit: src/kit/ActivityLog.tsx",
@@ -72348,7 +72462,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "c37e8824 generated",
+  "src/generated/timers.server.ts": "6058e339 generated",
+  "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "a6f745ae generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -131501,12 +131616,13 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
  * layer's refusal passes it on as it is (T2408). */
 class ThreadMoved extends Conflict {}
 
-/** Whether a sender is the record's own address, or one that already wrote in its thread. */
-function known(sender: string, record: Record<string, unknown>, thread: number): boolean {
+/** Whether a sender is the record's own address, or one that already wrote in its thread; read
+ * through q, the reply's own transaction when it is checked inside its insert (T2272). */
+function known(sender: string, record: Record<string, unknown>, thread: number, q: Pick<typeof db, "select"> = db): boolean {
   const s = sender.toLowerCase();
   if (!s) return false;
   if (address(record.customerEmail).toLowerCase() === s) return true;
-  return db
+  return q
     .select({ from: schema.messages.fromEmail })
     .from(schema.messages)
     .where(eq(schema.messages.supportCaseId, thread))
@@ -131635,7 +131751,7 @@ export const Route = createFileRoute("/incoming/support")({
                 const added = await messageData.createGuarded(caller, joining.data, (tx) => {
                   claim(tx);
                   const now = tx.select().from(schema.supportCases).where(and(eq(schema.supportCases.id, to), supportCaseData.readable(caller))).get();
-                  if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();
+                  if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
                 });
                 // The reply is made: from here the id is kept whatever else fails (T2187).
                 madeId = added.id;
@@ -132777,7 +132893,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "cadb2e8d generated",
+  "src/routes/incoming/support.ts": "e2f3c189 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
