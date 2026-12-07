@@ -1210,3 +1210,51 @@ pages:
   ])
     expect(visitorFlaws(florist(said)).join("\n")).not.toContain("does not say whose it is");
 });
+
+test("a footer link to a part of a page is left out, the footer's other links kept (T2498)", async () => {
+  const provider: Provider = {
+    name: "fake",
+    tier: "frontier",
+    location: "eu",
+    price: { input: 1, output: 3 },
+    async complete() {
+      return {
+        text: JSON.stringify({
+          operations: [
+            { op: "setApp", args: { name: "Spoke Workshop" } },
+            { op: "addModel", args: { model: "Service", fields: { name: "string!" } } },
+            { op: "addPage", args: { page: "services", model: "Service" } },
+            { op: "addLandingPage", args: { page: "home" } },
+            {
+              op: "setItems",
+              args: {
+                page: "home",
+                section: "footer",
+                items: [
+                  { label: "Services", link: "#services" },
+                  { label: "Contact", link: " #contact" },
+                  { label: "All services", link: "/services" },
+                ],
+              },
+            },
+          ],
+        }),
+        model: "fake",
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    },
+  };
+  const draft = await draftProjectByOperations({
+    description: "a bicycle workshop where customers see services",
+    providers: [provider],
+  });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  const content = draft.files["smithable.content.yml"] ?? "";
+  expect(content).toContain("label: Services");
+  expect(content).toContain("label: Contact");
+  expect(content).toContain("link: /services");
+  expect(content).not.toContain("#services");
+  expect(content).not.toContain("#contact");
+  expect(checkSpecFiles(draft.files)).toEqual([]);
+});
