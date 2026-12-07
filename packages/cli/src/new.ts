@@ -903,6 +903,26 @@ const sampleSpec = <T>(ir: T, map: Parameters<typeof replaceSitePersonalText>[1]
     ),
   );
 
+/**
+ * Every path in a folder, its folders too, relative to it; prepared packages count as one entry.
+ * What a stopped build keeps (T2561): a draft's folder already holds files the build adds beside.
+ */
+export function filesIn(dir: string, at = ""): string[] {
+  return readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => {
+    const path = at ? `${at}/${entry.name}` : entry.name;
+    return entry.isDirectory() && !PREPARED.includes(path) ? [path, ...filesIn(dir, path)] : [path];
+  });
+}
+
+/** Removes from a folder every path not kept; a kept folder is entered, others go whole. */
+export function removeMade(dir: string, kept: Set<string>, at = ""): void {
+  for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
+    const path = at ? `${at}/${entry.name}` : entry.name;
+    if (!kept.has(path)) rmSync(join(dir, path), { recursive: true, force: true });
+    else if (entry.isDirectory() && !PREPARED.includes(path)) removeMade(dir, kept, path);
+  }
+}
+
 /** What may be in a new project's folder before it is made: its packages, put in place. */
 const PREPARED = ["node_modules", "pnpm-lock.yaml"];
 
@@ -923,7 +943,7 @@ export async function buildDraft(
   let built: number;
   try {
     built = await build(dir, io, {
-      kept: readdirSync(dir),
+      kept: filesIn(dir),
       dropMissing: draft.described && !draft.website,
       ...(draft.website ? { website: draft.website } : {}),
       sampleData: draft.sampleData,
@@ -966,9 +986,7 @@ async function build(
     } catch (error) {
       // Stopped on the source's details (T2561): nothing generated stays behind to be served or
       // opened as if it were made; what was there before is kept.
-      for (const entry of readdirSync(dir))
-        if (!options.kept.includes(entry))
-          rmSync(join(dir, entry), { recursive: true, force: true });
+      removeMade(dir, new Set(options.kept));
       io.err(`${error instanceof Error ? error.message : String(error)}\n`);
       return 1;
     }
