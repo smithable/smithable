@@ -1299,9 +1299,9 @@ export function dataModule(
           if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) asOwner.add(r);
         }
         // An owner-only action counts for the new record only when the creator owns it: always where
-        // the creator is the owner; on a model owned by an address, only for a role that does not
-        // choose the owner, since a chooser may make the record another's (T2470).
-        const owns = creatorOwned(model) || !addressOwned(model);
+        // the creator is the owner; on a model owned by an address or a chosen person, only for a
+        // role that does not choose the owner, since a chooser may make the record another's (T2470).
+        const owns = creatorOwned(model);
         if (owns) for (const r of asOwner) runs.add(r);
         const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
         if (auth.roles.every((r) => runs.has(r.name))) return [];

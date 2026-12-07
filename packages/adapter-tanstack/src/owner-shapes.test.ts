@@ -454,6 +454,21 @@ test("a signed-in role that runs no action setting a record's stage starts it wh
   expect(server(spec, authText.replace("    actions: none\n", ""))).toContain(
     '...(viewer && !viewer.system && !(["admin","agent"].includes(viewer.role) || (["customer"].includes(viewer.role) && !supportCaseAccess.write.roles.includes(viewer.role))) ? { status: "open" } : {})',
   );
+  // The same on a model owned by a chosen person: a role that writes everyone's names the owner.
+  const personOwned = spec
+    .replace("      customerEmail: { type: email!, locked: true }\n", "      customer: User\n")
+    .replace("    ownedBy: customerEmail\n", "    ownedBy: customer\n")
+    .replace("      contact: { form: SupportCase }\n", "");
+  expect(
+    server(
+      personOwned,
+      authText
+        .replace("    actions: none\n", "")
+        .replace("  create: [SupportCase]\n", "  create: []\n"),
+    ),
+  ).toContain(
+    '...(viewer && !viewer.system && !(["admin","agent"].includes(viewer.role) || (["customer"].includes(viewer.role) && !supportCaseAccess.write.roles.includes(viewer.role))) ? { status: "open" } : {})',
+  );
   // No spec leaves the roles that run the actions outright empty: admin is always "all" (the
   // generator still names no empty list, since \`[].includes(role)\` would not type-check).
 });
