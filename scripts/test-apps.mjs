@@ -1458,13 +1458,22 @@ async function visitorMailFlow(dir, base) {
       .getByText("Thank you!")
       .first()
       .waitFor({ timeout: 15000 * P });
-    // The thanks take the focus, so a screen reader reads them and a phone scrolls to them (T2093).
-    // Not the page's body, which holds the thanks too.
-    const focused = await page.evaluate(() =>
-      document.activeElement === document.body ? "" : (document.activeElement?.textContent ?? ""),
-    );
-    if (!focused.includes("Thank you!") || focused.length > 400)
-      throw new Error(`the thanks are not focused: "${focused.slice(0, 80)}"`);
+    // The thanks take the focus, so a screen reader reads them and a phone scrolls to them (T2093):
+    // the card itself, whose one child is the status line with the thanks (T2501), not any wrapper
+    // that holds them.
+    const focused = await page.evaluate(() => {
+      const card = document.activeElement;
+      const status = card?.querySelector(':scope > p[role="status"]');
+      const ok =
+        !!card &&
+        card !== document.body &&
+        card.children.length === 1 &&
+        !!status &&
+        (status.textContent ?? "").includes("Thank you!");
+      return { ok, seen: `${card?.tagName ?? "none"} "${(card?.textContent ?? "").slice(0, 60)}"` };
+    });
+    // The verdict apart from the text shown with it, so a wrapper's text cannot pass it.
+    if (!focused.ok) throw new Error(`the thanks card is not focused: ${focused.seen}`);
     for (let i = 0; i < 100 * P && mails().length === before; i++) await page.waitForTimeout(100);
     await page.waitForTimeout(500);
     const sent = mails()
