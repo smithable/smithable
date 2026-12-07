@@ -7,6 +7,7 @@ export type Kind =
   | "booking"
   | "crm"
   | "invoicing"
+  | "product"
   | "marketplace"
   | "status"
   | "records"
@@ -94,6 +95,7 @@ cue("invoicing", 2, "payment paid unpaid pay");
 cue("invoicing", 1, "client fee");
 cue("marketplace", 3, "marketplace sell selling sale swap lend lending borrow claim");
 cue("marketplace", 2, "post offer listing ad advert market buy job");
+cue("product", 3, "release-planning");
 cue("status", 3, "status status-page uptime outage incident downtime maintenance");
 cue("status", 1, "down service");
 cue("records", 3, "collection catalogue catalog log register archive inventory");
