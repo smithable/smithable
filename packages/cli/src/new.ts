@@ -602,8 +602,13 @@ export async function create(
         accessAnswer,
       );
       files = own.files;
-      // First among them: it is the one that changes who sees what (T2505).
-      if (own.assumption) draft.assumptions = [own.assumption, ...(draft.assumptions ?? [])];
+      // First among them, after the no-model notice where there is one: it is the one that
+      // changes who sees what (T2505).
+      if (own.assumption) {
+        const rest = draft.assumptions ?? [];
+        const lead = starterOnly ? rest.slice(0, 1) : [];
+        draft.assumptions = [...lead, own.assumption, ...rest.slice(lead.length)];
+      }
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
     }
