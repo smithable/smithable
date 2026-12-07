@@ -85,6 +85,27 @@ test("a synchronous provider cutoff records usage and rejects even parseable tex
   ]);
 });
 
+test("a provider's ordinary error passes through as it is and records no usage", async () => {
+  for (const fails of ["sync", "async"] as const) {
+    const error = new Error("unreachable");
+    const provider: Provider = {
+      name: "custom",
+      tier: "frontier",
+      location: "elsewhere",
+      price: { input: 1, output: 2 },
+      complete() {
+        if (fails === "sync") throw error;
+        return Promise.reject(error);
+      },
+    };
+    const usage: Usage[] = [];
+    await expect(
+      completeJson(provider, { system: "s", user: "u", schema: {} }, usage),
+    ).rejects.toBe(error);
+    expect(usage).toEqual([]);
+  }
+});
+
 afterEach(() => vi.unstubAllGlobals());
 
 test("a rate-limited request waits as long as the server asks, then goes through", async () => {
