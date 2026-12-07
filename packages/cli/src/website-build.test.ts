@@ -287,7 +287,7 @@ test("resumed owner-description fallback ignores ambiguous identity and original
   }
 });
 
-test("a build stopped on the source's contact in generated code names the file and leaves nothing made (T2561)", async () => {
+test("a build stopped on the source's contact in generated code names the file and removes only what it made (T2561)", async () => {
   const { extractSiteFacts } = await import("./site-facts.js");
   const { parseWebsiteInput } = await import("./website-input.js");
   const url = "https://business.example/";
@@ -304,6 +304,9 @@ test("a build stopped on the source's contact in generated code names the file a
   state.artifact = "/this-fixture-does-not-exist";
   state.codeContact = "hello@example.test";
   const dir = join(tempDir("website-stop-"), "app");
+  // A file there before the build (a prepared lockfile) stays; only what the build made goes.
+  mkdirSync(dir);
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
   const errors: string[] = [];
   vi.stubEnv("SMITHABLE_DRAFT", "files");
   try {
@@ -317,7 +320,8 @@ test("a build stopped on the source's contact in generated code names the file a
       }),
     ).toBe(1);
     expect(errors.join("")).toContain("source contact details (src/contact.ts)");
-    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+    expect(readdirSync(dir)).toEqual(["pnpm-lock.yaml"]);
+    expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
   } finally {
     state.codeContact = "";
     vi.unstubAllEnvs();

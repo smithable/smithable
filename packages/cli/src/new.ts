@@ -480,6 +480,8 @@ export async function create(
     io.err(`${dir} already exists and is not empty.\n`);
     return 1;
   }
+  // What a stopped build keeps (T2561): the folder as it was before anything was made in it.
+  const kept = existsSync(dir) ? readdirSync(dir) : [];
   if (description) {
     // No model set up (T778): the starter as it is, built here and kept as private as the
     // description below (keptPrivate), rather than a refusal that sends the person to build the
@@ -879,6 +881,7 @@ export async function create(
     return 0;
   }
   return build(dir, io, {
+    kept,
     dropMissing: Boolean(options.describe && !website),
     sampleData,
     ...(website ? { website } : {}),
@@ -920,6 +923,7 @@ export async function buildDraft(
   let built: number;
   try {
     built = await build(dir, io, {
+      kept: readdirSync(dir),
       dropMissing: draft.described && !draft.website,
       ...(draft.website ? { website: draft.website } : {}),
       sampleData: draft.sampleData,
@@ -938,6 +942,7 @@ async function build(
   dir: string,
   io: Io,
   options: {
+    kept: string[];
     dropMissing: boolean;
     sampleData: boolean;
     website?: WebsiteContext;
@@ -960,9 +965,10 @@ async function build(
       replaceWebsitePersonalArtifacts(dir, website, true);
     } catch (error) {
       // Stopped on the source's details (T2561): nothing generated stays behind to be served or
-      // opened as if it were made; what was prepared before (the packages) is kept.
+      // opened as if it were made; what was there before is kept.
       for (const entry of readdirSync(dir))
-        if (!PREPARED.includes(entry)) rmSync(join(dir, entry), { recursive: true, force: true });
+        if (!options.kept.includes(entry))
+          rmSync(join(dir, entry), { recursive: true, force: true });
       io.err(`${error instanceof Error ? error.message : String(error)}\n`);
       return 1;
     }
