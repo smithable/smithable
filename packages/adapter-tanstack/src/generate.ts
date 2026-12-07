@@ -1484,9 +1484,16 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             calculatorFiles(name, calculator, page.id, ctx.ir, ctx.t, ctx.ux, section),
           ).map(([path, content]) => generated(path, content)),
         );
-        // A page or section of your own: its component, created once (calculator.md §4).
+        // A page or section of your own: its component, created once (calculator.md §4). A
+        // component two pages share is created once too, by the first of them (T2514).
         const own = [
-          ...(page.pattern.kind === "custom"
+          ...(page.pattern.kind === "custom" &&
+          ctx.ir.pages.find(
+            (p) =>
+              p.pattern.kind === "custom" &&
+              page.pattern.kind === "custom" &&
+              p.pattern.component === page.pattern.component,
+          ) === page
             ? [
                 custom(
                   `src/custom/pages/${page.pattern.component}.tsx`,

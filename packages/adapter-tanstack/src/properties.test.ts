@@ -226,3 +226,18 @@ test("a hero shortcut to the review page gets its shield icon (found by this tes
     made.some((f) => f.content.includes('label: pageUi["review"].title, icon: Shield }')),
   ).toBe(true);
 });
+
+test("two pages of your own with one component create it once (found by this test, T2514)", () => {
+  let files: ProjectFiles = {
+    spec: fileOf("crm", "") as string,
+    auth: fileOf("crm", "auth") as string,
+  };
+  for (const page of ["x".repeat(70), "note"]) {
+    const result = applyOperation(files, "addCustomPage", { page, component: "Thing" } as never);
+    if (!result.ok) throw new Error(result.message);
+    files = { ...files, ...result.files };
+  }
+  const made = generate(files);
+  expect(twice(made)).toEqual([]);
+  expect(made.filter((f) => f.path === "src/custom/pages/Thing.tsx")).toHaveLength(1);
+});
