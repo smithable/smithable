@@ -1292,14 +1292,24 @@ export function dataModule(
         const actions = stagedBy(f);
         if (!actions.length) return [];
         const runs = new Set<string>();
+        const asOwner = new Set<string>();
         for (const a of actions) {
           const may = actionAccess(a, auth, ir.models);
           for (const r of may.roles) runs.add(r);
-          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) runs.add(r);
+          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) asOwner.add(r);
         }
+        // An owner-only action counts for the new record only when the creator owns it: always where
+        // the creator is the owner; on a model owned by an address, only for a role that does not
+        // choose the owner, since a chooser may make the record another's (T2470).
+        const owns = creatorOwned(model) || !addressOwned(model);
+        if (owns) for (const r of asOwner) runs.add(r);
+        const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
         if (auth.roles.every((r) => runs.has(r.name))) return [];
+        const exempt = ownerOnly.length
+          ? `(${JSON.stringify([...runs].sort())}.includes(viewer.role) || (${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role)))`
+          : `${JSON.stringify([...runs].sort())}.includes(viewer.role)`;
         return [
-          `...(viewer && !viewer.system && !${JSON.stringify([...runs].sort())}.includes(viewer.role) ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+          `...(viewer && !viewer.system && !${exempt} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
         ];
       })
     : [];

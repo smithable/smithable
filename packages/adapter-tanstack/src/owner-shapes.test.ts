@@ -449,8 +449,9 @@ test("a signed-in role that runs no action setting a record's stage starts it wh
       ),
     ),
   ).not.toContain("!viewer.system && !");
-  // A customer who may run the actions (as the cases' owner, without "actions: none") sets it.
-  expect(server(spec, authText.replace("    actions: none\n", ""))).not.toContain(
-    "!viewer.system && !",
+  // A customer who may run the actions only as the case's owner sets it on a case that is theirs:
+  // a role that chooses the owner (writes everyone's) may make it another's, and gets the default.
+  expect(server(spec, authText.replace("    actions: none\n", ""))).toContain(
+    '...(viewer && !viewer.system && !(["admin","agent"].includes(viewer.role) || (["customer"].includes(viewer.role) && !supportCaseAccess.write.roles.includes(viewer.role))) ? { status: "open" } : {})',
   );
 });
