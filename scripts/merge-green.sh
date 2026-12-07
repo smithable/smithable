@@ -343,9 +343,11 @@ sensitive_read() {
   list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName)" 2>&1) ||
     { case "$list" in *"Not Found"*|*404*) rm -rf "$d"; return 0 ;; esac; rm -rf "$d"; refuse "the sensitive list could not be read: $list"; }
   printf '%s\n' "$list" > "$d/list"
-  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[].filename' > "$d/paths" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
+  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' > "$d/paths" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
   gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[].commit.message' > "$d/msgs" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
-  if ! why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" < "$d/paths"); then rm -rf "$d"; refuse "head $read_head: $why"; fi
+  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" < "$d/paths" 2>&1) || true
+  # Only the check's own `ok` is a pass: no output, or any other, refuses.
+  if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
 }
 for attempt in 1 2 3 4 5 6 7 8; do

@@ -72,6 +72,7 @@ case "$a" in
   # The sensitive list (T2529): none on main unless the test gives one.
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+  "api --paginate repos/o/r/pulls/587/files"*previous_filename*) printf '%s\\n%s\\n' "\${CHANGED:-docs/a.md}" "\${PREV:-}" ;;
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
   "api --paginate repos/o/r/pulls/587/commits"*) printf 'x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\\n' ;;
   "pr list"*) ;;
@@ -352,6 +353,31 @@ test("a sensitive path needs a fable approve or two other families' approving re
     env: { ...fakeEnv(f.dir), ...sens },
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  // A rename out of a listed path shows its old name too, and that counts.
+  const moved = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "docs/x.md", PREV: "LICENSE" });
+  assert.notEqual(moved.run.status, 0);
+  assert.match(moved.run.stdout + moved.run.stderr, /LICENSE is on the sensitive list/);
+  // A check that prints nothing (it did not run) is no pass.
+  const mute = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md", NO_READ: 1, NOT_RUN: 1 });
+  mkdirSync(join(mute.dir, "reads", "o__r"), { recursive: true });
+  writeFileSync(join(mute.dir, "node"), "#!/usr/bin/env bash\nexit 0\n");
+  chmodSync(join(mute.dir, "node"), 0o755);
+  writeFileSync(
+    join(mute.dir, "reads", "reader-families"),
+    "fable p\n@approver fable\n@default p\n",
+  );
+  for (const h of ["old", "new"])
+    writeFileSync(
+      join(mute.dir, "reads", "o__r", h),
+      `o/r #587 ${h} fable 2026-12-07T00:00:00Z verdict=approve\n`,
+    );
+  const silent = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(mute.dir), SENSITIVE: "LICENSE", CHANGED: "a.md" },
+  });
+  assert.notEqual(silent.status, 0);
+  assert.match(silent.stdout + silent.stderr, /printed nothing/);
   // A change off the list is as before.
   assert.equal(mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md" }).run.status, 0);
 });

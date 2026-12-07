@@ -5,8 +5,9 @@
 //   - an approve by the one reader the families file names `@approver` (never for a pull request it wrote), or
 //   - approving reads (approve, none, low) from two model families, both other than the author's.
 // Usage: sensitive-read.mjs <list file> <read file> <commit messages file> <families file>   (changed paths on stdin)
-// Exit 0: fine (or nothing listed is changed); 1: refused, the reason on stdout, naming the path.
-import { readFileSync } from "node:fs";
+// Exit 0 and one line `ok` on stdout: fine (or nothing listed is changed); 1: refused, the reason on stdout, naming the path.
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 // Which model family each reader belongs to is kept outside this public repository, in a file beside the
 // records (reader-families: "<reader> <family>" per line; a reader not named there counts for nothing; `@approver`
@@ -66,7 +67,12 @@ export function check({ globs, paths, reads, messages, families }) {
   return `${listed} is on the sensitive list (scripts/sensitive-paths.txt): its head needs ${need} (approving so far: ${have}).`;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run as a command, also through a symlink or a path with characters a URL encodes; otherwise nothing runs and the
+// caller would see no output, so a pass prints exactly `ok` and the caller refuses anything else.
+if (
+  process.argv[1] &&
+  realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])
+) {
   const [listFile, readFile, msgFile, famFile] = process.argv.slice(2);
   const families = Object.fromEntries(
     readFileSync(famFile, "utf8")
@@ -92,4 +98,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(why);
     process.exit(1);
   }
+  console.log("ok");
 }

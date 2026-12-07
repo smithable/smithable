@@ -1,5 +1,5 @@
 # The sensitive list (CLAUDE.md, fast mode) as globs on this repository's paths: a pull request that
-# changes one needs Fable's approve or approving reads from two model families other than the author's
+# changes one needs the approver's approve or approving reads from two model families other than the author's
 # (scripts/sensitive-read.mjs, run by merge-green.sh). In doubt, a path is on the list. The merge reads
 # the list from main, not from the pull request's head.
 scripts/sensitive-paths.txt
@@ -15,6 +15,15 @@ packages/core/src/sections/access-*.ts
 packages/core/src/sections/auth-*.ts
 packages/core/schema/smithable.auth.schema.json
 packages/adapter-tanstack/src/auth*.ts
+packages/adapter-tanstack/src/data.ts
+packages/adapter-tanstack/src/actions.ts
+packages/adapter-tanstack/src/users.ts
+packages/adapter-tanstack/templates/src/kit/SignIn.tsx
+packages/adapter-tanstack/templates/src/kit/*.server.ts
+packages/cli/src/new.ts
+packages/core/src/privacy-check.ts
+apps/studio/src/builder/who-can.ts
+apps/studio/src/builder/WhoCan.tsx
 packages/adapter-tanstack/src/access*.ts
 packages/adapter-tanstack/templates/src/kit/access.ts
 packages/adapter-tanstack/templates/src/lib/auth-client.ts
@@ -22,6 +31,7 @@ packages/adapter-tanstack/templates/src/routes/api/auth/**
 apps/studio/src/builder/WhyAccess.tsx
 # mail and messages to people outside
 packages/adapter-tanstack/templates/src/kit/mail.ts
+packages/adapter-tanstack/src/outgoing.ts
 packages/adapter-tanstack/templates/src/kit/review-mail.server.ts
 packages/adapter-tanstack/templates/src/kit/push-crypto.server.ts
 # legal texts
@@ -33,6 +43,7 @@ NOTICE
 packages/adapter-tanstack/templates/LICENSES/**
 # database migrations, backups and restore
 packages/adapter-tanstack/src/migrations.ts
+packages/adapter-tanstack/templates/drizzle.config.ts
 packages/core/src/migrate.ts
 packages/cli/src/backup*.ts
 packages/cli/src/restore.ts
