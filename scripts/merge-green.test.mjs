@@ -68,6 +68,12 @@ case "$a" in
   *"--json statusCheckRollup"*) printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
+  *"--json baseRefName -q"*) echo main ;;
+  # The sensitive list (T2529): none on main unless the test gives one.
+  "api -H "*"/contents/scripts/sensitive-paths.txt"*)
+    [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+  "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
+  "api --paginate repos/o/r/pulls/587/commits"*) printf 'x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\\n' ;;
   "pr list"*) ;;
   *"--auto"*) touch "$d/armed" ;;
   *"--disable-auto"*) touch "$d/disarmed" ;;
@@ -88,7 +94,12 @@ const withRead = (dir, head = "old") => {
   mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
   writeFileSync(
     join(dir, "reads", "o__r", head),
-    `o/r #587 ${head} astra 2026-12-04T00:00:00Z verdict=none no findings\n`,
+    `o/r #587 ${head} reader1 2026-12-04T00:00:00Z verdict=none no findings\n`,
+  );
+  // The map of readers to model families lives beside the records (T2529).
+  writeFileSync(
+    join(dir, "reads", "reader-families"),
+    "reader1 q\nfable p\n@approver fable\n@default p\n",
   );
 };
 
@@ -318,6 +329,33 @@ test("a merged pull request labelled release-fix starts main's full check once; 
 });
 
 // T2231: no merge without a recorded read of the exact head, and no override; a head this script makes itself inherits the read.
+test("a sensitive path needs a fable approve or two other families' approving reads (T2529)", () => {
+  const sens = { SENSITIVE: "LICENSE\nscripts/*.sh", CHANGED: "a.md\nscripts/gate.sh" };
+  // One read is enough elsewhere, not here: the path that matched is named.
+  const one = mergeGreen(sens);
+  assert.notEqual(one.run.status, 0);
+  assert.match(one.run.stdout + one.run.stderr, /scripts\/gate\.sh is on the sensitive list/);
+  assert.ok(!existsSync(join(one.dir, "armed")), "nothing is armed");
+  // A fable approve on the head carries it.
+  const f = mergeGreen({ ...sens, NO_READ: 1, NOT_RUN: 1 });
+  mkdirSync(join(f.dir, "reads", "o__r"), { recursive: true });
+  writeFileSync(join(f.dir, "reads", "reader-families"), "fable p\n@approver fable\n@default p\n");
+  for (const h of ["old", "new"])
+    writeFileSync(
+      join(f.dir, "reads", "o__r", h),
+      `o/r #587 ${h} fable 2026-12-07T00:00:00Z verdict=approve\n`,
+      { flag: "a" },
+    );
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(f.dir), ...sens },
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  // A change off the list is as before.
+  assert.equal(mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md" }).run.status, 0);
+});
+
 test("a pull request with no recorded read of its head is refused, and nothing is armed (T2231)", () => {
   const { run, dir } = mergeGreen({ NO_READ: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
