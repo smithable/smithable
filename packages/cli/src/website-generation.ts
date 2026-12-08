@@ -563,12 +563,16 @@ function programHasPersonalText(
     // A migration snapshot holds the database's names (tables, columns, indexes), as its SQL does:
     // they are names in code, so one word of a source person's name in them is not that person
     // (T2561); a contact value still stops, as in code.
-    const values = /^drizzle\/.*\.json$/.test(file) ? "code" : "text";
+    // A migration snapshot's identifiers (snake_case table, column and index names) are code;
+    // any other string there (a comment, a default) is still read as text.
+    const snapshot = /^drizzle\/.*\.json$/.test(file);
+    const values = (item: unknown) =>
+      snapshot && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
     const pending: { value: unknown; name: boolean }[] = [{ value, name: false }];
     while (pending.length) {
       const { value: item, name } = pending.pop() as { value: unknown; name: boolean };
       if (typeof item === "string" || typeof item === "number") {
-        if (changed(String(item), name ? "name" : values)) return true;
+        if (changed(String(item), name ? "name" : values(item))) return true;
       } else if (Array.isArray(item)) {
         for (const child of item) pending.push({ value: child, name });
       } else if (item && typeof item === "object")

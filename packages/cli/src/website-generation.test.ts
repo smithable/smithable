@@ -1289,7 +1289,7 @@ test("a migration snapshot's built-in index names are names, not people (T2561)"
   );
   expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
   // Each detail alone in a value under a neutral key still stops it.
-  for (const value of ["a@example.test", "Verification Holt", "+3581812345"]) {
+  for (const value of ["a@example.test", "Verification Holt", "Holt", "+3581812345"]) {
     writeFileSync(
       join(dir, "drizzle/meta/0000_snapshot.json"),
       `${JSON.stringify({ tables: { t: { comment: value } } })}\n`,
