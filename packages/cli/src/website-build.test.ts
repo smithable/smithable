@@ -598,6 +598,12 @@ test("a stopped build keeps every path that was there and removes what it made, 
   removeMade(dir, withHard);
   expect(readFileSync(away, "utf8")).toBe("outside\n");
   expect(readFileSync(join(dir, "hard.txt"), "utf8")).toBe("mine\n");
+  // A hard link that was there and the build left alone stays one link.
+  const twin = join(tempDir("website-twin-"), "twin.txt");
+  linkSync(join(dir, "hard.txt"), twin);
+  const withTwin = keptIn(dir);
+  removeMade(dir, withTwin);
+  expect(statSync(twin).ino).toBe(statSync(join(dir, "hard.txt")).ino);
   // A pipe the build never touched stays a pipe.
   execFileSync("mkfifo", [join(dir, "pipe")]);
   const withPipe = keptIn(dir);

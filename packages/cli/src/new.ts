@@ -970,6 +970,9 @@ function restore(full: string, was: Kept): void {
   if ("file" in was) {
     // Never written through a link or into something else: it goes, and the file comes back.
     // Not a plain file of its own (a hard link may share an outside file): replaced, not written.
+    const same =
+      now?.isFile() && (now.mode & 0o7777) === was.mode && readFileSync(full).equals(was.file);
+    if (same) return;
     if (!now?.isFile() || now.nlink > 1) {
       rmSync(full, { recursive: true, force: true });
       writeFileSync(full, was.file, { mode: was.mode });
