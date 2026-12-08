@@ -332,6 +332,7 @@ test("a build stopped on the source's contact in generated code names the file a
       }),
     ).toBe(1);
     expect(errors.join("")).toContain("source contact details (src/contact.ts)");
+    expect(errors.join("")).toContain("put back as it was when the build started");
     expect(readdirSync(dir)).toEqual(["pnpm-lock.yaml"]);
     expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
   } finally {

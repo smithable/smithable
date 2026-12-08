@@ -926,6 +926,10 @@ export function filesIn(dir: string, at = ""): string[] {
   });
 }
 
+/** Said when a stopped build puts the folder back (T2561): anything changed meanwhile is gone too. */
+export const STOPPED_PUT_BACK =
+  "The folder is put back as it was when the build started; anything added or edited in it meanwhile is gone.";
+
 /** What a path held before a build: a file's bytes and mode, a link's target (and its file's), a folder. */
 export type Kept = { file: Buffer; mode: number } | { link: string } | "folder" | "other";
 
@@ -1062,7 +1066,7 @@ async function build(
       // Stopped on the source's details (T2561): nothing generated stays behind to be served or
       // opened as if it were made; what was there before is kept.
       removeMade(dir, options.kept);
-      io.err(`${error instanceof Error ? error.message : String(error)}\n`);
+      io.err(`${error instanceof Error ? error.message : String(error)}\n${STOPPED_PUT_BACK}\n`);
       return 1;
     }
     const review = assetReview(dir);
