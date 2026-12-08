@@ -14,7 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   type Assumption,
@@ -1017,6 +1017,8 @@ export async function buildAside(
   const copied = new Map<string, { copy: string; was: string }>();
   // Only the prepared entries this build moved go back, and never over something there now.
   const moved: string[] = [];
+  // Whether the build links the project's linked packages in: that link never goes back.
+  let linked = false;
   const putBack = () => {
     for (const name of moved)
       if (!lstatSync(join(dir, name), { throwIfNoEntry: false }))
@@ -1048,10 +1050,15 @@ export async function buildAside(
             installed &&
             name === "node_modules" &&
             lstatSync(join(dir, name)).isSymbolicLink()
-          )
+          ) {
             // Linked packages that are only read (Studio links the project's own beside a
-            // replacement, T2657): the build links the same folder and installs nothing.
-            symlinkSync(resolve(dir, readlinkSync(join(dir, name))), join(at, name));
+            // replacement, T2657): the build links the same folder and installs nothing. The
+            // target as written: an absolute one as it is, a relative one from one folder down
+            // (never normalised, which would read `..` before a link on the way).
+            const target = readlinkSync(join(dir, name));
+            symlinkSync(isAbsolute(target) ? target : `../${target}`, join(at, name));
+            linked = true;
+          }
         } else
           cpSync(join(dir, name), join(at, name), {
             recursive: true,
@@ -1080,6 +1087,8 @@ export async function buildAside(
       putBack();
       throw error;
     }
+    // Only the link itself goes, never what it points to.
+    if (linked) rmSync(join(at, "node_modules"));
     moveIn(at, dir, copied, err);
     rmSync(at, { recursive: true, force: true });
     stage = "moved";
