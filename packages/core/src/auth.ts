@@ -19,7 +19,7 @@ import { rejectUnsafeText } from "./text-safety.js";
 export type { Condition } from "./ir.js";
 
 import { capitalize, plural } from "./naming.js";
-import { patternInfo } from "./patterns.js";
+import { pageModel, patternInfo } from "./patterns.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./sections/names.js";
 import { didYouMean } from "./suggest.js";
 import { visitorChoiceReads } from "./visitor-choices.js";
@@ -1089,6 +1089,26 @@ function checkAgainstSpec(
         );
     }
   }
+  // A model visitors may add needs a way for them to add it: a public page's form (a contact
+  // section's, an order page's) or its own public page, or the API (T2587). Without one, its
+  // record pages offer visitors no Add button, and nothing else does either.
+  const publicPages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
+  const offered = (name: string) =>
+    auth.api !== undefined &&
+    (auth.api.models === "all" ? !auth.api.except.includes(name) : auth.api.models.includes(name));
+  if (auth.signIn !== "none")
+    for (const { name, at } of publicNodes.create ?? []) {
+      const reached = publicPages.some(
+        (p) => patternInfo(p).forms().includes(name) || pageModel(p) === name,
+      );
+      if (!reached && !offered(name))
+        ctx.warning(
+          at,
+          "public-create-unreached",
+          `Visitors may add a ${name}, but no public page has a form for it, so they have nowhere to add one.`,
+          `Add a contact section with "form: ${name}" or an order page into ${name} to a public page, or take ${name} out of "create".`,
+        );
+    }
   // A choice visitors pick that the app reads (T2459): one that decides what people may do is
   // the app's to set, one that only sorts lists is named.
   for (const { name, at } of publicNodes.create ?? []) {
