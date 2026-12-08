@@ -249,6 +249,9 @@ export function replaceWebsitePersonalFiles(
     ) {
       const edits: { path: (string | number)[]; value: string }[] = [];
       const renames: { path: (string | number)[]; key: string }[] = [];
+      // A link the scrub left as "#…" is refused by the content: the item keeps its text
+      // and loses the link (T2629).
+      const unlinked: (string | number)[][] = [];
       const clean = (value: unknown, path: (string | number)[] = []): unknown => {
         if (typeof value === "string" || typeof value === "number") {
           const original = String(value);
@@ -333,7 +336,9 @@ export function replaceWebsitePersonalFiles(
               .toLocaleLowerCase()
               .includes(entry.replacement.normalize("NFKC").toLocaleLowerCase()),
           );
-          if (replaced !== original) edits.push({ path, value: replaced });
+          if (replaced !== original && path.at(-1) === "link" && replaced.trim().startsWith("#"))
+            unlinked.push(path);
+          else if (replaced !== original) edits.push({ path, value: replaced });
           if (replaced !== original || containsSample) {
             const field = {
               file,
@@ -362,7 +367,9 @@ export function replaceWebsitePersonalFiles(
           )
             throw new Error("The sanitized website has conflicting content keys.");
           if (target !== key) renames.push({ path: [...path, key], key: target });
+          const before = unlinked.length;
           result[target] = clean(child, [...path, key]);
+          if (unlinked.length > before && key === "link") delete result[target];
         }
         return result;
       };
@@ -371,11 +378,12 @@ export function replaceWebsitePersonalFiles(
         const cleaned = clean(parsed);
         if (file.endsWith(".json"))
           text =
-            edits.length || renames.length
+            edits.length || renames.length || unlinked.length
               ? `${JSON.stringify(cleaned, null, 2)}${source.endsWith("\n") ? "\n" : ""}`
               : source;
         else {
           const editor = new YamlEditor(writeWebsiteValues(source, edits));
+          for (const path of unlinked) editor.remove(path.map(String));
           for (const rename of renames.sort((a, b) => b.path.length - a.path.length))
             editor.renameKey(rename.path.map(String), JSON.stringify(rename.key));
           text = replaceYamlComments(editor.text, context.personalMap);
