@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
 import {
+  accessSync,
+  constants,
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -819,7 +821,7 @@ export async function create(
     repaired = replaceWebsitePersonalFiles(rewritten, website);
   }
   // Made in a folder of its own and moved in only when built (T2561).
-  return buildAside(dir, async (at) => {
+  return buildAside(dir, io.err, async (at) => {
     for (const [file, text] of Object.entries(files)) writeFileSync(join(at, file), text);
     for (const { path, text } of websiteTheme) {
       mkdirSync(dirname(join(at, path)), { recursive: true });
@@ -928,25 +930,50 @@ export function filesIn(dir: string, at = ""): string[] {
 
 /** The folder a build works in, inside the project so it is always on the same file system (T2561). */
 export const BUILDING = ".smithable-build";
+/** Left in BUILDING while its files move in, so a crash there is found by the next build. */
+const MOVING = ".moving";
 
 /** Said when a build stops: nothing of the person's was touched. */
 export const STOPPED_UNCHANGED =
   "The folder is as it was before the build: it worked in a folder of its own, now removed.";
+/** Said when a stop came during the final pass, which is short and always runs to its end. */
+export const STOPPED_AFTER_PASS =
+  "The stop came while the build moved its files in; that step ran to its end, so the app is complete.";
+
+/** Why a build will not start when BUILDING is already there: it never reuses or follows one. */
+function foundAside(at: string): string {
+  const crashed = lstatSync(at).isDirectory() && existsSync(join(at, MOVING));
+  return crashed
+    ? `An earlier build stopped while moving its files in, and ${at} holds the rest of them. To finish it, move what is in that folder into the project (replacing what is there) and remove it; to discard it, remove it and build again. Nothing was changed.\n`
+    : `${at} is already there and was not made by this build. Remove or rename it, then build again. Nothing was changed.\n`;
+}
+
+/** What a copied entry was, to tell later whether the build changed it (never its contents). */
+function stamp(path: string): string {
+  const s = lstatSync(path);
+  const link = s.isSymbolicLink() ? readlinkSync(path) : "";
+  return s.isDirectory() ? `dir ${s.mode}` : `${s.ino} ${s.size} ${s.mtimeMs} ${s.mode} ${link}`;
+}
 
 /**
  * Runs a build in a folder of its own inside `dir` (T2561): the project's files are copied in and
  * its prepared dependencies moved in, so nothing of the person's is written while it runs. Only
- * when the build succeeds do its files replace the folder's, in one pass at the end; when it
- * stops, its folder is removed and the prepared dependencies moved back, with nothing to put back.
+ * when the build succeeds are the entries it produced moved in, in one short pass at the end; a
+ * stop before that removes its folder and moves the prepared dependencies back.
  */
 export async function buildAside(
   dir: string,
+  err: (message: string) => void,
   run: (at: string) => Promise<number>,
 ): Promise<number> {
   const at = join(dir, BUILDING);
   mkdirSync(dir, { recursive: true });
-  rmSync(at, { recursive: true, force: true });
+  if (lstatSync(at, { throwIfNoEntry: false })) {
+    err(foundAside(at));
+    return 1;
+  }
   mkdirSync(at);
+  const copied = new Map<string, string>();
   for (const name of readdirSync(dir).filter((f) => f !== BUILDING)) {
     if (PREPARED.includes(name)) renameSync(join(dir, name), join(at, name));
     else
@@ -954,22 +981,53 @@ export async function buildAside(
         recursive: true,
         verbatimSymlinks: true,
         preserveTimestamps: true,
-        // A pipe, socket or device is never copied, so never moved back or removed (moveIn).
-        filter: (path) => plain(path),
+        // A pipe, socket or device, or a file nobody may read, is never copied, so never moved in
+        // or removed.
+        filter: (path) => plain(path) && readable(path),
       });
   }
-  let code = 1;
-  try {
-    code = await run(at);
-  } finally {
-    if (code === 0) moveIn(at, dir);
-    else
-      for (const name of PREPARED)
-        if (lstatSync(join(at, name), { throwIfNoEntry: false }))
-          renameSync(join(at, name), join(dir, name));
+  for (const path of entriesIn(at))
+    if (!PREPARED.includes(path.split("/")[0] ?? "")) copied.set(path, stamp(join(at, path)));
+  const putBack = () => {
+    for (const name of PREPARED)
+      if (lstatSync(join(at, name), { throwIfNoEntry: false }))
+        renameSync(join(at, name), join(dir, name));
     rmSync(at, { recursive: true, force: true });
+  };
+  // A stop (Ctrl-C, a stopped job) is honoured until the final pass and not inside it.
+  let stage: "running" | "moved" = "running";
+  const onStop = () => {
+    if (stage === "running") {
+      putBack();
+      err(`\n${STOPPED_UNCHANGED}\n`);
+    } else err(`\n${STOPPED_AFTER_PASS}\n`);
+    process.exit(130);
+  };
+  process.on("SIGINT", onStop);
+  process.on("SIGTERM", onStop);
+  try {
+    let code = 1;
+    try {
+      code = await run(at);
+    } catch (error) {
+      putBack();
+      throw error;
+    }
+    if (code !== 0) {
+      putBack();
+      return code;
+    }
+    writeFileSync(join(at, MOVING), "");
+    moveIn(at, dir, copied);
+    rmSync(at, { recursive: true, force: true });
+    stage = "moved";
+    // A stop that came during the pass is handled now, with the pass done.
+    await new Promise((done) => setImmediate(done));
+    return 0;
+  } finally {
+    process.off("SIGINT", onStop);
+    process.off("SIGTERM", onStop);
   }
-  return code;
 }
 
 /** A file, folder or link: what a build may copy, change or remove. */
@@ -978,30 +1036,45 @@ function plain(path: string): boolean {
   return s.isFile() || s.isDirectory() || s.isSymbolicLink();
 }
 
+function readable(path: string): boolean {
+  try {
+    accessSync(path, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Every path under `dir`, folders before what is in them. */
+function entriesIn(dir: string, at = ""): string[] {
+  return readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => {
+    const path = at ? `${at}/${entry.name}` : entry.name;
+    return entry.isDirectory() ? [path, ...entriesIn(dir, path)] : [path];
+  });
+}
+
 /**
- * Moves what a build made into the folder (buildAside): a file it left as it was, bytes and mode,
- * stays the folder's own (its links and hard links with it); what it removed goes.
+ * The final pass (buildAside): each entry the build produced (new, or changed since it was copied)
+ * replaces the project's entry of that name as an entry, never written through; one it removed is
+ * removed. Anything else in the project is never read, moved or removed.
  */
-function moveIn(from: string, to: string) {
-  const made = new Set(readdirSync(from));
-  for (const name of readdirSync(to))
-    if (name !== BUILDING && !made.has(name) && plain(join(to, name)))
-      rmSync(join(to, name), { recursive: true, force: true });
-  for (const name of made) {
-    const [source, target] = [join(from, name), join(to, name)];
-    const [a, b] = [lstatSync(source), lstatSync(target, { throwIfNoEntry: false })];
-    if (a.isDirectory() && b?.isDirectory()) {
-      moveIn(source, target);
-      continue;
-    }
-    if (
-      a.isFile() &&
-      b?.isFile() &&
-      a.mode === b.mode &&
-      readFileSync(source).equals(readFileSync(target))
-    )
-      continue;
-    if (b) rmSync(target, { recursive: true, force: true });
+function moveIn(from: string, to: string, copied: Map<string, string>, at = "") {
+  const here = new Set(readdirSync(join(from, at)));
+  for (const [path] of copied)
+    if (dirname(path) === (at || ".") && !here.has(path.slice(at ? at.length + 1 : 0)))
+      rmSync(join(to, path), { recursive: true, force: true });
+  for (const name of here) {
+    if (!at && name === MOVING) continue;
+    const path = at ? `${at}/${name}` : name;
+    const [source, target] = [join(from, path), join(to, path)];
+    const was = copied.get(path);
+    if (was?.startsWith("dir ") && lstatSync(source).isDirectory()) {
+      if (lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) {
+        moveIn(from, to, copied, path);
+        continue;
+      }
+    } else if (was !== undefined && was === stamp(source)) continue;
+    rmSync(target, { recursive: true, force: true });
     renameSync(source, target);
   }
 }
@@ -1025,7 +1098,7 @@ export async function buildDraft(
   const aside = stashDraft(dir);
   let built: number;
   try {
-    built = await buildAside(dir, (at) =>
+    built = await buildAside(dir, io.err, (at) =>
       build(at, io, {
         shown: dir,
         dropMissing: draft.described && !draft.website,

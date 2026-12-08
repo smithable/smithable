@@ -543,14 +543,18 @@ test("a build works in a folder of its own: a stop leaves every path of the pers
   const paths = ["src", "src/keep.ts", "draft.yml", "pnpm-lock.yaml", "pipe"];
   const was = paths.map(before);
   // The build rewrites, replaces, deletes and adds, then stops.
-  const code = await buildAside(dir, async (at) => {
-    writeFileSync(join(at, "draft.yml"), "made\n");
-    rmSync(join(at, "src"), { recursive: true });
-    writeFileSync(join(at, "src"), "made\n");
-    writeFileSync(join(at, "made.ts"), "made\n");
-    writeFileSync(join(at, "node_modules/x/made.js"), "made\n");
-    return 1;
-  });
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      writeFileSync(join(at, "draft.yml"), "made\n");
+      rmSync(join(at, "src"), { recursive: true });
+      writeFileSync(join(at, "src"), "made\n");
+      writeFileSync(join(at, "made.ts"), "made\n");
+      writeFileSync(join(at, "node_modules/x/made.js"), "made\n");
+      return 1;
+    },
+  );
   expect(code).toBe(1);
   expect(paths.map(before)).toEqual(was);
   expect(readFileSync(join(dir, "draft.yml"), "utf8")).toBe("private\n");
@@ -568,10 +572,14 @@ test("a build works in a folder of its own: a stop leaves every path of the pers
   expect(readdirSync(join(dir, "node_modules/x"))).toEqual(["made.js"]);
   // A build that throws leaves the folder the same way.
   await expect(
-    buildAside(dir, async (at) => {
-      writeFileSync(join(at, "draft.yml"), "made\n");
-      throw new Error("broke");
-    }),
+    buildAside(
+      dir,
+      () => {},
+      async (at) => {
+        writeFileSync(join(at, "draft.yml"), "made\n");
+        throw new Error("broke");
+      },
+    ),
   ).rejects.toThrow("broke");
   expect(readFileSync(join(dir, "draft.yml"), "utf8")).toBe("private\n");
   expect(existsSync(join(dir, BUILDING))).toBe(false);
@@ -583,19 +591,94 @@ test("a build that succeeds replaces the folder's files with its own, in one pas
   mkdirSync(dir);
   writeFileSync(join(dir, "draft.yml"), "draft\n");
   writeFileSync(join(dir, "gone.png"), "picture\n");
+  // A file the build did not produce is never read: one nobody may read stays, untouched.
+  writeFileSync(join(dir, "secret.txt"), "theirs\n", { mode: 0o000 });
   mkdirSync(join(dir, "node_modules"));
   // A file the build leaves as it was stays the folder's own, hard link included.
   linkSync(join(dir, "draft.yml"), join(dir, "..", "twin.yml"));
   execFileSync("mkfifo", [join(dir, "pipe")]);
-  const code = await buildAside(dir, async (at) => {
-    // Nothing reaches the folder while the build runs.
-    writeFileSync(join(at, "app.ts"), "built\n");
-    rmSync(join(at, "gone.png"));
-    expect(readdirSync(dir).sort()).toEqual([BUILDING, "draft.yml", "gone.png", "pipe"]);
-    return 0;
-  });
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      // Nothing reaches the folder while the build runs.
+      writeFileSync(join(at, "app.ts"), "built\n");
+      rmSync(join(at, "gone.png"));
+      expect(readdirSync(dir).sort()).toEqual([
+        BUILDING,
+        "draft.yml",
+        "gone.png",
+        "pipe",
+        "secret.txt",
+      ]);
+      return 0;
+    },
+  );
   expect(code).toBe(0);
-  expect(readdirSync(dir).sort()).toEqual(["app.ts", "draft.yml", "node_modules", "pipe"]);
+  expect(readdirSync(dir).sort()).toEqual([
+    "app.ts",
+    "draft.yml",
+    "node_modules",
+    "pipe",
+    "secret.txt",
+  ]);
+  expect(statSync(join(dir, "secret.txt")).mode & 0o777).toBe(0);
   expect(statSync(join(dir, "draft.yml")).nlink).toBe(2);
   expect(readFileSync(join(dir, "app.ts"), "utf8")).toBe("built\n");
+});
+
+test("a build never reuses a folder it did not make, and says how to finish one a crash left (T2561)", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  writeFileSync(join(dir, "draft.yml"), "draft\n");
+  const run = vi.fn(async () => 0);
+  for (const make of [
+    () => mkdirSync(join(dir, BUILDING)),
+    () => writeFileSync(join(dir, BUILDING), ""),
+    () => symlinkSync(outside, join(dir, BUILDING)),
+  ]) {
+    make();
+    const errors: string[] = [];
+    expect(await buildAside(dir, (m) => errors.push(m), run)).toBe(1);
+    expect(errors.join("")).toContain("was not made by this build");
+    rmSync(join(dir, BUILDING), { recursive: true });
+  }
+  mkdirSync(join(dir, BUILDING));
+  writeFileSync(join(dir, BUILDING, ".moving"), "");
+  const errors: string[] = [];
+  expect(await buildAside(dir, (m) => errors.push(m), run)).toBe(1);
+  expect(errors.join("")).toContain("stopped while moving its files in");
+  expect(run).not.toHaveBeenCalled();
+  expect(readdirSync(outside)).toEqual([]);
+  expect(readdirSync(join(dir, BUILDING))).toEqual([".moving"]);
+});
+
+test("a stop while the build runs moves the prepared dependencies back and removes its folder (T2561)", async () => {
+  const { buildAside, BUILDING, STOPPED_UNCHANGED } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  writeFileSync(join(dir, "draft.yml"), "draft\n");
+  mkdirSync(join(dir, "node_modules"));
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
+  const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+  const errors: string[] = [];
+  try {
+    await buildAside(
+      dir,
+      (m) => errors.push(m),
+      async (at) => {
+        // Stopped after the prepared ones were moved aside and before the final pass.
+        expect(existsSync(join(at, "node_modules"))).toBe(true);
+        writeFileSync(join(at, "app.ts"), "made\n");
+        process.emit("SIGINT", "SIGINT");
+        return 1;
+      },
+    );
+    expect(exit).toHaveBeenCalledWith(130);
+  } finally {
+    exit.mockRestore();
+  }
+  expect(errors.join("")).toContain(STOPPED_UNCHANGED);
+  expect(readdirSync(dir).sort()).toEqual(["draft.yml", "node_modules", "pnpm-lock.yaml"]);
+  expect(existsSync(join(dir, BUILDING))).toBe(false);
 });
