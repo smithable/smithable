@@ -26,6 +26,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- On a public record page, a related list's Add button shows only to whoever may open the form it leads to; a visitor goes to a public order page into that model instead, when there is one, and `smithable validate` warns when visitors may add a model that no public page lets them add (`fixes/visitor-add-closed.yml`).
 - `validate` counts a choice a visitor picks as the app's (`public-create-stage`) also where a timer reads it that runs an action setting a field, or that an outgoing entry goes out on: the visitor's pick would start it.
 
 - A signed-in person whose role may add a record but runs none of the actions that set its stage (a role with `actions: none`, or one the actions do not name and that does not own what it adds) starts the record where its workflow does: the stage takes its default, else its first value, whatever the request sent, as a visitor's already did. A locked stage is the lock's. No fix file: the rule is in the generated server, and every app gets it on its next build.
