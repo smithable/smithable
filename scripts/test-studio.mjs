@@ -4836,4 +4836,8 @@ function ownHistory(dir) {
   const log = spawnSync("git", ["-C", dir, "log", "--format=%s"], { encoding: "utf8" });
   if (log.status !== 0 || log.stdout.trim() !== "smithable: start of history")
     throw new Error(`the new app's history: ${log.status} ${log.stdout}${log.stderr}`);
+  // Its own: the commit holds the spec now on disk, not an old one with the same subject (T2515).
+  const spec = spawnSync("git", ["-C", dir, "show", "HEAD:smithable.yml"], { encoding: "utf8" });
+  if (spec.status !== 0 || spec.stdout !== readFileSync(join(dir, "smithable.yml"), "utf8"))
+    throw new Error("the new app's first commit does not hold its smithable.yml");
 }
