@@ -1,7 +1,7 @@
 # The gate. The required status is the `check` job, which only reports on the jobs it needs.
 # Every pull request runs lint, build, units and the site on GitHub's runners. Studio changes
 # also run a browser smoke test there. The full check (the example apps and Studio in a real
-# browser, as `pnpm check`) runs on the self-hosted runner through scripts/gate.sh when the change
+# browser, as a local gate plans them) runs on GitHub's runners in parallel parts when the change
 # touches the engine, examples, check scripts, dependencies or this workflow and the repository
 # variable FULL_CI is "true", or, whatever it touches, when the pull request has the label
 # `full-ci` (for a change someone judges risky) or `all-apps` (which also runs every app). With
@@ -269,113 +269,64 @@ jobs:
             ${{ runner.temp }}/smithable-studio-smoke-*/server.log
           if-no-files-found: ignore
 
-  # The full check runs on the self-hosted runner (Johan's dev machine, docs/ci.md): no billed
-  # minutes, and the machine already runs this check for every engine change through the gate
-  # lock, which this job takes its turn in (SESSION=ci). One job, as `pnpm check` is one command:
-  # lint, build, units, the site, every example in parallel, Studio in a real browser. Never for a
-  # pull request from a fork: that would run a stranger's code on the machine.
-  full:
-    # After the hosted job: its lint and units are not run again here when it passed. Not
-    # skipped when that job failed (`check` counts a skipped job as fine): its first step fails.
-    needs: [scope, lint-build-units]
-    if: ${{ !cancelled() && needs.scope.outputs.full == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, smithable]
-    # The job's clock runs while it waits for its turn in the gate queue, up to an hour a gate on
-    # a loaded machine; the runner's minutes are free, so the limit is a guard against a hung
-    # run, not a budget (2026-10-22: a ninety-minute limit cancelled runs behind four gates).
-    timeout-minutes: 300
-    permissions: { contents: read }
-    env:
-      # The generated apps' commits need an identity; the machine's own global config is left alone.
-      GIT_AUTHOR_NAME: CI
-      GIT_AUTHOR_EMAIL: ci@smithable.invalid
-      GIT_COMMITTER_NAME: CI
-      GIT_COMMITTER_EMAIL: ci@smithable.invalid
-    steps:
-      - name: The hosted job passed
-        if: github.event_name == 'pull_request' && needs.lint-build-units.result != 'success'
-        run: |
-          echo "lint-build-units did not pass, and this job does not run its lint and units."
-          exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        # A pull request's plan compares with its merge base (scripts/gate-plan.mjs), which takes
-        # the history. Main's runs stay shallow: with nothing to compare they run everything.
-        with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
-      # The machine's Node through fnm (the runner's service has no shell profile).
-      - run: echo "$HOME/.local/share/fnm/aliases/default/bin" >> "$GITHUB_PATH"
-      - run: pnpm install --frozen-lockfile
-      # The runner's user keeps its own browser; nothing to do once it is there.
-      - run: pnpm exec playwright install chromium
-      # Three examples at a time: the runner shares the machine with the sessions' own work.
-      - run: SESSION=ci GATE_AHEAD_MAX=99 TEST_APPS_PORT=8600 TEST_STUDIO_PORT=8610 TEST_APPS_CONCURRENCY=3 scripts/gate.sh
-        # Its temporary files in the runner's own folder: /tmp holds the sessions' private ones,
-        # which a glob over it cannot read (the failure picture was never uploaded).
-        env:
-          npm_config_frozen_lockfile: "false"
-          pnpm_config_frozen_lockfile: "false"
-          TMPDIR: ${{ runner.temp }}
-          # What the pull request changes (empty on main's runs, which check everything), and
-          # whether the hosted job's lint and units stand for this run's (scripts/gate.sh): they
-          # do when it passed on this commit, main's runs included.
-          GATE_CHANGED: ${{ needs.scope.outputs.changed }}
-          GATE_BASICS_DONE: ${{ needs.lint-build-units.result == 'success' && '1' || '' }}
-          # What the plan compares and names (scripts/gate-plan.mjs): the pull request's own
-          # commits, not their merge with main, so it draws the sample a local gate drew.
-          # Every app on a scheduled or hand-started run, and on the label all-apps.
-          GATE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
-          GATE_HEAD: ${{ github.event.pull_request.head.sha }}
-          GATE_BRANCH: ${{ github.head_ref }}
-          GATE_ALL_APPS: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'all-apps')) && '1' || '' }}
-      # Studio's selection steps (the picture, film and Photos ones), here only: main's scheduled
-      # run and full-ci pull requests, not the local gate or every pull request (T1491). In a turn
-      # of the gate queue of its own, so no session's gate starts beside its browser; on the
-      # packages the gate above built.
-      # Named here, so it stays off ordinary pull requests should FULL_CI be switched on again.
-      - if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
-        run: SESSION=ci GATE_AHEAD_MAX=99 scripts/gate.sh
-        env:
-          GATE_RUN: TEST_STUDIO_PORT=8620 pnpm test:studio:selection
-          TMPDIR: ${{ runner.temp }}
-      # Undo's wait for the preview under a burst of changes (T1870): main's scheduled and
-      # hand-started runs only, never a pull request. Against the other changes of the same run, so
-      # a loaded runner does not fail it; the old 8 s reload on undo alone does.
-      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: SESSION=ci GATE_AHEAD_MAX=99 scripts/gate.sh
-        env:
-          GATE_RUN: TEST_STUDIO_PORT=8640 node scripts/studio-burst.mjs --rounds 10 --undo-slack 3000 --out ${{ runner.temp }}/studio-burst
-          TMPDIR: ${{ runner.temp }}
-      # The picture Studio's test takes of a failed step.
-      - if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: studio-failure
-          path: ${{ runner.temp }}/smithable-studio-*/failure.png
-          if-no-files-found: ignore
-
-  # Main's full check (the schedule and Run workflow) runs on GitHub's own runners, in parallel parts
-  # (T2254): standard runners are free for a public repository (4 vCPU, 16 GB, 6 h a job), the whole
-  # check takes about twelve minutes instead of one to three hours behind the machine's gate queue,
-  # and it no longer loads the machine. A pull request's sampled gate stays on the machine, above.
-  # The same steps as scripts/gate.sh's full plan: every example app, Studio's walk, the release
-  # review, the visual matrix, and (CI only) Studio's selection steps and the undo burst. A failed
-  # part is rerun by hand from the run's page and noted; no step is retried on its own.
+  # The full check runs on GitHub's own runners, in parallel parts (T2254, T2449): standard runners
+  # are free for a public repository (4 vCPU, 16 GB, 6 h a job), main's whole check takes about
+  # twelve minutes instead of one to three hours behind the machine's gate queue, and it no longer
+  # loads the machine. Main's scheduled and hand-started runs take everything: every example app,
+  # Studio's walk, the release review, the visual matrix, Studio's selection steps and the undo
+  # burst. A pull request (full-ci or all-apps, or every engine change when FULL_CI is on) takes
+  # what scripts/gate.sh --plan says, the sample a local gate draws, plus the selection steps under
+  # full-ci. Only a pull request from this repository: a fork's stays red in `check`. A failed part
+  # is rerun by hand from the run's page and noted; no step is retried on its own.
   full-plan:
     needs: scope
-    if: ${{ needs.scope.outputs.full == 'true' && github.event_name != 'pull_request' }}
+    if: ${{ needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read }
     outputs:
       apps: ${{ steps.plan.outputs.apps }}
+      studio: ${{ steps.plan.outputs.studio }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A pull request's plan compares with its merge base (scripts/gate-plan.mjs), which takes
+        # the history. Main's runs stay shallow: they run everything.
+        with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version-file: .node-version }
       - id: plan
-        # Every folder of examples/ in exactly one group (scripts/full-groups.mjs).
-        run: echo "apps=$(node scripts/full-groups.mjs)" >> "$GITHUB_OUTPUT"
+        # The jobs below as matrices (scripts/full-groups.mjs); empty when there is nothing of a kind.
+        env:
+          PULL: ${{ github.event_name == 'pull_request' }}
+          SELECTION: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          # What the pull request changes (scope's list; empty when too long, which plans
+          # everything), compared as the pull request's own commits, not their merge with main,
+          # so it draws the sample a local gate drew. Every app on the label all-apps.
+          GATE_CHANGED: ${{ needs.scope.outputs.changed }}
+          GATE_BASE: HEAD^1
+          GATE_HEAD: ${{ github.event.pull_request.head.sha }}
+          GATE_ALL_APPS: ${{ contains(github.event.pull_request.labels.*.name, 'all-apps') && '1' || '' }}
+          GATE_HOME: ${{ runner.temp }}/gate
+          SESSION: ci
+        run: |
+          set -euo pipefail
+          if [ "$PULL" = true ]; then
+            line=$(scripts/gate.sh --plan | tail -n 1)
+            extra=()
+            [ "$SELECTION" != true ] || extra+=(--selection)
+            ! grep -q '^packages/adapter-tanstack/' <<< "$GATE_CHANGED" || extra+=(--lockage)
+            # No list (too long to pass) plans everything, as the gate.
+            [ -n "$GATE_CHANGED" ] || extra+=(--lockage)
+            echo "Plan: $line" | tee -a "$GITHUB_STEP_SUMMARY"
+            node scripts/full-groups.mjs --plan "$line" "${extra[@]}" | tee -a "$GITHUB_OUTPUT"
+          else
+            node scripts/full-groups.mjs --selection --burst | tee -a "$GITHUB_OUTPUT"
+          fi
 
   full-apps:
     name: full-apps ${{ matrix.group }}
     needs: full-plan
+    if: needs.full-plan.outputs.apps != ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions: { contents: read }
@@ -406,19 +357,13 @@ jobs:
   full-studio:
     name: full-studio ${{ matrix.part }}
     needs: full-plan
+    if: needs.full-plan.outputs.studio != ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions: { contents: read }
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { part: walk, run: pnpm test:studio }
-          - { part: release-review, run: pnpm test:release-review }
-          - { part: selection, run: pnpm test:studio:selection }
-          - { part: visual, run: pnpm test:visual }
-          # Undo's wait for the preview under a burst of changes (T1870).
-          - { part: burst, run: 'node scripts/studio-burst.mjs --rounds 10 --undo-slack 3000 --out "$RUNNER_TEMP/studio-burst"' }
+      matrix: ${{ fromJSON(needs.full-plan.outputs.studio) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -437,11 +382,12 @@ jobs:
           path: ${{ runner.temp }}/smithable-studio-*/failure.png
           if-no-files-found: ignore
 
-  # What release needs, and what scope's duplicate check reads: green when the plan and every part
-  # passed. Skipped (not run) for a pull request and when scope found nothing to run.
+  # What release and `check` need, and what scope's duplicate check reads: green when the plan and
+  # every part it planned passed (a part it did not plan is skipped). Skipped (not run) when scope
+  # found nothing to run, and for a fork's pull request.
   full-result:
     needs: [scope, lint-build-units, full-plan, full-apps, full-studio]
-    if: ${{ !cancelled() && needs.scope.outputs.full == 'true' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -488,15 +434,15 @@ jobs:
           echo "Asked smithable-cloud's Release images to release $GITHUB_SHA if anything is new." | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The required status: green when every job it needs passed, or was skipped on the short run.
-  # Not green for a pull request from a fork that changes the engine: its full check never runs here
-  # (a stranger's code stays off this machine) and the local gate is the maintainer's, so the
+  # Not green for a pull request from a fork that changes the engine: its full check never runs
+  # (no stranger's code on the full jobs) and the local gate is the maintainer's, so the
   # status stays red, with the reason, until a maintainer has run scripts/gate.sh on the branch
   # and merges as the administrator.
   # Not for a run that was cancelled (a newer push, or the full-ci label added while the first
   # run was going: a pull request opened with the label starts two runs): its jobs are cancelled,
   # and reporting that as a failed `check` stood in the way of the newer run's result.
   check:
-    needs: [scope, lint-build-units, studio-smoke, full]
+    needs: [scope, lint-build-units, studio-smoke, full-result]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
