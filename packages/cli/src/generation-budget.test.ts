@@ -89,6 +89,6 @@ test("a token stop says the call's estimate and what was used, so it can be told
   });
   await expect(budget.providers[0]?.complete(request)).resolves.toEqual(answer);
   await expect(budget.providers[0]?.complete({ ...request, user: "x".repeat(30) })).rejects.toThrow(
-    "token limit for this app was reached before call 2 (fixture), estimated at 11 tokens, with 5 used and 0 in flight of 10.",
+    "token limit for this app was reached before call 2 (local model), estimated at 11 tokens, with 5 used and 0 in flight of 10.",
   );
 });

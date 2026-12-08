@@ -69,7 +69,7 @@ export function generationBudget(available: Provider[], options: GenerationBudge
               // Said in full, so a stop before a large call can be told from growth (T2629).
               stop(
                 "tokens",
-                ` before call ${calls + 1} (${provider.name}), estimated at ${estimate} tokens, with ${used} used and ${pending} in flight of ${maxTokens}`,
+                ` before call ${calls + 1} (${provider.tier} model), estimated at ${estimate} tokens, with ${used} used and ${pending} in flight of ${maxTokens}`,
               );
 
             const record = (completion: Awaited<ReturnType<Provider["complete"]>>) => {
