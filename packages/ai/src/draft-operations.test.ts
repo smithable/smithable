@@ -1258,3 +1258,25 @@ test("a footer link to a part of a page is left out, the footer's other links ke
   expect(content).not.toContain("#contact");
   expect(checkSpecFiles(draft.files)).toEqual([]);
 });
+
+test("a draft that lets visitors add a model no public page adds goes back once (T2587)", () => {
+  const lessons = (pages: string) => ({
+    spec: `smithable: 0.1
+app: { name: Lessons }
+models:
+  Course:
+    fields: { title: string! }
+  Request:
+    fields: { note: text! }
+pages:
+  courses: { crud: Course }
+  requests: { crud: Request }
+  home: { landing: { contact: { form: Request } } }
+`,
+    auth: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [${pages}], read: [Course], create: [Request] }\n`,
+  });
+  expect(visitorFlaws(lessons("courses")).join("\n")).toContain(
+    "Visitors may add a Request, but no public page has a form for it",
+  );
+  expect(visitorFlaws(lessons("courses, home")).join("\n")).not.toContain("Visitors may add");
+});

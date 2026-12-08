@@ -830,3 +830,36 @@ pages:
     expect(allowed.roles, id).not.toContain("member");
   }
 });
+
+test("a model visitors may add that no public form, page or API reaches is warned about (T2587)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Lessons }
+models:
+  Course:
+    fields: { title: string! }
+  Request:
+    fields: { note: text! }
+pages:
+  courses: { crud: Course }
+  requests: { crud: Request }
+  home: { route: /, landing: { contact: { form: Request } } }
+`,
+  }).ir;
+  expect(ir).toBeDefined();
+  const codes = (pub: string, extra = "") =>
+    validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\npublic: { ${pub}, read: [Course], create: [Request] }\n${extra}`,
+      },
+      ir,
+    ).diagnostics.map((d) => d.code);
+  expect(codes("pages: [courses]")).toContain("public-create-unreached");
+  expect(codes("pages: [courses, home]")).not.toContain("public-create-unreached");
+  expect(codes("pages: [courses, requests]")).not.toContain("public-create-unreached");
+  expect(codes("pages: [courses]", "api: { models: [Request] }\n")).not.toContain(
+    "public-create-unreached",
+  );
+});
