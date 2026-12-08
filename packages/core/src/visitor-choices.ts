@@ -1,7 +1,7 @@
 // A choice a visitor picks on a model they may create, read by the rest of the app (T2459). Where
 // it decides what people may do (an action's `when` or `set`, a record rule, an occupied time's
 // `while`, what visitors may read), the visitor's pick would decide it: the field belongs to the
-// app. Where only lists, tiles, timers or messages read it, staff may sort by a real pick (a
+// app, and so where a timer that acts or sends on it reads it. Where only lists, tiles, quiet timers or messages read it, staff may sort by a real pick (a
 // topic), so it stays the visitor's and is only named. By shape, never by a field's name.
 import type { AuthIR } from "./auth.js";
 import type { Condition, SpecIR } from "./ir.js";
@@ -48,7 +48,22 @@ export function visitorChoiceReads(
     if (p.pattern.kind === "dashboard")
       for (const t of p.pattern.items) if (t.model === model) keys(t.where, "lists");
   }
-  for (const t of ir.timers) if (t.on === model) keys(t.where, "lists");
+  // A timer acts on what it finds (T2478): when it runs an action that sets a field, or an outgoing
+  // entry goes out on it or on that action, the visitor's pick would start it, so it decides.
+  // A timer `on` a model cannot run a custom action (the spec refuses it, T2508); were it to, its
+  // code is not read here, so it counts as setting a field and fails closed.
+  for (const t of ir.timers) {
+    if (t.on !== model) continue;
+    const run = ir.actions.find((a) => a.name === t.run);
+    const sets = !!run && (run.custom || run.set.length > 0);
+    const sends = ir.outgoing.some(
+      (o) =>
+        "model" in o.when &&
+        (("timer" in o.when && o.when.timer === t.name) ||
+          ("action" in o.when && run !== undefined && o.when.action === run.name)),
+    );
+    keys(t.where, sets || sends ? "decides" : "lists");
+  }
   for (const o of ir.outgoing)
     if ("model" in o.when && o.when.model === model) keys(o.where, "lists");
   return reads;

@@ -407,7 +407,7 @@ incoming:
     "tx.select().from(schema.requests).where(and(eq(schema.requests.id, to), requestData.readable(caller))).get();",
   );
   expect(route).toContain(
-    "if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();",
+    "if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();",
   );
   expect(route).toContain("class ThreadMoved extends Conflict {}");
   // A refused reply gives its id back with 409, so the service's retry reads the thread afresh.

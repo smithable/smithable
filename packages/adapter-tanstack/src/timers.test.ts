@@ -67,19 +67,19 @@ outgoing:
   const timers = file("src/generated/timers.server.ts");
   // A date one reference away, with its offset, among the records that fit.
   expect(timers).toContain(
-    'db.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all()',
+    'q.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all()',
   );
   expect(timers).toContain(
     'const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {\n    const row = { at };\n    return row.at.getTime() - 86400000;\n  };',
   );
   // Read again at the claimed run, after earlier runs were awaited: moved or no longer fitting is skipped (T2187).
   expect(timers).toContain(
-    "const again = rows(row.id)[0];\n        return again?.at != null && dueOf(again.at) === due;",
+    "const again = rows(row.id, q)[0];\n        return again?.at != null && dueOf(again.at) === due;",
   );
   expect(timers).toContain('if (!still()) return Promise.resolve("skipped");');
   // And inside the action's own write: the claim still this attempt's, the record still due then (T2245).
   expect(timers).toContain(
-    "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still()) throw new NotOurs();\n      }, owned);",
+    "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still(tx)) throw new NotOurs();\n      }, owned);",
   );
   expect(timers).toContain(
     'const owned: Owned = (tx) => {\n    if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();\n  };',

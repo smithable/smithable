@@ -217,7 +217,29 @@ export async function checkStudioSpeech(
       );
       assert.ok(await overlay.isVisible(), "reading inside closed the presentation");
       if (support === "browser") {
-        await overlay.locator('[data-assumption="app"]').waitFor();
+        // Smith's question is answered before the presentation goes on (Johan, 2026-12-06,
+        // T2467; it replaced the rule that left it optional). Meanwhile the box, Send and the mic
+        // are gone and the speaker stays; Keep it is an answer.
+        const question = overlay.locator('[data-assumption="app"]');
+        await question.waitFor();
+        await page.locator("[data-answer-first]").waitFor();
+        const box = page.getByRole("textbox", { name: "Describe a change, or ask a question" });
+        assert.equal(await box.count(), 0, "the box stayed while Smith's question waits");
+        assert.equal(await page.getByRole("button", { name: "Send", exact: true }).count(), 0);
+        assert.equal(
+          await page.getByRole("button", { name: /^Mic:/ }).count(),
+          0,
+          "the mic stayed",
+        );
+        await page.getByRole("button", { name: /^Turn Smith's voice (off|on)$/ }).waitFor();
+        await page.waitForTimeout(5000);
+        assert.equal(
+          await overlay.locator("[data-part]").count(),
+          count,
+          "the presentation moved on past an open question",
+        );
+        await question.getByRole("button", { name: "Keep it", exact: true }).click();
+        await overlay.locator('[data-assumption="app"][data-answered]').waitFor();
         await page.waitForFunction(
           (before) =>
             document
@@ -226,11 +248,7 @@ export async function checkStudioSpeech(
           count,
           { timeout: 8000 },
         );
-        assert.equal(
-          await overlay.locator('[data-assumption="app"][data-answered]').count(),
-          0,
-          "an optional assumption was answered instead of being left open",
-        );
+        assert.equal(await page.locator("[data-answer-first]").count(), 0);
       }
       await page
         .getByRole("button", { name: "Close presentation", exact: true })

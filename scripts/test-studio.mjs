@@ -4408,11 +4408,9 @@ try {
         if (project.name !== "Dogs") throw new Error(`Studio shows ${project.name}`);
         if (!project.notice?.includes("starter unchanged, not an app made from your description"))
           throw new Error(`no notice: ${project.notice}`);
-        if (
-          readFileSync(join(pool, "smithable.yml"), "utf8").includes("ClassType") ||
-          existsSync(join(pool, ".git"))
-        )
+        if (readFileSync(join(pool, "smithable.yml"), "utf8").includes("ClassType"))
           throw new Error("the app that was there is still there");
+        ownHistory(pool);
         await notStartedAgain(other);
       },
     );
@@ -4446,6 +4444,7 @@ try {
         if (project.notice) throw new Error(`a notice for a draft that worked: ${project.notice}`);
         if (existsSync(`${pool}.incoming`))
           throw new Error("what was made beside it is still there");
+        ownHistory(pool);
         await notStartedAgain(other);
       },
     );
@@ -4828,3 +4827,13 @@ rmSync(root, { recursive: true, force: true });
 await checkPicturePicker(port + 5);
 passed("studio");
 console.log("\nStudio works in both modes.");
+
+/**
+ * A described app comes in with a history of its own (T2466): one first commit, none of the app
+ * that was there, so a reload, an undo or a publish of it is not refused.
+ */
+function ownHistory(dir) {
+  const log = spawnSync("git", ["-C", dir, "log", "--format=%s"], { encoding: "utf8" });
+  if (log.status !== 0 || log.stdout.trim() !== "smithable: start of history")
+    throw new Error(`the new app's history: ${log.status} ${log.stdout}${log.stderr}`);
+}

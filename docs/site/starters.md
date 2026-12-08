@@ -1,6 +1,6 @@
 # Starters
 
-A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All fourteen are available with `smithable new`.
+A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All fifteen are available with `smithable new`.
 
 ## CRM
 
@@ -219,3 +219,11 @@ smithable new my-site --starter business
 ```
 
 See it live: coming soon.
+
+## Product
+
+Foldmark explains a release-planning tool through one public sample. Open **Sample plan** to follow the scope, handoff and release note for offline guides. Both pages work without signing in.
+
+```sh
+smithable new my-product --starter product
+```

@@ -26,6 +26,10 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- `validate` counts a choice a visitor picks as the app's (`public-create-stage`) also where a timer reads it that runs an action setting a field, or that an outgoing entry goes out on: the visitor's pick would start it.
+
+- A signed-in person whose role may add a record but runs none of the actions that set its stage (a role with `actions: none`, or one the actions do not name and that does not own what it adds) starts the record where its workflow does: the stage takes its default, else its first value, whatever the request sent, as a visitor's already did. A locked stage is the lock's. No fix file: the rule is in the generated server, and every app gets it on its next build.
+
 - A public landing page with a form leads visitors there from its hero's and its call to action's button (labelled Contact us, or the section's own button text) when the page those would open is only for members; after the form is sent, the thanks are scrolled into view and focused ([fixes/landing-visitor-action.yml](fixes/landing-visitor-action.yml)).
 - A custom incoming call's `handle` gets a third argument, `claim`, to pass as the guard of its write: the call is then marked done in that write's commit and a second delivery writes nothing; a `handle` with two arguments works as before (fix `incoming-custom-claim`).
 - An incoming call repeated while the first is still being handled is answered 409 with Retry-After instead of as done, an id left pending by a stopped process is taken again after ten minutes, and a record's id is marked done in the record's own commit, only while its call still holds it; `incoming_seen` gains a `done` column (default true), added by the app's next migration (fix `incoming-pending-repeat`).

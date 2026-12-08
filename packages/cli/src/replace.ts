@@ -31,7 +31,7 @@ import {
   withoutSampleDomains,
   withTimeZone,
 } from "./new.js";
-import { ownFolder, readTree, treeText } from "./secrets.js";
+import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
 import { markChanged, removeTree, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
@@ -428,7 +428,14 @@ export async function replaceProject(
     progress("arriving");
     unmark();
     sync(beside, dir);
-    if (!control) removeTree(join(dir, ".git"));
+    // A history of its own from here, as for a finished one above (T2466): without it a reload,
+    // an undo or a publish of the new app is refused as having no history.
+    // Not yet in a hosted workspace (a project user set): the release after #1658 saw a described
+    // app's preview never answer there, cause not found (T2548); the old history still goes.
+    if (!control) {
+      removeTree(join(dir, ".git"));
+      if (!projectUser()) ensureRepository(dir);
+    }
     reopenDatabase(dir);
     return 0;
   } finally {
