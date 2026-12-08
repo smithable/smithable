@@ -1,10 +1,12 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -579,6 +581,36 @@ test("a stopped build keeps every path that was there and removes what it made, 
   rmSync(join(dir, "empty"), { recursive: true });
   removeMade(dir, withEmpty);
   expect(readdirSync(join(dir, "empty"))).toEqual([]);
+  // The link's file deleted: it is written back through the link.
+  rmSync(join(shared, "pnpm-lock.yaml"));
+  removeMade(dir, linked);
+  expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
   expect(readFileSync(join(dir, "src/contact.ts"), "utf8")).toBe("theirs\n");
   expect(readdirSync(join(dir, "node_modules/x")).sort()).toEqual(["index.js", "made.js"]);
+});
+
+test("a stopped build puts back a kept folder the build replaced, never writing through it, and files' modes (T2561)", async () => {
+  const { keptIn, removeMade } = await import("./new.js");
+  const dir = tempDir("website-made-");
+  const outside = tempDir("website-outside-");
+  mkdirSync(join(dir, "src"));
+  writeFileSync(join(dir, "src/keep.ts"), "theirs\n");
+  writeFileSync(join(dir, "draft.yml"), "private\n", { mode: 0o600 });
+  const kept = keptIn(dir);
+  // The folder became a file, then a link to a folder outside: it comes back a real folder.
+  rmSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "src"), "made\n");
+  removeMade(dir, kept);
+  expect(readFileSync(join(dir, "src/keep.ts"), "utf8")).toBe("theirs\n");
+  rmSync(join(dir, "src"), { recursive: true });
+  symlinkSync(outside, join(dir, "src"));
+  removeMade(dir, kept);
+  expect(lstatSync(join(dir, "src")).isDirectory()).toBe(true);
+  expect(readdirSync(outside)).toEqual([]);
+  // A file rewritten with another mode gets its own back.
+  rmSync(join(dir, "draft.yml"));
+  writeFileSync(join(dir, "draft.yml"), "made\n", { mode: 0o644 });
+  removeMade(dir, kept);
+  expect(statSync(join(dir, "draft.yml")).mode & 0o777).toBe(0o600);
+  expect(readFileSync(join(dir, "draft.yml"), "utf8")).toBe("private\n");
 });

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   type Assumption,
@@ -925,8 +926,11 @@ export function filesIn(dir: string, at = ""): string[] {
   });
 }
 
-/** What a path held before a build: a file's bytes, a link's target (and its file's bytes), a folder. */
-export type Kept = Buffer | { link: string; bytes?: Buffer } | "folder";
+/** What a path held before a build: a file's bytes and mode, a link's target (and its file's), a folder. */
+export type Kept =
+  | { file: Buffer; mode: number }
+  | { link: string; bytes?: Buffer; mode?: number }
+  | "folder";
 
 /** What a folder holds before a build: every path, and what each held (T2561). */
 export function keptIn(dir: string): Map<string, Kept> {
@@ -935,53 +939,61 @@ export function keptIn(dir: string): Map<string, Kept> {
       const full = join(dir, path);
       const stat = lstatSync(full);
       if (stat.isSymbolicLink()) {
-        const target = existsSync(full) && statSync(full).isFile() ? readFileSync(full) : undefined;
-        return [path, { link: readlinkSync(full), ...(target ? { bytes: target } : {}) }];
+        const target = existsSync(full) ? statSync(full) : undefined;
+        return [
+          path,
+          {
+            link: readlinkSync(full),
+            ...(target?.isFile() ? { bytes: readFileSync(full), mode: target.mode & 0o7777 } : {}),
+          },
+        ];
       }
-      return [path, stat.isFile() ? readFileSync(full) : "folder"];
+      return [
+        path,
+        stat.isFile() ? { file: readFileSync(full), mode: stat.mode & 0o7777 } : "folder",
+      ];
     }),
   );
 }
 
-/** Whether a path is there, a broken link included. */
-function present(full: string): boolean {
-  try {
-    lstatSync(full);
-    return true;
-  } catch {
-    return false;
-  }
+/** Writes a file's bytes and mode back where they differ. */
+function rewrite(full: string, bytes: Buffer, mode: number | undefined): void {
+  const now = existsSync(full) ? statSync(full) : undefined;
+  if (!now?.isFile() || !readFileSync(full).equals(bytes)) writeFileSync(full, bytes);
+  if (mode !== undefined && (statSync(full).mode & 0o7777) !== mode) chmodSync(full, mode);
 }
 
-/** Puts back one kept path as it was: a file's bytes, a link and what its file held, a folder. */
+/** Puts back one kept path as it was; its folder is already a real folder (restored first). */
 function restore(full: string, was: Kept): void {
+  const now = lstatSync(full, { throwIfNoEntry: false });
   if (was === "folder") {
-    if (!present(full)) mkdirSync(full, { recursive: true });
-    return;
-  }
-  if (Buffer.isBuffer(was)) {
-    const same =
-      lstatSync(full, { throwIfNoEntry: false })?.isFile() && readFileSync(full).equals(was);
-    if (!same) {
+    // A real folder only: a file or a link in its place goes, so nothing is written through it.
+    if (!now?.isDirectory()) {
       rmSync(full, { recursive: true, force: true });
-      writeFileSync(full, was);
+      mkdirSync(full);
     }
     return;
   }
-  const same =
-    lstatSync(full, { throwIfNoEntry: false })?.isSymbolicLink() && readlinkSync(full) === was.link;
-  if (!same) {
+  if ("file" in was) {
+    if (!now?.isFile()) rmSync(full, { recursive: true, force: true });
+    rewrite(full, was.file, was.mode);
+    return;
+  }
+  if (!now?.isSymbolicLink() || readlinkSync(full) !== was.link) {
     rmSync(full, { recursive: true, force: true });
     symlinkSync(was.link, full);
   }
-  // What the build wrote through the link comes back too.
-  if (was.bytes && existsSync(full) && !readFileSync(full).equals(was.bytes))
-    writeFileSync(full, was.bytes);
+  // What the build wrote through the link, or the file it deleted there, comes back too.
+  if (was.bytes) {
+    mkdirSync(dirname(resolve(dirname(full), was.link)), { recursive: true });
+    rewrite(full, was.bytes, was.mode);
+  }
 }
 
 /**
  * Removes from a folder every path not kept, and puts back each kept path as it was (overwritten,
- * replaced or deleted); a kept folder is entered, others go whole.
+ * replaced or deleted); a kept folder is entered, others go whole. Parents come before their
+ * children (filesIn's order), so a folder is real before anything is put inside it.
  */
 export function removeMade(dir: string, kept: Map<string, Kept>, at = ""): void {
   for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
@@ -992,10 +1004,7 @@ export function removeMade(dir: string, kept: Map<string, Kept>, at = ""): void 
       removeMade(dir, kept, path);
   }
   if (at) return;
-  for (const [path, was] of kept) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    restore(join(dir, path), was);
-  }
+  for (const [path, was] of kept) restore(join(dir, path), was);
 }
 
 /** What may be in a new project's folder before it is made: its packages, put in place. */
