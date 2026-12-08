@@ -4262,7 +4262,7 @@ try {
     }
     throw new Error("the waiting workspace's preview did not answer");
   };
-  const notStartedAgain = async (studio) => {
+  const notStartedAgain = async (studio, dir) => {
     const at = Number(new URL(studio).port) + 1;
     for (let i = 0; i < 240 * P; i++) {
       if (
@@ -4277,8 +4277,17 @@ try {
         const said = await fetch(`${studio}/api/logs`)
           .then((r) => r.json())
           .catch((error) => [`no log: ${error.message}`]);
+        // And what the app that came in knows of /health (T2402): its route list, and its home page.
+        const tree =
+          dir && existsSync(join(dir, "src/routeTree.gen.ts"))
+            ? readFileSync(join(dir, "src/routeTree.gen.ts"), "utf8").includes("/health")
+            : "no route list";
+        const home = await fetch(`http://localhost:${at}/`).then(
+          (r) => r.status,
+          (e) => e.message,
+        );
         throw new Error(
-          `the preview did not answer on the new app; Studio's log ends:\n${Array.isArray(said) ? said.slice(-25).join("\n") : JSON.stringify(said)}`,
+          `routes list /health: ${tree}; / answers ${home}; the preview did not answer on the new app; Studio's log ends:\n${Array.isArray(said) ? said.slice(-25).join("\n") : JSON.stringify(said)}`,
         );
       }
       await new Promise((r) => setTimeout(r, 250));
@@ -4411,7 +4420,7 @@ try {
         if (readFileSync(join(pool, "smithable.yml"), "utf8").includes("ClassType"))
           throw new Error("the app that was there is still there");
         ownHistory(pool);
-        await notStartedAgain(other);
+        await notStartedAgain(other, pool);
       },
     );
     await step(
@@ -4445,7 +4454,7 @@ try {
         if (existsSync(`${pool}.incoming`))
           throw new Error("what was made beside it is still there");
         ownHistory(pool);
-        await notStartedAgain(other);
+        await notStartedAgain(other, pool);
       },
     );
     // docs/design/while-it-is-made.md: the person is let into Studio at once, and Studio says
