@@ -927,10 +927,7 @@ export function keptIn(dir: string): Map<string, Buffer | undefined> {
   return new Map(
     filesIn(dir).map((path) => {
       const full = join(dir, path);
-      return [
-        path,
-        !PREPARED.includes(path) && statSync(full).isFile() ? readFileSync(full) : undefined,
-      ];
+      return [path, statSync(full).isFile() ? readFileSync(full) : undefined];
     }),
   );
 }
@@ -948,6 +945,13 @@ export function removeMade(dir: string, kept: Map<string, Buffer | undefined>, a
     else if (entry.isDirectory() && !PREPARED.includes(path)) removeMade(dir, kept, path);
     else if (was && entry.isFile() && !readFileSync(full).equals(was)) writeFileSync(full, was);
   }
+  // And what the build deleted comes back (a kept file no longer on disk).
+  if (!at)
+    for (const [path, was] of kept)
+      if (was && !existsSync(join(dir, path))) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), was);
+      }
 }
 
 /** What may be in a new project's folder before it is made: its packages, put in place. */

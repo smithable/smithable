@@ -1308,6 +1308,24 @@ test("a migration snapshot's built-in index names are names, not people (T2561)"
     column({ default: { name: "holt" } }),
   );
   expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+  // Names by the kind of object: a check's name is code, its expression text; an index has no
+  // tableTo, so the word there is text.
+  const under = (kind: string, fields: object) =>
+    `${JSON.stringify({ tables: { t: { [kind]: { x: fields } } } })}\n`;
+  writeFileSync(
+    join(dir, "drizzle/meta/0000_snapshot.json"),
+    under("checkConstraints", { name: "holt" }),
+  );
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  for (const [kind, fields] of [
+    ["checkConstraints", { value: "holt" }],
+    ["indexes", { tableTo: "holt" }],
+  ] as const) {
+    writeFileSync(join(dir, "drizzle/meta/0000_snapshot.json"), under(kind, fields));
+    expect(() => replaceWebsitePersonalArtifacts(dir, context), kind).toThrow(
+      "source contact details",
+    );
+  }
   // Only Drizzle's own snapshots hold identifiers: another JSON file under drizzle/ is text.
   rmSync(join(dir, "drizzle/meta/0000_snapshot.json"));
   writeFileSync(join(dir, "drizzle/notes.json"), `${JSON.stringify({ name: "holt" })}\n`);

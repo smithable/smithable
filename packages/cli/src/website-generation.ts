@@ -465,6 +465,18 @@ function compilerIdentity(
   );
 }
 
+/**
+ * A migration snapshot's names, by the kind of object that holds them (T2561); a check's
+ * expression is not among them, so it is read as text.
+ */
+const SNAPSHOT_FIELDS: Record<string, string[]> = {
+  indexes: ["name", "columns"],
+  foreignKeys: ["name", "tableFrom", "tableTo", "columnsFrom", "columnsTo"],
+  compositePrimaryKeys: ["name", "columns"],
+  uniqueConstraints: ["name", "columns"],
+  checkConstraints: ["name"],
+};
+
 /** Inspect data text separately from identifiers; parsing failure never echoes source. */
 function programHasPersonalText(
   source: string,
@@ -576,12 +588,7 @@ function programHasPersonalText(
           path[2] === "columns" &&
           ["name", "type"].includes(path[4] as string)) ||
         (path.length === 5 &&
-          ["indexes", "foreignKeys", "compositePrimaryKeys", "uniqueConstraints"].includes(
-            path[2] as string,
-          ) &&
-          ["name", "columns", "tableFrom", "tableTo", "columnsFrom", "columnsTo"].includes(
-            path[4] as string,
-          )));
+          (SNAPSHOT_FIELDS[path[2] as string] ?? []).includes(path[4] as string)));
     const values = (item: unknown, path: string[]) =>
       snapshot && identifier(path) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
     const pending: { value: unknown; name: boolean; path: string[] }[] = [

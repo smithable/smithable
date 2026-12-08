@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -518,6 +518,8 @@ test("a stopped build keeps every path that was there and removes what it made, 
   writeFileSync(join(dir, "src/keep.ts"), "export {};\n");
   writeFileSync(join(dir, "node_modules/x/index.js"), "\n");
   writeFileSync(join(dir, "src/contact.ts"), "theirs\n");
+  writeFileSync(join(dir, "src/gone.ts"), "theirs\n");
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
   const kept = keptIn(dir);
   expect([...kept.keys()]).not.toContain("node_modules/x");
   // A file that was there and the build wrote over gets back what it held.
@@ -526,8 +528,20 @@ test("a stopped build keeps every path that was there and removes what it made, 
   mkdirSync(join(dir, "src/routes"));
   writeFileSync(join(dir, "src/routes/a.ts"), "made\n");
   writeFileSync(join(dir, "smithable.yml"), "made\n");
+  // The lockfile the install rewrote, and a file the build deleted, come back as they were.
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\nmade: true\n");
+  rmSync(join(dir, "src/gone.ts"));
   removeMade(dir, kept);
-  expect(filesIn(dir).sort()).toEqual(["node_modules", "src", "src/contact.ts", "src/keep.ts"]);
+  expect(filesIn(dir).sort()).toEqual([
+    "node_modules",
+    "pnpm-lock.yaml",
+    "src",
+    "src/contact.ts",
+    "src/gone.ts",
+    "src/keep.ts",
+  ]);
+  expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+  expect(readFileSync(join(dir, "src/gone.ts"), "utf8")).toBe("theirs\n");
   expect(readFileSync(join(dir, "src/contact.ts"), "utf8")).toBe("theirs\n");
   expect(readdirSync(join(dir, "node_modules/x")).sort()).toEqual(["index.js", "made.js"]);
 });
