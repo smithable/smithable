@@ -735,3 +735,38 @@ test("a copy that fails moves the prepared dependencies back (T2561)", async () 
   expect(readdirSync(dir).sort()).toEqual(["draft.yml", "locked", "node_modules"]);
   expect(existsSync(join(dir, BUILDING))).toBe(false);
 });
+
+test("the build leaves linked dependencies, its marker's name and the person's own changes alone (T2561)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  mkdirSync(join(outside, "modules"));
+  symlinkSync(join(outside, "modules"), join(dir, "node_modules"));
+  mkdirSync(join(dir, ".moving"));
+  writeFileSync(join(dir, "gone.ts"), "old\n");
+  writeFileSync(join(dir, "kept.ts"), "old\n");
+  const errors: string[] = [];
+  const code = await buildAside(
+    dir,
+    (m) => errors.push(m),
+    async (at) => {
+      // A linked node_modules is not moved in, so nothing is installed through it.
+      expect(existsSync(join(at, "node_modules"))).toBe(false);
+      rmSync(join(at, "gone.ts"));
+      writeFileSync(join(at, "kept.ts"), "built\n");
+      // The person changes both while the build runs.
+      rmSync(join(dir, "gone.ts"));
+      writeFileSync(join(dir, "gone.ts"), "theirs\n");
+      rmSync(join(dir, "kept.ts"));
+      writeFileSync(join(dir, "kept.ts"), "theirs\n");
+      return 0;
+    },
+  );
+  expect(code).toBe(0);
+  expect(readdirSync(join(outside, "modules"))).toEqual([]);
+  expect(lstatSync(join(dir, "node_modules")).isSymbolicLink()).toBe(true);
+  expect(lstatSync(join(dir, ".moving")).isDirectory()).toBe(true);
+  expect(readFileSync(join(dir, "gone.ts"), "utf8")).toBe("theirs\n");
+  expect(readFileSync(join(dir, "kept.ts"), "utf8")).toBe("theirs\n");
+  expect(errors.join("")).toContain("changed during the build");
+});
