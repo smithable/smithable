@@ -323,6 +323,32 @@ try {
     ).json();
     if (!answer.ok) throw new Error(`${name}: ${answer.output}`);
   };
+  // A change made through the API does not tell the preview to expect a reload, as one made in
+  // Studio does: the walk counts the daemon's "changed" events from before its changes, and opens
+  // the preview only once each has come (on a slower runner the rebuild ends later; T2650).
+  const watchChanges = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const source = new EventSource("/api/events");
+          window.__walkChanges = { source, count: 0 };
+          source.addEventListener("changed", () => window.__walkChanges.count++);
+          source.addEventListener("open", () => resolve(undefined), { once: true });
+        }),
+    );
+  const changesReached = async (count) => {
+    try {
+      await page.waitForFunction((n) => window.__walkChanges.count >= n, count, {
+        timeout: 60000 * P,
+      });
+    } finally {
+      const seen = await page.evaluate(() => {
+        window.__walkChanges.source.close();
+        return window.__walkChanges.count;
+      });
+      if (seen < count) console.error(`changed events: ${seen} of ${count}`);
+    }
+  };
   const openSuggestedTopics = async (scope) => {
     const summary = scope.getByText("Suggested topics", { exact: true });
     await summary.waitFor();
@@ -1619,6 +1645,7 @@ try {
       changes++;
       await waitAuth((t) => !/^assistant:/m.test(t), "no assistant");
       // Everything undone, as later steps expect the file as it was.
+      await watchChanges();
       for (let i = 0; i < changes; i++) {
         const undone = await fetch(`${base}/api/undo`, {
           method: "POST",
@@ -1628,6 +1655,7 @@ try {
         if (!undone.ok) throw new Error(`undo answered ${undone.status}`);
       }
       await waitAuth((t) => t === before, "the file as it was");
+      await changesReached(changes);
       await sub("Behavior");
     },
   );
@@ -1661,6 +1689,14 @@ try {
         .getByRole("region", { name: "What the app does" })
         .locator("details[open]", { has: page.locator('summary:text-is("email")') })
         .first();
+      // The pick opened the field: said, not assumed (T2650).
+      await email.waitFor({ timeout: 60000 * P }).catch(async () => {
+        const open = await page
+          .getByRole("region", { name: "What the app does" })
+          .locator("details[open] > summary")
+          .allTextContents();
+        throw new Error(`the email pick opened ${JSON.stringify(open)}`);
+      });
       await email.getByRole("checkbox", { name: "Required" }).check();
       await email.getByRole("button", { name: "Change field" }).click();
       await status
@@ -3228,11 +3264,17 @@ try {
         .getByRole("form", { name: original, exact: true })
         .getByRole("button", { name: "Cancel", exact: true })
         .click();
+      await watchChanges();
       await op("setMenuLayout", { navigation: menuSource ?? "inherit" });
+      await changesReached(1);
       // Only this page: the page's frame, through the menu (T1695); Default says the rule.
       await openPreview("/customers");
       await pick(workspace, { x: 4, y: 4 });
       await workspaceSettings.getByRole("radio", { name: "Default", exact: true }).check();
+      if (
+        !(await workspaceSettings.getByRole("radio", { name: "Default", exact: true }).isChecked())
+      )
+        throw new Error("Default did not stay selected");
       await workspaceSettings
         .getByText(
           "Landing pages and public articles are public pages; the rest are workspace pages.",
