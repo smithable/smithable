@@ -85,3 +85,10 @@ test("a timer that sets a field or sends on what it finds makes the choice it re
     ).get("topic"),
   ).toBe("decides");
 });
+
+test("a timer on a model cannot run a custom action, so a read-only custom action never decides a choice (T2508)", () => {
+  const text = `smithable: 0.1\napp: { name: F }\nmodels:\n  Message:\n    fields: { name: string!, topic: wedding | funeral }\nactions:\n  check:\n    custom: true\n    input: { message: Message! }\ntimers:\n  nudge: { on: Message, every: day, at: "08:00", where: { topic: wedding }, run: check }\npages:\n  messages: { crud: Message }\n`;
+  const result = validateSpec({ path: "smithable.yml", text });
+  expect(result.ir).toBeUndefined();
+  expect(result.diagnostics.map((d) => d.code)).toContain("invalid-timer");
+});
