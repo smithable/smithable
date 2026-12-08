@@ -18,6 +18,7 @@ import {
   type Question,
   readDescription,
   readEdit,
+  readSharing,
   STARTER_TEXTS,
   starterScore,
   websiteDraftProblem,
@@ -419,6 +420,7 @@ export async function create(
   // way the model still picks the starter when none was named: skipping the questions is not
   // skipping the choice (the word match knows only English).
   const asking = !options.unattended && !options.yes && !options.answers;
+  let accessAnswer: AccessChoice | undefined;
   if (
     description &&
     !options.starterOnly &&
@@ -447,14 +449,22 @@ export async function create(
         assumptions.map((a) => ({ question: a.question, answer: a.chosen })),
       );
     }
+    // Who sees whose records, asked here when the description names a team (T2505): never
+    // guessed, and without a model. Only the choice made here opens them, never the words.
+    const access = accessQuestion(description);
+    if (asking && access) questions.push(access);
     if (asking && questions.length) {
       const answers = await askQuestions(io, questions);
       if (answers === undefined) return 1;
+      const chosen = answers.find((a) => a.question === access?.question);
+      if (chosen) accessAnswer = accessChoice(chosen.answer);
       description = describedWith(description, answers);
     }
   }
   if (description && options.answers) {
     const given = options.answers.split(";").map((a) => a.trim());
+    // Among --answers, one of the access question's two choices, exactly (T2505).
+    accessAnswer ??= given.map(accessChoice).find((c) => c !== undefined);
     description = describedWith(
       description,
       given.map((answer, i) => ({ question: `(${i + 1})`, answer })),
@@ -585,9 +595,20 @@ export async function create(
       files = kept.files;
       if (kept.assumption) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
       // And each person's records their own, where the draft made everyone's shared (T857).
-      const own = keptOwn(files, description, STARTERS[name] as Record<string, string>);
+      const own = keptOwn(
+        files,
+        description,
+        STARTERS[name] as Record<string, string>,
+        accessAnswer,
+      );
       files = own.files;
-      if (own.assumption) draft.assumptions = [...(draft.assumptions ?? []), own.assumption];
+      // First among them, after the no-model notice where there is one: it is the one that
+      // changes who sees what (T2505).
+      if (own.assumption) {
+        const rest = draft.assumptions ?? [];
+        const lead = starterOnly ? rest.slice(0, 1) : [];
+        draft.assumptions = [...lead, own.assumption, ...rest.slice(lead.length)];
+      }
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
     }
@@ -1065,6 +1086,48 @@ export function publicNote(name: string, description?: string): string | undefin
   return `${lead}: anyone can read its ${read.join(", ")} records without signing in. To keep them private: smithable op setPublic --pages ${kept.length ? kept.join(",") : '""'} --read ""`;
 }
 
+const ACCESS_QUESTION =
+  "Should everyone who signs in see all of these records, or each person only their own?";
+const SHARED_ANSWER = "Everyone who signs in sees all of these";
+const OWN_ANSWER = "Each person sees only their own";
+
+/** Shared or each their own: a person's explicit choice, from the access question's two answers. */
+export type AccessChoice = "shared" | "own";
+
+/**
+ * The access question before a first build (T2505): asked whenever the description names a team
+ * or says people work on the same records, unless it says each record is its writer's alone,
+ * until it is answered. Words only make it worth
+ * asking; shared comes only from the person's choice.
+ */
+export function accessQuestion(
+  description: string,
+  answered?: AccessChoice,
+): { question: string; options: string[] } | undefined {
+  return answered === undefined && worthAsking(description)
+    ? { question: ACCESS_QUESTION, options: [SHARED_ANSWER, OWN_ANSWER] }
+    : undefined;
+}
+
+function worthAsking(description: string): boolean {
+  const words = readSharing(description);
+  // Each record said to be its writer's alone: private is the safe side, nothing to ask.
+  if (words === "own") return false;
+  if (words === "shared") return true;
+  const reading = readDescription(description);
+  return (
+    reading.audience === "team" || reading.trace.some((t) => t.as.split(", ").includes("team"))
+  );
+}
+
+/** One of the access question's two choices, exactly as offered (case aside), else nothing. */
+export function accessChoice(answer: string): AccessChoice | undefined {
+  const said = answer.trim().toLowerCase();
+  if (said === SHARED_ANSWER.toLowerCase()) return "shared";
+  if (said === OWN_ANSWER.toLowerCase()) return "own";
+  return undefined;
+}
+
 /**
  * Each person's records their own where the description has people from outside (T857): after the
  * draft, when it made every record readable by everyone signed in (shared) and the starter did not:
@@ -1078,13 +1141,54 @@ export function keptOwn(
   files: Record<string, string>,
   description: string,
   starter?: Record<string, string>,
+  answered?: AccessChoice,
 ): { files: Record<string, string>; assumption?: Assumption } {
   const spec = files["smithable.yml"];
   const authText = files["smithable.auth.yml"];
   if (!spec || !authText) return { files };
   const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
   const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  if (!ir || !auth || auth.signIn === "none" || auth.defaultAccess !== "shared") return { files };
+  if (!ir || !auth || auth.signIn === "none") return { files };
+  const kinds = ir.models.map((m) => m.name).join(", ");
+  const question = `Should everyone who signs in see all the ${kinds} records, or each person only their own?`;
+  const shared = SHARED_ANSWER;
+  const own = OWN_ANSWER;
+  // Who sees whose records (T2505). Words never make them shared: a staff log may be each
+  // member's or the team's, every rule for telling them apart met a counter-case, and the two
+  // mistakes are not equal (private by mistake is one click; shared by mistake shows one person's
+  // records to the others). So a private draft stays private until the person answers, and where
+  // the description makes it worth asking (readSharing, the reader's team words: no model, never
+  // a field's or a role's name) the question is shown first among the assumptions.
+  const sharing = answered ?? readSharing(description);
+  if (auth.defaultAccess === "private") {
+    if (answered === "shared") {
+      const opened = applyOperations({ spec, auth: authText }, [
+        { op: "setDefaultAccess", args: { access: "shared" } },
+      ]);
+      if (opened.ok && opened.files.auth !== undefined)
+        return {
+          files: { ...files, "smithable.auth.yml": opened.files.auth },
+          assumption: {
+            part: "signedIn",
+            question,
+            chosen: `${shared}, as you answered.`,
+            options: [own],
+          },
+        };
+    }
+    if (answered === undefined && worthAsking(description))
+      return {
+        files,
+        assumption: {
+          part: "signedIn",
+          question,
+          chosen: `${own}, until you choose.`,
+          options: [shared],
+        },
+      };
+    return { files };
+  }
+  if (auth.defaultAccess !== "shared") return { files };
   const starterAuth = starter?.["smithable.auth.yml"];
   const starterIr =
     starter?.["smithable.yml"] &&
@@ -1094,19 +1198,25 @@ export function keptOwn(
     starterIr &&
     validateAuth({ path: "smithable.auth.yml", text: starterAuth }, starterIr).auth
       ?.defaultAccess === "shared";
-  if (inherited) return { files };
+  // Only an answer keeps it shared outright; words alone go by the rules below (T857), and where
+  // the draft stays shared on them the question is shown (Fable M10942).
+  if (answered === "shared") return { files };
+  const asked =
+    sharing === "shared"
+      ? { part: "signedIn" as const, question, chosen: `${shared}.`, options: [own] }
+      : undefined;
+  if (inherited && sharing !== "own") return asked ? { files, assumption: asked } : { files };
   const audience = readDescription(description).audience;
-  if (audience === "team" || audience === "me") return { files };
-  const question = "Who sees whose records?";
-  const shared = "Everyone who signs in sees every record";
-  if (audience === undefined)
+  if (sharing !== "own" && (audience === "team" || audience === "me"))
+    return asked ? { files, assumption: asked } : { files };
+  if (audience === undefined && sharing !== "own")
     return {
       files,
       assumption: {
         part: "signedIn",
         question,
         chosen: `${shared}.`,
-        options: ["Each person sees only their own"],
+        options: [own],
       },
     };
   const result = applyOperations({ spec, auth: authText }, [
@@ -1119,7 +1229,7 @@ export function keptOwn(
         part: "signedIn",
         question,
         chosen: `${shared}: it could not be made private (${result.ok ? "no rules file" : result.message}).`,
-        options: ["Each person sees only their own"],
+        options: [own],
       },
     };
   return {
