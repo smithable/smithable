@@ -4454,7 +4454,8 @@ try {
           !done.ok ||
           !done.output.includes("No model is set up, so this is the records starter unchanged")
         )
-          throw new Error(done.output);
+          // The end: what stopped it follows the summary the step prints first.
+          throw new Error(`ok ${done.ok}: ${done.output.trim().split("\n").slice(-11).join("\n")}`);
         const project = await (await fetch(`${other}/api/project`)).json();
         if (project.name !== "Dogs") throw new Error(`Studio shows ${project.name}`);
         if (!project.notice?.includes("starter unchanged, not an app made from your description"))
