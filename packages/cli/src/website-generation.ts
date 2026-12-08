@@ -566,27 +566,40 @@ function programHasPersonalText(
     // A migration snapshot's identifiers (snake_case names under the keys that hold a table's,
     // column's or index's name) are code; any other string there (a comment, a default) is
     // still read as text.
-    const snapshot = /^drizzle\/meta\/\d+_snapshot\.json$/.test(file);
-    const identifier =
-      /^(?:name|table|tableFrom|tableTo|columns|columnsFrom|columnsTo|schema|type)$/;
-    const values = (item: unknown, key: string) =>
-      snapshot && identifier.test(key) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
-    const pending: { value: unknown; name: boolean; key: string }[] = [
-      { value, name: false, key: "" },
+    // Only at the places Drizzle keeps a name: a table's, a column's, an index's or a key's, never
+    // inside a default or a check.
+    const snapshot = /^drizzle\/meta\/\d{4}_snapshot\.json$/.test(file);
+    const identifier = (path: string[]) =>
+      path[0] === "tables" &&
+      ((path.length === 3 && ["name", "schema"].includes(path[2] as string)) ||
+        (path.length === 5 &&
+          path[2] === "columns" &&
+          ["name", "type"].includes(path[4] as string)) ||
+        (path.length === 5 &&
+          ["indexes", "foreignKeys", "compositePrimaryKeys", "uniqueConstraints"].includes(
+            path[2] as string,
+          ) &&
+          ["name", "columns", "tableFrom", "tableTo", "columnsFrom", "columnsTo"].includes(
+            path[4] as string,
+          )));
+    const values = (item: unknown, path: string[]) =>
+      snapshot && identifier(path) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
+    const pending: { value: unknown; name: boolean; path: string[] }[] = [
+      { value, name: false, path: [] },
     ];
     while (pending.length) {
-      const { value: item, name, key: at } = pending.pop() as (typeof pending)[number];
+      const { value: item, name, path } = pending.pop() as (typeof pending)[number];
       if (typeof item === "string" || typeof item === "number") {
-        if (changed(String(item), name ? "name" : values(item, at))) return true;
+        if (changed(String(item), name ? "name" : values(item, path))) return true;
       } else if (Array.isArray(item)) {
-        for (const child of item) pending.push({ value: child, name, key: at });
+        for (const child of item) pending.push({ value: child, name, path });
       } else if (item && typeof item === "object")
         for (const [key, child] of Object.entries(item)) {
           if (changed(key, "key")) return true;
           pending.push({
             value: child,
             name: /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(key),
-            key,
+            path: [...path, key],
           });
         }
     }

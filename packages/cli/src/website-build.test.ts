@@ -511,20 +511,23 @@ test("actual copy-repair branch retains earlier spec/auth sample fields and YAML
 });
 
 test("a stopped build keeps every path that was there and removes what it made, inside kept folders too (T2561)", async () => {
-  const { filesIn, removeMade } = await import("./new.js");
+  const { filesIn, keptIn, removeMade } = await import("./new.js");
   const dir = tempDir("website-made-");
   mkdirSync(join(dir, "src"));
   mkdirSync(join(dir, "node_modules/x"), { recursive: true });
   writeFileSync(join(dir, "src/keep.ts"), "export {};\n");
   writeFileSync(join(dir, "node_modules/x/index.js"), "\n");
-  const kept = filesIn(dir);
-  expect(kept).not.toContain("node_modules/x");
+  writeFileSync(join(dir, "src/contact.ts"), "theirs\n");
+  const kept = keptIn(dir);
+  expect([...kept.keys()]).not.toContain("node_modules/x");
+  // A file that was there and the build wrote over gets back what it held.
   writeFileSync(join(dir, "src/contact.ts"), "made\n");
   writeFileSync(join(dir, "node_modules/x/made.js"), "\n");
   mkdirSync(join(dir, "src/routes"));
   writeFileSync(join(dir, "src/routes/a.ts"), "made\n");
   writeFileSync(join(dir, "smithable.yml"), "made\n");
-  removeMade(dir, new Set(kept));
-  expect(filesIn(dir).sort()).toEqual(["node_modules", "src", "src/keep.ts"]);
+  removeMade(dir, kept);
+  expect(filesIn(dir).sort()).toEqual(["node_modules", "src", "src/contact.ts", "src/keep.ts"]);
+  expect(readFileSync(join(dir, "src/contact.ts"), "utf8")).toBe("theirs\n");
   expect(readdirSync(join(dir, "node_modules/x")).sort()).toEqual(["index.js", "made.js"]);
 });

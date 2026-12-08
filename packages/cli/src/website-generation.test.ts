@@ -1298,6 +1298,16 @@ test("a migration snapshot's built-in index names are names, not people (T2561)"
       "source contact details",
     );
   }
+  // A column named for the word is code; the same word under name inside its default is text.
+  const column = (extra: object) =>
+    `${JSON.stringify({ tables: { holt: { name: "holt", columns: { holt: { name: "holt", type: "text", ...extra } } } } })}\n`;
+  writeFileSync(join(dir, "drizzle/meta/0000_snapshot.json"), column({}));
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  writeFileSync(
+    join(dir, "drizzle/meta/0000_snapshot.json"),
+    column({ default: { name: "holt" } }),
+  );
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
   // Only Drizzle's own snapshots hold identifiers: another JSON file under drizzle/ is text.
   rmSync(join(dir, "drizzle/meta/0000_snapshot.json"));
   writeFileSync(join(dir, "drizzle/notes.json"), `${JSON.stringify({ name: "holt" })}\n`);

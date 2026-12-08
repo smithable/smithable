@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
@@ -481,7 +489,7 @@ export async function create(
     return 1;
   }
   // What a stopped build keeps (T2561): the folder as it was before anything was made in it.
-  const kept = existsSync(dir) ? readdirSync(dir) : [];
+  const kept = existsSync(dir) ? keptIn(dir) : new Map<string, Buffer | undefined>();
   if (description) {
     // No model set up (T778): the starter as it is, built here and kept as private as the
     // description below (keptPrivate), rather than a refusal that sends the person to build the
@@ -914,12 +922,31 @@ export function filesIn(dir: string, at = ""): string[] {
   });
 }
 
-/** Removes from a folder every path not kept; a kept folder is entered, others go whole. */
-export function removeMade(dir: string, kept: Set<string>, at = ""): void {
+/** What a folder holds before a build: every path, and each file's contents (T2561). */
+export function keptIn(dir: string): Map<string, Buffer | undefined> {
+  return new Map(
+    filesIn(dir).map((path) => {
+      const full = join(dir, path);
+      return [
+        path,
+        !PREPARED.includes(path) && statSync(full).isFile() ? readFileSync(full) : undefined,
+      ];
+    }),
+  );
+}
+
+/**
+ * Removes from a folder every path not kept, and puts back what a kept file held when the
+ * build wrote over it; a kept folder is entered, others go whole.
+ */
+export function removeMade(dir: string, kept: Map<string, Buffer | undefined>, at = ""): void {
   for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
     const path = at ? `${at}/${entry.name}` : entry.name;
-    if (!kept.has(path)) rmSync(join(dir, path), { recursive: true, force: true });
+    const full = join(dir, path);
+    const was = kept.get(path);
+    if (!kept.has(path)) rmSync(full, { recursive: true, force: true });
     else if (entry.isDirectory() && !PREPARED.includes(path)) removeMade(dir, kept, path);
+    else if (was && entry.isFile() && !readFileSync(full).equals(was)) writeFileSync(full, was);
   }
 }
 
@@ -943,7 +970,7 @@ export async function buildDraft(
   let built: number;
   try {
     built = await build(dir, io, {
-      kept: filesIn(dir),
+      kept: keptIn(dir),
       dropMissing: draft.described && !draft.website,
       ...(draft.website ? { website: draft.website } : {}),
       sampleData: draft.sampleData,
@@ -962,7 +989,7 @@ async function build(
   dir: string,
   io: Io,
   options: {
-    kept: string[];
+    kept: Map<string, Buffer | undefined>;
     dropMissing: boolean;
     sampleData: boolean;
     website?: WebsiteContext;
@@ -986,7 +1013,7 @@ async function build(
     } catch (error) {
       // Stopped on the source's details (T2561): nothing generated stays behind to be served or
       // opened as if it were made; what was there before is kept.
-      removeMade(dir, new Set(options.kept));
+      removeMade(dir, options.kept);
       io.err(`${error instanceof Error ? error.message : String(error)}\n`);
       return 1;
     }
