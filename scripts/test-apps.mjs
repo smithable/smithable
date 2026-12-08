@@ -27,7 +27,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fc from "fast-check";
 import { chromium } from "playwright";
-import { seeded, validateSpec, walk } from "../packages/core/dist/index.js";
+import { seeded, validateAuth, validateSpec, walk } from "../packages/core/dist/index.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
@@ -7818,11 +7818,12 @@ async function robotsCheck(base) {
  * without public pages, no sitemap. A public page carries its description for search engines.
  */
 async function sitemapCheck(dir, base) {
-  const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
-  // Either form: a block (public:\n  pages: [...]) or a flow map (public: { pages: [...] }).
-  const publicPages = /^public:[ \t]*(?:\{\s*|\n(?: .*\n)*? +)pages:\s*\[([^\]]*)\]/m.exec(
-    auth,
-  )?.[1];
+  // Read as the engine reads it: any YAML spelling of the public list.
+  const declared = validateAuth({
+    path: "smithable.auth.yml",
+    text: readFileSync(join(dir, "smithable.auth.yml"), "utf8"),
+  }).auth?.public.pages;
+  const publicPages = declared?.length ? declared.join(",") : undefined;
   const robots = await (await fetch(`${base}/robots.txt`)).text();
   const response = await fetch(`${base}/sitemap.xml`);
   const problems = [];
@@ -9820,16 +9821,15 @@ for (const [index, example] of examples.entries()) {
         path: "smithable.yml",
         text: readFileSync(join(dir, "smithable.yml"), "utf8"),
       });
-      const authText = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+      const auth = validateAuth(
+        { path: "smithable.auth.yml", text: readFileSync(join(dir, "smithable.auth.yml"), "utf8") },
+        ir,
+      ).auth;
       // An app without sign-in (signIn: none, the product starter) has every page open and no
       // sign-in page: its pages answer without a session, and the sign-in checks do not apply.
-      const noSignIn = /^signIn: none\s*$/m.test(authText);
-      const publicPages = noSignIn
-        ? ir.pages.map((p) => p.id)
-        : (/^public:[ \t]*(?:\{\s*|\n(?: .*\n)*? {2})pages: \[([^\]]*)\]/m
-            .exec(authText)?.[1]
-            ?.split(",")
-            .map((p) => p.trim()) ?? []);
+      // Read as the engine reads it, so any YAML spelling counts.
+      const noSignIn = auth?.signIn === "none";
+      const publicPages = noSignIn ? ir.pages.map((p) => p.id) : (auth?.public.pages ?? []);
       for (const page of ir.pages) {
         const path = page.route;
         const response = await fetch(`${base}${path}`, { redirect: "manual" });
