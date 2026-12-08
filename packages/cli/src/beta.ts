@@ -117,3 +117,27 @@ export function readBeta(dir: string):
     return undefined;
   }
 }
+
+/**
+ * One last-observed state of the beta file, shared by the project reads and the file's samples
+ * (T2655): a read that finds a file the samples never saw (written and removed between two of
+ * them) is corrected by the next sample, which then differs from what was last observed.
+ */
+export function betaObserver<T>(read: () => T | undefined, send: (beta: T | null) => void) {
+  let last = JSON.stringify(null);
+  const take = () => {
+    const beta = read() ?? null;
+    const changed = JSON.stringify(beta) !== last;
+    last = JSON.stringify(beta);
+    return { beta, changed };
+  };
+  return {
+    /** For a project read: what is there now, remembered as what the page was told. */
+    read: () => take().beta ?? undefined,
+    /** A sample: the page is told when it differs from what it was last told. */
+    sample: () => {
+      const { beta, changed } = take();
+      if (changed) send(beta);
+    },
+  };
+}

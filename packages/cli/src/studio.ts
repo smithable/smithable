@@ -1,14 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  watchFile,
-} from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -39,7 +31,7 @@ import {
   speechProviders,
   usageLine,
 } from "./ask.js";
-import { BETA, readBeta } from "./beta.js";
+import { betaObserver, readBeta } from "./beta.js";
 import { cardTexts } from "./card.js";
 import {
   type ChangeTiming,
@@ -726,9 +718,12 @@ export async function studio(
   };
   // The beta file written by the hosted service at a sandbox's hand-over (smith-first.md §8): its
   // facts sent to the page when it changes, without reloading anything.
-  watchFile(join(dir, BETA), { interval: 2000, persistent: false }, () =>
-    send("beta", readBeta(dir) ?? null),
+  // Sampled against the state the page was last given, by an event or a project read (T2655).
+  const beta = betaObserver(
+    () => readBeta(dir),
+    (value) => send("beta", value),
   );
+  setInterval(beta.sample, 2000).unref();
   // When the app was last replaced: the dev server's last word about the old app's modules comes
   // just after, and is not about the app that is here now.
   let replacedAt = 0;
@@ -1163,7 +1158,7 @@ export async function studio(
       ...(options.host ? {} : { localDir: resolve(dir) }),
       // Whether Changes offers "See this version" (old-version-preview.md): not when hosted.
       ...(oldVersions ? { oldVersions: true as const } : {}),
-      ...((beta) => (beta ? { beta } : {}))(readBeta(dir)),
+      ...((found) => (found ? { beta: found } : {}))(beta.read()),
       // Where Smith's requests may go, for his AI notice (legal-1.0 U6).
       ai: aiDestinations(),
       ...(aiInEu() ? { aiEu: true as const } : {}),
