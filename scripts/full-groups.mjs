@@ -1,8 +1,15 @@
-// The example apps of main's full check, split into groups that run as parallel jobs on hosted
-// runners (.github/workflows/ci.yml, job full-plan). Every folder of examples/ is in exactly one
-// group, so a new example is never left out: the slowest ones (CI's times, 2026-12-04) run alone,
-// the rest three at a time. Prints the matrix as JSON: {"include":[{"group":"crm"},…]}.
+// The parts of a full check that run as parallel jobs on GitHub's hosted runners
+// (.github/workflows/ci.yml, job full-plan): the example apps in groups, and Studio's steps.
+// Main's scheduled run takes everything; a pull request takes what scripts/gate.sh --plan says
+// its change needs (T2449), the same plan a local gate draws.
+// Every planned folder of examples/ is in exactly one group, so a new example is never left out:
+// the slowest ones (CI's times, 2026-12-04) run alone, the rest three at a time.
+//   node scripts/full-groups.mjs [--plan "<gate.sh --plan line>"] [--selection] [--burst] [--lockage]
+// Without --plan: every app, Studio, the visual matrix. Prints two lines for $GITHUB_OUTPUT:
+//   apps=<{"include":[{"group":"crm"},…]} or empty>   studio=<{"include":[{"part":…,"run":…}]} or empty>
+// An empty value means no job of that kind (a matrix cannot be empty).
 import { readdirSync } from "node:fs";
+import { parsePlan } from "./gate-plan.mjs";
 
 const alone = ["crm", "booking"];
 const AT_A_TIME = 3;
@@ -15,10 +22,60 @@ export function groups(examples) {
   return out;
 }
 
+// Studio's steps, one job each; the gate runs walk and release review together when the plan says
+// studio=yes, and the visual matrix when it says visual=yes.
+const STUDIO = {
+  walk: "pnpm test:studio",
+  "release-review": "pnpm test:release-review",
+  visual: "pnpm test:visual",
+  // The picture, film and Photos steps: main and full-ci pull requests only (T1491).
+  selection: "pnpm test:studio:selection",
+  // Undo's wait for the preview under a burst of changes (T1870): main only.
+  burst:
+    'node scripts/studio-burst.mjs --rounds 10 --undo-slack 3000 --out "$RUNNER_TEMP/studio-burst"',
+  // The versions an app's install pulls in, against their release times (T2118): as the gate,
+  // only when the adapter changed.
+  lockage: "scripts/typecheck-app.sh --lock-only",
+};
+
+/**
+ * @param {string} line gate.sh's plan line
+ * @param {string[]} examples the folders of examples/
+ * @param {{ selection?: boolean, burst?: boolean, lockage?: boolean }} extra
+ */
+export function matrices(line, examples, extra = {}) {
+  const { apps, studio, visual } = parsePlan(line);
+  const planned =
+    apps === "all"
+      ? examples
+      : apps === "none"
+        ? []
+        : apps.split(" ").filter((a) => examples.includes(a));
+  const parts = [
+    ...(studio ? ["walk", "release-review"] : []),
+    ...(visual ? ["visual"] : []),
+    ...(extra.selection ? ["selection"] : []),
+    ...(extra.burst ? ["burst"] : []),
+    ...(extra.lockage ? ["lockage"] : []),
+  ];
+  return {
+    apps: planned.length ? { include: groups(planned).map((group) => ({ group })) } : null,
+    studio: parts.length ? { include: parts.map((part) => ({ part, run: STUDIO[part] })) } : null,
+  };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const dir = new URL("../examples/", import.meta.url);
-  const examples = readdirSync(dir, { withFileTypes: true })
+  const args = process.argv.slice(2);
+  const at = args.indexOf("--plan");
+  const line = at >= 0 ? args[at + 1] : "apps=all studio=yes visual=yes why=main's full check";
+  const examples = readdirSync(new URL("../examples/", import.meta.url), { withFileTypes: true })
     .filter((e) => e.isDirectory())
     .map((e) => e.name);
-  console.log(JSON.stringify({ include: groups(examples).map((group) => ({ group })) }));
+  const m = matrices(line, examples, {
+    selection: args.includes("--selection"),
+    burst: args.includes("--burst"),
+    lockage: args.includes("--lockage"),
+  });
+  console.log(`apps=${m.apps ? JSON.stringify(m.apps) : ""}`);
+  console.log(`studio=${m.studio ? JSON.stringify(m.studio) : ""}`);
 }
