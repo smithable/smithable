@@ -48,14 +48,15 @@ export async function checkProjectLookApply(page, dir) {
     const seen = [];
     window.__lookStatuses = seen;
     // A status line already there (an earlier action's "Applied:") is not this click's outcome.
-    const before = new Map(
-      [...document.querySelectorAll("[role=status]")].map((el) => [el, el.textContent.trim()]),
+    // By its text, wherever it is drawn: a redrawn earlier line is never taken for this one (a
+    // repeat of the same text fails closed, by the time limit).
+    const before = new Set(
+      [...document.querySelectorAll("[role=status]")].map((el) => el.textContent.trim()),
     );
     const note = () => {
       for (const el of document.querySelectorAll("[role=status]")) {
         const text = el.textContent.trim();
-        if (before.get(el) === text) continue;
-        before.delete(el);
+        if (before.has(text)) continue;
         if (text && seen.at(-1) !== text) seen.push(text);
       }
     };
@@ -84,9 +85,7 @@ export async function checkProjectLookApply(page, dir) {
         `Apply look: statuses seen ${JSON.stringify(seen)}; receipt ${JSON.stringify(result)}`,
       );
   }
-  // The click's outcome is the last outcome line: a redrawn earlier "Applied:" before a
-  // "Not applied:" does not pass.
-  await new Promise((r) => setTimeout(r, 1000));
+  // The click's outcome: the last outcome line that was not on the page before it.
   const seen = await page.evaluate(() => window.__lookStatuses);
   const last = seen.filter((text) => outcome.test(text)).at(-1);
   assert(/^Applied:/.test(last ?? ""), `Apply look ended with ${JSON.stringify(last)}`);
