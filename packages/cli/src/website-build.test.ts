@@ -333,7 +333,7 @@ test("a build stopped on the source's contact in generated code names the file a
       }),
     ).toBe(1);
     expect(errors.join("")).toContain("source contact details (src/contact.ts)");
-    expect(errors.join("")).toContain("put back as it was when the build started");
+    expect(errors.join("")).toContain("a folder of its own, now removed");
     expect(readdirSync(dir)).toEqual(["pnpm-lock.yaml"]);
     expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
   } finally {
@@ -524,126 +524,78 @@ test("actual copy-repair branch retains earlier spec/auth sample fields and YAML
   }
 });
 
-test("a stopped build keeps every path that was there and removes what it made, inside kept folders too (T2561)", async () => {
-  const { filesIn, keptIn, removeMade } = await import("./new.js");
-  const dir = tempDir("website-made-");
-  mkdirSync(join(dir, "src"));
-  mkdirSync(join(dir, "node_modules/x"), { recursive: true });
-  writeFileSync(join(dir, "src/keep.ts"), "export {};\n");
-  writeFileSync(join(dir, "node_modules/x/index.js"), "\n");
-  writeFileSync(join(dir, "src/contact.ts"), "theirs\n");
-  writeFileSync(join(dir, "src/gone.ts"), "theirs\n");
-  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
-  const kept = keptIn(dir);
-  expect([...kept.keys()]).not.toContain("node_modules/x");
-  // A file that was there and the build wrote over gets back what it held.
-  writeFileSync(join(dir, "src/contact.ts"), "made\n");
-  writeFileSync(join(dir, "node_modules/x/made.js"), "\n");
-  mkdirSync(join(dir, "src/routes"));
-  writeFileSync(join(dir, "src/routes/a.ts"), "made\n");
-  writeFileSync(join(dir, "smithable.yml"), "made\n");
-  // The lockfile the install rewrote, and a file the build deleted, come back as they were.
-  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\nmade: true\n");
-  rmSync(join(dir, "src/gone.ts"));
-  removeMade(dir, kept);
-  expect(filesIn(dir).sort()).toEqual([
-    "node_modules",
-    "pnpm-lock.yaml",
-    "src",
-    "src/contact.ts",
-    "src/gone.ts",
-    "src/keep.ts",
-  ]);
-  expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
-  expect(readFileSync(join(dir, "src/gone.ts"), "utf8")).toBe("theirs\n");
-  // A lockfile put in place as a link: the link comes back, its target outside is never written.
-  const shared = tempDir("website-lock-");
-  writeFileSync(join(shared, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
-  rmSync(join(dir, "pnpm-lock.yaml"));
-  symlinkSync(join(shared, "pnpm-lock.yaml"), join(dir, "pnpm-lock.yaml"));
-  const linked = keptIn(dir);
-  writeFileSync(join(dir, "pnpm-lock.yaml"), "made: true\n");
-  removeMade(dir, linked);
-  expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("made: true\n");
-  // Replaced by a file, or deleted: the link comes back, pointing where it did.
-  for (const undo of [
-    () => {
-      rmSync(join(dir, "pnpm-lock.yaml"));
-      writeFileSync(join(dir, "pnpm-lock.yaml"), "made: true\n");
-    },
-    () => rmSync(join(dir, "pnpm-lock.yaml")),
-  ]) {
-    undo();
-    removeMade(dir, linked);
-    expect(readlinkSync(join(dir, "pnpm-lock.yaml"))).toBe(join(shared, "pnpm-lock.yaml"));
-    expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("made: true\n");
-  }
-  // An empty folder that was there and the build deleted comes back.
-  mkdirSync(join(dir, "empty"));
-  const withEmpty = keptIn(dir);
-  rmSync(join(dir, "empty"), { recursive: true });
-  removeMade(dir, withEmpty);
-  expect(readdirSync(join(dir, "empty"))).toEqual([]);
-  // The link's file deleted: nothing is written outside the project.
-  rmSync(join(shared, "pnpm-lock.yaml"));
-  removeMade(dir, linked);
-  expect(existsSync(join(shared, "pnpm-lock.yaml"))).toBe(false);
-  // A kept file replaced by a hard link to a file outside: the outside file is never written.
-  const away = join(tempDir("website-away-"), "outside.txt");
-  writeFileSync(away, "outside\n");
-  writeFileSync(join(dir, "hard.txt"), "mine\n");
-  const withHard = keptIn(dir);
-  rmSync(join(dir, "hard.txt"));
-  linkSync(away, join(dir, "hard.txt"));
-  removeMade(dir, withHard);
-  expect(readFileSync(away, "utf8")).toBe("outside\n");
-  expect(readFileSync(join(dir, "hard.txt"), "utf8")).toBe("mine\n");
-  // A hard link that was there and the build left alone stays one link.
-  const twin = join(tempDir("website-twin-"), "twin.txt");
-  linkSync(join(dir, "hard.txt"), twin);
-  const withTwin = keptIn(dir);
-  removeMade(dir, withTwin);
-  expect(statSync(twin).ino).toBe(statSync(join(dir, "hard.txt")).ino);
-  // A pipe the build never touched stays a pipe.
-  execFileSync("mkfifo", [join(dir, "pipe")]);
-  const withPipe = keptIn(dir);
-  removeMade(dir, withPipe);
-  expect(lstatSync(join(dir, "pipe")).isFIFO()).toBe(true);
-  // The project folder itself turned into a link: nothing is removed through it.
-  const real = tempDir("website-real-");
-  const root = join(tempDir("website-root-"), "app");
-  symlinkSync(real, root);
-  writeFileSync(join(real, "mine.txt"), "mine\n");
-  expect(() => removeMade(root, new Map())).toThrow(/link/);
-  expect(() => removeMade(`${root}/`, new Map())).toThrow(/link/);
-  expect(existsSync(join(real, "mine.txt"))).toBe(true);
-  expect(readFileSync(join(dir, "src/contact.ts"), "utf8")).toBe("theirs\n");
-  expect(readdirSync(join(dir, "node_modules/x")).sort()).toEqual(["index.js", "made.js"]);
-});
-
-test("a stopped build puts back a kept folder the build replaced, never writing through it, and files' modes (T2561)", async () => {
-  const { keptIn, removeMade } = await import("./new.js");
-  const dir = tempDir("website-made-");
+test("a build works in a folder of its own: a stop leaves every path of the person's as it was (T2561)", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = tempDir("website-aside-");
   const outside = tempDir("website-outside-");
   mkdirSync(join(dir, "src"), { mode: 0o700 });
   writeFileSync(join(dir, "src/keep.ts"), "theirs\n");
   writeFileSync(join(dir, "draft.yml"), "private\n", { mode: 0o600 });
-  const kept = keptIn(dir);
-  // The folder became a file, then a link to a folder outside: it comes back a real folder.
-  rmSync(join(dir, "src"), { recursive: true });
-  writeFileSync(join(dir, "src"), "made\n");
-  removeMade(dir, kept);
-  expect(readFileSync(join(dir, "src/keep.ts"), "utf8")).toBe("theirs\n");
-  rmSync(join(dir, "src"), { recursive: true });
-  symlinkSync(outside, join(dir, "src"));
-  removeMade(dir, kept);
-  expect(lstatSync(join(dir, "src")).isDirectory()).toBe(true);
-  expect(statSync(join(dir, "src")).mode & 0o777).toBe(0o700);
-  expect(readdirSync(outside)).toEqual([]);
-  // A file rewritten with another mode gets its own back.
-  rmSync(join(dir, "draft.yml"));
-  writeFileSync(join(dir, "draft.yml"), "made\n", { mode: 0o644 });
-  removeMade(dir, kept);
-  expect(statSync(join(dir, "draft.yml")).mode & 0o777).toBe(0o600);
+  linkSync(join(dir, "draft.yml"), join(outside, "twin.yml"));
+  writeFileSync(join(outside, "lock.yaml"), "lockfileVersion: 9\n");
+  symlinkSync(join(outside, "lock.yaml"), join(dir, "pnpm-lock.yaml"));
+  mkdirSync(join(dir, "node_modules/x"), { recursive: true });
+  execFileSync("mkfifo", [join(dir, "pipe")]);
+  const before = (path: string) => {
+    const s = lstatSync(join(dir, path));
+    return [s.ino, s.mode, s.isSymbolicLink() ? readlinkSync(join(dir, path)) : ""];
+  };
+  const paths = ["src", "src/keep.ts", "draft.yml", "pnpm-lock.yaml", "pipe"];
+  const was = paths.map(before);
+  // The build rewrites, replaces, deletes and adds, then stops.
+  const code = await buildAside(dir, async (at) => {
+    writeFileSync(join(at, "draft.yml"), "made\n");
+    rmSync(join(at, "src"), { recursive: true });
+    writeFileSync(join(at, "src"), "made\n");
+    writeFileSync(join(at, "made.ts"), "made\n");
+    writeFileSync(join(at, "node_modules/x/made.js"), "made\n");
+    return 1;
+  });
+  expect(code).toBe(1);
+  expect(paths.map(before)).toEqual(was);
   expect(readFileSync(join(dir, "draft.yml"), "utf8")).toBe("private\n");
+  expect(statSync(join(outside, "twin.yml")).ino).toBe(statSync(join(dir, "draft.yml")).ino);
+  expect(readFileSync(join(outside, "lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+  expect(readdirSync(dir).sort()).toEqual([
+    "draft.yml",
+    "node_modules",
+    "pipe",
+    "pnpm-lock.yaml",
+    "src",
+  ]);
+  expect(existsSync(join(dir, BUILDING))).toBe(false);
+  // The prepared dependencies are moved, not copied: what the build installed there stays.
+  expect(readdirSync(join(dir, "node_modules/x"))).toEqual(["made.js"]);
+  // A build that throws leaves the folder the same way.
+  await expect(
+    buildAside(dir, async (at) => {
+      writeFileSync(join(at, "draft.yml"), "made\n");
+      throw new Error("broke");
+    }),
+  ).rejects.toThrow("broke");
+  expect(readFileSync(join(dir, "draft.yml"), "utf8")).toBe("private\n");
+  expect(existsSync(join(dir, BUILDING))).toBe(false);
+});
+
+test("a build that succeeds replaces the folder's files with its own, in one pass at the end (T2561)", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = join(tempDir("website-aside-"), "app");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "draft.yml"), "draft\n");
+  writeFileSync(join(dir, "gone.png"), "picture\n");
+  mkdirSync(join(dir, "node_modules"));
+  // A file the build leaves as it was stays the folder's own, hard link included.
+  linkSync(join(dir, "draft.yml"), join(dir, "..", "twin.yml"));
+  execFileSync("mkfifo", [join(dir, "pipe")]);
+  const code = await buildAside(dir, async (at) => {
+    // Nothing reaches the folder while the build runs.
+    writeFileSync(join(at, "app.ts"), "built\n");
+    rmSync(join(at, "gone.png"));
+    expect(readdirSync(dir).sort()).toEqual([BUILDING, "draft.yml", "gone.png", "pipe"]);
+    return 0;
+  });
+  expect(code).toBe(0);
+  expect(readdirSync(dir).sort()).toEqual(["app.ts", "draft.yml", "node_modules", "pipe"]);
+  expect(statSync(join(dir, "draft.yml")).nlink).toBe(2);
+  expect(readFileSync(join(dir, "app.ts"), "utf8")).toBe("built\n");
 });

@@ -1,18 +1,16 @@
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
+  renameSync,
   rmSync,
-  statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   type Assumption,
@@ -492,8 +490,6 @@ export async function create(
     io.err(`${dir} already exists and is not empty.\n`);
     return 1;
   }
-  // What a stopped build keeps (T2561): the folder as it was before anything was made in it.
-  const kept = existsSync(dir) ? keptIn(dir) : new Map<string, Kept>();
   if (description) {
     // No model set up (T778): the starter as it is, built here and kept as private as the
     // description below (keptPrivate), rather than a refusal that sends the person to build the
@@ -822,84 +818,88 @@ export async function create(
     if (budgetFailed()) return 1;
     repaired = replaceWebsitePersonalFiles(rewritten, website);
   }
-  mkdirSync(dir, { recursive: true });
-  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
-  for (const { path, text } of websiteTheme) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
-  // The plain starter comes with its own custom code (e.g. the CRM's customer merge); an app
-  // drafted from a description may have changed what that code relies on, so it gets stubs.
-  if (!options.describe)
-    for (const [file, text] of Object.entries(STARTER_CODE[name] ?? {})) {
-      mkdirSync(dirname(join(dir, file)), { recursive: true });
-      writeFileSync(join(dir, file), text);
+  // Made in a folder of its own and moved in only when built (T2561).
+  return buildAside(dir, async (at) => {
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(at, file), text);
+    for (const { path, text } of websiteTheme) {
+      mkdirSync(dirname(join(at, path)), { recursive: true });
+      writeFileSync(join(at, path), text);
     }
-  if (sampleData)
-    for (const { path, text } of samples) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true });
-      writeFileSync(join(dir, path), text);
-    }
-  // The starter's own pictures (a drafted app's texts may still use them), then the page's as
-  // sample pictures (never linked to the site) or the library's where its list says
-  // (samples/<n>.webp, and hero.webp): the hero picked for this app replaces the starter's.
-  const starterAssets =
-    website || options.pictureData === false ? {} : (STARTER_ASSETS[name] ?? {});
-  // The record of what was placed names the library's version (first-look.md §4.2).
-  if (
-    library === undefined &&
-    Object.keys(starterAssets).length &&
-    process.env.SMITHABLE_NO_PICTURES !== "1"
-  )
-    library = await libraryVersion(fetch);
-  placePictures(
-    dir,
-    starterAssets,
-    pictures.map((p) => (fromPage ? { ...p, file: `samples/${p.file}` } : p)),
-    typeof library === "object" ? library : undefined,
-  );
-  if (website && repaired) {
-    for (const [file, text] of Object.entries(repaired)) {
-      if (file.startsWith("samples/") && !sampleData) continue;
-      writeFileSync(join(dir, file), text);
-    }
-    writeAssetManifest(dir, websiteAssets);
-    const review = assetReview(dir);
-    if (review.diagnostics.length) {
-      io.err(`${review.diagnostics.join("\n")}\n`);
-      return 1;
-    }
-    options.onDraft?.(
-      Object.fromEntries(Object.entries(repaired).filter(([file]) => !file.startsWith("samples/"))),
-      websiteAssumptions,
+    // The plain starter comes with its own custom code (e.g. the CRM's customer merge); an app
+    // drafted from a description may have changed what that code relies on, so it gets stubs.
+    if (!options.describe)
+      for (const [file, text] of Object.entries(STARTER_CODE[name] ?? {})) {
+        mkdirSync(dirname(join(at, file)), { recursive: true });
+        writeFileSync(join(at, file), text);
+      }
+    if (sampleData)
+      for (const { path, text } of samples) {
+        mkdirSync(dirname(join(at, path)), { recursive: true });
+        writeFileSync(join(at, path), text);
+      }
+    // The starter's own pictures (a drafted app's texts may still use them), then the page's as
+    // sample pictures (never linked to the site) or the library's where its list says
+    // (samples/<n>.webp, and hero.webp): the hero picked for this app replaces the starter's.
+    const starterAssets =
+      website || options.pictureData === false ? {} : (STARTER_ASSETS[name] ?? {});
+    // The record of what was placed names the library's version (first-look.md §4.2).
+    if (
+      library === undefined &&
+      Object.keys(starterAssets).length &&
+      process.env.SMITHABLE_NO_PICTURES !== "1"
+    )
+      library = await libraryVersion(fetch);
+    placePictures(
+      at,
+      starterAssets,
+      pictures.map((p) => (fromPage ? { ...p, file: `samples/${p.file}` } : p)),
+      typeof library === "object" ? library : undefined,
     );
-  }
-  if (options.stopAt === "content") {
-    // Every picture the app gets, the site's own too (theirs have no library why).
-    contentDraft.picks = pictures.map((p) => ({
-      slot: p.file.startsWith("samples/") ? (p.model ?? "records") : p.file.replace(/\.\w+$/, ""),
-      file: p.file,
-      alt: p.alt,
-      why: (p as { why?: string[] }).why ?? [],
-    }));
-    const preview = writeDraft(dir, {
-      ...contentDraft,
-      described: Boolean(options.describe),
+    if (website && repaired) {
+      for (const [file, text] of Object.entries(repaired)) {
+        if (file.startsWith("samples/") && !sampleData) continue;
+        writeFileSync(join(at, file), text);
+      }
+      writeAssetManifest(at, websiteAssets);
+      const review = assetReview(at);
+      if (review.diagnostics.length) {
+        io.err(`${review.diagnostics.join("\n")}\n`);
+        return 1;
+      }
+      options.onDraft?.(
+        Object.fromEntries(
+          Object.entries(repaired).filter(([file]) => !file.startsWith("samples/")),
+        ),
+        websiteAssumptions,
+      );
+    }
+    if (options.stopAt === "content") {
+      // Every picture the app gets, the site's own too (theirs have no library why).
+      contentDraft.picks = pictures.map((p) => ({
+        slot: p.file.startsWith("samples/") ? (p.model ?? "records") : p.file.replace(/\.\w+$/, ""),
+        file: p.file,
+        alt: p.alt,
+        why: (p as { why?: string[] }).why ?? [],
+      }));
+      const preview = writeDraft(at, {
+        ...contentDraft,
+        described: Boolean(options.describe),
+        ...(website ? { website } : {}),
+      });
+      io.out(
+        `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}\n`,
+      );
+      return 0;
+    }
+    return build(at, io, {
+      shown: dir,
+      dropMissing: Boolean(options.describe && !website),
+      sampleData,
       ...(website ? { website } : {}),
+      ...(options.installed ? { installed: true } : {}),
+      ...(options.onStage ? { onStage: options.onStage } : {}),
+      ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
     });
-    io.out(
-      `\nDrafted ${dir}; nothing is built yet. See ${preview}, then: smithable new --from-draft ${dir}\n`,
-    );
-    return 0;
-  }
-  return build(dir, io, {
-    kept,
-    dropMissing: Boolean(options.describe && !website),
-    sampleData,
-    ...(website ? { website } : {}),
-    ...(options.installed ? { installed: true } : {}),
-    ...(options.onStage ? { onStage: options.onStage } : {}),
-    ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
   });
 }
 
@@ -926,93 +926,84 @@ export function filesIn(dir: string, at = ""): string[] {
   });
 }
 
-/** Said when a stopped build puts the folder back (T2561): anything changed meanwhile is gone too. */
-export const STOPPED_PUT_BACK =
-  "The folder is put back as it was when the build started; anything added or edited in it meanwhile is gone.";
+/** The folder a build works in, inside the project so it is always on the same file system (T2561). */
+export const BUILDING = ".smithable-build";
 
-/** What a path held before a build: a file's bytes and mode, a link's target (and its file's), a folder. */
-export type Kept = { file: Buffer; mode: number } | { link: string } | { folder: number } | "other";
+/** Said when a build stops: nothing of the person's was touched. */
+export const STOPPED_UNCHANGED =
+  "The folder is as it was before the build: it worked in a folder of its own, now removed.";
 
-/** What a folder holds before a build: every path, and what each held (T2561). */
-export function keptIn(dir: string): Map<string, Kept> {
-  return new Map(
-    filesIn(dir).map((path): [string, Kept] => {
-      const full = join(dir, path);
-      const stat = lstatSync(full);
-      if (stat.isSymbolicLink()) {
-        return [path, { link: readlinkSync(full) }];
-      }
-      if (stat.isFile()) return [path, { file: readFileSync(full), mode: stat.mode & 0o7777 }];
-      return [path, stat.isDirectory() ? { folder: stat.mode & 0o7777 } : "other"];
-    }),
-  );
+/**
+ * Runs a build in a folder of its own inside `dir` (T2561): the project's files are copied in and
+ * its prepared dependencies moved in, so nothing of the person's is written while it runs. Only
+ * when the build succeeds do its files replace the folder's, in one pass at the end; when it
+ * stops, its folder is removed and the prepared dependencies moved back, with nothing to put back.
+ */
+export async function buildAside(
+  dir: string,
+  run: (at: string) => Promise<number>,
+): Promise<number> {
+  const at = join(dir, BUILDING);
+  mkdirSync(dir, { recursive: true });
+  rmSync(at, { recursive: true, force: true });
+  mkdirSync(at);
+  for (const name of readdirSync(dir).filter((f) => f !== BUILDING)) {
+    if (PREPARED.includes(name)) renameSync(join(dir, name), join(at, name));
+    else
+      cpSync(join(dir, name), join(at, name), {
+        recursive: true,
+        verbatimSymlinks: true,
+        preserveTimestamps: true,
+        // A pipe, socket or device is never copied, so never moved back or removed (moveIn).
+        filter: (path) => plain(path),
+      });
+  }
+  let code = 1;
+  try {
+    code = await run(at);
+  } finally {
+    if (code === 0) moveIn(at, dir);
+    else
+      for (const name of PREPARED)
+        if (lstatSync(join(at, name), { throwIfNoEntry: false }))
+          renameSync(join(at, name), join(dir, name));
+    rmSync(at, { recursive: true, force: true });
+  }
+  return code;
 }
 
-/** Writes a file's bytes and mode back where they differ. */
-function rewrite(full: string, bytes: Buffer, mode: number): void {
-  if (!readFileSync(full).equals(bytes)) writeFileSync(full, bytes);
-  if ((statSync(full).mode & 0o7777) !== mode) chmodSync(full, mode);
-}
-
-/** Puts back one kept path as it was; its folder is already a real folder (restored first). */
-function restore(full: string, was: Kept): void {
-  const now = lstatSync(full, { throwIfNoEntry: false });
-  // A pipe or a socket is never the build's: left as it is.
-  if (was === "other") return;
-  if ("folder" in was) {
-    // A real folder only: a file or a link in its place goes, so nothing is written through it.
-    if (!now?.isDirectory()) {
-      rmSync(full, { recursive: true, force: true });
-      mkdirSync(full, { mode: was.folder });
-    }
-    // Its own mode too, so a private folder stays private.
-    if ((statSync(full).mode & 0o7777) !== was.folder) chmodSync(full, was.folder);
-    return;
-  }
-  if ("file" in was) {
-    // Never written through a link or into something else: it goes, and the file comes back.
-    // Not a plain file of its own (a hard link may share an outside file): replaced, not written.
-    const same =
-      now?.isFile() && (now.mode & 0o7777) === was.mode && readFileSync(full).equals(was.file);
-    if (same) return;
-    if (!now?.isFile() || now.nlink > 1) {
-      rmSync(full, { recursive: true, force: true });
-      writeFileSync(full, was.file, { mode: was.mode });
-      chmodSync(full, was.mode);
-    } else rewrite(full, was.file, was.mode);
-    return;
-  }
-  if (!now?.isSymbolicLink() || readlinkSync(full) !== was.link) {
-    rmSync(full, { recursive: true, force: true });
-    symlinkSync(was.link, full);
-  }
-  // Only the link itself: what lies at its target is outside the project and never touched.
+/** A file, folder or link: what a build may copy, change or remove. */
+function plain(path: string): boolean {
+  const s = lstatSync(path);
+  return s.isFile() || s.isDirectory() || s.isSymbolicLink();
 }
 
 /**
- * Removes from a folder every path not kept, and puts back each kept path as it was (overwritten,
- * replaced or deleted); a kept folder is entered, others go whole. Parents come before their
- * children (filesIn's order), so a folder is real before anything is put inside it.
+ * Moves what a build made into the folder (buildAside): a file it left as it was, bytes and mode,
+ * stays the folder's own (its links and hard links with it); what it removed goes.
  */
-export function removeMade(given: string, kept: Map<string, Kept>, at = ""): void {
-  // No trailing separator, so a folder turned link is seen as a link and never entered.
-  const dir = at ? given : resolve(given);
-  if (!at && lstatSync(dir).isSymbolicLink())
-    throw new Error(`${dir} is now a link; nothing is removed`);
-  for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
-    const path = at ? `${at}/${entry.name}` : entry.name;
-    const was = kept.get(path);
-    if (was === undefined) rmSync(join(dir, path), { recursive: true, force: true });
-    else if (
-      typeof was === "object" &&
-      "folder" in was &&
-      entry.isDirectory() &&
-      !PREPARED.includes(path)
+function moveIn(from: string, to: string) {
+  const made = new Set(readdirSync(from));
+  for (const name of readdirSync(to))
+    if (name !== BUILDING && !made.has(name) && plain(join(to, name)))
+      rmSync(join(to, name), { recursive: true, force: true });
+  for (const name of made) {
+    const [source, target] = [join(from, name), join(to, name)];
+    const [a, b] = [lstatSync(source), lstatSync(target, { throwIfNoEntry: false })];
+    if (a.isDirectory() && b?.isDirectory()) {
+      moveIn(source, target);
+      continue;
+    }
+    if (
+      a.isFile() &&
+      b?.isFile() &&
+      a.mode === b.mode &&
+      readFileSync(source).equals(readFileSync(target))
     )
-      removeMade(dir, kept, path);
+      continue;
+    if (b) rmSync(target, { recursive: true, force: true });
+    renameSync(source, target);
   }
-  if (at) return;
-  for (const [path, was] of kept) restore(join(dir, path), was);
 }
 
 /** What may be in a new project's folder before it is made: its packages, put in place. */
@@ -1034,13 +1025,15 @@ export async function buildDraft(
   const aside = stashDraft(dir);
   let built: number;
   try {
-    built = await build(dir, io, {
-      kept: keptIn(dir),
-      dropMissing: draft.described && !draft.website,
-      ...(draft.website ? { website: draft.website } : {}),
-      sampleData: draft.sampleData,
-      ...(options.installed ? { installed: true } : {}),
-    });
+    built = await buildAside(dir, (at) =>
+      build(at, io, {
+        shown: dir,
+        dropMissing: draft.described && !draft.website,
+        ...(draft.website ? { website: draft.website } : {}),
+        sampleData: draft.sampleData,
+        ...(options.installed ? { installed: true } : {}),
+      }),
+    );
   } catch (error) {
     aside.restore();
     throw error;
@@ -1054,7 +1047,8 @@ async function build(
   dir: string,
   io: Io,
   options: {
-    kept: Map<string, Kept>;
+    /** The project folder as the person knows it; `dir` is where the build works (buildAside). */
+    shown: string;
     dropMissing: boolean;
     sampleData: boolean;
     website?: WebsiteContext;
@@ -1076,10 +1070,8 @@ async function build(
     try {
       replaceWebsitePersonalArtifacts(dir, website, true);
     } catch (error) {
-      // Stopped on the source's details (T2561): nothing generated stays behind to be served or
-      // opened as if it were made; what was there before is kept.
-      removeMade(dir, options.kept);
-      io.err(`${error instanceof Error ? error.message : String(error)}\n${STOPPED_PUT_BACK}\n`);
+      // Stopped on the source's details (T2561): buildAside removes everything it made.
+      io.err(`${error instanceof Error ? error.message : String(error)}\n${STOPPED_UNCHANGED}\n`);
       return 1;
     }
     const review = assetReview(dir);
@@ -1096,7 +1088,7 @@ async function build(
   // numbers read this commit as the start, not a change.
   ensureRepository(dir);
   io.out(
-    `\nCreated ${dir}. Open it in Studio, to see it and change it:\n\n  cd ${dir}\n  smithable studio\n\nor only run the app with smithable run.\n`,
+    `\nCreated ${options.shown}. Open it in Studio, to see it and change it:\n\n  cd ${options.shown}\n  smithable studio\n\nor only run the app with smithable run.\n`,
   );
   return 0;
 }
