@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   linkSync,
   lstatSync,
@@ -680,5 +681,57 @@ test("a stop while the build runs moves the prepared dependencies back and remov
   }
   expect(errors.join("")).toContain(STOPPED_UNCHANGED);
   expect(readdirSync(dir).sort()).toEqual(["draft.yml", "node_modules", "pnpm-lock.yaml"]);
+  expect(existsSync(join(dir, BUILDING))).toBe(false);
+});
+
+test("a build never writes through a link and removes only what it copied (T2561)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  writeFileSync(join(outside, "theirs.txt"), "theirs\n");
+  // A link where the marker goes, and one where the build writes.
+  symlinkSync(join(outside, "theirs.txt"), join(dir, ".moving"));
+  mkdirSync(join(dir, "src"));
+  symlinkSync(join(outside, "theirs.txt"), join(dir, "src/app.ts"));
+  // A folder the build removes, with a pipe in it that was never copied.
+  mkdirSync(join(dir, "old"));
+  writeFileSync(join(dir, "old/made.ts"), "old\n");
+  execFileSync("mkfifo", [join(dir, "old/pipe")]);
+  const errors: string[] = [];
+  const code = await buildAside(
+    dir,
+    (m) => errors.push(m),
+    async (at) => {
+      expect(existsSync(join(at, "src/app.ts"))).toBe(false);
+      writeFileSync(join(at, "src/app.ts"), "built\n");
+      rmSync(join(at, "old"), { recursive: true });
+      return 0;
+    },
+  );
+  expect(code).toBe(0);
+  expect(readFileSync(join(outside, "theirs.txt"), "utf8")).toBe("theirs\n");
+  expect(lstatSync(join(dir, ".moving")).isSymbolicLink()).toBe(true);
+  expect(lstatSync(join(dir, "src/app.ts")).isFile()).toBe(true);
+  expect(readFileSync(join(dir, "src/app.ts"), "utf8")).toBe("built\n");
+  expect(readdirSync(join(dir, "old"))).toEqual(["pipe"]);
+});
+
+test("a copy that fails moves the prepared dependencies back (T2561)", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  mkdirSync(join(dir, "node_modules"));
+  writeFileSync(join(dir, "draft.yml"), "draft\n");
+  const run = vi.fn(async () => 0);
+  // A folder that can be listed but not entered: the copy fails part way.
+  mkdirSync(join(dir, "locked"));
+  writeFileSync(join(dir, "locked/a.ts"), "x");
+  chmodSync(join(dir, "locked"), 0o600);
+  try {
+    await expect(buildAside(dir, () => {}, run)).rejects.toThrow();
+  } finally {
+    chmodSync(join(dir, "locked"), 0o700);
+  }
+  expect(run).not.toHaveBeenCalled();
+  expect(readdirSync(dir).sort()).toEqual(["draft.yml", "locked", "node_modules"]);
   expect(existsSync(join(dir, BUILDING))).toBe(false);
 });

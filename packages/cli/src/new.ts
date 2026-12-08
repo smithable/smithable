@@ -9,6 +9,7 @@ import {
   readdirSync,
   readlinkSync,
   renameSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -488,6 +489,10 @@ export async function create(
   };
   // Prepared dependencies (node_modules, possibly a link, and the lockfile they were installed
   // from, as hosted workspaces provide) do not count: the install then has little to do.
+  if (lstatSync(join(dir, BUILDING), { throwIfNoEntry: false })) {
+    io.err(foundAside(join(dir, BUILDING)));
+    return 1;
+  }
   if (existsSync(dir) && readdirSync(dir).some((f) => !PREPARED.includes(f))) {
     io.err(`${dir} already exists and is not empty.\n`);
     return 1;
@@ -974,20 +979,6 @@ export async function buildAside(
   }
   mkdirSync(at);
   const copied = new Map<string, string>();
-  for (const name of readdirSync(dir).filter((f) => f !== BUILDING)) {
-    if (PREPARED.includes(name)) renameSync(join(dir, name), join(at, name));
-    else
-      cpSync(join(dir, name), join(at, name), {
-        recursive: true,
-        verbatimSymlinks: true,
-        preserveTimestamps: true,
-        // A pipe, socket or device, or a file nobody may read, is never copied, so never moved in
-        // or removed.
-        filter: (path) => plain(path) && readable(path),
-      });
-  }
-  for (const path of entriesIn(at))
-    if (!PREPARED.includes(path.split("/")[0] ?? "")) copied.set(path, stamp(join(at, path)));
   const putBack = () => {
     for (const name of PREPARED)
       if (lstatSync(join(at, name), { throwIfNoEntry: false }))
@@ -1008,6 +999,19 @@ export async function buildAside(
   try {
     let code = 1;
     try {
+      for (const name of readdirSync(dir).filter((f) => f !== BUILDING)) {
+        if (PREPARED.includes(name)) renameSync(join(dir, name), join(at, name));
+        else
+          cpSync(join(dir, name), join(at, name), {
+            recursive: true,
+            preserveTimestamps: true,
+            // Only files and folders anyone may read are copied: a link (never followed or
+            // written through), a pipe or device, or an unreadable file is left where it is.
+            filter: (path) => copyable(path),
+          });
+      }
+      for (const path of entriesIn(at))
+        if (!PREPARED.includes(path.split("/")[0] ?? "")) copied.set(path, stamp(join(at, path)));
       code = await run(at);
     } catch (error) {
       putBack();
@@ -1017,8 +1021,10 @@ export async function buildAside(
       putBack();
       return code;
     }
-    writeFileSync(join(at, MOVING), "");
-    moveIn(at, dir, copied);
+    // Made new (never through what the build left there) so a crash in the pass is found.
+    rmSync(join(at, MOVING), { recursive: true, force: true });
+    writeFileSync(join(at, MOVING), "", { flag: "wx" });
+    moveIn(at, dir, copied, err);
     rmSync(at, { recursive: true, force: true });
     stage = "moved";
     // A stop that came during the pass is handled now, with the pass done.
@@ -1030,13 +1036,10 @@ export async function buildAside(
   }
 }
 
-/** A file, folder or link: what a build may copy, change or remove. */
-function plain(path: string): boolean {
+/** A file or folder anyone may read: what a build copies, and so may change or remove. */
+function copyable(path: string): boolean {
   const s = lstatSync(path);
-  return s.isFile() || s.isDirectory() || s.isSymbolicLink();
-}
-
-function readable(path: string): boolean {
+  if (!s.isFile() && !s.isDirectory()) return false;
   try {
     accessSync(path, constants.R_OK);
     return true;
@@ -1054,28 +1057,39 @@ function entriesIn(dir: string, at = ""): string[] {
 }
 
 /**
- * The final pass (buildAside): each entry the build produced (new, or changed since it was copied)
- * replaces the project's entry of that name as an entry, never written through; one it removed is
- * removed. Anything else in the project is never read, moved or removed.
+ * The final pass (buildAside): an entry the build removed or replaced is removed, only as far as
+ * it was copied (a folder keeps what was never copied); then each entry the build produced (new,
+ * or changed since it was copied) takes its place as an entry, never written through. Anything
+ * else in the project is never read, moved or removed.
  */
-function moveIn(from: string, to: string, copied: Map<string, string>, at = "") {
-  const here = new Set(readdirSync(join(from, at)));
-  for (const [path] of copied)
-    if (dirname(path) === (at || ".") && !here.has(path.slice(at ? at.length + 1 : 0)))
-      rmSync(join(to, path), { recursive: true, force: true });
-  for (const name of here) {
-    if (!at && name === MOVING) continue;
-    const path = at ? `${at}/${name}` : name;
+function moveIn(from: string, to: string, copied: Map<string, string>, err: (m: string) => void) {
+  const kind = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+  for (const path of [...copied.keys()].reverse()) {
+    const now = kind(join(from, path));
+    const wasDir = copied.get(path)?.startsWith("dir ");
+    if (now && now.isDirectory() === wasDir) continue;
+    const target = join(to, path);
+    const there = kind(target);
+    if (!there) continue;
+    if (!there.isDirectory()) rmSync(target);
+    else if (readdirSync(target).length === 0) rmdirSync(target);
+  }
+  const moved: string[] = [];
+  for (const path of entriesIn(from)) {
+    if (path === MOVING || moved.some((m) => path.startsWith(`${m}/`))) continue;
     const [source, target] = [join(from, path), join(to, path)];
-    const was = copied.get(path);
-    if (was?.startsWith("dir ") && lstatSync(source).isDirectory()) {
-      if (lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) {
-        moveIn(from, to, copied, path);
-        continue;
-      }
-    } else if (was !== undefined && was === stamp(source)) continue;
-    rmSync(target, { recursive: true, force: true });
+    const there = kind(target);
+    if (lstatSync(source).isDirectory()) {
+      if (there?.isDirectory()) continue;
+    } else if (copied.get(path) === stamp(source)) continue;
+    if (there?.isDirectory()) {
+      err(`${target} still holds files the build did not copy, so it was left as it was.\n`);
+      moved.push(path);
+      continue;
+    }
+    if (there) rmSync(target);
     renameSync(source, target);
+    moved.push(path);
   }
 }
 
