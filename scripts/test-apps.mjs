@@ -7819,7 +7819,8 @@ async function robotsCheck(base) {
  */
 async function sitemapCheck(dir, base) {
   const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
-  const publicPages = /^public:[\s\S]*?\n\s+pages:\s*\[([^\]]*)\]/m.exec(auth)?.[1];
+  // Either form: a block (public:\n  pages: [...]) or a flow map (public: { pages: [...] }).
+  const publicPages = /^public:(?:\s*\{\s*|[\s\S]*?\n\s+)pages:\s*\[([^\]]*)\]/m.exec(auth)?.[1];
   const robots = await (await fetch(`${base}/robots.txt`)).text();
   const response = await fetch(`${base}/sitemap.xml`);
   const problems = [];
@@ -9817,11 +9818,16 @@ for (const [index, example] of examples.entries()) {
         path: "smithable.yml",
         text: readFileSync(join(dir, "smithable.yml"), "utf8"),
       });
-      const publicPages =
-        /public:\n(?:.*\n)*? {2}pages: \[([^\]]*)\]/
-          .exec(readFileSync(join(dir, "smithable.auth.yml"), "utf8"))?.[1]
-          ?.split(",")
-          .map((p) => p.trim()) ?? [];
+      const authText = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+      // An app without sign-in (signIn: none, the product starter) has every page open and no
+      // sign-in page: its pages answer without a session, and the sign-in checks do not apply.
+      const noSignIn = /^signIn: none\s*$/m.test(authText);
+      const publicPages = noSignIn
+        ? ir.pages.map((p) => p.id)
+        : (/public:\s*(?:\{\s*|\n(?:.*\n)*? {2})pages: \[([^\]]*)\]/
+            .exec(authText)?.[1]
+            ?.split(",")
+            .map((p) => p.trim()) ?? []);
       for (const page of ir.pages) {
         const path = page.route;
         const response = await fetch(`${base}${path}`, { redirect: "manual" });
@@ -9884,7 +9890,14 @@ for (const [index, example] of examples.entries()) {
         );
         if (!ok) failures.push(`${example} cache headers`);
       }
-      const signIn = await (await fetch(`${base}/sign-in`)).text();
+      if (noSignIn) {
+        const home = await fetch(`${base}/`, { redirect: "manual" });
+        console.log(
+          `  ${home.status === 200 ? "✓" : "✗"} without sign-in, / answers 200 with no session (${home.status})`,
+        );
+        if (home.status !== 200) failures.push(`${example} / without sign-in`);
+      }
+      const signIn = noSignIn ? "" : await (await fetch(`${base}/sign-in`)).text();
       const devSignIn = await fetch(`${base}/api/auth/sign-in/email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: base },
@@ -9893,7 +9906,7 @@ for (const [index, example] of examples.entries()) {
       const absent =
         !signIn.includes("Development only") &&
         !signIn.includes("missing from the environment") &&
-        devSignIn.status === 400;
+        devSignIn.status === (noSignIn ? 404 : 400);
       console.log(
         `  ${absent ? "✓" : "✗"} the production build has no development sign-in or setup notes`,
       );
