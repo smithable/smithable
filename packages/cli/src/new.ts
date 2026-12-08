@@ -957,9 +957,10 @@ function foundAside(at: string): string {
 function stamp(path: string): string {
   const s = lstatSync(path, { bigint: true });
   const link = s.isSymbolicLink() ? readlinkSync(path) : "";
-  // The change time too: a new entry can get the inode number of the one it replaced.
+  // The birth time too: a new entry can get the inode number of the one it replaced. (A folder's
+  // change time moves when the pass removes what is in it, so it is left out.)
   return s.isDirectory()
-    ? `dir ${s.ino} ${s.ctimeNs} ${s.birthtimeNs} ${s.mode}`
+    ? `dir ${s.ino} ${s.birthtimeNs} ${s.mode}`
     : `${s.ino} ${s.ctimeNs} ${s.birthtimeNs} ${s.size} ${s.mtimeNs} ${s.mode} ${link}`;
 }
 

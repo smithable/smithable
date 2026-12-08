@@ -813,3 +813,23 @@ test("a stop moves back only what the build moved, and the final pass never goes
   expect(readFileSync(join(outside, "lib/a.ts"), "utf8")).toBe("theirs\n");
   expect(errors.join("")).toContain("changed during the build");
 });
+
+test("a folder the build removed is removed whole, without a line about a change (T2561)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  mkdirSync(join(dir, "old/deep"), { recursive: true });
+  writeFileSync(join(dir, "old/deep/a.ts"), "old\n");
+  const errors: string[] = [];
+  expect(
+    await buildAside(
+      dir,
+      (m) => errors.push(m),
+      async (at) => {
+        rmSync(join(at, "old"), { recursive: true });
+        return 0;
+      },
+    ),
+  ).toBe(0);
+  expect(existsSync(join(dir, "old"))).toBe(false);
+  expect(errors).toEqual([]);
+});
