@@ -14224,7 +14224,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code 1`] 
 exports[`../../../examples/api/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -14420,9 +14420,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "da71eb59 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -22212,7 +22212,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
 exports[`../../../examples/barbers/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -22390,9 +22390,9 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "55a80551 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -37955,7 +37955,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 exports[`../../../examples/booking/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -38201,9 +38201,9 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "2cfd60c9 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -46154,7 +46154,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
 exports[`../../../examples/builder/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -46328,9 +46328,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "3f79461b generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -51779,7 +51779,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
 exports[`../../../examples/business/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -51934,9 +51934,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "f792de40 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -61834,7 +61834,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
 exports[`../../../examples/crm/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -62016,9 +62016,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "7b346047 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -72407,7 +72407,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 exports[`../../../examples/invoicing/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -72603,9 +72603,9 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "733dba3b generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -84237,7 +84237,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
 exports[`../../../examples/kiosk/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -84446,9 +84446,9 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "57405fb7 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -89807,7 +89807,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 exports[`../../../examples/marketplace/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -89969,9 +89969,9 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "0dc63634 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -96844,7 +96844,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
 exports[`../../../examples/painter/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -97010,9 +97010,9 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "334de5a0 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -98047,7 +98047,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
 exports[`../../../examples/product/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -98149,9 +98149,9 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -102182,7 +102182,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
 exports[`../../../examples/records/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -102324,9 +102324,9 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "22e07c3e generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -109634,7 +109634,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 exports[`../../../examples/restaurant/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -109792,9 +109792,9 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "7ca39fcb generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -124385,7 +124385,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
 exports[`../../../examples/status/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -124589,9 +124589,9 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "2e2e1eea generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -132744,7 +132744,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
 exports[`../../../examples/support/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -132919,9 +132919,9 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/styles.css": "6205038a kit",
   "src/theme.css": "a0109e1d generated",
   "tests/smoke.spec.ts": "39de9f19 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "9350497c kit",
+  "vite.config.ts": "ed0323c7 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
