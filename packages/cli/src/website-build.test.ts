@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { applyOperations, YamlEditor } from "@smithable/core";
 import { expect, test, vi } from "vitest";
@@ -832,4 +832,49 @@ test("a folder the build removed is removed whole, without a line about a change
   ).toBe(0);
   expect(existsSync(join(dir, "old"))).toBe(false);
   expect(errors).toEqual([]);
+});
+
+test("a build whose packages are in place links them in as they are, and installs nothing through them (T2657)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  mkdirSync(join(outside, "modules"));
+  writeFileSync(join(outside, "modules", "kept.txt"), "theirs\n");
+  symlinkSync(join(outside, "modules"), join(dir, "node_modules"));
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      // Studio's replacement reads the project's packages through its link (drizzle-kit).
+      expect(readlinkSync(join(at, "node_modules"))).toBe(join(outside, "modules"));
+      expect(readFileSync(join(at, "node_modules", "kept.txt"), "utf8")).toBe("theirs\n");
+      writeFileSync(join(at, "built.ts"), "built\n");
+      return 0;
+    },
+    true,
+  );
+  expect(code).toBe(0);
+  expect(readlinkSync(join(dir, "node_modules"))).toBe(join(outside, "modules"));
+  expect(readdirSync(join(outside, "modules"))).toEqual(["kept.txt"]);
+  expect(readFileSync(join(dir, "built.ts"), "utf8")).toBe("built\n");
+});
+
+test("a relative package link is linked in from one folder down, as written (T2657)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  mkdirSync(join(dir, "..", `${basename(dir)}-modules`));
+  writeFileSync(join(dir, "..", `${basename(dir)}-modules`, "kept.txt"), "theirs\n");
+  symlinkSync(`../${basename(dir)}-modules`, join(dir, "node_modules"));
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      expect(readlinkSync(join(at, "node_modules"))).toBe(`../../${basename(dir)}-modules`);
+      expect(readFileSync(join(at, "node_modules", "kept.txt"), "utf8")).toBe("theirs\n");
+      return 0;
+    },
+    true,
+  );
+  expect(code).toBe(0);
+  expect(readlinkSync(join(dir, "node_modules"))).toBe(`../${basename(dir)}-modules`);
 });

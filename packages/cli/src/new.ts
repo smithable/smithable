@@ -11,9 +11,10 @@ import {
   renameSync,
   rmdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   type Assumption,
@@ -847,88 +848,95 @@ export async function create(
     repaired = replaceWebsitePersonalFiles(rewritten, website);
   }
   // Made in a folder of its own and moved in only when built (T2561).
-  return buildAside(dir, io.err, async (at) => {
-    for (const [file, text] of Object.entries(files)) writeFileSync(join(at, file), text);
-    for (const { path, text } of websiteTheme) {
-      mkdirSync(dirname(join(at, path)), { recursive: true });
-      writeFileSync(join(at, path), text);
-    }
-    // The plain starter comes with its own custom code (e.g. the CRM's customer merge); an app
-    // drafted from a description may have changed what that code relies on, so it gets stubs.
-    if (!options.describe)
-      for (const [file, text] of Object.entries(STARTER_CODE[name] ?? {})) {
-        mkdirSync(dirname(join(at, file)), { recursive: true });
-        writeFileSync(join(at, file), text);
-      }
-    if (sampleData)
-      for (const { path, text } of samples) {
+  return buildAside(
+    dir,
+    io.err,
+    async (at) => {
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(at, file), text);
+      for (const { path, text } of websiteTheme) {
         mkdirSync(dirname(join(at, path)), { recursive: true });
         writeFileSync(join(at, path), text);
       }
-    // The starter's own pictures (a drafted app's texts may still use them), then the page's as
-    // sample pictures (never linked to the site) or the library's where its list says
-    // (samples/<n>.webp, and hero.webp): the hero picked for this app replaces the starter's.
-    const starterAssets =
-      website || options.pictureData === false ? {} : (STARTER_ASSETS[name] ?? {});
-    // The record of what was placed names the library's version (first-look.md §4.2).
-    if (
-      library === undefined &&
-      Object.keys(starterAssets).length &&
-      process.env.SMITHABLE_NO_PICTURES !== "1"
-    )
-      library = await libraryVersion(fetch);
-    placePictures(
-      at,
-      starterAssets,
-      pictures.map((p) => (fromPage ? { ...p, file: `samples/${p.file}` } : p)),
-      typeof library === "object" ? library : undefined,
-    );
-    if (website && repaired) {
-      for (const [file, text] of Object.entries(repaired)) {
-        if (file.startsWith("samples/") && !sampleData) continue;
-        writeFileSync(join(at, file), text);
-      }
-      writeAssetManifest(at, websiteAssets);
-      const review = assetReview(at);
-      if (review.diagnostics.length) {
-        io.err(`${review.diagnostics.join("\n")}\n`);
-        return 1;
-      }
-      options.onDraft?.(
-        Object.fromEntries(
-          Object.entries(repaired).filter(([file]) => !file.startsWith("samples/")),
-        ),
-        websiteAssumptions,
+      // The plain starter comes with its own custom code (e.g. the CRM's customer merge); an app
+      // drafted from a description may have changed what that code relies on, so it gets stubs.
+      if (!options.describe)
+        for (const [file, text] of Object.entries(STARTER_CODE[name] ?? {})) {
+          mkdirSync(dirname(join(at, file)), { recursive: true });
+          writeFileSync(join(at, file), text);
+        }
+      if (sampleData)
+        for (const { path, text } of samples) {
+          mkdirSync(dirname(join(at, path)), { recursive: true });
+          writeFileSync(join(at, path), text);
+        }
+      // The starter's own pictures (a drafted app's texts may still use them), then the page's as
+      // sample pictures (never linked to the site) or the library's where its list says
+      // (samples/<n>.webp, and hero.webp): the hero picked for this app replaces the starter's.
+      const starterAssets =
+        website || options.pictureData === false ? {} : (STARTER_ASSETS[name] ?? {});
+      // The record of what was placed names the library's version (first-look.md §4.2).
+      if (
+        library === undefined &&
+        Object.keys(starterAssets).length &&
+        process.env.SMITHABLE_NO_PICTURES !== "1"
+      )
+        library = await libraryVersion(fetch);
+      placePictures(
+        at,
+        starterAssets,
+        pictures.map((p) => (fromPage ? { ...p, file: `samples/${p.file}` } : p)),
+        typeof library === "object" ? library : undefined,
       );
-    }
-    if (options.stopAt === "content") {
-      // Every picture the app gets, the site's own too (theirs have no library why).
-      contentDraft.picks = pictures.map((p) => ({
-        slot: p.file.startsWith("samples/") ? (p.model ?? "records") : p.file.replace(/\.\w+$/, ""),
-        file: p.file,
-        alt: p.alt,
-        why: (p as { why?: string[] }).why ?? [],
-      }));
-      const preview = writeDraft(at, {
-        ...contentDraft,
-        described: Boolean(options.describe),
+      if (website && repaired) {
+        for (const [file, text] of Object.entries(repaired)) {
+          if (file.startsWith("samples/") && !sampleData) continue;
+          writeFileSync(join(at, file), text);
+        }
+        writeAssetManifest(at, websiteAssets);
+        const review = assetReview(at);
+        if (review.diagnostics.length) {
+          io.err(`${review.diagnostics.join("\n")}\n`);
+          return 1;
+        }
+        options.onDraft?.(
+          Object.fromEntries(
+            Object.entries(repaired).filter(([file]) => !file.startsWith("samples/")),
+          ),
+          websiteAssumptions,
+        );
+      }
+      if (options.stopAt === "content") {
+        // Every picture the app gets, the site's own too (theirs have no library why).
+        contentDraft.picks = pictures.map((p) => ({
+          slot: p.file.startsWith("samples/")
+            ? (p.model ?? "records")
+            : p.file.replace(/\.\w+$/, ""),
+          file: p.file,
+          alt: p.alt,
+          why: (p as { why?: string[] }).why ?? [],
+        }));
+        const preview = writeDraft(at, {
+          ...contentDraft,
+          described: Boolean(options.describe),
+          ...(website ? { website } : {}),
+        });
+        io.out(
+          `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}\n`,
+        );
+        return 0;
+      }
+      return build(at, io, {
+        shown: dir,
+        dropMissing: Boolean(options.describe && !website),
+        sampleData,
         ...(website ? { website } : {}),
+        ...(options.installed ? { installed: true } : {}),
+        ...(options.onStage ? { onStage: options.onStage } : {}),
+        ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
       });
-      io.out(
-        `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}\n`,
-      );
-      return 0;
-    }
-    return build(at, io, {
-      shown: dir,
-      dropMissing: Boolean(options.describe && !website),
-      sampleData,
-      ...(website ? { website } : {}),
-      ...(options.installed ? { installed: true } : {}),
-      ...(options.onStage ? { onStage: options.onStage } : {}),
-      ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
-    });
-  });
+    },
+    Boolean(options.installed),
+  );
 }
 
 /** A site's IR for its sample request: no `description`, and its people replaced in the rest. */
@@ -995,6 +1003,8 @@ export async function buildAside(
   dir: string,
   err: (message: string) => void,
   run: (at: string) => Promise<number>,
+  /** The packages are in place and nothing is installed: linked ones are linked in as well. */
+  installed = false,
 ): Promise<number> {
   const at = join(dir, BUILDING);
   mkdirSync(dir, { recursive: true });
@@ -1007,6 +1017,8 @@ export async function buildAside(
   const copied = new Map<string, { copy: string; was: string }>();
   // Only the prepared entries this build moved go back, and never over something there now.
   const moved: string[] = [];
+  // Whether the build links the project's linked packages in: that link never goes back.
+  let linked = false;
   const putBack = () => {
     for (const name of moved)
       if (!lstatSync(join(dir, name), { throwIfNoEntry: false }))
@@ -1034,6 +1046,18 @@ export async function buildAside(
           if (copyable(join(dir, name))) {
             renameSync(join(dir, name), join(at, name));
             moved.push(name);
+          } else if (
+            installed &&
+            name === "node_modules" &&
+            lstatSync(join(dir, name)).isSymbolicLink()
+          ) {
+            // Linked packages that are only read (Studio links the project's own beside a
+            // replacement, T2657): the build links the same folder and installs nothing. The
+            // target as written: an absolute one as it is, a relative one from one folder down
+            // (never normalised, which would read `..` before a link on the way).
+            const target = readlinkSync(join(dir, name));
+            symlinkSync(isAbsolute(target) ? target : `../${target}`, join(at, name));
+            linked = true;
           }
         } else
           cpSync(join(dir, name), join(at, name), {
@@ -1063,6 +1087,8 @@ export async function buildAside(
       putBack();
       throw error;
     }
+    // Only the link itself goes, never what it points to.
+    if (linked) rmSync(join(at, "node_modules"));
     moveIn(at, dir, copied, err);
     rmSync(at, { recursive: true, force: true });
     stage = "moved";
@@ -1183,14 +1209,18 @@ export async function buildDraft(
   const aside = stashDraft(dir);
   let built: number;
   try {
-    built = await buildAside(dir, io.err, (at) =>
-      build(at, io, {
-        shown: dir,
-        dropMissing: draft.described && !draft.website,
-        ...(draft.website ? { website: draft.website } : {}),
-        sampleData: draft.sampleData,
-        ...(options.installed ? { installed: true } : {}),
-      }),
+    built = await buildAside(
+      dir,
+      io.err,
+      (at) =>
+        build(at, io, {
+          shown: dir,
+          dropMissing: draft.described && !draft.website,
+          ...(draft.website ? { website: draft.website } : {}),
+          sampleData: draft.sampleData,
+          ...(options.installed ? { installed: true } : {}),
+        }),
+      Boolean(options.installed),
     );
   } catch (error) {
     aside.restore();
