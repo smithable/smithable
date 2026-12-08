@@ -240,4 +240,9 @@ test("two pages of your own with one component create it once (found by this tes
   const made = generate(files);
   expect(twice(made)).toEqual([]);
   expect(made.filter((f) => f.path === "src/custom/pages/Thing.tsx")).toHaveLength(1);
+  // And both pages use it: each route imports the one component (T2553).
+  const importing = made.filter(
+    (f) => f.path.startsWith("src/routes/") && f.content.includes(`from "#/custom/pages/Thing"`),
+  );
+  expect(importing).toHaveLength(2);
 });
