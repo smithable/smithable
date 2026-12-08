@@ -12,7 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   type Assumption,
@@ -927,10 +927,7 @@ export function filesIn(dir: string, at = ""): string[] {
 }
 
 /** What a path held before a build: a file's bytes and mode, a link's target (and its file's), a folder. */
-export type Kept =
-  | { file: Buffer; mode: number }
-  | { link: string; bytes?: Buffer; mode?: number }
-  | "folder";
+export type Kept = { file: Buffer; mode: number } | { link: string } | "folder" | "other";
 
 /** What a folder holds before a build: every path, and what each held (T2561). */
 export function keptIn(dir: string): Map<string, Kept> {
@@ -939,33 +936,25 @@ export function keptIn(dir: string): Map<string, Kept> {
       const full = join(dir, path);
       const stat = lstatSync(full);
       if (stat.isSymbolicLink()) {
-        const target = existsSync(full) ? statSync(full) : undefined;
-        return [
-          path,
-          {
-            link: readlinkSync(full),
-            ...(target?.isFile() ? { bytes: readFileSync(full), mode: target.mode & 0o7777 } : {}),
-          },
-        ];
+        return [path, { link: readlinkSync(full) }];
       }
-      return [
-        path,
-        stat.isFile() ? { file: readFileSync(full), mode: stat.mode & 0o7777 } : "folder",
-      ];
+      if (stat.isFile()) return [path, { file: readFileSync(full), mode: stat.mode & 0o7777 }];
+      return [path, stat.isDirectory() ? "folder" : "other"];
     }),
   );
 }
 
 /** Writes a file's bytes and mode back where they differ. */
-function rewrite(full: string, bytes: Buffer, mode: number | undefined): void {
-  const now = existsSync(full) ? statSync(full) : undefined;
-  if (!now?.isFile() || !readFileSync(full).equals(bytes)) writeFileSync(full, bytes);
-  if (mode !== undefined && (statSync(full).mode & 0o7777) !== mode) chmodSync(full, mode);
+function rewrite(full: string, bytes: Buffer, mode: number): void {
+  if (!readFileSync(full).equals(bytes)) writeFileSync(full, bytes);
+  if ((statSync(full).mode & 0o7777) !== mode) chmodSync(full, mode);
 }
 
 /** Puts back one kept path as it was; its folder is already a real folder (restored first). */
 function restore(full: string, was: Kept): void {
   const now = lstatSync(full, { throwIfNoEntry: false });
+  // A pipe or a socket is never the build's: left as it is.
+  if (was === "other") return;
   if (was === "folder") {
     // A real folder only: a file or a link in its place goes, so nothing is written through it.
     if (!now?.isDirectory()) {
@@ -975,19 +964,19 @@ function restore(full: string, was: Kept): void {
     return;
   }
   if ("file" in was) {
-    if (!now?.isFile()) rmSync(full, { recursive: true, force: true });
-    rewrite(full, was.file, was.mode);
+    // Never written through a link or into something else: it goes, and the file comes back.
+    if (!now?.isFile()) {
+      rmSync(full, { recursive: true, force: true });
+      writeFileSync(full, was.file, { mode: was.mode });
+      chmodSync(full, was.mode);
+    } else rewrite(full, was.file, was.mode);
     return;
   }
   if (!now?.isSymbolicLink() || readlinkSync(full) !== was.link) {
     rmSync(full, { recursive: true, force: true });
     symlinkSync(was.link, full);
   }
-  // What the build wrote through the link, or the file it deleted there, comes back too.
-  if (was.bytes) {
-    mkdirSync(dirname(resolve(dirname(full), was.link)), { recursive: true });
-    rewrite(full, was.bytes, was.mode);
-  }
+  // Only the link itself: what lies at its target is outside the project and never touched.
 }
 
 /**
@@ -996,6 +985,8 @@ function restore(full: string, was: Kept): void {
  * children (filesIn's order), so a folder is real before anything is put inside it.
  */
 export function removeMade(dir: string, kept: Map<string, Kept>, at = ""): void {
+  if (!at && lstatSync(dir).isSymbolicLink())
+    throw new Error(`${dir} is now a link; nothing is removed`);
   for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
     const path = at ? `${at}/${entry.name}` : entry.name;
     const was = kept.get(path);

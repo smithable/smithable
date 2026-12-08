@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -553,7 +554,7 @@ test("a stopped build keeps every path that was there and removes what it made, 
   ]);
   expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
   expect(readFileSync(join(dir, "src/gone.ts"), "utf8")).toBe("theirs\n");
-  // A lockfile put in place as a link: what the build wrote through it is undone too.
+  // A lockfile put in place as a link: the link comes back, its target outside is never written.
   const shared = tempDir("website-lock-");
   writeFileSync(join(shared, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
   rmSync(join(dir, "pnpm-lock.yaml"));
@@ -561,7 +562,7 @@ test("a stopped build keeps every path that was there and removes what it made, 
   const linked = keptIn(dir);
   writeFileSync(join(dir, "pnpm-lock.yaml"), "made: true\n");
   removeMade(dir, linked);
-  expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+  expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("made: true\n");
   // Replaced by a file, or deleted: the link comes back, pointing where it did.
   for (const undo of [
     () => {
@@ -573,7 +574,7 @@ test("a stopped build keeps every path that was there and removes what it made, 
     undo();
     removeMade(dir, linked);
     expect(readlinkSync(join(dir, "pnpm-lock.yaml"))).toBe(join(shared, "pnpm-lock.yaml"));
-    expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+    expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("made: true\n");
   }
   // An empty folder that was there and the build deleted comes back.
   mkdirSync(join(dir, "empty"));
@@ -581,10 +582,22 @@ test("a stopped build keeps every path that was there and removes what it made, 
   rmSync(join(dir, "empty"), { recursive: true });
   removeMade(dir, withEmpty);
   expect(readdirSync(join(dir, "empty"))).toEqual([]);
-  // The link's file deleted: it is written back through the link.
+  // The link's file deleted: nothing is written outside the project.
   rmSync(join(shared, "pnpm-lock.yaml"));
   removeMade(dir, linked);
-  expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+  expect(existsSync(join(shared, "pnpm-lock.yaml"))).toBe(false);
+  // A pipe the build never touched stays a pipe.
+  execFileSync("mkfifo", [join(dir, "pipe")]);
+  const withPipe = keptIn(dir);
+  removeMade(dir, withPipe);
+  expect(lstatSync(join(dir, "pipe")).isFIFO()).toBe(true);
+  // The project folder itself turned into a link: nothing is removed through it.
+  const real = tempDir("website-real-");
+  const root = join(tempDir("website-root-"), "app");
+  symlinkSync(real, root);
+  writeFileSync(join(real, "mine.txt"), "mine\n");
+  expect(() => removeMade(root, new Map())).toThrow(/link/);
+  expect(existsSync(join(real, "mine.txt"))).toBe(true);
   expect(readFileSync(join(dir, "src/contact.ts"), "utf8")).toBe("theirs\n");
   expect(readdirSync(join(dir, "node_modules/x")).sort()).toEqual(["index.js", "made.js"]);
 });
