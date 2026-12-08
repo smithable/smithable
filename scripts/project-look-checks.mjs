@@ -84,11 +84,12 @@ export async function checkProjectLookApply(page, dir) {
         `Apply look: statuses seen ${JSON.stringify(seen)}; receipt ${JSON.stringify(result)}`,
       );
   }
+  // The click's outcome is the last outcome line: a redrawn earlier "Applied:" before a
+  // "Not applied:" does not pass.
+  await new Promise((r) => setTimeout(r, 1000));
   const seen = await page.evaluate(() => window.__lookStatuses);
-  assert(
-    seen.some((text) => /^Applied:/.test(text)),
-    `Apply look ended with ${JSON.stringify(seen.at(-1))}`,
-  );
+  const last = seen.filter((text) => outcome.test(text)).at(-1);
+  assert(/^Applied:/.test(last ?? ""), `Apply look ended with ${JSON.stringify(last)}`);
   assert.equal(
     git(dir, ["rev-list", "--count", before ? `${before}..HEAD` : "HEAD"]).out,
     before ? "1" : "2",
