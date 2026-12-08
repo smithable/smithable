@@ -58,7 +58,7 @@ test("a malformed plan line fails rather than planning nothing", () => {
 });
 
 test("one app or one Studio step alone, and nothing else (T2450)", () => {
-  const examples = ["crm", "booking", "barbers"];
+  const examples = ["crm", "booking", "barbers", "a$(id)", "Big App"];
   assert.deepEqual(one("barbers", examples), {
     apps: { include: [{ group: "barbers" }] },
     studio: null,

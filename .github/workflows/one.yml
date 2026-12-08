@@ -9,6 +9,7 @@
 # The selection is bounded: scripts/full-groups.mjs --one accepts only a folder of examples/ or a
 # Studio step it names, and exits 2 on anything else, before any app or Studio code runs.
 name: one
+run-name: one ${{ inputs.select || github.event.label.name }} ${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || github.ref_name }}
 
 on:
   pull_request:
@@ -67,7 +68,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LABEL: ${{ github.event.label.name }}
           PR: ${{ github.event.pull_request.number }}
-        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$(jq -rn --arg l "$LABEL" '$l|@uri')" --silent || true
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$(jq -rn --arg l "$LABEL" '$l|@uri')" --silent ||
+            echo "::warning::one: the label $LABEL could not be taken off; take it off by hand before adding it again"
 
   app:
     name: one app ${{ matrix.group }}
@@ -87,15 +90,18 @@ jobs:
         with: { browser: "true" }
       - run: pnpm build
       - name: The example app
-        run: node scripts/test-apps-parallel.mjs ${{ matrix.group }}
+        run: node scripts/test-apps-parallel.mjs "$GROUP"
         env:
+          GROUP: ${{ matrix.group }}
           TEST_APPS_CONCURRENCY: "1"
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
       - if: failure()
+        env:
+          GROUP: ${{ matrix.group }}
         run: |
-          echo "one: FAILED, app ${{ matrix.group }}; the failing step is marked above, its picture in the artifact" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "one: FAILED, app $GROUP; the failing step is marked above, its picture in the artifact" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -127,8 +133,10 @@ jobs:
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
       - if: failure()
+        env:
+          PART: ${{ matrix.part }}
         run: |
-          echo "one: FAILED, studio ${{ matrix.part }}; the failing step is marked above, its picture in the artifact" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "one: FAILED, studio $PART; the failing step is marked above, its picture in the artifact" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

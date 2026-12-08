@@ -77,7 +77,8 @@ export function one(selection, examples) {
     if (!Object.hasOwn(STUDIO, part)) return null;
     return { apps: null, studio: { include: [{ part, run: STUDIO[part] }] } };
   }
-  if (!examples.includes(selection)) return null;
+  // A plain folder name only: it reaches a shell (through env, quoted) on a hosted runner.
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(selection) || !examples.includes(selection)) return null;
   return { apps: { include: [{ group: selection }] }, studio: null };
 }
 
