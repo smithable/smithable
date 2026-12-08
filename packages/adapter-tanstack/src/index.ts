@@ -8,7 +8,6 @@ export {
   generateApp,
   privacyReviews,
   readme,
-  starterSources,
 } from "./generate.js";
 export type { GeneratedEntry } from "./implementation.js";
 export { implementationIndex } from "./implementation.js";

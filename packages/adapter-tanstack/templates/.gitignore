@@ -5,7 +5,5 @@ data
 *.local
 .tanstack
 test-results
-# Where `smithable new` builds the app before moving it in; gone once it has.
-.smithable-build
 # Stored files from the hosted photo library, fetched by the workspace (media-storage.md).
 public/media

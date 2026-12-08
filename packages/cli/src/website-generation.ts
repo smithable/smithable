@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseExpression, parse as parseProgram } from "@babel/parser";
-import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";
+import { generateApp } from "@smithable/adapter-tanstack";
 import { completeJson, type Provider, writtenIn } from "@smithable/ai";
 import { LANGUAGES, type Language, type SpecIR, YamlEditor, type YamlValue } from "@smithable/core";
 import { cardFiles } from "./card.js";
@@ -473,18 +473,6 @@ function compilerIdentity(
   );
 }
 
-/**
- * A migration snapshot's names, by the kind of object that holds them (T2561); a check's
- * expression is not among them, so it is read as text.
- */
-const SNAPSHOT_FIELDS: Record<string, string[]> = {
-  indexes: ["name", "columns"],
-  foreignKeys: ["name", "tableFrom", "tableTo", "columnsFrom", "columnsTo"],
-  compositePrimaryKeys: ["name", "columns"],
-  uniqueConstraints: ["name", "columns"],
-  checkConstraints: ["name"],
-};
-
 /** Inspect data text separately from identifiers; parsing failure never echoes source. */
 function programHasPersonalText(
   source: string,
@@ -580,41 +568,19 @@ function programHasPersonalText(
     } catch {
       throw new Error("Generated website data could not be checked.");
     }
-    // A migration snapshot holds the database's names (tables, columns, indexes), as its SQL does:
-    // they are names in code, so one word of a source person's name in them is not that person
-    // (T2561); a contact value still stops, as in code.
-    // A migration snapshot's identifiers (snake_case names under the keys that hold a table's,
-    // column's or index's name) are code; any other string there (a comment, a default) is
-    // still read as text.
-    // Only at the places Drizzle keeps a name: a table's, a column's, an index's or a key's, never
-    // inside a default or a check.
-    const snapshot = /^drizzle\/meta\/\d{4}_snapshot\.json$/.test(file);
-    const identifier = (path: string[]) =>
-      path[0] === "tables" &&
-      ((path.length === 3 && ["name", "schema"].includes(path[2] as string)) ||
-        (path.length === 5 &&
-          path[2] === "columns" &&
-          ["name", "type"].includes(path[4] as string)) ||
-        (path.length === 5 &&
-          (SNAPSHOT_FIELDS[path[2] as string] ?? []).includes(path[4] as string)));
-    const values = (item: unknown, path: string[]) =>
-      snapshot && identifier(path) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
-    const pending: { value: unknown; name: boolean; path: string[] }[] = [
-      { value, name: false, path: [] },
-    ];
+    const pending: { value: unknown; name: boolean }[] = [{ value, name: false }];
     while (pending.length) {
-      const { value: item, name, path } = pending.pop() as (typeof pending)[number];
+      const { value: item, name } = pending.pop() as { value: unknown; name: boolean };
       if (typeof item === "string" || typeof item === "number") {
-        if (changed(String(item), name ? "name" : values(item, path))) return true;
+        if (changed(String(item), name ? "name" : "text")) return true;
       } else if (Array.isArray(item)) {
-        for (const child of item) pending.push({ value: child, name, path });
+        for (const child of item) pending.push({ value: child, name });
       } else if (item && typeof item === "object")
         for (const [key, child] of Object.entries(item)) {
           if (changed(key, "key")) return true;
           pending.push({
             value: child,
             name: /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(key),
-            path: [...path, key],
           });
         }
     }
@@ -758,14 +724,7 @@ export function replaceWebsitePersonalArtifacts(
             writeFileSync(target, next);
           if (!trustedCompilerOutput && checked["smithable.website.json"])
             writeFileSync(metadata, checked["smithable.website.json"]);
-        } else if (
-          !["smithable.assets.json", "smithable.website.json"].includes(name) &&
-          // A kit file written exactly as the engine ships it is the engine's own text, never the
-          // source's: its fixed words are not people (T2561, server.mjs).
-          (kitSources as Record<string, string>)[name] !== source &&
-          // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
-          starterSources()[name] !== source
-        ) {
+        } else if (!["smithable.assets.json", "smithable.website.json"].includes(name)) {
           const expected = compiler.get(name);
           const checkedSource = expected?.actual === source ? expected.neutral : source;
           const matchContext = expected?.actual !== source ? fileMatchContext(name) : "code";
@@ -782,7 +741,7 @@ export function replaceWebsitePersonalArtifacts(
             (expected?.actual !== source && inertSampleContactText(checkedSource) !== checkedSource)
           )
             throw new Error(
-              `Generated website code still contains source contact details (${name}); generation stopped.`,
+              "Generated website code still contains source contact details; generation stopped.",
             );
         }
       }
