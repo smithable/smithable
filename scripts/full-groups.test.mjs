@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { test } from "node:test";
-import { groups, matrices } from "./full-groups.mjs";
+import { groups, matrices, one } from "./full-groups.mjs";
 
 test("every example is in exactly one group, the slowest alone", () => {
   const examples = readdirSync(new URL("../examples/", import.meta.url), { withFileTypes: true })
@@ -55,4 +55,26 @@ test("nothing planned gives no job, not an empty matrix", () => {
 
 test("a malformed plan line fails rather than planning nothing", () => {
   assert.throws(() => matrices("garbage", ["crm"]));
+});
+
+test("one app or one Studio step alone, and nothing else (T2450)", () => {
+  const examples = ["crm", "booking", "barbers"];
+  assert.deepEqual(one("barbers", examples), {
+    apps: { include: [{ group: "barbers" }] },
+    studio: null,
+  });
+  assert.deepEqual(one("studio:walk", examples), {
+    apps: null,
+    studio: { include: [{ part: "walk", run: "pnpm test:studio" }] },
+  });
+  for (const bad of [
+    "",
+    "nope",
+    "crm booking",
+    "studio:",
+    "studio:toString",
+    "studio:walk;x",
+    "../crm",
+  ])
+    assert.equal(one(bad, examples), null, bad);
 });
