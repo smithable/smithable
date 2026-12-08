@@ -7820,7 +7820,9 @@ async function robotsCheck(base) {
 async function sitemapCheck(dir, base) {
   const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
   // Either form: a block (public:\n  pages: [...]) or a flow map (public: { pages: [...] }).
-  const publicPages = /^public:(?:\s*\{\s*|[\s\S]*?\n\s+)pages:\s*\[([^\]]*)\]/m.exec(auth)?.[1];
+  const publicPages = /^public:[ \t]*(?:\{\s*|\n(?: .*\n)*? +)pages:\s*\[([^\]]*)\]/m.exec(
+    auth,
+  )?.[1];
   const robots = await (await fetch(`${base}/robots.txt`)).text();
   const response = await fetch(`${base}/sitemap.xml`);
   const problems = [];
@@ -9824,7 +9826,7 @@ for (const [index, example] of examples.entries()) {
       const noSignIn = /^signIn: none\s*$/m.test(authText);
       const publicPages = noSignIn
         ? ir.pages.map((p) => p.id)
-        : (/public:\s*(?:\{\s*|\n(?:.*\n)*? {2})pages: \[([^\]]*)\]/
+        : (/^public:[ \t]*(?:\{\s*|\n(?: .*\n)*? {2})pages: \[([^\]]*)\]/m
             .exec(authText)?.[1]
             ?.split(",")
             .map((p) => p.trim()) ?? []);
