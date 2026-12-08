@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -559,6 +560,25 @@ test("a stopped build keeps every path that was there and removes what it made, 
   writeFileSync(join(dir, "pnpm-lock.yaml"), "made: true\n");
   removeMade(dir, linked);
   expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+  // Replaced by a file, or deleted: the link comes back, pointing where it did.
+  for (const undo of [
+    () => {
+      rmSync(join(dir, "pnpm-lock.yaml"));
+      writeFileSync(join(dir, "pnpm-lock.yaml"), "made: true\n");
+    },
+    () => rmSync(join(dir, "pnpm-lock.yaml")),
+  ]) {
+    undo();
+    removeMade(dir, linked);
+    expect(readlinkSync(join(dir, "pnpm-lock.yaml"))).toBe(join(shared, "pnpm-lock.yaml"));
+    expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+  }
+  // An empty folder that was there and the build deleted comes back.
+  mkdirSync(join(dir, "empty"));
+  const withEmpty = keptIn(dir);
+  rmSync(join(dir, "empty"), { recursive: true });
+  removeMade(dir, withEmpty);
+  expect(readdirSync(join(dir, "empty"))).toEqual([]);
   expect(readFileSync(join(dir, "src/contact.ts"), "utf8")).toBe("theirs\n");
   expect(readdirSync(join(dir, "node_modules/x")).sort()).toEqual(["index.js", "made.js"]);
 });

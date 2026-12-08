@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -489,7 +492,7 @@ export async function create(
     return 1;
   }
   // What a stopped build keeps (T2561): the folder as it was before anything was made in it.
-  const kept = existsSync(dir) ? keptIn(dir) : new Map<string, Buffer | undefined>();
+  const kept = existsSync(dir) ? keptIn(dir) : new Map<string, Kept>();
   if (description) {
     // No model set up (T778): the starter as it is, built here and kept as private as the
     // description below (keptPrivate), rather than a refusal that sends the person to build the
@@ -922,38 +925,77 @@ export function filesIn(dir: string, at = ""): string[] {
   });
 }
 
-/** What a folder holds before a build: every path, and each file's contents (T2561). */
-export function keptIn(dir: string): Map<string, Buffer | undefined> {
+/** What a path held before a build: a file's bytes, a link's target (and its file's bytes), a folder. */
+export type Kept = Buffer | { link: string; bytes?: Buffer } | "folder";
+
+/** What a folder holds before a build: every path, and what each held (T2561). */
+export function keptIn(dir: string): Map<string, Kept> {
   return new Map(
-    filesIn(dir).map((path) => {
+    filesIn(dir).map((path): [string, Kept] => {
       const full = join(dir, path);
-      return [path, statSync(full).isFile() ? readFileSync(full) : undefined];
+      const stat = lstatSync(full);
+      if (stat.isSymbolicLink()) {
+        const target = existsSync(full) && statSync(full).isFile() ? readFileSync(full) : undefined;
+        return [path, { link: readlinkSync(full), ...(target ? { bytes: target } : {}) }];
+      }
+      return [path, stat.isFile() ? readFileSync(full) : "folder"];
     }),
   );
 }
 
+/** Whether a path is there, a broken link included. */
+function present(full: string): boolean {
+  try {
+    lstatSync(full);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Puts back one kept path as it was: a file's bytes, a link and what its file held, a folder. */
+function restore(full: string, was: Kept): void {
+  if (was === "folder") {
+    if (!present(full)) mkdirSync(full, { recursive: true });
+    return;
+  }
+  if (Buffer.isBuffer(was)) {
+    const same =
+      lstatSync(full, { throwIfNoEntry: false })?.isFile() && readFileSync(full).equals(was);
+    if (!same) {
+      rmSync(full, { recursive: true, force: true });
+      writeFileSync(full, was);
+    }
+    return;
+  }
+  const same =
+    lstatSync(full, { throwIfNoEntry: false })?.isSymbolicLink() && readlinkSync(full) === was.link;
+  if (!same) {
+    rmSync(full, { recursive: true, force: true });
+    symlinkSync(was.link, full);
+  }
+  // What the build wrote through the link comes back too.
+  if (was.bytes && existsSync(full) && !readFileSync(full).equals(was.bytes))
+    writeFileSync(full, was.bytes);
+}
+
 /**
- * Removes from a folder every path not kept, and puts back what a kept file held when the
- * build wrote over it; a kept folder is entered, others go whole.
+ * Removes from a folder every path not kept, and puts back each kept path as it was (overwritten,
+ * replaced or deleted); a kept folder is entered, others go whole.
  */
-export function removeMade(dir: string, kept: Map<string, Buffer | undefined>, at = ""): void {
+export function removeMade(dir: string, kept: Map<string, Kept>, at = ""): void {
   for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
     const path = at ? `${at}/${entry.name}` : entry.name;
-    const full = join(dir, path);
     const was = kept.get(path);
-    if (!kept.has(path)) rmSync(full, { recursive: true, force: true });
-    else if (entry.isDirectory() && !PREPARED.includes(path)) removeMade(dir, kept, path);
-    // A link (a lockfile put in place as one) is followed, as keptIn read it.
-    else if (was && statSync(full).isFile() && !readFileSync(full).equals(was))
-      writeFileSync(full, was);
+    if (was === undefined) rmSync(join(dir, path), { recursive: true, force: true });
+    else if (was === "folder" && entry.isDirectory() && !PREPARED.includes(path))
+      removeMade(dir, kept, path);
   }
-  // And what the build deleted comes back (a kept file no longer on disk).
-  if (!at)
-    for (const [path, was] of kept)
-      if (was && !existsSync(join(dir, path))) {
-        mkdirSync(dirname(join(dir, path)), { recursive: true });
-        writeFileSync(join(dir, path), was);
-      }
+  if (at) return;
+  for (const [path, was] of kept) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    restore(join(dir, path), was);
+  }
 }
 
 /** What may be in a new project's folder before it is made: its packages, put in place. */
@@ -995,7 +1037,7 @@ async function build(
   dir: string,
   io: Io,
   options: {
-    kept: Map<string, Buffer | undefined>;
+    kept: Map<string, Kept>;
     dropMissing: boolean;
     sampleData: boolean;
     website?: WebsiteContext;
