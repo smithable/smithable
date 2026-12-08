@@ -1198,10 +1198,17 @@ export function keptOwn(
     starterIr &&
     validateAuth({ path: "smithable.auth.yml", text: starterAuth }, starterIr).auth
       ?.defaultAccess === "shared";
-  if (sharing === "shared") return { files };
-  if (inherited && sharing !== "own") return { files };
+  // Only an answer keeps it shared outright; words alone go by the rules below (T857), and where
+  // the draft stays shared on them the question is shown (Fable M10942).
+  if (answered === "shared") return { files };
+  const asked =
+    sharing === "shared"
+      ? { part: "signedIn" as const, question, chosen: `${shared}.`, options: [own] }
+      : undefined;
+  if (inherited && sharing !== "own") return asked ? { files, assumption: asked } : { files };
   const audience = readDescription(description).audience;
-  if (sharing !== "own" && (audience === "team" || audience === "me")) return { files };
+  if (sharing !== "own" && (audience === "team" || audience === "me"))
+    return asked ? { files, assumption: asked } : { files };
   if (audience === undefined && sharing !== "own")
     return {
       files,

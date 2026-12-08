@@ -271,3 +271,21 @@ test.each([
     expect(accessQuestion(description)).toBeDefined();
   },
 );
+
+test("words alone never keep an outside audience's records shared (Fable M10942)", () => {
+  // 'share' in the text, no answer (--yes or unattended): private, as before T2505.
+  const kept = keptOwn(
+    shared(marketplace),
+    "Customers share feedback with us and book a visit.",
+    marketplace,
+  );
+  expect(access(kept.files)).toBe("private");
+  // Answered shared, it stays shared.
+  const answered = keptOwn(
+    shared(marketplace),
+    "Customers share feedback with us and book a visit.",
+    marketplace,
+    "shared",
+  );
+  expect(access(answered.files)).toBe("shared");
+});
