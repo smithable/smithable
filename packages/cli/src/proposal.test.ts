@@ -15,7 +15,7 @@ import { loadSpec } from "./validate.js";
 const SPEC =
   "smithable: 0.1\napp: { name: Roofs, description: Roof repair }\npages:\n  home:\n    route: /\n    landing:\n      hero: {}\n";
 
-function project(heroes: string[]) {
+function project(heroes: string[], history = true) {
   const dir = mkdtempSync(join(tmpdir(), "proposal-"));
   const images = join(dir, "public/images");
   mkdirSync(images, { recursive: true });
@@ -39,9 +39,11 @@ function project(heroes: string[]) {
       "hero.webp": { generated: true, version: "v1", entry: first.id, role: "hero" },
     }),
   );
-  git(dir, ["init", "-q"]);
-  git(dir, ["add", "-A"]);
-  git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
+  if (history) {
+    git(dir, ["init", "-q"]);
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
+  }
   const served: typeof fetch = async (input) =>
     new Response(String(input).split("/files/")[1]?.replace(".webp", "") ?? "");
   return { dir, images, fetchFn: pinnedPictureVersion(version, served) };
@@ -70,6 +72,24 @@ test("a reload steps to the next hero as one change, and undo puts the first bac
     expect(undo(p.dir, io)).toBe(0);
     expect(readFileSync(join(p.images, "hero.webp"), "utf8")).toBe(before);
     expect(proposalOf(p.dir).pictures[0]?.seed).toBeUndefined();
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test("a project with no history yet gets its start, and the reload is still one change undo takes back (T2466)", async () => {
+  const p = project(["roof-a", "roof-b"], false);
+  try {
+    const before = readFileSync(join(p.images, "hero.webp"), "utf8");
+    const { io, said } = quiet();
+    expect(await reloadPicture(p.dir, io, "hero.webp", { fetchFn: p.fetchFn, regenerate })).toBe(0);
+    expect(said.join("")).not.toContain("no history yet");
+    expect(git(p.dir, ["log", "--format=%s"]).out.trim().split("\n")).toEqual([
+      "smithable: Reload the picture hero.webp",
+      "smithable: start of history",
+    ]);
+    expect(undo(p.dir, io)).toBe(0);
+    expect(readFileSync(join(p.images, "hero.webp"), "utf8")).toBe(before);
   } finally {
     rmSync(p.dir, { recursive: true, force: true });
   }
