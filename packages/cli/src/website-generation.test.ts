@@ -266,6 +266,24 @@ test("every model boundary replaces known source identifiers in keys, repairs an
   expect(JSON.stringify(content)).not.toContain("maps.google");
   expect(files["smithable.website.json"]).toContain("sampleFields");
   expect(files["smithable.website.json"]).not.toContain("Jane Doe");
+  const footer = replaceWebsitePersonalFiles(
+    {
+      "smithable.content.yml":
+        "pages:\n  home:\n    footer:\n      items:\n        - title: Write to us\n          link: mailto:a@example.test\n        - title: Call\n          link: tel:+3581812345\n        - title: About\n          link: /about\n",
+    },
+    context,
+  );
+  // A scrubbed contact link would be a bare "#", which the content refuses: the item keeps its
+  // text and loses the link (T2629).
+  expect(new YamlEditor(footer["smithable.content.yml"] ?? "").get([])).toEqual({
+    pages: {
+      home: {
+        footer: {
+          items: [{ title: "Write to us" }, { title: "Call" }, { title: "About", link: "/about" }],
+        },
+      },
+    },
+  });
 });
 
 test("fallback instructions are sanitized and full mode actually includes instructed source prose", async () => {
