@@ -548,6 +548,7 @@ export function detailRoute(
   const rowOptions: string[] = [];
   // A thread the page leads with (record.first, A 215): drawn before the form, not after it.
   const leading = new Set<number>();
+  let gated = false;
   const sections = lists(model).map((field, i) => {
     const target = modelNamed(ir, field.type.model);
     const tn = names(target, t);
@@ -569,13 +570,43 @@ export function detailRoute(
     // in. Without it, the list says only that there are none.
     const add = adds.find((a) => a.list === field);
     // A list shown as a thread may have no page of its own to add on: then no Add button.
-    const button = add?.route
-      ? `canAdd?.${field.name} && (
-              <Link to=${attr(join(add.route, "new"))} search={{ ${add.ref.name}: row.id }} className={buttonVariants({ variant: "outline" })}>
+    // Shown only to whoever may also open the page it links to: a visitor allowed to create
+    // (public.create) is not sent to a form behind sign-in (T2587).
+    const addPage = add?.route ? ir.pages.find((p) => p.route === add.route) : undefined;
+    const opens =
+      addPage && auth && hasSignIn(auth)
+        ? ` && allows(pageAccess[${JSON.stringify(addPage.id)}], viewer)`
+        : "";
+    if (opens) gated = true;
+    // Whoever may not open it, a visitor above all, goes to the public order page that adds the
+    // same record from this one (order: { from: this model, into: the related one }), if any.
+    const order = opens
+      ? ir.pages.find(
+          (p) =>
+            p.pattern.kind === "order" &&
+            p.pattern.from === model.name &&
+            p.pattern.into === target.name &&
+            auth?.public.pages.includes(p.id),
+        )
+      : undefined;
+    const addLink = add?.route
+      ? `<Link to=${attr(join(add.route, "new"))} search={{ ${add.ref.name}: row.id }} className={buttonVariants({ variant: "outline" })}>
+                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+              </Link>`
+      : "";
+    const button = !add?.route
+      ? ""
+      : order
+        ? `canAdd?.${field.name} && (allows(pageAccess[${JSON.stringify(addPage?.id)}], viewer) ? (
+              ${addLink}
+            ) : (
+              <Link to=${attr(order.route)} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
               </Link>
-            )`
-      : "";
+            ))`
+        : `canAdd?.${field.name}${opens} && (
+              ${addLink}
+            )`;
     // A conversation (docs/design/conversation.md): read from the related model by rule, with a
     // reply box when the box can fill every required field.
     const thread = threadFor(field);
@@ -740,7 +771,13 @@ export function detailRoute(
   const history = Boolean(auth && hasSignIn(auth) && !within);
   const keys = history && auth ? hasKeys(ir, auth) : false;
   const viewer =
-    contact || favorite || sided || offered.length > 0 || merges.length > 0 || splits.length > 0;
+    contact ||
+    favorite ||
+    sided ||
+    gated ||
+    offered.length > 0 ||
+    merges.length > 0 ||
+    splits.length > 0;
   const buttons = [
     ...offered.map(
       (a) =>
@@ -808,7 +845,7 @@ ${
 }import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 ${[...imports].map(([module, fns]) => `import { ${[...new Set(fns)].sort().join(", ")} } from "${module}";`).join("\n")}
-${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
+${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length || gated ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
 ${history ? 'import { ActivityLog } from "#/kit/ActivityLog";\n' : ""}import { ${within ? "" : "BackTo, "}LastChange, PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 ${paid ? `import { payRecord, refundPayment } from "#/generated/payments";\nimport { RecordPayments } from "#/kit/RecordPayments";\n` : ""}${buttons.length > 3 ? 'import { Overflow } from "#/kit/Overflow";\n' : ""}import { w } from "#/kit/words";

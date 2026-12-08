@@ -316,7 +316,7 @@ test("a conversation without a reply box has its Add button as JSX, not as text"
     generateApp(desk, { smithableVersion: "0.0.0", auth, ux }).find(
       (f) => f.path === "src/routes/incidents/$id.tsx",
     )?.content ?? "";
-  expect(route).toContain("{canAdd?.updates && (");
+  expect(route).toContain(`{canAdd?.updates && allows(pageAccess["incidentUpdates"], viewer) && (`);
   expect(route).not.toMatch(/\n\s+canAdd\?\.updates && \(/);
 });
 

@@ -732,6 +732,7 @@ const VISITOR_FLAWS = new Set([
   "public-page-closed-records",
   "shortcut-closed",
   "contact-form-closed",
+  "public-create-unreached",
   "public-personal-data",
   "mine-public",
   "visitors-read-drafts",
