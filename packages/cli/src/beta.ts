@@ -119,25 +119,30 @@ export function readBeta(dir: string):
 }
 
 /**
- * One last-observed state of the beta file, shared by the project reads and the file's samples
- * (T2655): a read that finds a file the samples never saw (written and removed between two of
- * them) is corrected by the next sample, which then differs from what was last observed.
+ * The beta file as the pages know it (T2655): what the last broadcast said, and whether a project
+ * read since showed a page something else. A sample broadcasts when the file differs from the
+ * last broadcast, or when a read showed a page something the broadcasts never said (a file
+ * written and removed between two samples), so every page ends on what is there now. One page's
+ * read never keeps another page's update back.
  */
 export function betaObserver<T>(read: () => T | undefined, send: (beta: T | null) => void) {
-  let last = JSON.stringify(null);
-  const take = () => {
-    const beta = read() ?? null;
-    const changed = JSON.stringify(beta) !== last;
-    last = JSON.stringify(beta);
-    return { beta, changed };
-  };
+  let sent = JSON.stringify(null);
+  let shownOther = false;
   return {
-    /** For a project read: what is there now, remembered as what the page was told. */
-    read: () => take().beta ?? undefined,
-    /** A sample: the page is told when it differs from what it was last told. */
+    /** For a project read: what is there now. */
+    read: () => {
+      const beta = read() ?? null;
+      if (JSON.stringify(beta) !== sent) shownOther = true;
+      return beta ?? undefined;
+    },
+    /** A sample: the pages are told what is there now, when any of them may know otherwise. */
     sample: () => {
-      const { beta, changed } = take();
-      if (changed) send(beta);
+      const beta = read() ?? null;
+      const now = JSON.stringify(beta);
+      if (now === sent && !shownOther) return;
+      sent = now;
+      shownOther = false;
+      send(beta);
     },
   };
 }

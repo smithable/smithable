@@ -47,9 +47,15 @@ export async function checkProjectLookApply(page, dir) {
   await page.evaluate(() => {
     const seen = [];
     window.__lookStatuses = seen;
+    // A status line already there (an earlier action's "Applied:") is not this click's outcome.
+    const before = new Map(
+      [...document.querySelectorAll("[role=status]")].map((el) => [el, el.textContent.trim()]),
+    );
     const note = () => {
       for (const el of document.querySelectorAll("[role=status]")) {
         const text = el.textContent.trim();
+        if (before.get(el) === text) continue;
+        before.delete(el);
         if (text && seen.at(-1) !== text) seen.push(text);
       }
     };

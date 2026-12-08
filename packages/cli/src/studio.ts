@@ -831,7 +831,8 @@ export async function studio(
         if (!clean) after.previewTimedOut = true;
         const files = await media?.sync();
         if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
-        send("changed", data);
+        // The commit it reached, so a client can wait for its own change, not count events.
+        send("changed", { ...(data as object), change: after.change });
         report(timing, after);
       });
   };

@@ -19,17 +19,35 @@ test("a beta file read between two absent samples is taken away by the next samp
   expect(sent).toEqual([null]);
 });
 
-test("a file a read has shown is not sent again; a change after it is", () => {
+test("one page's read never keeps the removal back from a page shown the file before", () => {
   let file: { until: string } | undefined = { until: "a" };
   const sent: unknown[] = [];
   const beta = betaObserver(
     () => file,
     (value) => sent.push(value),
   );
+  beta.sample();
+  expect(sent).toEqual([{ until: "a" }]);
+  file = undefined;
+  // Another page reads the project before the next sample: it sees no file.
+  expect(beta.read()).toBeUndefined();
+  beta.sample();
+  expect(sent).toEqual([{ until: "a" }, null]);
+});
+
+test("nothing new, nothing sent; a change is sent once", () => {
+  let file: { until: string } | undefined = { until: "a" };
+  const sent: unknown[] = [];
+  const beta = betaObserver(
+    () => file,
+    (value) => sent.push(value),
+  );
+  beta.sample();
   beta.read();
   beta.sample();
-  expect(sent).toEqual([]);
+  expect(sent).toEqual([{ until: "a" }]);
   file = { until: "b" };
   beta.sample();
-  expect(sent).toEqual([{ until: "b" }]);
+  beta.sample();
+  expect(sent).toEqual([{ until: "a" }, { until: "b" }]);
 });
