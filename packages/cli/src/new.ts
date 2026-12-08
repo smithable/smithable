@@ -931,7 +931,7 @@ export const STOPPED_PUT_BACK =
   "The folder is put back as it was when the build started; anything added or edited in it meanwhile is gone.";
 
 /** What a path held before a build: a file's bytes and mode, a link's target (and its file's), a folder. */
-export type Kept = { file: Buffer; mode: number } | { link: string } | "folder" | "other";
+export type Kept = { file: Buffer; mode: number } | { link: string } | { folder: number } | "other";
 
 /** What a folder holds before a build: every path, and what each held (T2561). */
 export function keptIn(dir: string): Map<string, Kept> {
@@ -943,7 +943,7 @@ export function keptIn(dir: string): Map<string, Kept> {
         return [path, { link: readlinkSync(full) }];
       }
       if (stat.isFile()) return [path, { file: readFileSync(full), mode: stat.mode & 0o7777 }];
-      return [path, stat.isDirectory() ? "folder" : "other"];
+      return [path, stat.isDirectory() ? { folder: stat.mode & 0o7777 } : "other"];
     }),
   );
 }
@@ -959,12 +959,14 @@ function restore(full: string, was: Kept): void {
   const now = lstatSync(full, { throwIfNoEntry: false });
   // A pipe or a socket is never the build's: left as it is.
   if (was === "other") return;
-  if (was === "folder") {
+  if ("folder" in was) {
     // A real folder only: a file or a link in its place goes, so nothing is written through it.
     if (!now?.isDirectory()) {
       rmSync(full, { recursive: true, force: true });
-      mkdirSync(full);
+      mkdirSync(full, { mode: was.folder });
     }
+    // Its own mode too, so a private folder stays private.
+    if ((statSync(full).mode & 0o7777) !== was.folder) chmodSync(full, was.folder);
     return;
   }
   if ("file" in was) {
@@ -1001,7 +1003,12 @@ export function removeMade(given: string, kept: Map<string, Kept>, at = ""): voi
     const path = at ? `${at}/${entry.name}` : entry.name;
     const was = kept.get(path);
     if (was === undefined) rmSync(join(dir, path), { recursive: true, force: true });
-    else if (was === "folder" && entry.isDirectory() && !PREPARED.includes(path))
+    else if (
+      typeof was === "object" &&
+      "folder" in was &&
+      entry.isDirectory() &&
+      !PREPARED.includes(path)
+    )
       removeMade(dir, kept, path);
   }
   if (at) return;

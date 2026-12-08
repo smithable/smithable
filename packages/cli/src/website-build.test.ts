@@ -625,7 +625,7 @@ test("a stopped build puts back a kept folder the build replaced, never writing 
   const { keptIn, removeMade } = await import("./new.js");
   const dir = tempDir("website-made-");
   const outside = tempDir("website-outside-");
-  mkdirSync(join(dir, "src"));
+  mkdirSync(join(dir, "src"), { mode: 0o700 });
   writeFileSync(join(dir, "src/keep.ts"), "theirs\n");
   writeFileSync(join(dir, "draft.yml"), "private\n", { mode: 0o600 });
   const kept = keptIn(dir);
@@ -638,6 +638,7 @@ test("a stopped build puts back a kept folder the build replaced, never writing 
   symlinkSync(outside, join(dir, "src"));
   removeMade(dir, kept);
   expect(lstatSync(join(dir, "src")).isDirectory()).toBe(true);
+  expect(statSync(join(dir, "src")).mode & 0o777).toBe(0o700);
   expect(readdirSync(outside)).toEqual([]);
   // A file rewritten with another mode gets its own back.
   rmSync(join(dir, "draft.yml"));
