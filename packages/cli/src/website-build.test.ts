@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -542,6 +550,15 @@ test("a stopped build keeps every path that was there and removes what it made, 
   ]);
   expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
   expect(readFileSync(join(dir, "src/gone.ts"), "utf8")).toBe("theirs\n");
+  // A lockfile put in place as a link: what the build wrote through it is undone too.
+  const shared = tempDir("website-lock-");
+  writeFileSync(join(shared, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
+  rmSync(join(dir, "pnpm-lock.yaml"));
+  symlinkSync(join(shared, "pnpm-lock.yaml"), join(dir, "pnpm-lock.yaml"));
+  const linked = keptIn(dir);
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "made: true\n");
+  removeMade(dir, linked);
+  expect(readFileSync(join(shared, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
   expect(readFileSync(join(dir, "src/contact.ts"), "utf8")).toBe("theirs\n");
   expect(readdirSync(join(dir, "node_modules/x")).sort()).toEqual(["index.js", "made.js"]);
 });

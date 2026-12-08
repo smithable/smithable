@@ -943,7 +943,9 @@ export function removeMade(dir: string, kept: Map<string, Buffer | undefined>, a
     const was = kept.get(path);
     if (!kept.has(path)) rmSync(full, { recursive: true, force: true });
     else if (entry.isDirectory() && !PREPARED.includes(path)) removeMade(dir, kept, path);
-    else if (was && entry.isFile() && !readFileSync(full).equals(was)) writeFileSync(full, was);
+    // A link (a lockfile put in place as one) is followed, as keptIn read it.
+    else if (was && statSync(full).isFile() && !readFileSync(full).equals(was))
+      writeFileSync(full, was);
   }
   // And what the build deleted comes back (a kept file no longer on disk).
   if (!at)
