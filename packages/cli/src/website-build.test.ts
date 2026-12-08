@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -587,6 +588,16 @@ test("a stopped build keeps every path that was there and removes what it made, 
   rmSync(join(shared, "pnpm-lock.yaml"));
   removeMade(dir, linked);
   expect(existsSync(join(shared, "pnpm-lock.yaml"))).toBe(false);
+  // A kept file replaced by a hard link to a file outside: the outside file is never written.
+  const away = join(tempDir("website-away-"), "outside.txt");
+  writeFileSync(away, "outside\n");
+  writeFileSync(join(dir, "hard.txt"), "mine\n");
+  const withHard = keptIn(dir);
+  rmSync(join(dir, "hard.txt"));
+  linkSync(away, join(dir, "hard.txt"));
+  removeMade(dir, withHard);
+  expect(readFileSync(away, "utf8")).toBe("outside\n");
+  expect(readFileSync(join(dir, "hard.txt"), "utf8")).toBe("mine\n");
   // A pipe the build never touched stays a pipe.
   execFileSync("mkfifo", [join(dir, "pipe")]);
   const withPipe = keptIn(dir);
@@ -598,6 +609,7 @@ test("a stopped build keeps every path that was there and removes what it made, 
   symlinkSync(real, root);
   writeFileSync(join(real, "mine.txt"), "mine\n");
   expect(() => removeMade(root, new Map())).toThrow(/link/);
+  expect(() => removeMade(`${root}/`, new Map())).toThrow(/link/);
   expect(existsSync(join(real, "mine.txt"))).toBe(true);
   expect(readFileSync(join(dir, "src/contact.ts"), "utf8")).toBe("theirs\n");
   expect(readdirSync(join(dir, "node_modules/x")).sort()).toEqual(["index.js", "made.js"]);

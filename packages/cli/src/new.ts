@@ -12,7 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   type Assumption,
@@ -969,7 +969,8 @@ function restore(full: string, was: Kept): void {
   }
   if ("file" in was) {
     // Never written through a link or into something else: it goes, and the file comes back.
-    if (!now?.isFile()) {
+    // Not a plain file of its own (a hard link may share an outside file): replaced, not written.
+    if (!now?.isFile() || now.nlink > 1) {
       rmSync(full, { recursive: true, force: true });
       writeFileSync(full, was.file, { mode: was.mode });
       chmodSync(full, was.mode);
@@ -988,7 +989,9 @@ function restore(full: string, was: Kept): void {
  * replaced or deleted); a kept folder is entered, others go whole. Parents come before their
  * children (filesIn's order), so a folder is real before anything is put inside it.
  */
-export function removeMade(dir: string, kept: Map<string, Kept>, at = ""): void {
+export function removeMade(given: string, kept: Map<string, Kept>, at = ""): void {
+  // No trailing separator, so a folder turned link is seen as a link and never entered.
+  const dir = at ? given : resolve(given);
   if (!at && lstatSync(dir).isSymbolicLink())
     throw new Error(`${dir} is now a link; nothing is removed`);
   for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
