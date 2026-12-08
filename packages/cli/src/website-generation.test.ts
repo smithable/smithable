@@ -1332,3 +1332,25 @@ test("an engine template written as it is holds no source person (T2561)", async
   writeFileSync(join(dir, "owner.mjs"), 'export const owner = "Webp Content";\n');
   expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
 });
+
+test("a starter in src/custom/ written as Smithable wrote it holds no source person (T2561)", async () => {
+  // The hooks stub's example (an Order, sales@example.com) is the engine's fixed text, the same
+  // in every app; once edited it is the project's own and is read whole.
+  const { starterSources } = await import("@smithable/adapter-tanstack");
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Order Sales","email":"sales@example.com"}</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  const dir = tempDir("website-starter-");
+  mkdirSync(join(dir, "src/custom"), { recursive: true });
+  const stub = starterSources()["src/custom/hooks.ts"] as string;
+  writeFileSync(join(dir, "src/custom/hooks.ts"), stub);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  writeFileSync(join(dir, "src/custom/hooks.ts"), `${stub}// edited\n`);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+});

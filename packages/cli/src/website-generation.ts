@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseExpression, parse as parseProgram } from "@babel/parser";
-import { generateApp, kitSources } from "@smithable/adapter-tanstack";
+import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";
 import { completeJson, type Provider, writtenIn } from "@smithable/ai";
 import { LANGUAGES, type Language, type SpecIR, YamlEditor, type YamlValue } from "@smithable/core";
 import { cardFiles } from "./card.js";
@@ -734,7 +734,9 @@ export function replaceWebsitePersonalArtifacts(
           !["smithable.assets.json", "smithable.website.json"].includes(name) &&
           // A kit file written exactly as the engine ships it is the engine's own text, never the
           // source's: its fixed words are not people (T2561, server.mjs).
-          (kitSources as Record<string, string>)[name] !== source
+          (kitSources as Record<string, string>)[name] !== source &&
+          // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
+          starterSources()[name] !== source
         ) {
           const expected = compiler.get(name);
           const checkedSource = expected?.actual === source ? expected.neutral : source;
