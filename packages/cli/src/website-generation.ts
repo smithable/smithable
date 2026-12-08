@@ -566,7 +566,7 @@ function programHasPersonalText(
     // A migration snapshot's identifiers (snake_case names under the keys that hold a table's,
     // column's or index's name) are code; any other string there (a comment, a default) is
     // still read as text.
-    const snapshot = /^drizzle\/.*\.json$/.test(file);
+    const snapshot = /^drizzle\/meta\/\d+_snapshot\.json$/.test(file);
     const identifier =
       /^(?:name|table|tableFrom|tableTo|columns|columnsFrom|columnsTo|schema|type)$/;
     const values = (item: unknown, key: string) =>

@@ -1298,6 +1298,10 @@ test("a migration snapshot's built-in index names are names, not people (T2561)"
       "source contact details",
     );
   }
+  // Only Drizzle's own snapshots hold identifiers: another JSON file under drizzle/ is text.
+  rmSync(join(dir, "drizzle/meta/0000_snapshot.json"));
+  writeFileSync(join(dir, "drizzle/notes.json"), `${JSON.stringify({ name: "holt" })}\n`);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
 });
 
 test("an engine template written as it is holds no source person (T2561)", async () => {
