@@ -41,18 +41,24 @@ export async function receipt(page, path, act, match) {
       await route.abort().catch(() => {});
       return settle(error);
     }
-    // Studio gets the answer as it came, whatever it is; only then is its body read.
+    // The response's body is let go once it is read, whatever happened, so a long walk does not
+    // hold every answer it has seen (T2356).
     try {
-      await route.fulfill({ response });
-    } catch (error) {
-      return settle(new Error(`Studio did not get the answer to ${path}: ${error.message}`));
-    }
-    const status = response.status();
-    try {
-      settle(undefined, { status, body: await response.json() });
-    } catch {
-      const text = await response.text().catch(() => "");
-      settle(new Error(`${path} answered ${status}, not JSON: ${text.slice(0, 200)}`));
+      // Studio gets the answer as it came, whatever it is; only then is its body read.
+      try {
+        await route.fulfill({ response });
+      } catch (error) {
+        return settle(new Error(`Studio did not get the answer to ${path}: ${error.message}`));
+      }
+      const status = response.status();
+      try {
+        settle(undefined, { status, body: await response.json() });
+      } catch {
+        const text = await response.text().catch(() => "");
+        settle(new Error(`${path} answered ${status}, not JSON: ${text.slice(0, 200)}`));
+      }
+    } finally {
+      await response.dispose().catch(() => {});
     }
   };
   await page.route(url, handler);

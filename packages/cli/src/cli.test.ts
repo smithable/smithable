@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STARTER_TEXTS } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
@@ -319,4 +319,28 @@ test("content takes its description and its directory, as its help says", async 
   const three = captureIo();
   expect(await run(["content", "a", "b", "c"], three)).toBe(2);
   expect(three.stderr).toContain("content takes a description and a directory.");
+});
+
+test("content's plain form takes the description first and the directory second (T2411)", async () => {
+  // No model, so the starter is made at once: what matters is where it lands. Swapped, the
+  // description would become the folder and the directory the description.
+  for (const name of [
+    "ANTHROPIC_API_KEY",
+    "SMITHABLE_MODEL",
+    "SMITHABLE_MODEL_KEY",
+    "SMITHABLE_MODEL_URL",
+    "SMITHABLE_LOCAL_MODEL",
+    "SMITHABLE_FRONTIER_MODEL",
+    "SMITHABLE_CODER_MODEL",
+  ]) {
+    vi.stubEnv(name, undefined);
+  }
+  try {
+    const dir = join(tempDir("smithable-content-order-"), "my-app");
+    const io = captureIo();
+    expect(await run(["content", "a tool library", dir, "--yes"], io)).toBe(0);
+    expect(existsSync(join(dir, "smithable.content.yml"))).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
