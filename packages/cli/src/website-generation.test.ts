@@ -1289,7 +1289,7 @@ test("a migration snapshot's built-in index names are names, not people (T2561)"
   );
   expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
   // Each detail alone in a value under a neutral key still stops it.
-  for (const value of ["a@example.test", "Verification Holt", "Holt", "+3581812345"]) {
+  for (const value of ["a@example.test", "Verification Holt", "Holt", "holt", "+3581812345"]) {
     writeFileSync(
       join(dir, "drizzle/meta/0000_snapshot.json"),
       `${JSON.stringify({ tables: { t: { comment: value } } })}\n`,
@@ -1318,6 +1318,13 @@ test("an engine template written as it is holds no source person (T2561)", async
   const server = kitSources["server.mjs"] as string;
   writeFileSync(join(dir, "server.mjs"), server);
   expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
-  writeFileSync(join(dir, "server.mjs"), `${server}const owner = "Webp Content";\n`);
+  // An edited kit file is read whole again, its header too: it stops the build.
+  writeFileSync(join(dir, "server.mjs"), `${server}const owner = "nobody";\n`);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+  // An app's own file stops on the name alone, and passes without it.
+  writeFileSync(join(dir, "server.mjs"), server);
+  writeFileSync(join(dir, "owner.mjs"), 'export const owner = "nobody";\n');
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  writeFileSync(join(dir, "owner.mjs"), 'export const owner = "Webp Content";\n');
   expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
 });

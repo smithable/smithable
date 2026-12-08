@@ -563,24 +563,30 @@ function programHasPersonalText(
     // A migration snapshot holds the database's names (tables, columns, indexes), as its SQL does:
     // they are names in code, so one word of a source person's name in them is not that person
     // (T2561); a contact value still stops, as in code.
-    // A migration snapshot's identifiers (snake_case table, column and index names) are code;
-    // any other string there (a comment, a default) is still read as text.
+    // A migration snapshot's identifiers (snake_case names under the keys that hold a table's,
+    // column's or index's name) are code; any other string there (a comment, a default) is
+    // still read as text.
     const snapshot = /^drizzle\/.*\.json$/.test(file);
-    const values = (item: unknown) =>
-      snapshot && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
-    const pending: { value: unknown; name: boolean }[] = [{ value, name: false }];
+    const identifier =
+      /^(?:name|table|tableFrom|tableTo|columns|columnsFrom|columnsTo|schema|type)$/;
+    const values = (item: unknown, key: string) =>
+      snapshot && identifier.test(key) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
+    const pending: { value: unknown; name: boolean; key: string }[] = [
+      { value, name: false, key: "" },
+    ];
     while (pending.length) {
-      const { value: item, name } = pending.pop() as { value: unknown; name: boolean };
+      const { value: item, name, key: at } = pending.pop() as (typeof pending)[number];
       if (typeof item === "string" || typeof item === "number") {
-        if (changed(String(item), name ? "name" : values(item))) return true;
+        if (changed(String(item), name ? "name" : values(item, at))) return true;
       } else if (Array.isArray(item)) {
-        for (const child of item) pending.push({ value: child, name });
+        for (const child of item) pending.push({ value: child, name, key: at });
       } else if (item && typeof item === "object")
         for (const [key, child] of Object.entries(item)) {
           if (changed(key, "key")) return true;
           pending.push({
             value: child,
             name: /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(key),
+            key,
           });
         }
     }
