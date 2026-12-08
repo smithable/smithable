@@ -50,6 +50,8 @@ export function visitorChoiceReads(
   }
   // A timer acts on what it finds (T2478): when it runs an action that sets a field, or an outgoing
   // entry goes out on it or on that action, the visitor's pick would start it, so it decides.
+  // A timer `on` a model cannot run a custom action (the spec refuses it, T2508); were it to, its
+  // code is not read here, so it counts as setting a field and fails closed.
   for (const t of ir.timers) {
     if (t.on !== model) continue;
     const run = ir.actions.find((a) => a.name === t.run);
