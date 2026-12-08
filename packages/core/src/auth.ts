@@ -1093,6 +1093,8 @@ function checkAgainstSpec(
   // section's, an order page's) or its own public page, or the API (T2587). Without one, its
   // record pages offer visitors no Add button, and nothing else does either.
   const publicPages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
+  // Offered by the API, the model is reached without a key too: a program with none is a visitor,
+  // which adds what public.create allows (api in docs/spec/v0.1.md).
   const offered = (name: string) =>
     auth.api !== undefined &&
     (auth.api.models === "all" ? !auth.api.except.includes(name) : auth.api.models.includes(name));

@@ -20543,6 +20543,7 @@ import { barberUi, deleteBarber, getBarber, updateBarber } from "#/generated/bar
 import { barberSchema } from "#/generated/barber.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { timeOffUi } from "#/generated/time-off";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -20594,6 +20595,7 @@ export const Route = createFileRoute("/barbers/$id")({
 
 function BarberPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -20629,7 +20631,7 @@ function BarberPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Time offs"}</h2>
-          {row.timeOffs.length > 0 && canAdd?.timeOffs && (
+          {row.timeOffs.length > 0 && canAdd?.timeOffs && allows(pageAccess["time-off"], viewer) && (
               <Link to="/time-off/new" search={{ barber: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("time off")}
               </Link>
@@ -20641,7 +20643,7 @@ function BarberPage() {
           rows={row.timeOffs}
           hide={["barberId"]}
           onOpen={(item) => navigate({ to: "/time-off/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.timeOffs && (
+          emptyAction={canAdd?.timeOffs && allows(pageAccess["time-off"], viewer) && (
               <Link to="/time-off/new" search={{ barber: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("time off")}
               </Link>
@@ -22364,7 +22366,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/appointments/$id.tsx": "56dc2858 generated",
   "src/routes/appointments/index.tsx": "b27e4cd4 generated",
   "src/routes/appointments/new.tsx": "cf4771c5 generated",
-  "src/routes/barbers/$id.tsx": "00c4df8a generated",
+  "src/routes/barbers/$id.tsx": "749d656b generated",
   "src/routes/barbers/index.tsx": "a318eada generated",
   "src/routes/barbers/new.tsx": "49d2cb83 generated",
   "src/routes/day/index.tsx": "d7a12fe7 generated",
@@ -35116,6 +35118,7 @@ import { classTypeUi, deleteClassType, getClassType, updateClassType } from "#/g
 import { classTypeSchema } from "#/generated/class-type.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { sessionUi } from "#/generated/session";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -35167,6 +35170,7 @@ export const Route = createFileRoute("/class-types/$id")({
 
 function ClassTypePage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -35202,7 +35206,7 @@ function ClassTypePage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Sessions"}</h2>
-          {row.sessions.length > 0 && canAdd?.sessions && (
+          {row.sessions.length > 0 && canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ classType: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
               </Link>
@@ -35214,7 +35218,7 @@ function ClassTypePage() {
           rows={row.sessions}
           hide={["classTypeId"]}
           onOpen={(item) => navigate({ to: "/sessions/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.sessions && (
+          emptyAction={canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ classType: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
               </Link>
@@ -35557,6 +35561,7 @@ import { deleteInstructor, getInstructor, instructorUi, updateInstructor } from 
 import { instructorSchema } from "#/generated/instructor.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { sessionUi } from "#/generated/session";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -35608,6 +35613,7 @@ export const Route = createFileRoute("/instructors/$id")({
 
 function InstructorPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -35643,7 +35649,7 @@ function InstructorPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Sessions"}</h2>
-          {row.sessions.length > 0 && canAdd?.sessions && (
+          {row.sessions.length > 0 && canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ instructor: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
               </Link>
@@ -35655,7 +35661,7 @@ function InstructorPage() {
           rows={row.sessions}
           hide={["instructorId"]}
           onOpen={(item) => navigate({ to: "/sessions/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.sessions && (
+          emptyAction={canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ instructor: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
               </Link>
@@ -36842,6 +36848,7 @@ import { Reserve } from "#/kit/Reserve";
 import { buttonVariants } from "#/components/ui/button";
 import { classTypeOptions } from "#/generated/class-type";
 import { instructorOptions } from "#/generated/instructor";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -36893,6 +36900,7 @@ export const Route = createFileRoute("/sessions/$id")({
 
 function SessionPage() {
   const { row, canWrite, canDelete, canAdd, options, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -36933,7 +36941,7 @@ function SessionPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Bookings"}</h2>
-          {row.bookings.length > 0 && canAdd?.bookings && (
+          {row.bookings.length > 0 && canAdd?.bookings && allows(pageAccess["my-bookings"], viewer) && (
               <Link to="/my-bookings/new" search={{ session: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("booking")}
               </Link>
@@ -36945,7 +36953,7 @@ function SessionPage() {
           rows={row.bookings}
           hide={["sessionId"]}
           onOpen={(item) => navigate({ to: "/my-bookings/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.bookings && (
+          emptyAction={canAdd?.bookings && allows(pageAccess["my-bookings"], viewer) && (
               <Link to="/my-bookings/new" search={{ session: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("booking")}
               </Link>
@@ -38159,7 +38167,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/bookings/$id.tsx": "f8c759a5 generated",
   "src/routes/bookings/index.tsx": "64cdab3f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
-  "src/routes/class-types/$id.tsx": "046bbddf generated",
+  "src/routes/class-types/$id.tsx": "4979a890 generated",
   "src/routes/class-types/index.tsx": "6d9262c6 generated",
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
@@ -38168,7 +38176,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8141551e generated",
-  "src/routes/instructors/$id.tsx": "3e511f99 generated",
+  "src/routes/instructors/$id.tsx": "8125c286 generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
   "src/routes/messages/$id.tsx": "8dc293dd generated",
@@ -38184,7 +38192,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/privacy/index.tsx": "6236ed29 generated",
   "src/routes/robots[.]txt.ts": "2d5317f1 generated",
   "src/routes/schedule/index.tsx": "13c4f62f generated",
-  "src/routes/sessions/$id.tsx": "04c8a158 generated",
+  "src/routes/sessions/$id.tsx": "c8c55cad generated",
   "src/routes/sessions/index.tsx": "8a8de37b generated",
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
@@ -44917,6 +44925,7 @@ import { deleteService, getService, serviceUi, updateService } from "#/generated
 import { serviceSchema } from "#/generated/service.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { projectUi } from "#/generated/project";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -44968,6 +44977,7 @@ export const Route = createFileRoute("/services/$id")({
 
 function ServicePage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -45003,7 +45013,7 @@ function ServicePage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Projects"}</h2>
-          {row.projects.length > 0 && canAdd?.projects && (
+          {row.projects.length > 0 && canAdd?.projects && allows(pageAccess["projects"], viewer) && (
               <Link to="/projects/new" search={{ service: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("project")}
               </Link>
@@ -45015,7 +45025,7 @@ function ServicePage() {
           rows={row.projects}
           hide={["serviceId"]}
           onOpen={(item) => navigate({ to: "/projects/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.projects && (
+          emptyAction={canAdd?.projects && allows(pageAccess["projects"], viewer) && (
               <Link to="/projects/new" search={{ service: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("project")}
               </Link>
@@ -46306,7 +46316,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/projects/index.tsx": "8e19c5ac generated",
   "src/routes/projects/new.tsx": "747fcb9b generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
-  "src/routes/services/$id.tsx": "3ac61378 generated",
+  "src/routes/services/$id.tsx": "e03608a3 generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
@@ -59665,7 +59675,7 @@ function CustomerPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Orders"}</h2>
-          {row.orders.length > 0 && canAdd?.orders && (
+          {row.orders.length > 0 && canAdd?.orders && allows(pageAccess["orders"], viewer) && (
               <Link to="/orders/new" search={{ customer: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("order")}
               </Link>
@@ -59677,7 +59687,7 @@ function CustomerPage() {
           rows={row.orders}
           hide={["customerId"]}
           onOpen={(item) => navigate({ to: "/orders/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.orders && (
+          emptyAction={canAdd?.orders && allows(pageAccess["orders"], viewer) && (
               <Link to="/orders/new" search={{ customer: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("order")}
               </Link>
@@ -59688,7 +59698,7 @@ function CustomerPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Follow ups"}</h2>
-          {row.followUps.length > 0 && canAdd?.followUps && (
+          {row.followUps.length > 0 && canAdd?.followUps && allows(pageAccess["followUps"], viewer) && (
               <Link to="/follow-ups/new" search={{ customer: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("follow up")}
               </Link>
@@ -59700,7 +59710,7 @@ function CustomerPage() {
           rows={row.followUps}
           hide={["customerId"]}
           onOpen={(item) => navigate({ to: "/follow-ups/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.followUps && (
+          emptyAction={canAdd?.followUps && allows(pageAccess["followUps"], viewer) && (
               <Link to="/follow-ups/new" search={{ customer: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("follow up")}
               </Link>
@@ -61982,7 +61992,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/__root.tsx": "52aba507 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/customers/$id.tsx": "6ce7fc27 generated",
+  "src/routes/customers/$id.tsx": "a6d59a47 generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
   "src/routes/customers/index.tsx": "f46cfa7c generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
@@ -70533,6 +70543,7 @@ import { clientUi, deleteClient, getClient, updateClient } from "#/generated/cli
 import { clientSchema } from "#/generated/client.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { invoiceUi } from "#/generated/invoice";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -70584,6 +70595,7 @@ export const Route = createFileRoute("/clients/$id")({
 
 function ClientPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -70619,7 +70631,7 @@ function ClientPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Invoices"}</h2>
-          {row.invoices.length > 0 && canAdd?.invoices && (
+          {row.invoices.length > 0 && canAdd?.invoices && allows(pageAccess["invoices"], viewer) && (
               <Link to="/invoices/new" search={{ client: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("invoice")}
               </Link>
@@ -70631,7 +70643,7 @@ function ClientPage() {
           rows={row.invoices}
           hide={["clientId"]}
           onOpen={(item) => navigate({ to: "/invoices/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.invoices && (
+          emptyAction={canAdd?.invoices && allows(pageAccess["invoices"], viewer) && (
               <Link to="/invoices/new" search={{ client: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("invoice")}
               </Link>
@@ -72567,7 +72579,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/__root.tsx": "547c186a generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/clients/$id.tsx": "b1070552 generated",
+  "src/routes/clients/$id.tsx": "693414af generated",
   "src/routes/clients/index.tsx": "ded99c8b generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
@@ -108059,6 +108071,7 @@ import { deleteMenu, getMenu, menuUi, updateMenu } from "#/generated/menu";
 import { menuSchema } from "#/generated/menu.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { dishUi } from "#/generated/dish";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -108110,6 +108123,7 @@ export const Route = createFileRoute("/menus/$id")({
 
 function MenuPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -108145,7 +108159,7 @@ function MenuPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Dishes"}</h2>
-          {row.dishes.length > 0 && canAdd?.dishes && (
+          {row.dishes.length > 0 && canAdd?.dishes && allows(pageAccess["dishes"], viewer) && (
               <Link to="/dishes/new" search={{ menu: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("dish")}
               </Link>
@@ -108157,7 +108171,7 @@ function MenuPage() {
           rows={row.dishes}
           hide={["menuId"]}
           onOpen={(item) => navigate({ to: "/dishes/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.dishes && (
+          emptyAction={canAdd?.dishes && allows(pageAccess["dishes"], viewer) && (
               <Link to="/dishes/new" search={{ menu: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("dish")}
               </Link>
@@ -109762,7 +109776,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4acae87e generated",
   "src/routes/menu/index.tsx": "f3c9fe97 generated",
-  "src/routes/menus/$id.tsx": "391c2a5b generated",
+  "src/routes/menus/$id.tsx": "d9d0bfec generated",
   "src/routes/menus/index.tsx": "b8590c03 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",
   "src/routes/robots[.]txt.ts": "82e4d36e generated",
@@ -121608,6 +121622,7 @@ import { componentSchema } from "#/generated/component.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { incidentUi } from "#/generated/incident";
 import { maintenanceUi } from "#/generated/maintenance";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -121662,6 +121677,7 @@ export const Route = createFileRoute("/components/$id")({
 
 function ComponentPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -121697,7 +121713,7 @@ function ComponentPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Incidents"}</h2>
-          {row.incidents.length > 0 && canAdd?.incidents && (
+          {row.incidents.length > 0 && canAdd?.incidents && allows(pageAccess["incidents"], viewer) && (
               <Link to="/incidents/new" search={{ component: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("incident")}
               </Link>
@@ -121709,7 +121725,7 @@ function ComponentPage() {
           rows={row.incidents}
           hide={["componentId"]}
           onOpen={(item) => navigate({ to: "/incidents/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.incidents && (
+          emptyAction={canAdd?.incidents && allows(pageAccess["incidents"], viewer) && (
               <Link to="/incidents/new" search={{ component: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("incident")}
               </Link>
@@ -121720,7 +121736,7 @@ function ComponentPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Maintenances"}</h2>
-          {row.maintenances.length > 0 && canAdd?.maintenances && (
+          {row.maintenances.length > 0 && canAdd?.maintenances && allows(pageAccess["maintenance"], viewer) && (
               <Link to="/maintenance/new" search={{ component: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("maintenance")}
               </Link>
@@ -121732,7 +121748,7 @@ function ComponentPage() {
           rows={row.maintenances}
           hide={["componentId"]}
           onOpen={(item) => navigate({ to: "/maintenance/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.maintenances && (
+          emptyAction={canAdd?.maintenances && allows(pageAccess["maintenance"], viewer) && (
               <Link to="/maintenance/new" search={{ component: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("maintenance")}
               </Link>
@@ -122234,7 +122250,7 @@ function IncidentPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Updates"}</h2>
-          {row.updates.length > 0 && canAdd?.updates && (
+          {row.updates.length > 0 && canAdd?.updates && allows(pageAccess["updates"], viewer) && (
               <Link to="/updates/new" search={{ incident: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("incident update")}
               </Link>
@@ -122246,7 +122262,7 @@ function IncidentPage() {
           rows={row.updates}
           hide={["incidentId"]}
           onOpen={(item) => navigate({ to: "/updates/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.updates && (
+          emptyAction={canAdd?.updates && allows(pageAccess["updates"], viewer) && (
               <Link to="/updates/new" search={{ incident: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("incident update")}
               </Link>
@@ -124545,13 +124561,13 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/incidents[.]csv.ts": "766067c0 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/components/$id.tsx": "feb7ae51 generated",
+  "src/routes/components/$id.tsx": "1bd32eec generated",
   "src/routes/components/index.tsx": "0a0b413b generated",
   "src/routes/components/new.tsx": "0fbd3870 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/history/$address.tsx": "971802d2 generated",
   "src/routes/history/index.tsx": "21415972 generated",
-  "src/routes/incidents/$id.tsx": "f3d64e6f generated",
+  "src/routes/incidents/$id.tsx": "3f2d6373 generated",
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "b83d4238 generated",
