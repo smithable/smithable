@@ -1299,3 +1299,25 @@ test("a migration snapshot's built-in index names are names, not people (T2561)"
     );
   }
 });
+
+test("an engine template written as it is holds no source person (T2561)", async () => {
+  // server.mjs is the kit's own fixed text: a source person whose name is one of its words
+  // (here a header's) must not stop the build. The same name in an app's own file still does.
+  const { kitSources } = await import("@smithable/adapter-tanstack");
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Webp Content"}</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  expect(context.personalMap.entries.some((e) => e.original === "Webp Content")).toBe(true);
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  const dir = tempDir("website-template-");
+  const server = kitSources["server.mjs"] as string;
+  writeFileSync(join(dir, "server.mjs"), server);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  writeFileSync(join(dir, "server.mjs"), `${server}const owner = "Webp Content";\n`);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+});
