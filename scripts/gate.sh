@@ -279,11 +279,13 @@ running && ahead=$((ahead + 1))
 if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
   cat >&2 <<MSG
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
+A change to generated apps' migrations, sign-in, sessions or access rules needs this gate all
+the same: wait for it with GATE_AHEAD_MAX=99 (below). For any other change:
 Let CI run the full check instead: run "pnpm lint && pnpm build && pnpm test" here (no lock
 needed), commit, push, and open the pull request with the label full-ci
 (gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci). scripts/merge-green.sh
-merges it when that check has passed. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
-A change to generated apps' migrations, sign-in, sessions or access rules still needs this gate.
+merges it when that check has passed; read a red hosted Studio walk first (T2637), it does not
+fail the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
 MSG
   exit 75
 fi
