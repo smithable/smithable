@@ -1052,7 +1052,7 @@ test("a text changed in place and saved with Enter is sent to Studio once, not a
 });
 
 test("a compiled file written without the watcher's word is taken in again at settled (T2369)", async () => {
-  const { mkdtempSync, mkdirSync, utimesSync, writeFileSync } = await import("node:fs");
+  const { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const app = mkdtempSync(join(tmpdir(), "smithable-unseen-"));
@@ -1117,5 +1117,6 @@ test("a compiled file written without the watcher's word is taken in again at se
     expect(invalidated).toHaveLength(2);
   } finally {
     cwd.mockRestore();
+    rmSync(app, { recursive: true, force: true });
   }
 });
