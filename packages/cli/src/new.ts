@@ -955,9 +955,12 @@ function foundAside(at: string): string {
 
 /** What a copied entry was, to tell later whether the build changed it (never its contents). */
 function stamp(path: string): string {
-  const s = lstatSync(path);
+  const s = lstatSync(path, { bigint: true });
   const link = s.isSymbolicLink() ? readlinkSync(path) : "";
-  return s.isDirectory() ? `dir ${s.mode}` : `${s.ino} ${s.size} ${s.mtimeMs} ${s.mode} ${link}`;
+  // The change time too: a new entry can get the inode number of the one it replaced.
+  return s.isDirectory()
+    ? `dir ${s.ino} ${s.ctimeNs} ${s.birthtimeNs} ${s.mode}`
+    : `${s.ino} ${s.ctimeNs} ${s.birthtimeNs} ${s.size} ${s.mtimeNs} ${s.mode} ${link}`;
 }
 
 /**
@@ -980,9 +983,11 @@ export async function buildAside(
   mkdirSync(at);
   // Each copied entry: what its copy was, and what the project's own was (never its contents).
   const copied = new Map<string, { copy: string; was: string }>();
+  // Only the prepared entries this build moved go back, and never over something there now.
+  const moved: string[] = [];
   const putBack = () => {
-    for (const name of PREPARED)
-      if (lstatSync(join(at, name), { throwIfNoEntry: false }))
+    for (const name of moved)
+      if (!lstatSync(join(dir, name), { throwIfNoEntry: false }))
         renameSync(join(at, name), join(dir, name));
     rmSync(at, { recursive: true, force: true });
   };
@@ -1004,7 +1009,10 @@ export async function buildAside(
         // The prepared dependencies move as they are, only when they are what they seem (a
         // folder, a file): a link there is left alone, never installed into or through.
         if (PREPARED.includes(name)) {
-          if (copyable(join(dir, name))) renameSync(join(dir, name), join(at, name));
+          if (copyable(join(dir, name))) {
+            renameSync(join(dir, name), join(at, name));
+            moved.push(name);
+          }
         } else
           cpSync(join(dir, name), join(at, name), {
             recursive: true,
@@ -1080,6 +1088,12 @@ function moveIn(
   err: (m: string) => void,
 ) {
   const kind = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+  // Every folder on the way to an entry is still a folder of the project, never a link out.
+  const inside = (path: string) =>
+    path
+      .split("/")
+      .slice(0, -1)
+      .every((_, i, parts) => kind(join(to, ...parts.slice(0, i + 1)))?.isDirectory() === true);
   const changed = (path: string) => {
     err(`${join(to, path)} changed during the build, so it was left as it is.\n`);
   };
@@ -1087,6 +1101,10 @@ function moveIn(
     const now = kind(join(from, path));
     if (now && now.isDirectory() === copy.startsWith("dir ")) continue;
     const target = join(to, path);
+    if (!inside(path)) {
+      changed(path);
+      continue;
+    }
     if (!kind(target)) continue;
     if (stamp(target) !== was) changed(path);
     else if (!was.startsWith("dir ")) rmSync(target);
@@ -1097,6 +1115,10 @@ function moveIn(
       const path = at ? `${at}/${name}` : name;
       if (path === MOVING) continue;
       const [source, target] = [join(from, path), join(to, path)];
+      if (!inside(path)) {
+        changed(path);
+        continue;
+      }
       const there = kind(target);
       const entry = copied.get(path);
       if (lstatSync(source).isDirectory() && there?.isDirectory() && entry) {

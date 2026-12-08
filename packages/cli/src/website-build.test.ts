@@ -8,6 +8,8 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -768,5 +770,46 @@ test("the build leaves linked dependencies, its marker's name and the person's o
   expect(lstatSync(join(dir, ".moving")).isDirectory()).toBe(true);
   expect(readFileSync(join(dir, "gone.ts"), "utf8")).toBe("theirs\n");
   expect(readFileSync(join(dir, "kept.ts"), "utf8")).toBe("theirs\n");
+  expect(errors.join("")).toContain("changed during the build");
+});
+
+test("a stop moves back only what the build moved, and the final pass never goes through a folder turned link (T2561)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  writeFileSync(join(outside, "lock.yaml"), "theirs\n");
+  symlinkSync(join(outside, "lock.yaml"), join(dir, "pnpm-lock.yaml"));
+  mkdirSync(join(dir, "node_modules"));
+  expect(
+    await buildAside(
+      dir,
+      () => {},
+      async (at) => {
+        writeFileSync(join(at, "pnpm-lock.yaml"), "made\n");
+        return 1;
+      },
+    ),
+  ).toBe(1);
+  expect(lstatSync(join(dir, "pnpm-lock.yaml")).isSymbolicLink()).toBe(true);
+  expect(readFileSync(join(outside, "lock.yaml"), "utf8")).toBe("theirs\n");
+  expect(lstatSync(join(dir, "node_modules")).isDirectory()).toBe(true);
+
+  // A folder moved out and linked back during the build is never gone through.
+  mkdirSync(join(dir, "lib"));
+  writeFileSync(join(dir, "lib/a.ts"), "theirs\n");
+  const errors: string[] = [];
+  expect(
+    await buildAside(
+      dir,
+      (m) => errors.push(m),
+      async (at) => {
+        rmSync(join(at, "lib/a.ts"));
+        renameSync(join(dir, "lib"), join(outside, "lib"));
+        symlinkSync(join(outside, "lib"), join(dir, "lib"));
+        return 0;
+      },
+    ),
+  ).toBe(0);
+  expect(readFileSync(join(outside, "lib/a.ts"), "utf8")).toBe("theirs\n");
   expect(errors.join("")).toContain("changed during the build");
 });
