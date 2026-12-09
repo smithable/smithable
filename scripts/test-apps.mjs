@@ -3956,14 +3956,15 @@ async function favoritesFlow(base) {
  * address moved to /new while the list and its controls stayed.
  */
 async function newLinkFlow(base, route, label) {
-  const browser = await chromium.launch();
+  let browser;
   let page;
   try {
+    browser = await chromium.launch();
     page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await signInAs(page, base, "admin");
     await open(page, `${base}${route}`);
     // A record of the list (its selection box): once the form draws, it must be gone too, not only the link.
-    const row = page.locator("main input[type=checkbox], main [role=checkbox]").first();
+    const row = page.locator('main [data-part="select"]').first();
     await row.waitFor({ timeout: 15000 * P });
     const link = page
       .locator("main")
@@ -3991,7 +3992,7 @@ async function newLinkFlow(base, route, label) {
     );
     failures.push("new link flow");
   } finally {
-    await browser.close();
+    await browser?.close();
   }
 }
 
