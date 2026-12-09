@@ -4,10 +4,11 @@
 # asks for it on a branch with an open pull request). scripts/verify.sh --lint runs lint alone and writes its marker. Other
 # arguments go to the unit tests (scripts/verify.sh --maxWorkers=4). The tests in
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
-# Without --all the unit tests are those of the packages the change touches (packages/<name>/ and
+# The unit tests are those of the packages the change touches (packages/<name>/ and
 # apps/<name>/, from the same changed list as changed_checks; a change only under scripts/, docs/ or
 # the like selects none, scripts' own tests being part of lint); a list that cannot be made runs every
-# package. GitHub's units job decides the rest (T2743). --all runs the whole suite, as before.
+# package. GitHub's units job decides the rest (T2743). There is no full local run: pnpm test with no
+# path is refused outside CI and a gate (scripts/test.mjs, T2744).
 # --lint runs, when the change touches packages/core, the one test that compares the committed JSON
 # Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957).
 # --lint also runs, when the change touches apps/studio or examples and no gate runs or waits, the
@@ -77,20 +78,18 @@ note=$home/.verify.$$
 printf '%s\t%s\n' "${SESSION:-?}" "$PWD" > "$note" 2>/dev/null && trap 'rm -f "$note"' EXIT
 # Beside a running or waiting gate, the units take two workers whatever was asked (T1522): a full
 # suite beside a gate's browser phase slows both.
-all=
-args=()
-for a in "$@"; do [ "$a" = --all ] && all=1 || args+=("$a"); done
+args=("$@")
 asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclude are added
 filters=() skip_units=
-if [ -z "$all" ]; then
+if true; then
   if files=$(changed_files); then
-    # A file every package's tests read (dependencies, the Vitest or TypeScript config) runs every package.
-    if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files"; then
+    # A file every package's tests read (the lockfile, the Vitest or TypeScript config) runs every package.
+    if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files"; then
       echo "verify: a shared file changed: every package's unit tests."
     else
     mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+)/.*#\1/src/#p' <<<"$files" | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done)
-    if [ ${#filters[@]} -gt 0 ]; then echo "verify: unit tests of the touched packages only (--all runs every one): ${filters[*]}"
-    else echo "verify: no package touched: no unit tests (--all runs every one)."; skip_units=1; fi
+    if [ ${#filters[@]} -gt 0 ]; then echo "verify: unit tests of the touched packages only: ${filters[*]}"
+    else echo "verify: no package touched: no unit tests."; skip_units=1; fi
     fi
   else
     echo "verify: the changed files cannot be listed: every package's unit tests."

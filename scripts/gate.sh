@@ -281,7 +281,7 @@ if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
 A change to generated apps' migrations, sign-in, sessions or access rules needs this gate all
 the same: wait for it with GATE_AHEAD_MAX=99 (below). For any other change:
-Let CI run the full check instead: run "pnpm lint && pnpm build && pnpm test" here (no lock
+Let CI run the full check instead: run "pnpm lint && pnpm build" and scripts/verify.sh here (no lock
 needed), commit, push, and open the pull request with the label full-ci
 (gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci). scripts/merge-green.sh
 merges it when that check has passed; read a red hosted Studio walk first (T2637), it does not
@@ -427,7 +427,8 @@ else
   if [ "${GATE_ALL_APPS:-}" != 1 ] &&
     files=$(GATE_CHANGED=$(changes) node scripts/gate-plan.mjs --tests-alone); then alone=yes; fi
   units() {
-    if [ "$alone" = no ]; then pnpm test; return; fi
+    # The gate's units step is the one local full run: scripts/test.mjs refuses any other (T2744).
+    if [ "$alone" = no ]; then SMITHABLE_FULL_UNITS=1 pnpm test; return; fi
     [ -n "$files" ] || return 0
     local list
     mapfile -t list <<<"$files"
