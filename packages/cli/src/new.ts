@@ -993,7 +993,8 @@ function foundAside(at: string): string {
  * workspace: Studio as one user, the project's commands as node), and the folder this process made
  * carries its own umask and group. Only the folder itself: what is copied in keeps the mode the
  * project gave it. It is changed through a descriptor that refuses a link, so nothing swapped in
- * meanwhile is changed instead.
+ * meanwhile is changed instead, and only a folder of this process's own with nothing in it yet (a
+ * folder moved into its place is refused). The group gets what it has on the project folder.
  */
 export function shareLike(dir: string, at: string): void {
   const parent = lstatSync(dir);
@@ -1001,8 +1002,10 @@ export function shareLike(dir: string, at: string): void {
   const fd = openSync(at, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
     const s = fstatSync(fd);
+    if (s.uid !== process.getuid?.() || s.nlink !== 2 || readdirSync(at).length > 0)
+      throw new Error(`${at} is not the empty folder this build just made`);
     if (s.gid !== parent.gid) fchownSync(fd, -1, parent.gid);
-    fchmodSync(fd, (s.mode & 0o7777) | 0o070 | (parent.mode & 0o2000));
+    fchmodSync(fd, (s.mode & 0o7707) | (parent.mode & 0o2070));
   } finally {
     closeSync(fd);
   }
@@ -1039,7 +1042,6 @@ export async function buildAside(
     return 1;
   }
   mkdirSync(at);
-  shareLike(dir, at);
   // Each copied entry: what its copy was, and what the project's own was (never its contents).
   const copied = new Map<string, { copy: string; was: string }>();
   // Only the prepared entries this build moved go back, and never over something there now.
@@ -1066,6 +1068,7 @@ export async function buildAside(
   try {
     let code = 1;
     try {
+      shareLike(dir, at);
       for (const name of readdirSync(dir).filter((f) => f !== BUILDING && f !== MOVING)) {
         // The prepared dependencies move as they are, only when they are what they seem (a
         // folder, a file): a link there is left alone, never installed into or through.

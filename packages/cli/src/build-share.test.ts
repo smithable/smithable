@@ -78,3 +78,21 @@ test("the build runs in a folder the project's group may write, its copies as th
   expect(seen.file).toBe(0o664);
   expect(seen.own).toBe(0o600);
 });
+
+test("a folder already holding something in the build folder's place is refused", () => {
+  const dir = project(0o2775);
+  const at = join(dir, ".smithable-build");
+  mkdirSync(join(at, "inside"), { recursive: true });
+  chmodSync(at, 0o700);
+  expect(() => shareLike(dir, at)).toThrow();
+  expect(mode(at)).toBe(0o700);
+});
+
+test("the group gets on the build folder what it has on the project folder", () => {
+  const dir = project(0o2730);
+  const at = join(dir, ".smithable-build");
+  mkdirSync(at);
+  chmodSync(at, 0o755);
+  shareLike(dir, at);
+  expect(mode(at)).toBe(0o2735);
+});
