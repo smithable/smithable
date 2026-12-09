@@ -362,7 +362,9 @@ test("the existing hosted replacement enables library selection only for website
       assumptions: () => {},
       usage: () => {},
       diagnostic: () => {},
-      arrive: (write: () => Promise<number>) => write(),
+      arrive: () => {
+        throw new Error("The failed draft should not arrive.");
+      },
     };
     const input = { version: 1 } as import("./website-input.js").WebsiteGenerationInput;
     await replaceProject(
