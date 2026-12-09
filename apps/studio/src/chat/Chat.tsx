@@ -18,13 +18,16 @@ import {
  */
 export function useFirstHint(seenKey: string, open: boolean): boolean {
   const [shown, setShown] = useState(false);
+  // Kept here too, so a page without storage, or one that refuses a write, still drops the hint once opened.
+  const seen = useRef(false);
   useEffect(() => {
+    if (open) seen.current = true;
+    let stored = false;
     try {
       if (open) localStorage.setItem(seenKey, "1");
-      setShown(!open && localStorage.getItem(seenKey) !== "1");
-    } catch {
-      setShown(false);
-    }
+      stored = localStorage.getItem(seenKey) === "1";
+    } catch {}
+    setShown(!open && !seen.current && !stored);
   }, [seenKey, open]);
   return shown;
 }
@@ -103,14 +106,31 @@ export function ChatNotice({
   const more = useRef<HTMLButtonElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const id = useId();
-  // Opened, the overlay takes the focus, so Escape reaches it first.
-  useEffect(() => {
-    if (open) overlay.current?.focus();
-  }, [open]);
   const shut = () => {
     setOpen(false);
     more.current?.focus();
   };
+  // Opened, the overlay takes the focus; Escape anywhere closes it first, not the chat around it,
+  // and a chat that closes (a dialog) takes the overlay with it.
+  useEffect(() => {
+    if (!open) return;
+    overlay.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      more.current?.focus();
+    };
+    const sheet = overlay.current?.closest("dialog");
+    const reset = () => setOpen(false);
+    document.addEventListener("keydown", key, true);
+    sheet?.addEventListener("close", reset);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      sheet?.removeEventListener("close", reset);
+    };
+  }, [open]);
   return (
     <div data-chat="notice" data-part="ai-notice">
       <p>
@@ -137,12 +157,6 @@ export function ChatNotice({
           tabIndex={-1}
           data-chat="overlay"
           data-part="which-ai-overlay"
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            e.stopPropagation();
-            shut();
-          }}
         >
           <p>{text}</p>
           {children}

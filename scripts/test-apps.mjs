@@ -6389,7 +6389,16 @@ async function askPanelFlow(dir, base) {
     // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
     await hydrated(page);
     await hint.click();
-    await page.getByRole("dialog", { name: "Ask" }).waitFor();
+    const askSheet = page.getByRole("dialog", { name: "Ask" });
+    await askSheet.waitFor();
+    // The notice's "?" overlay: Escape closes it, not Ask, even with the focus in the question field.
+    await askSheet.locator('[data-part="which-ai"]').click();
+    const overlay = askSheet.locator('[data-part="which-ai-overlay"]');
+    await overlay.waitFor();
+    await askSheet.locator("form input").first().focus();
+    await page.keyboard.press("Escape");
+    await overlay.waitFor({ state: "detached" });
+    if (!(await askSheet.isVisible())) throw new Error("Escape on the notice's overlay closed Ask");
     await page.keyboard.press("Escape");
     await hint.waitFor({ state: "detached" });
     await page.reload();
