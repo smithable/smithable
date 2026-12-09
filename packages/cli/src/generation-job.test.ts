@@ -11,6 +11,7 @@ import {
 } from "./generation-job.js";
 import { ensureRepository, git } from "./git.js";
 import { defaultAssumptions } from "./new.js";
+import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { type replaceProject, sync } from "./replace.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { tempDir } from "./test-dir.js";
@@ -46,9 +47,11 @@ const make: typeof replaceProject = async (dir, _io, _to, _progress, control) =>
     currency: "EUR",
   });
   control?.stage?.("building");
-  control?.beforeArrival();
-  writeFileSync(join(dir, "smithable.yml"), "the generated app");
-  return 0;
+  if (!control) throw new Error("Expected generation control");
+  return control.arrive(async () => {
+    writeFileSync(join(dir, "smithable.yml"), "the generated app");
+    return 0;
+  });
 };
 
 test("a completed generation has a checkpoint; replay keeps later Studio edits", async () => {
@@ -120,8 +123,10 @@ test("Studio changes while drafting prevent arrival without overwriting them", a
   const dir = setup();
   const edit: typeof replaceProject = async (dir, _io, _to, _progress, control) => {
     writeFileSync(join(dir, "smithable.yml"), "The owner's edit");
-    control?.beforeArrival();
-    throw new Error("must not arrive");
+    if (!control) throw new Error("Expected generation control");
+    return control.arrive(async () => {
+      throw new Error("must not arrive");
+    });
   };
   startGeneration(dir, "job-1", { describe: "An app" }, true, quiet, false, undefined, edit);
   expect(await settled(dir)).toMatchObject({ status: "failed", retryable: false });
@@ -278,9 +283,12 @@ test("real sync preserves the waiting history and generation is setup rather tha
     false,
     () => completed++,
     async (dir, _io, _to, _progress, control) => {
-      control?.beforeArrival();
-      sync(incoming, dir);
-      return 0;
+      if (!control) throw new Error("Expected generation control");
+      return control.arrive(async () => {
+        expect(() => withProjectMutationSync(dir, () => undefined)).toThrow(ProjectBusyError);
+        sync(incoming, dir);
+        return 0;
+      });
     },
   );
   const stored = JSON.parse(readFileSync(`${resolve(dir)}.generation.json`, "utf8"));

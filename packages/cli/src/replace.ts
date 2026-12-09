@@ -223,13 +223,14 @@ export async function replaceProject(
         needsVisualCheck: boolean;
       }[];
     }) => void;
-    beforeArrival: () => void;
+    arrive: (write: () => Promise<number>) => Promise<number>;
   },
 ): Promise<number> {
   if (to.timezone && !knownZone(to.timezone)) {
     io.err(`Unknown time zone "${to.timezone}". Use a name like Europe/Mariehamn.\n`);
     return 2;
   }
+  const arrive = (write: () => Promise<number>) => (control ? control.arrive(write) : write());
   if (to.from) {
     const from = resolve(to.from);
     if (!existsSync(join(from, "smithable.yml")) || !existsSync(join(from, "package.json"))) {
@@ -246,32 +247,37 @@ export async function replaceProject(
       );
       return 1;
     }
-    control?.beforeArrival();
-    progress("arriving");
-    // Only what differs is written, and nothing that is the same is touched: the preview's dev
-    // server keeps running and keeps what it has compiled of the files every app shares (the
-    // kit), as after any change. Measured locally, the new app answers in 1 to 3 s this way,
-    // against 3 to 4 s with the server started again; on a hosted workspace, where a start is
-    // 15 s, the difference is the point (docs/design/fast-start.md).
-    sync(from, dir);
-    if (!control) removeTree(join(dir, ".git"));
-    // The person's name for the app and their own way in, as `smithable new` writes them; the
-    // files that follow from the spec are generated again (no tool runs: the tables are the same).
-    if (to.name?.trim() || to.admin?.trim() || to.timezone) {
-      let files: Record<string, string> = Object.fromEntries(
-        SPEC_FILES.filter((f) => existsSync(join(dir, f))).map((f) => [f, treeText(join(dir, f))]),
-      );
-      if (to.name?.trim()) files = named(files, to.name.trim());
-      if (to.admin?.trim()) files = withoutSampleDomains(administered(files, to.admin.trim()), io);
-      if (to.timezone) files = withTimeZone(files, to.timezone);
-      for (const [file, text] of Object.entries(files)) writeTreeFile(join(dir, file), text);
-      const code = await generate(dir, io, { tools: false, force: false });
-      if (code !== 0) return code;
-    }
-    // A history of its own from here (the starter's was not the person's): a commit to publish.
-    if (!control) ensureRepository(dir);
-    reopenDatabase(dir);
-    return 0;
+    return await arrive(async () => {
+      progress("arriving");
+      // Only what differs is written, and nothing that is the same is touched: the preview's dev
+      // server keeps running and keeps what it has compiled of the files every app shares (the
+      // kit), as after any change. Measured locally, the new app answers in 1 to 3 s this way,
+      // against 3 to 4 s with the server started again; on a hosted workspace, where a start is
+      // 15 s, the difference is the point (docs/design/fast-start.md).
+      sync(from, dir);
+      if (!control) removeTree(join(dir, ".git"));
+      // The person's name for the app and their own way in, as `smithable new` writes them; the
+      // files that follow from the spec are generated again (no tool runs: the tables are the same).
+      if (to.name?.trim() || to.admin?.trim() || to.timezone) {
+        let files: Record<string, string> = Object.fromEntries(
+          SPEC_FILES.filter((f) => existsSync(join(dir, f))).map((f) => [
+            f,
+            treeText(join(dir, f)),
+          ]),
+        );
+        if (to.name?.trim()) files = named(files, to.name.trim());
+        if (to.admin?.trim())
+          files = withoutSampleDomains(administered(files, to.admin.trim()), io);
+        if (to.timezone) files = withTimeZone(files, to.timezone);
+        for (const [file, text] of Object.entries(files)) writeTreeFile(join(dir, file), text);
+        const code = await generate(dir, io, { tools: false, force: false });
+        if (code !== 0) return code;
+      }
+      // A history of its own from here (the starter's was not the person's): a commit to publish.
+      if (!control) ensureRepository(dir);
+      reopenDatabase(dir);
+      return 0;
+    });
   }
   if (
     to.website &&
@@ -424,20 +430,21 @@ export async function replaceProject(
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
       writeFileSync(join(beside, "data", ".smithable", "notice.txt"), `${unchanged}\n`);
     }
-    control?.beforeArrival();
-    progress("arriving");
-    unmark();
-    sync(beside, dir);
-    // A history of its own from here, as for a finished one above (T2466): without it a reload,
-    // an undo or a publish of the new app is refused as having no history.
-    // Not yet in a hosted workspace (a project user set): the release after #1658 saw a described
-    // app's preview never answer there, cause not found (T2548); the old history still goes.
-    if (!control) {
-      removeTree(join(dir, ".git"));
-      if (!projectUser()) ensureRepository(dir);
-    }
-    reopenDatabase(dir);
-    return 0;
+    return await arrive(async () => {
+      progress("arriving");
+      unmark();
+      sync(beside, dir);
+      // A history of its own from here, as for a finished one above (T2466): without it a reload,
+      // an undo or a publish of the new app is refused as having no history.
+      // Not yet in a hosted workspace (a project user set): the release after #1658 saw a described
+      // app's preview never answer there, cause not found (T2548); the old history still goes.
+      if (!control) {
+        removeTree(join(dir, ".git"));
+        if (!projectUser()) ensureRepository(dir);
+      }
+      reopenDatabase(dir);
+      return 0;
+    });
   } finally {
     unmark();
     if (beside) rmSync(beside, { recursive: true, force: true });

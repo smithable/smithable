@@ -7,6 +7,7 @@ import type { Assumption, Usage } from "@smithable/ai";
 import { type GenerationBound, GenerationBudgetError } from "./generation-budget.js";
 import { ensureRepository, git, uncommitted } from "./git.js";
 import type { Io } from "./io.js";
+import { withProjectMutation } from "./project-mutation.js";
 import { type Replacement, replaceProject } from "./replace.js";
 import {
   consumeWebsiteInput,
@@ -244,84 +245,75 @@ export function startGeneration(
         };
         save(dir, receipt);
       }
-      const code = await make(
-        dir,
-        kept,
-        replacement,
-        (value) => {
-          if (value === "arriving") stage(value);
+      const code = await make(dir, kept, replacement, undefined, {
+        stage,
+        assumptions,
+        websiteInput,
+        websiteSummary: (summary) => {
+          receipt.website = { ...receipt.website, ...summary };
+          save(dir, receipt);
         },
-        {
-          stage,
-          assumptions,
-          websiteInput,
-          websiteSummary: (summary) => {
-            receipt.website = { ...receipt.website, ...summary };
-            save(dir, receipt);
-          },
-          diagnostic: (message) => {
-            if (receipt.diagnostics.length < 50) receipt.diagnostics.push(message.slice(0, 1000));
-            save(dir, receipt);
-          },
-          maxCalls:
-            callLimit === undefined
-              ? undefined
-              : Math.max(0, callLimit - (receipt.usage.calls ?? 0)),
-          maxTokens: Math.max(
-            0,
-            (replacement.website?.maxTokens ?? 150_000) - receipt.usage.tokens,
-          ),
-          onCall:
-            callLimit === undefined
-              ? undefined
-              : () => {
-                  receipt.usage.calls = (receipt.usage.calls ?? 0) + 1;
-                  save(dir, receipt);
-                },
-          onBudget: (bound) => {
-            receipt.budgetBound = bound;
-            save(dir, receipt);
-          },
-          usage: (entry) => {
-            receipt.usage.tokens += entry.inputTokens + entry.outputTokens;
-            if (receipt.usage.entries.length < 100) receipt.usage.entries.push(entry);
-            save(dir, receipt);
-          },
-          beforeArrival: () => {
+        diagnostic: (message) => {
+          if (receipt.diagnostics.length < 50) receipt.diagnostics.push(message.slice(0, 1000));
+          save(dir, receipt);
+        },
+        maxCalls:
+          callLimit === undefined ? undefined : Math.max(0, callLimit - (receipt.usage.calls ?? 0)),
+        maxTokens: Math.max(0, (replacement.website?.maxTokens ?? 150_000) - receipt.usage.tokens),
+        onCall:
+          callLimit === undefined
+            ? undefined
+            : () => {
+                receipt.usage.calls = (receipt.usage.calls ?? 0) + 1;
+                save(dir, receipt);
+              },
+        onBudget: (bound) => {
+          receipt.budgetBound = bound;
+          save(dir, receipt);
+        },
+        usage: (entry) => {
+          receipt.usage.tokens += entry.inputTokens + entry.outputTokens;
+          if (receipt.usage.entries.length < 100) receipt.usage.entries.push(entry);
+          save(dir, receipt);
+        },
+        arrive: (write) =>
+          withProjectMutation(dir, async () => {
             if (!unchanged(dir, receipt))
               throw new Error(
                 "The project changed while the app was being made. Your edits were kept.",
               );
             stage("arriving");
-          },
-        },
-      );
+            const code = await write();
+            if (code !== 0 || receipt.budgetBound) return code;
+            if (head(dir) !== receipt.base)
+              throw new Error(
+                "The project's history changed while the app arrived. Your files were kept.",
+              );
+            const added = git(dir, ["add", "-A"]);
+            if (!added.ok) throw new Error(added.out);
+            const tree = git(dir, ["write-tree"]);
+            if (!tree.ok || !/^[a-f0-9]{40}$/.test(tree.out))
+              throw new Error(tree.out || "The generated tree could not be recorded.");
+            receipt.intendedTree = tree.out;
+            stage("committing");
+            const committed = git(dir, [
+              "commit",
+              "--allow-empty",
+              "-q",
+              "-m",
+              `smithable: make the app\n\nSmithable-Setup: true\nSmithable-Generation: ${id}\nSmithable-Generation-Input: ${fingerprint}`,
+            ]);
+            if (!committed.ok) throw new Error(committed.out);
+            const verified = checkpoint(dir, receipt);
+            if (!verified)
+              throw new Error("The generated commit could not be verified. Your files were kept.");
+            receipt.checkpoint = verified;
+            receipt.status = "ready";
+            return code;
+          }),
+      });
       if (receipt.budgetBound) throw new GenerationBudgetError(receipt.budgetBound);
       if (code !== 0) throw new Error(output.trim() || "The app could not be made.");
-      if (head(dir) !== receipt.base)
-        throw new Error(
-          "The project's history changed while the app arrived. Your files were kept.",
-        );
-      const added = git(dir, ["add", "-A"]);
-      if (!added.ok) throw new Error(added.out);
-      const tree = git(dir, ["write-tree"]);
-      if (!tree.ok || !/^[a-f0-9]{40}$/.test(tree.out))
-        throw new Error(tree.out || "The generated tree could not be recorded.");
-      receipt.intendedTree = tree.out;
-      stage("committing");
-      const committed = git(dir, [
-        "commit",
-        "--allow-empty",
-        "-q",
-        "-m",
-        `smithable: make the app\n\nSmithable-Setup: true\nSmithable-Generation: ${id}\nSmithable-Generation-Input: ${fingerprint}`,
-      ]);
-      if (!committed.ok) throw new Error(committed.out);
-      const verified = checkpoint(dir, receipt);
-      if (!verified)
-        throw new Error("The generated commit could not be verified. Your files were kept.");
-      receipt.checkpoint = verified;
-      receipt.status = "ready";
     } catch (error) {
       if (receipt.budgetBound) Object.assign(receipt, budgetFailure(receipt.budgetBound));
       else {

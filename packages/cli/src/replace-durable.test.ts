@@ -17,7 +17,7 @@ test("a durable failed draft keeps the waiting project and never falls back to a
   const dir = tempDir("smithable-durable-replace-");
   mkdirSync(join(dir, "node_modules"));
   writeFileSync(join(dir, "smithable.yml"), "The waiting app");
-  const beforeArrival = vi.fn();
+  const arrive = vi.fn();
   const said: string[] = [];
   expect(
     await replaceProject(
@@ -25,7 +25,7 @@ test("a durable failed draft keeps the waiting project and never falls back to a
       { out: () => {}, err: (text) => said.push(text) },
       { describe: "Observed business facts" },
       () => {},
-      { beforeArrival },
+      { arrive },
     ),
   ).toBe(1);
   expect(create).toHaveBeenCalledTimes(1);
@@ -34,7 +34,7 @@ test("a durable failed draft keeps the waiting project and never falls back to a
     sampleData: false,
     pictureData: false,
   });
-  expect(beforeArrival).not.toHaveBeenCalled();
+  expect(arrive).not.toHaveBeenCalled();
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("The waiting app");
   // The staged folder, Studio's own temporary one, is gone, and none was made beside the project.
   expect(existsSync(String(vi.mocked(create).mock.calls[0]?.[0]))).toBe(false);
