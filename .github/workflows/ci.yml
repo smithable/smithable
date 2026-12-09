@@ -361,11 +361,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions: { contents: read }
-    # On a pull request the walk runs but does not decide the check until its hosted failures are
-    # diagnosed and fixed (T2637): a failed walk shows on the page and leaves full-result green. The
-    # author reads a red walk before merging, and does not merge over a failure in a step the change
-    # touches. Putting the walk back into full-result is T2637's last step.
-    continue-on-error: ${{ github.event_name == 'pull_request' && matrix.part == 'walk' }}
+    # The walk decides the check on pull requests too (T2449): after T2637's fix (#1684) it was
+    # green on main and on every full-ci pull request.
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.full-plan.outputs.studio) }}
