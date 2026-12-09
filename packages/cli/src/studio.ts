@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal, searchPhrases } from "@smithable/ai";
@@ -2450,6 +2450,14 @@ export async function studio(
   });
   previewServer.close();
   inkWash.clear();
+  await closeStudioServer(server, clients);
+  return 0;
+}
+
+export async function closeStudioServer(
+  server: Server,
+  clients: Set<{ end(): unknown }>,
+): Promise<void> {
   for (const client of clients) client.end();
   clients.clear();
   await new Promise<void>((resolve) => {
@@ -2462,5 +2470,4 @@ export async function studio(
       resolve();
     });
   });
-  return 0;
 }
