@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { git } from "./git.js";
 import { syncMedia } from "./media-cache.js";
+import { withProjectMutation } from "./project-mutation.js";
+import { redo } from "./redo.js";
 import { captureIo } from "./test-io.js";
-import { numberedChanges, undoableChanges, undoChange, undoNumbers } from "./undo.js";
+import { numberedChanges, undoableChanges, undoChange, undoLatest, undoNumbers } from "./undo.js";
 
 /** A project's history of spec texts (or files by name), each committed as a change, oldest first. */
 function history(specs: (string | Record<string, string>)[]): { dir: string; shas: string[] } {
@@ -84,6 +86,41 @@ test("the changes that can be undone, newest first, without the start of history
   dirs.push(dir);
   expect(undoableChanges(dir).map((c) => c.sha)).toEqual([...shas].reverse());
 });
+
+test.each(["undo", "redo"] as const)(
+  "%s selects from the history left by the preceding writer",
+  async (command) => {
+    const { dir, shas } = history([base, withPhone]);
+    dirs.push(dir);
+    if (command === "redo") expect(await undoLatest(dir, captureIo())).toBe(0);
+    const held = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    let latest = "";
+    const writer = withProjectMutation(dir, async () => {
+      held.resolve();
+      await finish.promise;
+      writeFileSync(join(dir, "smithable.yml"), withOrder);
+      expect(git(dir, ["add", "smithable.yml"]).ok).toBe(true);
+      expect(git(dir, ["commit", "-qm", "smithable: Add orders"]).ok).toBe(true);
+      latest = git(dir, ["rev-parse", "HEAD"]).out;
+    });
+    await held.promise;
+    const io = captureIo();
+    const result = command === "undo" ? undoLatest(dir, io) : redo(dir, io);
+    finish.resolve();
+    await writer;
+    expect(await result).toBe(command === "undo" ? 0 : 1);
+    if (command === "undo") {
+      expect(git(dir, ["log", "-1", "--format=%B"]).out).toContain(
+        `This reverts commit ${latest}.`,
+      );
+      expect(undoableChanges(dir).map((change) => change.sha)).toEqual(shas);
+    } else {
+      expect(io.stderr).toContain("There is nothing to redo");
+      expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(latest);
+    }
+  },
+);
 
 test("an earlier change a later one depends on is refused with the validator's words", async () => {
   const { dir, shas } = history([base, withOrder, withOrderPage]);

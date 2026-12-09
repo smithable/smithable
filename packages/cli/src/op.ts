@@ -162,6 +162,8 @@ export interface OpFlags {
   where?: Where;
   /** Given the change's result (`--json`), kept or not, whenever the change got as far as one. */
   onResult?: (result: OperationResult) => void;
+  /** The revision after a successful operation, while it still holds the mutation lock. */
+  onSuccessRevision?: (revision: string) => void;
 }
 
 /** `smithable op <name> [args…]`: applies an operation, regenerates, migrates and checkpoints. */
@@ -261,19 +263,17 @@ export async function runFilesChange(
   io: Io,
   plan: FilesPlan | { op: string; build: PlanBuilder },
   flags: OpFlags,
+  run: LockedOperation = (name, args, opFlags, filesPlan) =>
+    runOperation(dir, io, name, args, opFlags, filesPlan),
 ): Promise<number> {
   if ("build" in plan)
-    return runOperation(
-      dir,
-      io,
+    return run(
       plan.op,
       {},
       { ...flags, expectedRevision: flags.expectedRevision ?? projectRevision(dir) },
       plan.build,
     );
-  return runOperation(
-    dir,
-    io,
+  return run(
     plan.recorded.op,
     plan.recorded.args,
     { ...flags, expectedRevision: flags.expectedRevision ?? projectRevision(dir) },
@@ -318,6 +318,43 @@ export async function runOperation(
   flags: OpFlags,
   plan?: FilesPlan | PlanBuilder,
 ): Promise<number> {
+  return withOperationMutation(dir, io, (_root, run) => run(name, args, flags, plan));
+}
+
+export type LockedOperation = (
+  name: string,
+  args: OperationArgs,
+  flags: OpFlags,
+  plan?: FilesPlan | PlanBuilder,
+) => Promise<number>;
+
+/** Lets a caller select and apply an operation under the same project mutation lock. */
+export async function withOperationMutation(
+  dir: string,
+  io: Io,
+  work: (root: string, run: LockedOperation) => Promise<number>,
+): Promise<number> {
+  try {
+    return await withProjectMutation(dir, (root) =>
+      work(root, (name, args, flags, plan) =>
+        runOperationLocked(root, io, name, args, flags, plan),
+      ),
+    );
+  } catch (error) {
+    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
+    io.err(`${error.message}\n`);
+    return 1;
+  }
+}
+
+async function runOperationLocked(
+  dir: string,
+  io: Io,
+  name: string,
+  args: OperationArgs,
+  flags: OpFlags,
+  plan?: FilesPlan | PlanBuilder,
+): Promise<number> {
   // A theme Apply's envelope given among the arguments, as callers before the flags sent it (an
   // MCP client, an older host): it is the envelope when the flags have none, and never an argument
   // of the operation (its schema takes none, and the record stays clean of it).
@@ -335,25 +372,6 @@ export async function runOperation(
           },
         }
       : { args, flags };
-  try {
-    return await withProjectMutation(dir, (root) =>
-      runOperationLocked(root, io, name, given.args, given.flags, plan),
-    );
-  } catch (error) {
-    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
-    io.err(`${error.message}\n`);
-    return 1;
-  }
-}
-
-async function runOperationLocked(
-  dir: string,
-  io: Io,
-  name: string,
-  args: OperationArgs,
-  flags: OpFlags,
-  plan?: FilesPlan | PlanBuilder,
-): Promise<number> {
   // What it says is kept, so that a failure can be reported (report.ts).
   const said: string[] = [];
   const kept: Io = {
@@ -367,7 +385,8 @@ async function runOperationLocked(
     },
   };
   const result: { r?: OperationResult } = {};
-  const code = await applyAndCheckpoint(dir, kept, name, args, flags, plan, result);
+  const code = await applyAndCheckpoint(dir, kept, name, given.args, given.flags, plan, result);
+  if (code === 0 && flags.onSuccessRevision) flags.onSuccessRevision(projectRevision(dir));
   if (result.r) flags.onResult?.(result.r);
   if (code !== FAILED) return code;
   recordFailure(dir, name, args, said.join(""), flags.trace);

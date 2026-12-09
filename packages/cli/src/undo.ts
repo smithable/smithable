@@ -6,7 +6,13 @@ import { databasePath, hasSnapshot, restoreDatabase } from "./database.js";
 import { git, nextChangeNumber, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { isManaged, showAt, validateManaged } from "./managed.js";
-import { type FilesPlan, lostFields, runFilesChange } from "./op.js";
+import {
+  type FilesPlan,
+  type LockedOperation,
+  lostFields,
+  runFilesChange,
+  withOperationMutation,
+} from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -90,6 +96,19 @@ export async function undoNumbers(
   }
   const from = Number(range[1]);
   const to = Number(range[2] ?? range[1]);
+  return withOperationMutation(dir, io, (root, run) =>
+    undoNumbersLocked(root, io, from, to, flags, run),
+  );
+}
+
+async function undoNumbersLocked(
+  dir: string,
+  io: Io,
+  from: number,
+  to: number,
+  flags: { check?: boolean; yes?: boolean },
+  run: LockedOperation,
+): Promise<number> {
   const changes = numberedChanges(dir);
   const newest = changes.reduce((n, c) => Math.max(n, c.number), 0);
   const undoneBy = new Map(changes.flatMap((c) => (c.reverts ? [[c.reverts, c.number]] : [])));
@@ -122,7 +141,7 @@ export async function undoNumbers(
       if (passed(`#${n} is undone already (by #${by}).`)) return 1;
       continue;
     }
-    const status = await undoChange(dir, io, change.sha, flags);
+    const status = await undoChangeLocked(dir, io, change.sha, flags, run);
     if (status !== 0) return status;
   }
   return 0;
@@ -145,6 +164,18 @@ export async function undoChange(
   change: string,
   flags: { check?: boolean; yes?: boolean } = {},
 ): Promise<number> {
+  return withOperationMutation(dir, io, (root, run) =>
+    undoChangeLocked(root, io, change, flags, run),
+  );
+}
+
+async function undoChangeLocked(
+  dir: string,
+  io: Io,
+  change: string | undefined,
+  flags: { check?: boolean; yes?: boolean },
+  run: LockedOperation,
+): Promise<number> {
   if (!ownRepository(dir)) {
     io.err("There is nothing to undo: this project has no history yet.\n");
     return 1;
@@ -155,10 +186,14 @@ export async function undoChange(
     return 1;
   }
   const changes = undoableChanges(dir);
-  const target = /^[0-9a-f]{7,40}$/.test(change)
-    ? changes.find((c) => c.sha.startsWith(change))
-    : undefined;
+  const target =
+    change === undefined
+      ? changes[0]
+      : /^[0-9a-f]{7,40}$/.test(change)
+        ? changes.find((c) => c.sha.startsWith(change))
+        : undefined;
   if (!target) {
+    if (change === undefined) return undoLocked(dir, io);
     io.err(`No change ${change} to undo: it is not in the history, or it is undone already.\n`);
     return 1;
   }
@@ -168,7 +203,7 @@ export async function undoChange(
       io.out(`Safe to undo "${target.subject}": it is the newest change.\n`);
       return 0;
     }
-    return undo(dir, io);
+    return undoLocked(dir, io, target.sha);
   }
   // The files as they would be with the change taken out: each spec file three-way merged, what
   // the change left as the base, what it started from as the other side, the file now as ours.
@@ -217,6 +252,7 @@ export async function undoChange(
       recorded: { op: "undo", args: { change: target.sha } },
     },
     { yes: flags.yes === true },
+    run,
   );
 }
 
@@ -299,9 +335,9 @@ export async function undoLatest(
   io: Io,
   flags: { yes?: boolean } = {},
 ): Promise<number> {
-  const newest = ownRepository(dir) ? undoableChanges(dir)[0] : undefined;
-  if (newest && forwardOnly(dir, newest)) return undoChange(dir, io, newest.sha, flags);
-  return undo(dir, io);
+  return withOperationMutation(dir, io, (root, run) =>
+    undoChangeLocked(root, io, undefined, flags, run),
+  );
 }
 
 /**
