@@ -19,6 +19,7 @@ models:
       role: string
       about: text                       # a line or two visitors read
       photo: picture                    # optional; its description is read aloud
+      sessions: Session[]
       order: int                        # where they come in the list, lowest first
 
   Message:
@@ -59,6 +60,7 @@ models:
       cancelUntil: 24 hours before session.startsAt
 
   Guide:
+    review: [cover]
     trash: true
     namedBy: title
     fields:
@@ -80,13 +82,13 @@ models:
       interests: text
 
   Repair:
-    review: [attachments]
     namedBy: [number, item]
-    ownedBy: memberEmail
+    ownedBy: member
     fields:
       number: { type: int!, sequence: true }
       item: { type: string!, min: 3, max: 120 }
-      memberEmail: email!
+      member: User
+      memberEmail: email
       condition: { type: text!, locked: { status: collected } }
       status: { type: received | working | ready | collected, default: received, by: app }
       estimate: { type: money, min: 0, required: { status: ready } }
@@ -104,6 +106,66 @@ models:
       repair: Repair!
       note: text!
       attachment: file
+
+  Bench:
+    namedBy: name
+    fields:
+      name: { type: string!, unique: app }
+      instructions: markdown
+      appointments: Appointment[]
+    schedule:
+      hours: { tue-fri: "09:00-17:00", sat: "10:00-15:00" }
+      breaks: "12:00-12:30"
+      gap: 10
+
+  Appointment:
+    namedBy: [bench, startsAt]
+    fields:
+      bench: { type: Bench!, locked: true }
+      startsAt: datetime!
+      minutes: { type: int!, default: 60, min: 30, max: 120 }
+      status: { type: booked | canceled, default: booked, by: app }
+      project: string
+    occupies:
+      resource: bench
+      starts: startsAt
+      duration: minutes
+      while: { status: booked }
+      cancelUntil: 12h
+      cancelTo: canceled
+
+  RepairKit:
+    fields:
+      name: { type: string!, unique: app }
+      description: text
+      price: { type: money!, min: 0 }
+      available: { type: bool, default: true }
+      photo: picture
+
+  KitOrder:
+    namedBy: number
+    fields:
+      number: { type: int!, sequence: true }
+      name: string!
+      email: email!
+      notes: text
+      status: placed | packed | collected
+      lines: KitLine[]
+      total: { type: money, formula: SUM(lines.total) }
+
+  KitLine:
+    namedBy: kit
+    fields:
+      order: KitOrder!
+      kit: RepairKit!
+      quantity: { type: int!, default: 1, min: 1 }
+      unitPrice: money!
+      total:
+        type: money
+        formula: quantity * unitPrice
+        examples:
+          - input: { quantity: 2, unitPrice: 3.5 }
+            expected: 7
 
 actions:
   beginRepair:
@@ -143,6 +205,14 @@ payments:
     when: { status: ready }
     paid: { set: { paid: true } }
     description: "Repair {number}"
+
+incoming:
+  partnerEnquiry:
+    create: Message
+    set: { name: "{sender.name}", email: "{sender.email}", message: "{message}" }
+    id: "{id}"
+    as: staff
+    signed: sha256
 
 pages:
   home:
@@ -188,7 +258,7 @@ pages:
   sessions:
     crud: Session
     search: [title, mentor]
-    filters: [topic, listed, startsAt]
+    filters: [topic, listed, startsAt, mentor]
     defaultFilter: { startsAt: upcoming }
     sortable: [startsAt, durationMinutes, seats]
     favorites: true
@@ -253,10 +323,47 @@ pages:
         - input: { parts: 10, minutes: 45, hourlyRate: 24 }
           expected: { estimate: 28 }
   uploadReview:
-    review: [Repair]
+    review: [Guide]
   workshopData:
     data: all
 
+  benches:
+    crud: Bench
+  appointments:
+    crud: Appointment
+    mine: true
+    filters: [bench, status]
+    sortable: [startsAt]
+    import: false
+  benchCalendar:
+    calendar: { model: Appointment, starts: startsAt, duration: minutes, title: bench }
+    filters: [bench, status]
+  supplies:
+    order:
+      from: RepairKit
+      into: KitOrder
+      ask: [name, email, notes]
+      price: price
+      available: available
+      quantity: quantity
+      hours: { tue-fri: "09:00-17:00", sat: "10:00-15:00" }
+      lead: 30
+  kits:
+    crud: RepairKit
+    search: [name, description]
+    filters: [available, price]
+    sortable: [name, price]
+  kitOrders:
+    crud: KitOrder
+    filters: [status]
+    sortable: [number]
+    document:
+      show: [number, status]
+      lines: { list: lines, show: [kit, quantity, unitPrice, total] }
+      totals: [total]
+      note: notes
+
 navigation:
   main: [sessions, calendar, bookings, savedSessions, repairs, profile]
-  desk: [repairDesk, guideDesk, messages, people, uploadReview, team, workshopData]
+  benches: [benches, appointments, benchCalendar]
+  desk: [repairDesk, guideDesk, messages, people, kits, kitOrders, uploadReview, team, workshopData]

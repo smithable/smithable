@@ -13,29 +13,31 @@ roles:
     create: all
     write: all
     delete: [Session, Guide, Message]
-    review: [Repair]
+    review: [Guide]
     actions: [answered, beginRepair, markReady, recordCollection]
   mentor:
     description: Plans classes and reads their booking lists.
-    pages: [sessions, calendar, bookings, savedSessions, profile, welcome]
-    read: [Session, Booking]
-    create: [Session, Booking, MemberProfile]
+    pages: [sessions, calendar, bookings, savedSessions, profile, welcome, benches, appointments, benchCalendar]
+    read: [Session, Booking, Bench, Appointment]
+    create: [Session, Booking, MemberProfile, Appointment]
     write: [Session]
   member:
     description: Books a place, edits a profile, and follows their own repairs.
-    pages: [sessions, calendar, bookings, savedSessions, profile, repairs, welcome]
-    create: [Booking, MemberProfile]
+    pages: [sessions, calendar, bookings, savedSessions, profile, repairs, welcome, benches, appointments, benchCalendar]
+    read: [Bench]
+    create: [Booking, MemberProfile, Appointment]
     actions: none
 defaultRole: member
 admins: [desk@fallowglass.invalid]
 
 public:
-  pages: [home, services, about, people, privacy, calendar, sessions, guides, repairEstimate]
+  pages: [home, services, about, people, privacy, calendar, sessions, guides, repairEstimate, supplies, kits]
   read:
     - Employee
     - Session: { where: { listed: true } }
     - Guide: { where: { status: published } }
-  create: [Message]
+    - RepairKit: { where: { available: true } }
+  create: [Message, KitOrder]
 
 api:
   models: [Session]

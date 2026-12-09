@@ -159,3 +159,17 @@ pages:
       hourlyRate: { label: Hourly rate }
   uploadReview:
     title: Review repair attachments
+
+  benches:
+    title: Shared workbenches
+  appointments:
+    title: My bench bookings
+  benchCalendar:
+    title: Bench calendar
+  supplies:
+    title: Order repair kits
+  kits:
+    title: Repair kits
+  kitOrders:
+    title: Kit orders
+    document: { title: Kit order, lines: Items, totals: Total, note: Collection notes }

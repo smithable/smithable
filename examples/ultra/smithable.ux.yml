@@ -64,3 +64,14 @@ pages:
       actions: menu
     record: { lists: { updates: thread }, subtitle: status }
     form: { columns: 2, fieldOrder: [item, memberEmail, condition] }
+
+  benches:
+    table: { mark: initials }
+  appointments:
+    filters: { pick: { bench: search } }
+  benchCalendar:
+    calendar: { colorBy: bench, view: days }
+  repairEstimate:
+    form: { results: below }
+  kits:
+    table: { view: cards, cover: photo, open: picture }
