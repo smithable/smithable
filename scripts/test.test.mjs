@@ -24,7 +24,7 @@ test("a full run is told from one that names a path or a filter", () => {
   assert.ok(!isFull(["a.test.ts"]));
   assert.ok(!isFull(["scripts"]));
   assert.ok(isFull(["--", "--reporter=dot"]));
-  assert.ok(!isFull(["--", "packages/core"]));
+  assert.ok(isFull(["--", "packages/core"]));
 });
 
 test("pnpm test with no path is refused before vitest starts, outside CI and a gate", () => {

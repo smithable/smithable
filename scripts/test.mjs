@@ -37,7 +37,7 @@ function isPath(w) {
 export function isFull(list) {
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
-    if (a === "--") continue;
+    if (a === "--") break; // what follows is not read as an option or a filter: no path, a full run
     if (named.has(a) || a.startsWith("--testNamePattern=") || a.startsWith("--changed="))
       return false;
     if (valued.has(a)) i++;

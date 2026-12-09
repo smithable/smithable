@@ -91,7 +91,7 @@ if files=$(changed_files); then
       process.stdin.on("data", (d) => (a += d)).on("end", () => {
         try {
           const o = JSON.parse(a), n = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
-          process.exit(k.some((x) => JSON.stringify(o[x]) !== JSON.stringify(n[x])) ? 0 : 1);
+          process.exit(k.some((x) => !require("util").isDeepStrictEqual(o[x], n[x])) ? 0 : 1);
         } catch { process.exit(0); }
       });'
   }
