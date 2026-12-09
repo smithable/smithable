@@ -878,3 +878,30 @@ test("a relative package link is linked in from one folder down, as written (T26
   expect(code).toBe(0);
   expect(readlinkSync(join(dir, "node_modules"))).toBe(`../${basename(dir)}-modules`);
 });
+
+test("a package link through a link is read as the system reads it, never normalised (T2659)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const deep = tempDir("website-deep-");
+  // alias/../modules: the system follows alias first, so it lands in deep/modules; a normalised
+  // path would cut alias/.. away and land in the project's own decoy.
+  mkdirSync(join(deep, "inner"));
+  mkdirSync(join(deep, "modules"));
+  writeFileSync(join(deep, "modules", "kept.txt"), "through the link\n");
+  symlinkSync(join(deep, "inner"), join(dir, "alias"));
+  mkdirSync(join(dir, "modules"));
+  writeFileSync(join(dir, "modules", "kept.txt"), "normalised\n");
+  symlinkSync("alias/../modules", join(dir, "node_modules"));
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      expect(readlinkSync(join(at, "node_modules"))).toBe("../alias/../modules");
+      expect(readFileSync(join(at, "node_modules", "kept.txt"), "utf8")).toBe("through the link\n");
+      return 0;
+    },
+    true,
+  );
+  expect(code).toBe(0);
+  expect(readlinkSync(join(dir, "node_modules"))).toBe("alias/../modules");
+});
