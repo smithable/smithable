@@ -57,3 +57,22 @@ test("sweep-tmp with nothing old removes nothing and says so (it does not look a
   assert.ok(existsSync(fresh));
   rmSync(root, { recursive: true, force: true });
 });
+
+test("sweep-tmp keeps a folder that was made new again while the processes were looked at (the last -mmin check)", () => {
+  const { root, make } = setup();
+  const renewed = make("smithable-renewed-ffffff", true);
+  const gone = make("smithable-stale-gggggg", true);
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  // The look at the processes is slow; here the first thing it does is touch one folder, as a new run at the same path would.
+  writeFileSync(join(bin, "readlink"), `#!/bin/sh\ntouch "${renewed}"\n`, { mode: 0o755 });
+  try {
+    const r = sweep(root, { PATH: `${bin}:${process.env.PATH}` });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /1 folder\(s\) removed/);
+    assert.ok(existsSync(renewed), "a folder that is new after the look is kept");
+    assert.ok(!existsSync(gone), "an old one still goes");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
