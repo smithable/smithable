@@ -116,7 +116,7 @@ test("the name is a wordmark in the shell and the landing header, with or withou
   expect(rule).toContain("font-family: var(--font-heading, inherit)");
   expect(rule).toContain("font-weight: var(--heading-weight, 700)");
   expect(rule).toContain("text-transform: var(--heading-case, none)");
-  expect(rule).toContain("letter-spacing: -0.02em");
+  expect(rule).toContain("letter-spacing: var(--wordmark-tracking, -0.02em)");
 });
 
 test("an installed app with a logo carries it last in its manifest, after the tile", () => {
