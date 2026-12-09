@@ -83,7 +83,20 @@ asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclu
 filters=() skip_units=
 if files=$(changed_files); then
   # A file every package's tests read (dependencies, the Vitest or TypeScript config) runs every package.
-  if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files"; then
+  # The root package.json counts only when what it installs or runs on changes, not its scripts (T2744).
+  root_deps_changed() {
+    { git show origin/main:package.json 2>/dev/null || true; } | node -e '
+      const k = ["dependencies", "devDependencies", "pnpm", "packageManager", "engines"];
+      let a = "";
+      process.stdin.on("data", (d) => (a += d)).on("end", () => {
+        try {
+          const o = JSON.parse(a), n = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
+          process.exit(k.some((x) => JSON.stringify(o[x]) !== JSON.stringify(n[x])) ? 0 : 1);
+        } catch { process.exit(0); }
+      });'
+  }
+  if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files" ||
+    { grep -qx 'package\.json' <<<"$files" && root_deps_changed; }; then
     echo "verify: a shared file changed: every package's unit tests."
   else
   mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+)/.*#\1/src/#p' <<<"$files" | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done)

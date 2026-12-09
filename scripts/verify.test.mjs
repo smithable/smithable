@@ -21,6 +21,8 @@ function run(
     step,
     held = true,
     args = ["--lint"],
+    base,
+    text = "x\n",
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
@@ -56,11 +58,12 @@ function run(
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
     write(".gitignore", "calls\npriority\ngate-home\n");
+    if (base) write("package.json", base);
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "main");
     if (main) git("update-ref", "refs/remotes/origin/main", "HEAD");
-    write(changed, "x\n");
+    write(changed, text);
     if (commit) {
       git("add", changed);
       git("commit", "-qm", "branch");
@@ -167,6 +170,19 @@ test("the unit tests are those of the touched packages, and a shared file runs t
     ),
     ["exec vitest run --maxWorkers=4 packages/cli/src/"],
   );
+  // The root package.json is a shared file only when its dependency fields change (T2744).
+  const base = JSON.stringify({ scripts: { a: "1" }, dependencies: { x: "1" } });
+  const root = (next) =>
+    run("package.json", { args: [], base, text: JSON.stringify(next) }).calls.filter((c) =>
+      c.startsWith("exec vitest run"),
+    );
+  assert.deepEqual(root({ scripts: { a: "2" }, dependencies: { x: "1" } }), []);
+  assert.deepEqual(root({ scripts: { a: "1" }, dependencies: { x: "2" } }), ["exec vitest run"]);
+  assert.deepEqual(
+    root({ scripts: { a: "1" }, dependencies: { x: "1" }, engines: { node: "24" } }),
+    ["exec vitest run"],
+  );
+  assert.deepEqual(units("package.json"), ["exec vitest run"]); // not JSON: counted as changed
   // Nothing under a package: no unit tests, and the marker is still written.
   const docs = run("docs/a.md", { args: [] });
   assert.deepEqual(
