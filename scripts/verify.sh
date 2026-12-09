@@ -83,8 +83,8 @@ asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclu
 filters=() skip_units=
 if true; then
   if files=$(changed_files); then
-    # A file every package's tests read (the lockfile, the Vitest or TypeScript config) runs every package.
-    if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files"; then
+    # A file every package's tests read (dependencies, the Vitest or TypeScript config) runs every package.
+    if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files"; then
       echo "verify: a shared file changed: every package's unit tests."
     else
     mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+)/.*#\1/src/#p' <<<"$files" | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done)

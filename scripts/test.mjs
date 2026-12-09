@@ -14,11 +14,24 @@ const valued = new Set([
   "--project",
   "--shard",
   "--outputFile",
+  "--testTimeout",
+  "--hookTimeout",
+  "--teardownTimeout",
+  "--retry",
+  "--bail",
+  "--pool",
+  "--root",
+  "--dir",
+  "--config",
+  "-c",
+  "--mode",
+  "--environment",
 ]);
 const named = new Set(["-t", "--testNamePattern", "--changed", "--related"]);
 export function isFull(list) {
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
+    if (a === "--") continue;
     if (named.has(a) || a.startsWith("--testNamePattern=") || a.startsWith("--changed="))
       return false;
     if (valued.has(a)) i++;
