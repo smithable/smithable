@@ -27,7 +27,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fc from "fast-check";
 import { chromium } from "playwright";
-import { seeded, validateSpec, walk } from "../packages/core/dist/index.js";
+import { seeded, validateAuth, validateSpec, walk } from "../packages/core/dist/index.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
@@ -1458,6 +1458,22 @@ async function visitorMailFlow(dir, base) {
       .getByText("Thank you!")
       .first()
       .waitFor({ timeout: 15000 * P });
+    // The thanks take the focus, so a screen reader reads them and a phone scrolls to them (T2093):
+    // the card itself, whose one child is the status line with the thanks (T2501), not any wrapper
+    // that holds them.
+    const focused = await page.evaluate(() => {
+      const card = document.activeElement;
+      const status = card?.querySelector(':scope > p[role="status"]');
+      const ok =
+        !!card &&
+        card !== document.body &&
+        card.children.length === 1 &&
+        !!status &&
+        (status.textContent ?? "").includes("Thank you!");
+      return { ok, seen: `${card?.tagName ?? "none"} "${(card?.textContent ?? "").slice(0, 60)}"` };
+    });
+    // The verdict apart from the text shown with it, so a wrapper's text cannot pass it.
+    if (!focused.ok) throw new Error(`the thanks card is not focused: ${focused.seen}`);
     for (let i = 0; i < 100 * P && mails().length === before; i++) await page.waitForTimeout(100);
     await page.waitForTimeout(500);
     const sent = mails()
@@ -6331,6 +6347,70 @@ async function askPanelFlow(dir, base) {
       });
     if (!launcherAtLowerLeft)
       throw new Error("Ask's launcher icon is not at the label's lower left");
+    // Ask's button covers nothing (T2755): with it hidden, what is where it stands is its own row,
+    // never a link, a button, a field or a table cell; at the top and at the end of the page, on a
+    // desktop and on a phone.
+    const behindLauncher = () =>
+      page.locator('[data-kit="ask-launch"]').evaluate((launcher) => {
+        const box = launcher.getBoundingClientRect();
+        launcher.style.visibility = "hidden";
+        const found = [];
+        for (const [x, y] of [
+          [box.left + 2, box.top + 2],
+          [box.right - 2, box.top + 2],
+          [box.left + 2, box.bottom - 2],
+          [box.right - 2, box.bottom - 2],
+          [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
+        ]) {
+          const hit = document
+            .elementFromPoint(x, y)
+            ?.closest("a, button, input, select, textarea, td, th");
+          if (hit)
+            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+        }
+        launcher.style.visibility = "";
+        return found;
+      });
+    for (const size of [
+      { width: 1440, height: 1000 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      for (const end of [false, true]) {
+        await page.evaluate(
+          (bottom) => window.scrollTo(0, bottom ? document.body.scrollHeight : 0),
+          end,
+        );
+        const under = await behindLauncher();
+        if (under.length)
+          throw new Error(
+            `Ask's button covers ${under.join(", ")} (${size.width} px, ${end ? "end" : "top"} of ${page.url()})`,
+          );
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // A form's sticky Save row stands on Ask's row: its foot is the row's top.
+    const listed = page.url();
+    await page.goto(`${base}/admin/tasks/new`);
+    const save = page.locator('[data-kit="model-form"] [data-part="actions"]');
+    await save.waitFor({ timeout: 10000 * P });
+    for (const size of [
+      { width: 1440, height: 500 },
+      { width: 390, height: 500 },
+    ]) {
+      await page.setViewportSize(size);
+      const gap = await save.evaluate((bar) => {
+        const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
+        if (!(lane > 0) || !(bar.getBoundingClientRect().height > 0)) return Number.NaN;
+        return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
+      });
+      if (!(Math.abs(gap) <= 1))
+        throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(listed);
+    await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
     const sheet = page.getByRole("dialog", { name: "Ask" });
     await sheet.getByLabel("Question").fill("how many tasks");
@@ -6865,6 +6945,10 @@ async function landingFlow(dir, base) {
     }
     await shortcuts.getByRole("link", { name: "Schedule" }).click();
     await page.waitForURL(`${base}/schedule`);
+    // The page the link leads to, not the home page under its address in the site frame (T2586).
+    await page.getByRole("heading", { level: 1, name: "Schedule" }).waitFor({ timeout: 5000 * P });
+    if (await page.locator('[data-section="classes"]').count())
+      throw new Error("a link from the home page drew the home page under the new address");
     const unset = smithable(dir, "op", "setShortcuts", "home");
     if (unset.code !== 0) throw new Error(unset.out);
     shortcutsSet = false;
@@ -7802,8 +7886,12 @@ async function robotsCheck(base) {
  * without public pages, no sitemap. A public page carries its description for search engines.
  */
 async function sitemapCheck(dir, base) {
-  const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
-  const publicPages = /^public:[\s\S]*?\n\s+pages:\s*\[([^\]]*)\]/m.exec(auth)?.[1];
+  // Read as the engine reads it: any YAML spelling of the public list.
+  const declared = validateAuth({
+    path: "smithable.auth.yml",
+    text: readFileSync(join(dir, "smithable.auth.yml"), "utf8"),
+  }).auth?.public.pages;
+  const publicPages = declared?.length ? declared.join(",") : undefined;
   const robots = await (await fetch(`${base}/robots.txt`)).text();
   const response = await fetch(`${base}/sitemap.xml`);
   const problems = [];
@@ -9801,11 +9889,15 @@ for (const [index, example] of examples.entries()) {
         path: "smithable.yml",
         text: readFileSync(join(dir, "smithable.yml"), "utf8"),
       });
-      const publicPages =
-        /public:\n(?:.*\n)*? {2}pages: \[([^\]]*)\]/
-          .exec(readFileSync(join(dir, "smithable.auth.yml"), "utf8"))?.[1]
-          ?.split(",")
-          .map((p) => p.trim()) ?? [];
+      const auth = validateAuth(
+        { path: "smithable.auth.yml", text: readFileSync(join(dir, "smithable.auth.yml"), "utf8") },
+        ir,
+      ).auth;
+      // An app without sign-in (signIn: none, the product starter) has every page open and no
+      // sign-in page: its pages answer without a session, and the sign-in checks do not apply.
+      // Read as the engine reads it, so any YAML spelling counts.
+      const noSignIn = auth?.signIn === "none";
+      const publicPages = noSignIn ? ir.pages.map((p) => p.id) : (auth?.public.pages ?? []);
       for (const page of ir.pages) {
         const path = page.route;
         const response = await fetch(`${base}${path}`, { redirect: "manual" });
@@ -9868,7 +9960,14 @@ for (const [index, example] of examples.entries()) {
         );
         if (!ok) failures.push(`${example} cache headers`);
       }
-      const signIn = await (await fetch(`${base}/sign-in`)).text();
+      if (noSignIn) {
+        const home = await fetch(`${base}/`, { redirect: "manual" });
+        console.log(
+          `  ${home.status === 200 ? "✓" : "✗"} without sign-in, / answers 200 with no session (${home.status})`,
+        );
+        if (home.status !== 200) failures.push(`${example} / without sign-in`);
+      }
+      const signIn = noSignIn ? "" : await (await fetch(`${base}/sign-in`)).text();
       const devSignIn = await fetch(`${base}/api/auth/sign-in/email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: base },
@@ -9877,7 +9976,7 @@ for (const [index, example] of examples.entries()) {
       const absent =
         !signIn.includes("Development only") &&
         !signIn.includes("missing from the environment") &&
-        devSignIn.status === 400;
+        devSignIn.status === (noSignIn ? 404 : 400);
       console.log(
         `  ${absent ? "✓" : "✗"} the production build has no development sign-in or setup notes`,
       );

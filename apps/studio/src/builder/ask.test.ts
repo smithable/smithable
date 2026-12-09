@@ -1,6 +1,29 @@
 import { expect, test } from "vitest";
 import type { TraceEntry } from "../api";
-import { feedbackRequest, followUp, peopleCommand, threadLines } from "./Ask";
+import {
+  answerFirst,
+  answerOf,
+  feedbackRequest,
+  followUp,
+  peopleCommand,
+  threadLines,
+} from "./Ask";
+
+test("while Smith's question waits only an answer is taken; anything else asks it again (T2467)", () => {
+  const a = {
+    part: "app" as const,
+    question: "Who can use this app?",
+    chosen: "Invited people",
+    options: ["Invited people", "Anyone with the link"],
+  };
+  expect(answerOf(a, "Keep it.")).toBe("Invited people");
+  expect(answerOf(a, "anyone with the link")).toBe("Anyone with the link");
+  expect(answerOf(a, "Invited people!")).toBe("Invited people");
+  expect(answerOf(a, "Add a date to orders")).toBeUndefined();
+  expect(answerFirst("Who can use this app? Invited people. Anyone with the link")).toBe(
+    "Please answer my question first. Who can use this app? Invited people. Anyone with the link",
+  );
+});
 
 test("words that lean on the last request go with it; anything else stands alone", () => {
   const asked = { text: "Add a date to orders", at: Date.now(), question: false };

@@ -96,15 +96,18 @@ ${fields
   .filter((f) => isMany(f) || !f.required)
   .map((f) => {
     const k = dataKey(f);
+    // Only a picture has smaller copies to return; a stored file shares none of that shape, and
+    // nothing reads it back (T2727).
+    const files = storesFiles(f);
     return `      if (field === ${JSON.stringify(f.name)}) {
         const row = db.select({ value: ${n.table}.${k} }).from(${n.table}).where(eq(${n.table}.id, id)).get();
         ${
           isMany(f)
             ? `db.update(${n.table}).set({ ${k}: (row?.value ?? []).filter((v) => v.file !== file) }).where(eq(${n.table}.id, id)).run();
-        return (row?.value ?? []).find((v) => v.file === file);`
+        return ${files ? "undefined" : "(row?.value ?? []).find((v) => v.file === file)"};`
             : `if (row?.value?.file !== file) return undefined;
         db.update(${n.table}).set({ ${k}: null }).where(eq(${n.table}.id, id)).run();
-        return row.value;`
+        return ${files ? "undefined" : "row.value"};`
         }
       }`;
   })

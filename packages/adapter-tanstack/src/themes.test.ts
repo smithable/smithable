@@ -169,3 +169,16 @@ test("the style layer's new fields render, in the combinations where misses woul
   expect(root(css("papery"), "label-case")).toBe("none");
   for (const t of themes) expect(css(t.name)).toMatchSnapshot(t.name);
 });
+
+test("a heading face fitted tight keeps its own spacing: its letters never touch (T2756)", () => {
+  const css = (preset: string) =>
+    themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: preset as never } });
+  const root = (text: string, name: string) =>
+    new RegExp(`:root \\{[^}]*--${name}: ([^;]+);`).exec(text)?.[1];
+  const spore = css("spore");
+  expect(root(spore, "heading-tracking")).toBe("normal");
+  expect(root(spore, "wordmark-tracking")).toBe("normal");
+  const modern = css("modern");
+  expect(root(modern, "heading-tracking")).toBe("-0.02em");
+  expect(root(modern, "wordmark-tracking")).toBe("-0.02em");
+});

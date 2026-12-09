@@ -238,6 +238,35 @@ test("a model with drafted records gets its own pictures, named in its sample fi
   });
 });
 
+test("samplesOnly, as a website build asks: the drafted record gets its picture, hero and mark stay the site's (T2355)", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Kaffe }\nmodels:\n  Dish:\n    fields: { name: string!, photo: picture }\npages:\n  home: { route: /, landing: { hero: { button: menu } } }\n  menu: { crud: Dish }\n",
+  }).ir;
+  if (!ir) throw new Error("invalid");
+  const content = "smithableContent: 0.1\n";
+  const files: Record<string, string> = { "smithable.content.yml": content };
+  const written = await addLibraryPictures({
+    description: "a café with its menu",
+    ir,
+    samplesOnly: true,
+    drafted: new Set(["Dish"]),
+    files,
+    io: { out: () => {}, err: () => {} } as never,
+    fetchFn: fakeFetch,
+    index,
+  });
+  expect(written.map((w) => w.file)).toEqual(["samples/dish-1.webp"]);
+  // The drafted record names its picture (T2639).
+  const samples = sampleFiles({ Dish: [{ name: "Fish soup" }] }, ir, written);
+  expect(validateSamples(samples, ir).diagnostics).toEqual([]);
+  expect(validateSamples(samples, ir).samples.Dish?.[0]?.photo).toMatchObject({
+    picture: "dish-1.webp",
+  });
+  // No library hero or logo goes into the content: the site's own stay.
+  expect(files["smithable.content.yml"]).toBe(content);
+});
+
 test("an app whose records have no pictures gets no sample pictures, only its hero", async () => {
   const ir = validateSpec({
     path: "smithable.yml",

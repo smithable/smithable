@@ -5,7 +5,7 @@ import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "
 import { pausedText, providersFor, usageLine } from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
 import { generate } from "./generate.js";
-import { discardChanges, git, ownRepository, uncommittedRefusal } from "./git.js";
+import { discardChanges, ensureRepository, git, ownRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
@@ -167,6 +167,9 @@ export async function reloadPicture(
     io.err(`${file} is not a picture the library placed.\n`);
     return 1;
   }
+  // A project just built may have no history yet (T2466): its start is made here, as a change
+  // does, so the reload is one change undo takes back.
+  ensureRepository(dir);
   if (!ownRepository(dir)) {
     io.err("This project has no history yet, so a reload could not be undone.\n");
     return 1;
@@ -282,6 +285,9 @@ export async function reloadSamples(
     io.err(`${model} has no sample records to reload.\n`);
     return 1;
   }
+  // A project just built may have no history yet (T2466): its start is made here, as a change
+  // does, so the reload is one change undo takes back.
+  ensureRepository(dir);
   if (!ownRepository(dir)) {
     io.err("This project has no history yet, so a reload could not be undone.\n");
     return 1;

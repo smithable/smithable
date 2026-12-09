@@ -1,15 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  watchFile,
-} from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal, searchPhrases } from "@smithable/ai";
@@ -39,7 +31,7 @@ import {
   speechProviders,
   usageLine,
 } from "./ask.js";
-import { BETA, readBeta } from "./beta.js";
+import { betaObserver, readBeta } from "./beta.js";
 import { cardTexts } from "./card.js";
 import {
   type ChangeTiming,
@@ -635,6 +627,15 @@ export function oldAppEcho(
   return path !== undefined && !existsSync(join(dir, path));
 }
 
+export function studioRequestUrl(
+  target: string | undefined,
+  json: (body: { ok: false; output: string }, status: number) => void,
+): URL | null {
+  const url = URL.parse(target ?? "/", "http://localhost");
+  if (!url) json({ ok: false, output: "Invalid request target." }, 400);
+  return url;
+}
+
 export async function studio(
   dir: string,
   io: Io,
@@ -726,9 +727,12 @@ export async function studio(
   };
   // The beta file written by the hosted service at a sandbox's hand-over (smith-first.md §8): its
   // facts sent to the page when it changes, without reloading anything.
-  watchFile(join(dir, BETA), { interval: 2000, persistent: false }, () =>
-    send("beta", readBeta(dir) ?? null),
+  // Sampled against the state the page was last given, by an event or a project read (T2655).
+  const beta = betaObserver(
+    () => readBeta(dir),
+    (value) => send("beta", value),
   );
+  setInterval(beta.sample, 2000).unref();
   // When the app was last replaced: the dev server's last word about the old app's modules comes
   // just after, and is not about the app that is here now.
   let replacedAt = 0;
@@ -836,7 +840,8 @@ export async function studio(
         if (!clean) after.previewTimedOut = true;
         const files = await media?.sync();
         if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
-        send("changed", data);
+        // The commit it reached, so a client can wait for its own change, not count events.
+        send("changed", { ...(data as object), change: after.change });
         report(timing, after);
       });
   };
@@ -1163,7 +1168,7 @@ export async function studio(
       ...(options.host ? {} : { localDir: resolve(dir) }),
       // Whether Changes offers "See this version" (old-version-preview.md): not when hosted.
       ...(oldVersions ? { oldVersions: true as const } : {}),
-      ...((beta) => (beta ? { beta } : {}))(readBeta(dir)),
+      ...((found) => (found ? { beta: found } : {}))(beta.read()),
       // Where Smith's requests may go, for his AI notice (legal-1.0 U6).
       ai: aiDestinations(),
       ...(aiInEu() ? { aiEu: true as const } : {}),
@@ -1312,7 +1317,6 @@ export async function studio(
   };
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
     // Studio is never shown inside another site's page (clickjacking its buttons).
     res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -1334,6 +1338,8 @@ export async function studio(
     };
     const body = () => readJson(req, req.headers["content-length"]);
     try {
+      const url = studioRequestUrl(req.url, json);
+      if (!url) return;
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
       // Someone is using Studio: running sample users keep going.
@@ -1643,7 +1649,7 @@ export async function studio(
         });
         res.write(": connected\n\n");
         clients.add(res);
-        req.on("close", () => clients.delete(res));
+        res.once("close", () => clients.delete(res));
         return;
       }
       // The sample users act in the preview, not on the spec: they may be paused at any time.
@@ -2453,6 +2459,24 @@ export async function studio(
   });
   previewServer.close();
   inkWash.clear();
-  server.close();
+  await closeStudioServer(server, clients);
   return 0;
+}
+
+export async function closeStudioServer(
+  server: Server,
+  clients: Set<{ end(): unknown }>,
+): Promise<void> {
+  for (const client of clients) client.end();
+  clients.clear();
+  await new Promise<void>((resolve) => {
+    const deadline = setTimeout(() => {
+      server.closeAllConnections();
+      resolve();
+    }, 5000);
+    server.close(() => {
+      clearTimeout(deadline);
+      resolve();
+    });
+  });
 }

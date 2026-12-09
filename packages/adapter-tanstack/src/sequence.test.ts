@@ -51,7 +51,7 @@ test("where unique fields are per owner, so is the sequence: one counter per own
   const file = generated(privateApp);
   const data = file("src/generated/order.server.ts");
   expect(data).toContain(
-    "number: nextInSequence(tx, `Order.number:${personOf(viewer)}`, tx.select({ n: max(schema.orders.number) }).from(schema.orders).where(eq(schema.orders.ownerId, personOf(viewer))).get()?.n ?? 0)",
+    "number: nextInSequence(tx, `Order.number:${personOf(viewer)}`, tx.select({ n: max(schema.orders.number) }).from(schema.orders).where(((o) => (o == null ? isNull(schema.orders.ownerId) : eq(schema.orders.ownerId, o)))(personOf(viewer))).get()?.n ?? 0)",
   );
   expect(file("src/db/schema.ts")).toContain("unique().on(t.ownerId, t.number)");
 });

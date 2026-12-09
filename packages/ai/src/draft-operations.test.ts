@@ -1210,3 +1210,73 @@ pages:
   ])
     expect(visitorFlaws(florist(said)).join("\n")).not.toContain("does not say whose it is");
 });
+
+test("a footer link to a part of a page is left out, the footer's other links kept (T2498)", async () => {
+  const provider: Provider = {
+    name: "fake",
+    tier: "frontier",
+    location: "eu",
+    price: { input: 1, output: 3 },
+    async complete() {
+      return {
+        text: JSON.stringify({
+          operations: [
+            { op: "setApp", args: { name: "Spoke Workshop" } },
+            { op: "addModel", args: { model: "Service", fields: { name: "string!" } } },
+            { op: "addPage", args: { page: "services", model: "Service" } },
+            { op: "addLandingPage", args: { page: "home" } },
+            {
+              op: "setItems",
+              args: {
+                page: "home",
+                section: "footer",
+                items: [
+                  { label: "Services", link: "#services" },
+                  { label: "Contact", link: " #contact" },
+                  { label: "All services", link: "/services" },
+                ],
+              },
+            },
+          ],
+        }),
+        model: "fake",
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    },
+  };
+  const draft = await draftProjectByOperations({
+    description: "a bicycle workshop where customers see services",
+    providers: [provider],
+  });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  const content = draft.files["smithable.content.yml"] ?? "";
+  expect(content).toContain("label: Services");
+  expect(content).toContain("label: Contact");
+  expect(content).toContain("link: /services");
+  expect(content).not.toContain("#services");
+  expect(content).not.toContain("#contact");
+  expect(checkSpecFiles(draft.files)).toEqual([]);
+});
+
+test("a draft that lets visitors add a model no public page adds goes back once (T2587)", () => {
+  const lessons = (pages: string) => ({
+    spec: `smithable: 0.1
+app: { name: Lessons }
+models:
+  Course:
+    fields: { title: string! }
+  Request:
+    fields: { note: text! }
+pages:
+  courses: { crud: Course }
+  requests: { crud: Request }
+  home: { landing: { contact: { form: Request } } }
+`,
+    auth: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [${pages}], read: [Course], create: [Request] }\n`,
+  });
+  expect(visitorFlaws(lessons("courses")).join("\n")).toContain(
+    "Visitors may add a Request, but no public page has a form for it",
+  );
+  expect(visitorFlaws(lessons("courses, home")).join("\n")).not.toContain("Visitors may add");
+});

@@ -25,6 +25,14 @@
 # counted: 1 by default, so with two or more ahead, which is about twenty minutes of waiting.
 # Busy alone is not enough (Johan, 2026-10-05). GATE_AHEAD_MAX=99 waits whatever the queue.
 #
+# A repeat gate a session would run only by choice (after a reviewer's small fix, say) is not
+# needed when the pull request's hosted full check has passed on the same tree: the full-ci or
+# all-apps label runs the same plan, apps and Studio's check on GitHub's runners (T2449). Read
+# that check on the exact head. The compulsory local gates stay: a change to generated apps'
+# database migrations, sign-in, sessions or access rules runs here, as does the pre-push lint
+# and build. Until T2637 is fixed the hosted Studio walk does not decide the check: its author
+# reads a red walk before merging.
+#
 # The gate runs what the change needs (plan below; Johan, 2026-10-22: speed first): lint, build,
 # the units and the site always; the example apps and Studio's check by what changed, every app
 # unless the change is only Studio's web app, only examples or only the adapter's page patterns;
@@ -271,10 +279,13 @@ running && ahead=$((ahead + 1))
 if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
   cat >&2 <<MSG
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
-Let CI run the full check instead: run "pnpm lint && pnpm build && pnpm test" here (no lock
+A change to generated apps' migrations, sign-in, sessions or access rules needs this gate all
+the same: wait for it with GATE_AHEAD_MAX=99 (below). For any other change:
+Let CI run the full check instead: run "pnpm lint && pnpm build" and scripts/verify.sh here (no lock
 needed), commit, push, and open the pull request with the label full-ci
 (gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci). scripts/merge-green.sh
-merges it when that check has passed. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
+merges it when that check has passed; read a red hosted Studio walk first (T2637), it does not
+fail the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
 MSG
   exit 75
 fi
@@ -416,7 +427,8 @@ else
   if [ "${GATE_ALL_APPS:-}" != 1 ] &&
     files=$(GATE_CHANGED=$(changes) node scripts/gate-plan.mjs --tests-alone); then alone=yes; fi
   units() {
-    if [ "$alone" = no ]; then pnpm test; return; fi
+    # The gate's units step is the one local full run: scripts/test.mjs refuses any other (T2744).
+    if [ "$alone" = no ]; then SMITHABLE_FULL_UNITS=1 pnpm test; return; fi
     [ -n "$files" ] || return 0
     local list
     mapfile -t list <<<"$files"

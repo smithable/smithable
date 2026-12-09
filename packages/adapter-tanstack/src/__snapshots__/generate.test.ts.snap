@@ -11660,7 +11660,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -13790,6 +13794,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -14224,7 +14229,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code 1`] 
 exports[`../../../examples/api/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -14295,7 +14300,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
@@ -14304,7 +14309,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -14375,7 +14380,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "bf4a5d88 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "fe141789 generated",
+  "src/routes/__root.tsx": "be3e8d5d generated",
   "src/routes/admin/activity.tsx": "225b605d generated",
   "src/routes/admin/ask.tsx": "0430add2 generated",
   "src/routes/admin/index.tsx": "e9f3b1b5 generated",
@@ -14417,10 +14422,10 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/activity.tsx": "f071bc95 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "da71eb59 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -20089,7 +20094,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -20543,6 +20552,7 @@ import { barberUi, deleteBarber, getBarber, updateBarber } from "#/generated/bar
 import { barberSchema } from "#/generated/barber.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { timeOffUi } from "#/generated/time-off";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -20594,6 +20604,7 @@ export const Route = createFileRoute("/barbers/$id")({
 
 function BarberPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -20629,7 +20640,7 @@ function BarberPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Time offs"}</h2>
-          {row.timeOffs.length > 0 && canAdd?.timeOffs && (
+          {row.timeOffs.length > 0 && canAdd?.timeOffs && allows(pageAccess["time-off"], viewer) && (
               <Link to="/time-off/new" search={{ barber: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("time off")}
               </Link>
@@ -20641,7 +20652,7 @@ function BarberPage() {
           rows={row.timeOffs}
           hide={["barberId"]}
           onOpen={(item) => navigate({ to: "/time-off/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.timeOffs && (
+          emptyAction={canAdd?.timeOffs && allows(pageAccess["time-off"], viewer) && (
               <Link to="/time-off/new" search={{ barber: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("time off")}
               </Link>
@@ -21757,6 +21768,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -22210,7 +22222,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
 exports[`../../../examples/barbers/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -22288,10 +22300,10 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -22358,13 +22370,13 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "8d600986 generated",
+  "src/routes/__root.tsx": "2723ec74 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/appointments/$id.tsx": "56dc2858 generated",
   "src/routes/appointments/index.tsx": "b27e4cd4 generated",
   "src/routes/appointments/new.tsx": "cf4771c5 generated",
-  "src/routes/barbers/$id.tsx": "00c4df8a generated",
+  "src/routes/barbers/$id.tsx": "749d656b generated",
   "src/routes/barbers/index.tsx": "a318eada generated",
   "src/routes/barbers/new.tsx": "49d2cb83 generated",
   "src/routes/day/index.tsx": "d7a12fe7 generated",
@@ -22385,10 +22397,10 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "55a80551 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -31489,13 +31501,13 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). */
-class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
+export class NotOurs extends Error {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
-/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. */
-async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -31562,7 +31574,7 @@ const morningTimer: ClockTimer = {
 /** remind: for each record whose time has come, in the window since \`from\`. */
 const remindTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  const rows = (only?: number) => db.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))))).all();
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return row.at.getTime() - 86400000;
@@ -31579,8 +31591,9 @@ const remindTimer: RecordTimer = async (now, from, late) => {
     await attempt(run, "Booking", (owned) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
-      const still = () => {
-        const again = rows(row.id)[0];
+      // Read through the action's own transaction when inside it (T2272).
+      const still = (q?: Pick<typeof db, "select">) => {
+        const again = rows(row.id, q)[0];
         return again?.at != null && dueOf(again.at) === due;
       };
       if (!still()) return Promise.resolve("skipped");
@@ -31588,7 +31601,7 @@ const remindTimer: RecordTimer = async (now, from, late) => {
       // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return remindRecord(row.id, (tx) => {
         owned(tx);
-        if (!still()) throw new NotOurs();
+        if (!still(tx)) throw new NotOurs();
       }, owned);
     });
   }
@@ -31607,7 +31620,7 @@ async function remindRecord(id: number, owned: Owned, _claim: Owned = owned): Pr
 /** publish: for each record whose time has come, in the window since \`from\`. */
 const publishTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  const rows = (only?: number) => db.select({ id: schema.posts.id, at: schema.posts.publishedOn }).from(schema.posts).where(and(only === undefined ? undefined : eq(schema.posts.id, only), eq(schema.posts.status, "draft"))).all();
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.posts.id, at: schema.posts.publishedOn }).from(schema.posts).where(and(only === undefined ? undefined : eq(schema.posts.id, only), eq(schema.posts.status, "draft"))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return instantOf(\`\${row.at}T00:00\`, app.timeZone).getTime();
@@ -31624,8 +31637,9 @@ const publishTimer: RecordTimer = async (now, from, late) => {
     await attempt(run, "Post", (owned) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
-      const still = () => {
-        const again = rows(row.id)[0];
+      // Read through the action's own transaction when inside it (T2272).
+      const still = (q?: Pick<typeof db, "select">) => {
+        const again = rows(row.id, q)[0];
         return again?.at != null && dueOf(again.at) === due;
       };
       if (!still()) return Promise.resolve("skipped");
@@ -31633,7 +31647,7 @@ const publishTimer: RecordTimer = async (now, from, late) => {
       // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return publishRecord(row.id, (tx) => {
         owned(tx);
-        if (!still()) throw new NotOurs();
+        if (!still(tx)) throw new NotOurs();
       }, owned);
     });
   }
@@ -31721,6 +31735,60 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
     setTimeout(() => void tick().catch((error) => log.error("The timers' tick failed", { error })).finally(next), 60_000 - (Date.now() % 60_000) + 1000).unref();
   next();
 }
+"
+`;
+
+exports[`../../../examples/booking/smithable.yml > file list and generated code > src/generated/timers.test.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { and, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import { timerRuns } from "#/db/schema";
+import { attempt, NotOurs } from "./timers.server";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const TIMER = "smithable test", EFFECT = "smithable test effect";
+// Each run its own keys, so a second run against the same database starts clean.
+const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
+const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
+const at = (due: string) => and(eq(timerRuns.timer, TIMER), eq(timerRuns.record, 1), eq(timerRuns.due, due));
+const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(at(due)).get()?.outcome;
+const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
+let made = 0;
+const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
+  const due = \`t2274-changed-\${RUN}\`;
+  await attempt(runOf(due), undefined, async (owned) => {
+    db.transaction((tx) => {
+      owned(tx);
+      // The record no longer fits: the condition changed between the claim and the write.
+      throw new NotOurs();
+    });
+    return "done";
+  });
+  expect(effects(due)).toBe(0);
+  expect(outcome(due)).toBe("skipped");
+});
+
+test("a timer's write committed and then interrupted is given up, its effect once; a stale tick never takes it again (T2274)", async () => {
+  const due = \`t2274-interrupted-\${RUN}\`;
+  let calls = 0;
+  const work = async (owned: (tx: Tx) => void) => {
+    calls++;
+    db.transaction((tx) => { owned(tx); effect(tx, due); });
+    throw new Error("stopped after its write");
+  };
+  await attempt(runOf(due), undefined, work);
+  expect(effects(due)).toBe(1);
+  expect(outcome(due)).toBe("given up");
+  // A process that stopped right after the commit leaves the run acting: past the stale time, a tick still does not take it.
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(due)).run();
+  await attempt(runOf(due), undefined, work);
+  expect(calls).toBe(1);
+  expect(effects(due)).toBe(1);
+  expect(outcome(due)).toBe("acting");
+});
 "
 `;
 
@@ -32986,7 +33054,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -35060,6 +35132,7 @@ import { classTypeUi, deleteClassType, getClassType, updateClassType } from "#/g
 import { classTypeSchema } from "#/generated/class-type.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { sessionUi } from "#/generated/session";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -35111,6 +35184,7 @@ export const Route = createFileRoute("/class-types/$id")({
 
 function ClassTypePage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -35146,7 +35220,7 @@ function ClassTypePage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Sessions"}</h2>
-          {row.sessions.length > 0 && canAdd?.sessions && (
+          {row.sessions.length > 0 && canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ classType: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
               </Link>
@@ -35158,7 +35232,7 @@ function ClassTypePage() {
           rows={row.sessions}
           hide={["classTypeId"]}
           onOpen={(item) => navigate({ to: "/sessions/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.sessions && (
+          emptyAction={canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ classType: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
               </Link>
@@ -35501,6 +35575,7 @@ import { deleteInstructor, getInstructor, instructorUi, updateInstructor } from 
 import { instructorSchema } from "#/generated/instructor.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { sessionUi } from "#/generated/session";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -35552,6 +35627,7 @@ export const Route = createFileRoute("/instructors/$id")({
 
 function InstructorPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -35587,7 +35663,7 @@ function InstructorPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Sessions"}</h2>
-          {row.sessions.length > 0 && canAdd?.sessions && (
+          {row.sessions.length > 0 && canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ instructor: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
               </Link>
@@ -35599,7 +35675,7 @@ function InstructorPage() {
           rows={row.sessions}
           hide={["instructorId"]}
           onOpen={(item) => navigate({ to: "/sessions/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.sessions && (
+          emptyAction={canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ instructor: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
               </Link>
@@ -36786,6 +36862,7 @@ import { Reserve } from "#/kit/Reserve";
 import { buttonVariants } from "#/components/ui/button";
 import { classTypeOptions } from "#/generated/class-type";
 import { instructorOptions } from "#/generated/instructor";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -36837,6 +36914,7 @@ export const Route = createFileRoute("/sessions/$id")({
 
 function SessionPage() {
   const { row, canWrite, canDelete, canAdd, options, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -36877,7 +36955,7 @@ function SessionPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Bookings"}</h2>
-          {row.bookings.length > 0 && canAdd?.bookings && (
+          {row.bookings.length > 0 && canAdd?.bookings && allows(pageAccess["my-bookings"], viewer) && (
               <Link to="/my-bookings/new" search={{ session: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("booking")}
               </Link>
@@ -36889,7 +36967,7 @@ function SessionPage() {
           rows={row.bookings}
           hide={["sessionId"]}
           onOpen={(item) => navigate({ to: "/my-bookings/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.bookings && (
+          emptyAction={canAdd?.bookings && allows(pageAccess["my-bookings"], viewer) && (
               <Link to="/my-bookings/new" search={{ session: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("booking")}
               </Link>
@@ -37340,6 +37418,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -37713,6 +37792,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "generated: src/generated/session.ts",
   "generated: src/generated/site.ts",
   "generated: src/generated/timers.server.ts",
+  "generated: src/generated/timers.test.ts",
   "generated: src/generated/uploads.ts",
   "generated: src/generated/user-choices.server.ts",
   "generated: src/generated/users.ts",
@@ -37890,7 +37970,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 exports[`../../../examples/booking/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -37967,7 +38047,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "2d84d37d generated",
   "src/generated/session.ts": "75b9a376 generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "14e7345c generated",
+  "src/generated/timers.server.ts": "63dcf160 generated",
+  "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "11494e99 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.ts": "f77bb99b generated",
@@ -37979,7 +38060,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Articles.tsx": "b321bc42 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
   "src/kit/Calendar.tsx": "0b0139ae kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
@@ -37990,12 +38071,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -38072,7 +38153,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "66ce855e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "07a47e68 generated",
+  "src/routes/__root.tsx": "23bede8e generated",
   "src/routes/about/index.tsx": "43aa18d2 generated",
   "src/routes/admin/activity.tsx": "dc7f9a31 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
@@ -38101,7 +38182,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/bookings/$id.tsx": "f8c759a5 generated",
   "src/routes/bookings/index.tsx": "64cdab3f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
-  "src/routes/class-types/$id.tsx": "046bbddf generated",
+  "src/routes/class-types/$id.tsx": "4979a890 generated",
   "src/routes/class-types/index.tsx": "6d9262c6 generated",
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
@@ -38110,7 +38191,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8141551e generated",
-  "src/routes/instructors/$id.tsx": "3e511f99 generated",
+  "src/routes/instructors/$id.tsx": "8125c286 generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
   "src/routes/messages/$id.tsx": "8dc293dd generated",
@@ -38126,16 +38207,16 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/privacy/index.tsx": "6236ed29 generated",
   "src/routes/robots[.]txt.ts": "2d5317f1 generated",
   "src/routes/schedule/index.tsx": "13c4f62f generated",
-  "src/routes/sessions/$id.tsx": "04c8a158 generated",
+  "src/routes/sessions/$id.tsx": "c8c55cad generated",
   "src/routes/sessions/index.tsx": "8a8de37b generated",
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "2cfd60c9 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -43822,7 +43903,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -44859,6 +44944,7 @@ import { deleteService, getService, serviceUi, updateService } from "#/generated
 import { serviceSchema } from "#/generated/service.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { projectUi } from "#/generated/project";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -44910,6 +44996,7 @@ export const Route = createFileRoute("/services/$id")({
 
 function ServicePage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -44945,7 +45032,7 @@ function ServicePage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Projects"}</h2>
-          {row.projects.length > 0 && canAdd?.projects && (
+          {row.projects.length > 0 && canAdd?.projects && allows(pageAccess["projects"], viewer) && (
               <Link to="/projects/new" search={{ service: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("project")}
               </Link>
@@ -44957,7 +45044,7 @@ function ServicePage() {
           rows={row.projects}
           hide={["serviceId"]}
           onOpen={(item) => navigate({ to: "/projects/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.projects && (
+          emptyAction={canAdd?.projects && allows(pageAccess["projects"], viewer) && (
               <Link to="/projects/new" search={{ service: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("project")}
               </Link>
@@ -45651,6 +45738,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -46086,7 +46174,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
 exports[`../../../examples/builder/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -46168,9 +46256,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -46232,7 +46320,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "4968221e generated",
+  "src/routes/__root.tsx": "df600618 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "52913e46 generated",
@@ -46248,7 +46336,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/projects/index.tsx": "8e19c5ac generated",
   "src/routes/projects/new.tsx": "747fcb9b generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
-  "src/routes/services/$id.tsx": "3ac61378 generated",
+  "src/routes/services/$id.tsx": "e03608a3 generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
@@ -46257,10 +46345,10 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "6b0a8c76 generated",
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "3f79461b generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -49945,7 +50033,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -50093,7 +50185,7 @@ function HomePage() {
           texts="pages.home.hero"
           title="Northbay Accounting"
           subtitle="An office-based firm's own site, what it does for its clients, its pictures and how to reach it, a page of its people, and the messages visitors send."
-          link={{ to: "/messages", label: "Get started" }}
+          link={{ to: "/", hash: "contact", label: w.contactUs }}
           more
         />
       <Contact
@@ -51309,6 +51401,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -51711,7 +51804,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
 exports[`../../../examples/business/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -51777,9 +51870,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -51840,7 +51933,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "e6f3d49d generated",
+  "src/routes/__root.tsx": "aae280ed generated",
   "src/routes/about/index.tsx": "dd9128fd generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -51848,7 +51941,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "e8a677dc generated",
+  "src/routes/index.tsx": "830226c4 generated",
   "src/routes/messages/$id.tsx": "74691aa2 generated",
   "src/routes/messages/index.tsx": "b86fb47c generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
@@ -51863,10 +51956,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/activity.tsx": "ea69a859 generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "f792de40 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -59373,7 +59466,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -59607,7 +59704,7 @@ function CustomerPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Orders"}</h2>
-          {row.orders.length > 0 && canAdd?.orders && (
+          {row.orders.length > 0 && canAdd?.orders && allows(pageAccess["orders"], viewer) && (
               <Link to="/orders/new" search={{ customer: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("order")}
               </Link>
@@ -59619,7 +59716,7 @@ function CustomerPage() {
           rows={row.orders}
           hide={["customerId"]}
           onOpen={(item) => navigate({ to: "/orders/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.orders && (
+          emptyAction={canAdd?.orders && allows(pageAccess["orders"], viewer) && (
               <Link to="/orders/new" search={{ customer: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("order")}
               </Link>
@@ -59630,7 +59727,7 @@ function CustomerPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Follow ups"}</h2>
-          {row.followUps.length > 0 && canAdd?.followUps && (
+          {row.followUps.length > 0 && canAdd?.followUps && allows(pageAccess["followUps"], viewer) && (
               <Link to="/follow-ups/new" search={{ customer: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("follow up")}
               </Link>
@@ -59642,7 +59739,7 @@ function CustomerPage() {
           rows={row.followUps}
           hide={["customerId"]}
           onOpen={(item) => navigate({ to: "/follow-ups/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.followUps && (
+          emptyAction={canAdd?.followUps && allows(pageAccess["followUps"], viewer) && (
               <Link to="/follow-ups/new" search={{ customer: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("follow up")}
               </Link>
@@ -61323,6 +61420,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -61766,7 +61864,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
 exports[`../../../examples/crm/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -61839,7 +61937,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "98bcd927 kit",
@@ -61848,9 +61946,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -61921,10 +62019,10 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "3e066e2e generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "52aba507 generated",
+  "src/routes/__root.tsx": "611db309 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/customers/$id.tsx": "6ce7fc27 generated",
+  "src/routes/customers/$id.tsx": "a6d59a47 generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
   "src/routes/customers/index.tsx": "f46cfa7c generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
@@ -61945,10 +62043,10 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "7b346047 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -69184,13 +69282,13 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). */
-class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
+export class NotOurs extends Error {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
-/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. */
-async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -69242,7 +69340,7 @@ function seen(timer: string, now: Date): number {
 /** markOverdue: for each record whose time has come, in the window since \`from\`. */
 const markOverdueTimer: RecordTimer = async (now, from, late) => {
   let missed = 0;
-  const rows = (only?: number) => db.select({ id: schema.invoices.id, at: schema.invoices.dueOn }).from(schema.invoices).where(and(only === undefined ? undefined : eq(schema.invoices.id, only), eq(schema.invoices.status, "sent"))).all();
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.invoices.id, at: schema.invoices.dueOn }).from(schema.invoices).where(and(only === undefined ? undefined : eq(schema.invoices.id, only), eq(schema.invoices.status, "sent"))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return instantOf(\`\${new Date(Date.parse(\`\${row.at}T00:00:00Z\`) + 604800000).toISOString().slice(0, 10)}T00:00\`, app.timeZone).getTime();
@@ -69259,8 +69357,9 @@ const markOverdueTimer: RecordTimer = async (now, from, late) => {
     await attempt(run, "Invoice", (owned) => {
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
-      const still = () => {
-        const again = rows(row.id)[0];
+      // Read through the action's own transaction when inside it (T2272).
+      const still = (q?: Pick<typeof db, "select">) => {
+        const again = rows(row.id, q)[0];
         return again?.at != null && dueOf(again.at) === due;
       };
       if (!still()) return Promise.resolve("skipped");
@@ -69268,7 +69367,7 @@ const markOverdueTimer: RecordTimer = async (now, from, late) => {
       // The mail after an action checks the claim only: the action may have moved the record (T2245).
       return markOverdueRecord(row.id, (tx) => {
         owned(tx);
-        if (!still()) throw new NotOurs();
+        if (!still(tx)) throw new NotOurs();
       }, owned);
     });
   }
@@ -69354,6 +69453,60 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
     setTimeout(() => void tick().catch((error) => log.error("The timers' tick failed", { error })).finally(next), 60_000 - (Date.now() % 60_000) + 1000).unref();
   next();
 }
+"
+`;
+
+exports[`../../../examples/invoicing/smithable.yml > file list and generated code > src/generated/timers.test.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { and, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import { timerRuns } from "#/db/schema";
+import { attempt, NotOurs } from "./timers.server";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const TIMER = "smithable test", EFFECT = "smithable test effect";
+// Each run its own keys, so a second run against the same database starts clean.
+const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
+const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
+const at = (due: string) => and(eq(timerRuns.timer, TIMER), eq(timerRuns.record, 1), eq(timerRuns.due, due));
+const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(at(due)).get()?.outcome;
+const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
+let made = 0;
+const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
+  const due = \`t2274-changed-\${RUN}\`;
+  await attempt(runOf(due), undefined, async (owned) => {
+    db.transaction((tx) => {
+      owned(tx);
+      // The record no longer fits: the condition changed between the claim and the write.
+      throw new NotOurs();
+    });
+    return "done";
+  });
+  expect(effects(due)).toBe(0);
+  expect(outcome(due)).toBe("skipped");
+});
+
+test("a timer's write committed and then interrupted is given up, its effect once; a stale tick never takes it again (T2274)", async () => {
+  const due = \`t2274-interrupted-\${RUN}\`;
+  let calls = 0;
+  const work = async (owned: (tx: Tx) => void) => {
+    calls++;
+    db.transaction((tx) => { owned(tx); effect(tx, due); });
+    throw new Error("stopped after its write");
+  };
+  await attempt(runOf(due), undefined, work);
+  expect(effects(due)).toBe(1);
+  expect(outcome(due)).toBe("given up");
+  // A process that stopped right after the commit leaves the run acting: past the stale time, a tick still does not take it.
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(due)).run();
+  await attempt(runOf(due), undefined, work);
+  expect(calls).toBe(1);
+  expect(effects(due)).toBe(1);
+  expect(outcome(due)).toBe("acting");
+});
 "
 `;
 
@@ -70324,7 +70477,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -70420,6 +70577,7 @@ import { clientUi, deleteClient, getClient, updateClient } from "#/generated/cli
 import { clientSchema } from "#/generated/client.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { invoiceUi } from "#/generated/invoice";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -70471,6 +70629,7 @@ export const Route = createFileRoute("/clients/$id")({
 
 function ClientPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -70506,7 +70665,7 @@ function ClientPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Invoices"}</h2>
-          {row.invoices.length > 0 && canAdd?.invoices && (
+          {row.invoices.length > 0 && canAdd?.invoices && allows(pageAccess["invoices"], viewer) && (
               <Link to="/invoices/new" search={{ client: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("invoice")}
               </Link>
@@ -70518,7 +70677,7 @@ function ClientPage() {
           rows={row.invoices}
           hide={["clientId"]}
           onOpen={(item) => navigate({ to: "/invoices/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.invoices && (
+          emptyAction={canAdd?.invoices && allows(pageAccess["invoices"], viewer) && (
               <Link to="/invoices/new" search={{ client: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("invoice")}
               </Link>
@@ -71815,6 +71974,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -72144,6 +72304,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "generated: src/generated/roles.ts",
   "generated: src/generated/site.ts",
   "generated: src/generated/timers.server.ts",
+  "generated: src/generated/timers.test.ts",
   "generated: src/generated/uploads.ts",
   "kit: src/kit/ActionButton.tsx",
   "kit: src/kit/ActivityLog.tsx",
@@ -72281,7 +72442,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 exports[`../../../examples/invoicing/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -72348,7 +72509,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "c37e8824 generated",
+  "src/generated/timers.server.ts": "6058e339 generated",
+  "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "a6f745ae generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -72357,7 +72519,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "98bcd927 kit",
@@ -72368,10 +72530,10 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -72449,10 +72611,10 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "547c186a generated",
+  "src/routes/__root.tsx": "c6d0297c generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/clients/$id.tsx": "b1070552 generated",
+  "src/routes/clients/$id.tsx": "693414af generated",
   "src/routes/clients/index.tsx": "ded99c8b generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
@@ -72473,10 +72635,10 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "ad2a6a87 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "733dba3b generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -81350,7 +81512,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -81467,7 +81633,7 @@ function CateringPage() {
           texts="pages.catering.hero"
           title="Kiosken"
           subtitle="Food truck pickup."
-          link={{ to: "/orders", label: "Get started" }}
+          link={{ to: "/catering", hash: "contact", label: w.contactUs }}
           more
         />
       <Contact
@@ -83637,6 +83803,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -84110,7 +84277,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
 exports[`../../../examples/kiosk/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -84213,12 +84380,12 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
-  "src/kit/OrderPage.tsx": "247ffe56 kit",
+  "src/kit/OrderPage.tsx": "0d915352 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
@@ -84287,10 +84454,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "eeb54c4e generated",
+  "src/routes/__root.tsx": "ec73d282 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/catering/index.tsx": "4f16deb9 generated",
+  "src/routes/catering/index.tsx": "f37d7ecd generated",
   "src/routes/dishes/$id.tsx": "0e3de8f6 generated",
   "src/routes/dishes/index.tsx": "cb010edb generated",
   "src/routes/dishes/new.tsx": "7aa588df generated",
@@ -84316,10 +84483,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "57405fb7 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -88044,7 +88211,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai, counts } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -89270,6 +89441,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -89680,7 +89852,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 exports[`../../../examples/marketplace/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -89733,7 +89905,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "77a395cc kit",
@@ -89743,8 +89915,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -89817,7 +89989,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "cfe1516b generated",
+  "src/routes/__root.tsx": "eabb6ead generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -89839,10 +90011,10 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
   "src/routes/welcome/index.tsx": "427e81bc generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "0dc63634 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -94743,7 +94915,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -96300,6 +96476,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -96717,7 +96894,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
 exports[`../../../examples/painter/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -96794,9 +96971,9 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -96858,7 +97035,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "766c76db generated",
+  "src/routes/__root.tsx": "801b4457 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "c26f7785 generated",
@@ -96880,10 +97057,1154 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "5a20d270 generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "334de5a0 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
+  "tsr.config.json": "3ee61b99 kit",
+  "vite.config.ts": "9350497c kit",
+  "vitest.config.ts": "fdf3b985 kit",
+}
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > README.md 1`] = `
+"# Foldmark
+
+Plan a software release from scope to handoff to release note.
+
+A [TanStack Start](https://tanstack.com/start) app with [Drizzle](https://orm.drizzle.team) and SQLite, generated by Smithable from \`smithable.yml\`.
+
+## Run it
+
+\`\`\`sh
+pnpm install
+pnpm db:seed    # optional: sample data
+pnpm dev        # http://localhost:3000
+pnpm test       # tests
+\`\`\`
+
+Build and run a container (data is kept in the \`/data\` volume):
+
+\`\`\`sh
+docker build -t foldmark .
+docker run -p 3000:3000 -v foldmark-data:/data foldmark
+\`\`\`
+
+## Mail
+
+Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.
+
+## Custom styles
+
+Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and wins over the kit's styles. Rely on these attributes, not on class names or the order of elements; they name what a part is, and a value is removed only in a major version:
+
+| Attribute | On | Values |
+|---|---|---|
+| \`data-page\` | \`<body>\` | the page's name in the spec, e.g. \`customers\`, \`home\` |
+| \`data-kit\` | a kit component's root | \`app-shell\`, \`nav\`, \`model-table\`, \`model-form\`, \`field\`, \`search-box\`, \`dashboard\`, \`tile\`, \`calendar\`, \`reserve\`, \`landing\`, \`section\`, \`users\`, \`sign-in\`, \`onboarding\` |
+| \`data-part\` | inside a component | \`header\`, \`title\`, \`actions\`, \`row\`, \`cell\`, \`label\`, \`input\`, \`help\`, \`error\`, \`empty\`, \`footer\` |
+| \`data-field\` | a field's wrapper, input and table cells | the field's name |
+| \`data-section\` | a landing section | its name, e.g. \`hero\` |
+| \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
+
+For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+## Licenses
+
+The app's code is yours: the app kit (\`src/kit/\`) comes under the Zero-Clause BSD license, which asks nothing of you, and the generated code carries no license of its own. The components in \`src/components/ui/\` are shadcn/ui's (MIT); their notice is in \`LICENSES/shadcn-ui.txt\` and travels with the container image. Libraries from npm keep their own licenses in \`node_modules/\`.
+
+
+## Project structure
+
+| Path | Owner | What it is |
+|---|---|---|
+| \`smithable.yml\` | You | What the app does. Smithable regenerates the code from it |
+| \`src/generated/\`, \`src/db/schema.ts\`, \`src/db/seed.ts\`, generated routes | Smithable | Regenerated on every change. Files start with a "Generated by Smithable" comment |
+| \`src/kit/\`, \`src/components/ui/\` | Smithable | Generic, readable building blocks, updated with Smithable. Copy one into \`src/custom/\` to change it |
+| \`src/custom/\` | You | Your own code: actions, queries, custom pages, and \`hooks.ts\` (what happens after records change, and once a day). Smithable never overwrites it |
+| \`AGENTS.md\` | Smithable | How AI coding agents should work on the app: through Smithable's MCP tools |
+| \`drizzle/\` | History | Database migrations. Never rewritten once created |
+
+The app has no dependency on Smithable: it builds and runs with the ordinary tools above.
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > package.json 1`] = `
+"{
+  "name": "foldmark",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.6.0",
+  "imports": {
+    "#/*": "./src/*"
+  },
+  "scripts": {
+    "dev": "vite dev --port 3000",
+    "build": "vite build",
+    "start": "node server.mjs",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:smoke": "playwright test",
+    "routes": "tsr generate",
+    "db:generate": "drizzle-kit generate",
+    "db:seed": "tsx src/db/seed.ts",
+    "db:studio": "drizzle-kit studio"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo-narrow": "5.3.0",
+    "@fontsource-variable/big-shoulders-display": "5.3.0",
+    "@fontsource-variable/bodoni-moda": "5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "5.3.0",
+    "@fontsource-variable/chivo": "5.3.0",
+    "@fontsource-variable/dm-sans": "5.3.0",
+    "@fontsource-variable/fraunces": "5.3.0",
+    "@fontsource-variable/hanken-grotesk": "5.3.0",
+    "@fontsource-variable/instrument-sans": "5.3.0",
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@fontsource-variable/mona-sans": "5.3.0",
+    "@fontsource-variable/newsreader": "5.3.0",
+    "@fontsource-variable/nunito-sans": "5.3.0",
+    "@fontsource-variable/oswald": "5.3.0",
+    "@fontsource-variable/outfit": "5.3.0",
+    "@fontsource-variable/source-sans-3": "5.3.1",
+    "@fontsource-variable/source-serif-4": "5.3.1",
+    "@fontsource/bungee": "5.3.0",
+    "@fontsource/instrument-serif": "5.3.0",
+    "@fontsource/young-serif": "5.3.0",
+    "@fontsource/zilla-slab": "5.3.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-start": "1.169.7",
+    "better-auth": "1.7.29",
+    "better-sqlite3": "12.11.1",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "drizzle-orm": "0.45.4",
+    "drizzle-zod": "0.8.3",
+    "lucide-react": "1.48.0",
+    "nodemailer": "10.4.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "srvx": "1.0.8",
+    "tailwind-merge": "3.7.2",
+    "tailwindcss": "4.3.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@tanstack/router-cli": "1.167.46",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/nodemailer": "8.0.2",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "drizzle-kit": "0.31.11",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.3.8",
+    "vitest": "5.0.5"
+  }
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > public/favicon.svg 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="6.4" fill="#4f46e5"/>
+  <text x="16" y="22" text-anchor="middle" style="unicode-bidi:plaintext" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#ffffff">F</text>
+</svg>
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > smithable.lock 1`] = `
+"{
+  "smithable": "0.0.0",
+  "spec": "0.1",
+  "adapter": "tanstack",
+  "stackProfile": "2026-09",
+  "stackPinsHash": "3d190171fdbbe745fe7c57885a41860b645c3859a42dd0a2dadda00d71bef978"
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/db/schema.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    trace: text(),
+    /** A user's id, a key's name, "visitor", or "the app" for its own work. */
+    who: text().notNull(),
+    role: text(),
+    address: text(),
+    browser: text(),
+    /** created, changed, deleted, copied, or an action's name. */
+    action: text().notNull(),
+    model: text(),
+    recordId: integer(),
+    title: text(),
+    fields: text({ mode: "json" }).$type<string[]>(),
+    details: text({ mode: "json" }).$type<Record<string, unknown>>(),
+  },
+  (t) => [index("audit_log_at").on(t.at), index("audit_log_record").on(t.model, t.recordId)],
+);
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/db/seed.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
+
+
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/generated/app.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import type { AppUi } from "#/kit/model";
+
+export const app: AppUi = { name: "Foldmark", currency: "EUR" };
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/generated/custom.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+/** What a page of your own (src/custom/pages/) is given: its name and texts. */
+export interface CustomPageProps {
+  /** The page's name. */
+  page: string;
+  title: string;
+  subtitle?: string;
+}
+
+/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+export interface CustomSectionProps {
+  /** The section's name on its page, e.g. repayment. */
+  name: string;
+  /** Where its texts are among the app's texts, for editing them in the preview. */
+  texts: string;
+  title?: string;
+  text?: string;
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/generated/dev-door.server.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// The development door (docs/design/sample-users.md §4): the moves each role and a visitor may
+// make, read from the spec by rule, what each is open to now for a sample user, and each performed
+// as their session through the same functions the pages' server functions call, so grants,
+// validation, Activity and what the app tells hold as for a person at the keyboard.
+import { AccessDenied, allows, type Viewer } from "#/kit/access";
+import { type DoorMove, type OpenMove } from "#/kit/dev-door.server";
+import { BadInput, NotFound } from "#/kit/refusal";
+import { pageAccess } from "./pages";
+
+
+
+/** The moves of each role, and of a visitor without a session. */
+const MOVES: Record<string, DoorMove[]> = {
+  visitor: [
+    { id: "open:home", kind: "open", page: "home", route: "/" },
+    { id: "open:sample", kind: "open", page: "sample", route: "/sample" },
+  ],
+};
+
+
+/** The viewer a door call acts as: a sample user by id, or a visitor (null); anyone else, none. */
+export function viewerFor(who: unknown): Viewer | null | undefined {
+  if (who === "visitor") return null;
+  return undefined;
+}
+
+
+const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<OpenMove | undefined>> = {
+  "open:home": async (viewer, move) => (allows(pageAccess["home"], viewer) ? move : undefined),
+  "open:sample": async (viewer, move) => (allows(pageAccess["sample"], viewer) ? move : undefined),
+};
+
+/** The moves open to the viewer now, each with its records and choices. */
+export async function doorMoves(viewer: Viewer | null): Promise<OpenMove[]> {
+  const open: OpenMove[] = [];
+  for (const move of MOVES[viewer?.role ?? "visitor"] ?? []) {
+    const made = await OPEN[move.id]?.(viewer, move);
+    if (made) open.push(made);
+  }
+  return open;
+}
+
+/** What a move is given: its slots' values, and the record (or, for rows, the records) it is made on. */
+export interface DoorBody {
+  move: string;
+  values: Record<string, unknown>;
+  record?: number;
+  records?: number[];
+}
+
+
+const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBody) => Promise<unknown>> = {
+  "open:home": async (viewer) => {
+    if (!allows(pageAccess["home"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/" };
+  },
+  "open:sample": async (viewer) => {
+    if (!allows(pageAccess["sample"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/sample" };
+  },
+};
+
+/** Performs one move as the viewer: a refusal is thrown as the app gives it. */
+export async function doorAct(viewer: Viewer | null, body: DoorBody, _headers: Headers): Promise<unknown> {
+  const { values, record, records } = body ?? {};
+  if (
+    (values !== undefined && (typeof values !== "object" || values === null || Array.isArray(values))) ||
+    (record !== undefined && typeof record !== "number") ||
+    (records !== undefined && !(Array.isArray(records) && records.every((id) => typeof id === "number")))
+  )
+    throw new BadInput("A move is { user, move, values, and its record or records }.");
+  const move = (MOVES[viewer?.role ?? "visitor"] ?? []).find((m) => m.id === body.move);
+  const act = move && ACTS[move.id];
+  if (!move || !act) throw new NotFound(\`No move "\${String(body.move)}" for this user.\`);
+  return act(viewer, move, { ...body, values: body.values ?? {} });
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/generated/pages.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import type { Rule } from "#/kit/access";
+import { app } from "#/generated/app";
+
+/** Who may open each page. */
+export const pageAccess = {
+  home: { public: true, roles: [], owner: false },
+  sample: { public: true, roles: [], owner: false },
+} satisfies Record<string, Rule>;
+
+interface PageUi {
+  title: string;
+  subtitle?: string;
+  description?: string;
+}
+
+/** Each page's words: the menus, its header and its tab read them here. */
+export const pageUi = {
+  home: {
+    title: "Home",
+    description: "Plan a software release from scope to handoff to release note.",
+  },
+  sample: { title: "Sample" },
+} satisfies Record<string, PageUi>;
+
+/** A route's head: the tab's title ("<page> · <app>", the page at / the app's name alone), and the description search engines show. */
+export function pageHead(page: keyof typeof pageUi, lead?: string) {
+  const ui: PageUi = pageUi[page];
+  const own = page === "home" ? app.name : \`\${ui.title} · \${app.name}\`;
+  // A record or a new form within the page: its own name first, so tabs can be told apart.
+  const title = lead ? \`\${lead} · \${own}\` : own;
+  const described = ui.description ? [{ name: "description", content: ui.description }] : [];
+  return { meta: [{ title }, ...described] };
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/generated/site.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { pageUi } from "#/generated/pages";
+import type { LandingSite } from "#/kit/Landing";
+
+/** The public site's frame: the pages visitors may open, and how to reach the business. */
+export const site: LandingSite = {
+  home: "/",
+  menu: [{ to: "/sample", label: pageUi["sample"].title, page: "sample" }],
+};
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/lib/viewer.server.ts 1`] = `
+"// Generated by Smithable from smithable.auth.yml. Do not edit: this file is overwritten on every change.
+import type { Viewer } from "#/kit/access";
+
+/** This app has no sign-in: every visitor is anonymous. */
+export async function currentViewer(): Promise<Viewer | null> {
+  return null;
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/routes/[_dev]/act.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// The development door (docs/design/sample-users.md §4): one move, performed as a sample user's session.
+import { createFileRoute } from "@tanstack/react-router";
+import { type DoorBody, doorAct, viewerFor } from "#/generated/dev-door.server";
+import { doorShut, refused } from "#/kit/dev-door.server";
+
+export const Route = createFileRoute("/_dev/act")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        const shut = doorShut(request);
+        if (shut) return shut;
+        const received: unknown = await request.json().catch(() => ({}));
+        // A body that is not an object (null, a number) is an empty one, not a 500.
+        const body = (received && typeof received === "object" && !Array.isArray(received) ? received : {}) as DoorBody & { user?: unknown };
+        const viewer = viewerFor(body.user);
+        if (viewer === undefined) return Response.json({ refused: true, status: 403, message: "Not a sample user of this app." }, { status: 403 });
+        try {
+          return Response.json({ ok: true, result: (await doorAct(viewer, body, request.headers)) ?? null });
+        } catch (error) {
+          return refused(error);
+        }
+      },
+    },
+  },
+});
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/routes/[_dev]/clock.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// The development door (docs/design/sample-users.md §3–§4): the development build's clock, moved
+// so "a week later" is a call; a demo has no such call.
+import { createFileRoute } from "@tanstack/react-router";
+import { doorShut, refused } from "#/kit/dev-door.server";
+import { now, setClockAt, setClockOffset } from "#/kit/now";
+
+/** At most a year either way. */
+const MOST = 366 * 86_400_000;
+
+/** One move of the clock at a time: a second waits until the first's due work has run. */
+let moving: Promise<unknown> = Promise.resolve();
+
+export const Route = createFileRoute("/_dev/clock")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        const shut = doorShut(request, true);
+        if (shut) return shut;
+        const received: unknown = await request.json().catch(() => ({}));
+        const body = (received && typeof received === "object" && !Array.isArray(received) ? received : {}) as { offset?: unknown; at?: unknown };
+        if (body.at !== undefined) {
+          const at = typeof body.at === "string" ? Date.parse(body.at) : Number.NaN;
+          if (!Number.isFinite(at) || new Date(at).toISOString() !== body.at)
+            return Response.json({ refused: true, status: 400, message: "at: a canonical ISO time." }, { status: 400 });
+        } else {
+          const { offset } = body;
+          if (typeof offset !== "number" || !Number.isFinite(offset) || Math.abs(offset) > MOST)
+            return Response.json({ refused: true, status: 400, message: "offset: milliseconds from now, within a year." }, { status: 400 });
+        }
+        const move = moving.then(async () => {
+          if (body.at !== undefined) setClockAt(Date.parse(body.at as string));
+          else setClockOffset(body.offset as number);
+          return now().toISOString();
+        });
+        moving = move.catch(() => undefined);
+        try {
+          return Response.json({ now: await move });
+        } catch (error) {
+          return refused(error);
+        }
+      },
+    },
+  },
+});
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/routes/[_dev]/moves.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// The development door (docs/design/sample-users.md §4): the moves open to a sample user now.
+import { createFileRoute } from "@tanstack/react-router";
+import { doorMoves, viewerFor } from "#/generated/dev-door.server";
+import { doorShut } from "#/kit/dev-door.server";
+import { now } from "#/kit/now";
+
+export const Route = createFileRoute("/_dev/moves")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const shut = doorShut(request);
+        if (shut) return shut;
+        const user = new URL(request.url).searchParams.get("user");
+        const viewer = viewerFor(user);
+        if (viewer === undefined) return Response.json({ refused: true, status: 403, message: "Not a sample user of this app." }, { status: 403 });
+        return Response.json({ now: now().toISOString(), user, moves: await doorMoves(viewer) });
+      },
+    },
+  },
+});
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/routes/__root.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createRootRoute, HeadContent, Scripts, ScriptOnce, useRouterState } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { useEffect, useState } from "react";
+import { House, List } from "lucide-react";
+import { app } from "#/generated/app";
+import { pageAccess, pageUi } from "#/generated/pages";
+import { currentViewer } from "#/lib/viewer.server";
+import { APPEARANCE_SCRIPT } from "#/kit/appearance";
+import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
+import { isRefusal } from "#/kit/access";
+import { Consent } from "#/kit/Consent";
+import { clockFrom } from "#/kit/time-text";
+import { pageHeaders } from "#/kit/security";
+import { w } from "#/kit/words";
+import appCss from "#/styles.css?url";
+
+clockFrom(() => "24h");
+
+const menus: MenuUi[] = [
+  {
+    name: "main",
+    items: [
+      {
+        to: "/",
+        label: pageUi["home"].title,
+        icon: House,
+        access: pageAccess["home"],
+        page: "home",
+      },
+      {
+        to: "/sample",
+        label: pageUi["sample"].title,
+        icon: List,
+        access: pageAccess["sample"],
+        page: "sample",
+      },
+    ],
+  },
+];
+
+const landingRoutes = ["/"];
+
+/** Each page's route and name, longest route first. */
+const pageRoutes: [string, string][] = [["/sample", "sample"], ["/", "home"]];
+
+/** The page a path is on, e.g. "customers" for /customers/12 (see data-page, src/custom/styles.css). */
+function pageOf(path: string): string | undefined {
+  return pageRoutes.find(([route]) => path === route || path.startsWith(route === "/" ? "/" : \`\${route}/\`))?.[1];
+}
+
+
+// Who is signed in, and, when a hosting service runs a copy of the app's data from an earlier
+// time to look at (DATA_AS_OF), that time.
+const getViewer = createServerFn().handler(async () => ({
+  viewer: await currentViewer(),
+  asOf: process.env.DATA_AS_OF,
+  demo: process.env.DEMO_SIGN_IN === "1",
+}));
+
+export const Route = createRootRoute({
+  // Every page knows who is signed in; pages check their access with it.
+  beforeLoad: () => getViewer(),
+  headers: ({ ssr }) => pageHeaders(ssr?.nonce),
+  head: () => ({
+    meta: [
+      { charSet: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { title: app.name },
+      { name: "description", content: "Plan a software release from scope to handoff to release note." },
+    ],
+    links: [
+      { rel: "stylesheet", href: appCss },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+    ],
+  }),
+  shellComponent: RootDocument,
+  // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
+  errorComponent: ({ error }) =>
+    isRefusal(error) ? (
+      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
+    ) : (
+      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} />
+    ),
+  notFoundComponent: () => (
+    <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
+  ),
+});
+
+function RootDocument({ children }: { children: React.ReactNode }) {
+  const { viewer, asOf, demo } = Route.useRouteContext();
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
+  // Set once React has taken over the page in the browser, for tests that must not type or
+  // click before the page's handlers are attached (body[data-hydrated]).
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
+  return (
+    // data-appearance is set by the head's script before React takes over (src/kit/appearance.ts).
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <ScriptOnce children={APPEARANCE_SCRIPT} />
+        <HeadContent />
+      </head>
+      <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {asOf && (
+          <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
+            A copy of this app's data as of {asOf.slice(0, 16).replace("T", " ")} UTC: changes made here are not kept.
+          </p>
+        )}
+        {demo && (
+          <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
+            This is a demo: sign in as anyone and try things; the data is reset every hour.
+          </p>
+        )}
+        {landingRoutes.includes(pathname) ? (
+          children
+        ) : (
+          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer}>
+            {children}
+          </AppShell>
+        )}
+        <Consent />
+        <Scripts />
+      </body>
+    </html>
+  );
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/routes/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { pageAccess, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { LandingLayout, Hero, CallToAction } from "#/kit/Landing";
+import { w } from "#/kit/words";
+import { site } from "#/generated/site";
+import { app } from "#/generated/app";
+
+export const Route = createFileRoute("/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
+  head: () => pageHead("home"),
+  component: HomePage,
+});
+
+function HomePage() {
+  return (
+    <LandingLayout appName={app.name} page="home" link={{ to: "/sample", label: w.openApp(app.name) }} footer={{ links: [], texts: "pages.home.footer" }} site={site}>
+      <Hero
+          texts="pages.home.hero"
+          title="Foldmark"
+          subtitle="Plan a software release from scope to handoff to release note."
+          link={{ to: "/sample", label: "Get started" }}
+          more
+        />
+      <CallToAction
+          texts="pages.home.callToAction"
+          title="Ready to get started?"
+          link={{ to: "/sample", label: "Get started" }}
+        />
+    </LandingLayout>
+  );
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/routes/robots[.]txt.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { originOf } from "#/kit/origin";
+
+const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /sample\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nDisallow: /\\n";
+
+export const Route = createFileRoute("/robots.txt")({
+  server: {
+    handlers: {
+      GET: ({ request }) => new Response(\`\${ROBOTS}Sitemap: \${originOf(request)}/sitemap.xml
+\`, { headers: { "Content-Type": "text/plain; charset=utf-8" } }),
+    },
+  },
+});
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/routes/sample/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { PageHeader } from "#/kit/AppShell";
+
+export const Route = createFileRoute("/sample/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["sample"], context.viewer, location.href),
+  head: () => pageHead("sample"),
+  component: SamplePage,
+});
+
+function SamplePage() {
+  return (
+    <div data-kit="sections">
+      <PageHeader page="sample" title={pageUi["sample"].title} />
+      
+    </div>
+  );
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/routes/sitemap[.]xml.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { originOf } from "#/kit/origin";
+
+const PAGES = ["/","/sample"];
+
+const escape = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
+export const Route = createFileRoute("/sitemap.xml")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const origin = originOf(request);
+        const entries: { loc: string; lastmod?: string | Date | null }[] = [
+          ...PAGES.map((route) => ({ loc: route })),
+
+        ];
+        const body = \`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+\${entries
+  .map(
+    (e) =>
+      \`  <url><loc>\${escape(origin + e.loc)}</loc>\${e.lastmod ? \`<lastmod>\${new Date(e.lastmod).toISOString().slice(0, 10)}</lastmod>\` : ""}</url>\`,
+  )
+  .join("\\n")}
+</urlset>
+\`;
+        return new Response(body, { headers: { "Content-Type": "application/xml; charset=utf-8" } });
+      },
+    },
+  },
+});
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > src/theme.css 1`] = `
+"/* Generated by Smithable from smithable.ux.yml. Do not edit: this file is overwritten on every change. */
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/inter/wght-italic.css";
+
+/* Theme: modern, font Inter, comfortable, motion subtle */
+:root {
+  --background: oklch(0.976510 0.005419 274.9666);
+  --foreground: oklch(0.244862 0.038771 264.3540);
+  --card: oklch(1.000000 0.000000 89.8756);
+  --primary: oklch(0.510573 0.230053 276.9656);
+  --muted: oklch(0.945373 0.011590 264.5097);
+  --muted-foreground: oklch(0.486990 0.040478 261.7727);
+  --border: oklch(0.608320 0.037767 263.4399);
+  --accent: oklch(0.933674 0.032471 281.9576);
+  --sidebar: oklch(1.000000 0.000000 89.8756);
+  --card-foreground: oklch(0.244862 0.038771 264.3540);
+  --primary-foreground: oklch(1.000000 0.000000 89.8756);
+  --secondary: oklch(0.945373 0.011590 264.5097);
+  --secondary-foreground: oklch(0.244862 0.038771 264.3540);
+  --accent-foreground: oklch(0.244862 0.038771 264.3540);
+  --input: oklch(0.608320 0.037767 263.4399);
+  --ring: oklch(0.510573 0.230053 276.9656);
+  --sidebar-foreground: oklch(0.244862 0.038771 264.3540);
+  --destructive: oklch(0.505420 0.190493 27.5181);
+  --success: oklch(0.447925 0.108321 151.3277);
+  --warning: oklch(0.476186 0.103366 61.9071);
+  --destructive-foreground: oklch(1.000000 0.000000 89.8756);
+  --success-foreground: oklch(1.000000 0.000000 89.8756);
+  --warning-foreground: oklch(1.000000 0.000000 89.8756);
+  --chart-1: oklch(0.510573 0.230053 276.9656);
+  --chart-2: oklch(0.510938 0.086055 186.3914);
+  --chart-3: oklch(0.553781 0.120683 66.4416);
+  --chart-4: oklch(0.557537 0.252488 302.3212);
+  --chart-5: oklch(0.514256 0.197806 16.9350);
+  --primary-text: #4943d2;
+  --picture-filter: none;
+  --radius: 10px;
+  --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --control-height: 2.75rem;
+  --row-height: 4rem;
+  --cell-padding: 1rem;
+  --card-padding: 1.5rem;
+  --motion-fast: 120ms;
+  --motion-slow: 180ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-distance: 6px;
+  --landing-motion: none;
+  --hero-motion: none;
+  --field-motion: kit-drift;
+  --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --label-case: none;
+  --label-tracking: normal;
+  --heading-weight: 700;
+  --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
+  --heading-scale: 1;
+  --heading-case: none;
+  --heading-align: start;
+  --heading-inline: 0;
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-border: 1px;
+  --card-border-color: var(--border);
+  --card-surface: var(--card);
+  --card-blur: none;
+  --band-step: 0%;
+  --texture: none;
+  --section-background: transparent;
+  --section-border: 0;
+  --section-gap: 0;
+  --divider: var(--border);
+  --button-radius: calc(var(--radius) - 2px);
+  --button-weight: 600;
+  --picture-radius: initial;
+  --picture-frame: 0;
+  --table-numbers: normal;
+  --row-divider: var(--divider);
+  --row-stripe: transparent;
+  --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --primary-hover: color-mix(in oklch, var(--primary), black 20%);
+  --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+}
+
+/* Touch screens get 44 px targets whatever the density. */
+@media (pointer: coarse) {
+  :root {
+    --control-height: 2.75rem;
+  }
+}
+
+/* A visitor who asks for less motion gets none, whatever the theme says. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-slow: 0ms;
+    --motion-distance: 0px;
+    --landing-motion: none;
+    --hero-motion: none;
+    --field-motion: none;
+  }
+}
+
+:root[data-appearance="dark"] {
+  --background: oklch(0.197469 0.027449 267.7258);
+  --foreground: oklch(0.961159 0.018238 269.0896);
+  --card: oklch(0.252521 0.036704 263.5855);
+  --primary: oklch(0.785298 0.104135 274.7134);
+  --muted: oklch(0.316145 0.041249 261.3162);
+  --muted-foreground: oklch(0.798846 0.035640 261.9366);
+  --border: oklch(0.602795 0.045880 259.5915);
+  --accent: oklch(0.355372 0.067178 272.4771);
+  --sidebar: oklch(0.227222 0.031160 264.8059);
+  --card-foreground: oklch(0.961159 0.018238 269.0896);
+  --primary-foreground: oklch(0.197469 0.027449 267.7258);
+  --secondary: oklch(0.316145 0.041249 261.3162);
+  --secondary-foreground: oklch(0.961159 0.018238 269.0896);
+  --accent-foreground: oklch(0.961159 0.018238 269.0896);
+  --input: oklch(0.602795 0.045880 259.5915);
+  --ring: oklch(0.785298 0.104135 274.7134);
+  --sidebar-foreground: oklch(0.961159 0.018238 269.0896);
+  --destructive: oklch(0.809664 0.106109 11.6385);
+  --success: oklch(0.871163 0.136267 154.4491);
+  --warning: oklch(0.924277 0.115127 95.7459);
+  --destructive-foreground: oklch(0.197469 0.027449 267.7258);
+  --success-foreground: oklch(0.197469 0.027449 267.7258);
+  --warning-foreground: oklch(0.197469 0.027449 267.7258);
+  --chart-1: oklch(0.785298 0.104135 274.7134);
+  --chart-2: oklch(0.854882 0.125075 181.0707);
+  --chart-3: oklch(0.836861 0.164422 84.4286);
+  --chart-4: oklch(0.833033 0.132193 321.4337);
+  --chart-5: oklch(0.809664 0.106109 11.6385);
+  --primary-text: oklch(0.785298 0.104135 274.7134);
+  --picture-filter: none;
+  --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --primary-hover: color-mix(in oklch, var(--primary), white 30%);
+  --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+}
+
+/* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
+[data-part="ai-mark"][data-kind="ai-drawn"] {
+  display: none;
+}
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code > tests/smoke.spec.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { expect, type Page, test } from "@playwright/test";
+
+/** Opens a page and fails on any error in the browser, e.g. a script the policy blocked. */
+async function visit(page: Page, route: string) {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await page.goto(route);
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator("h1").first()).toBeVisible();
+  expect(errors).toEqual([]);
+}
+
+// Every page once before the tests: the development server compiles a page on its first visit
+// (and may reload for a new library), which on a busy machine takes most of a test's minute.
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(300_000);
+  const slow: string[] = [];
+  const warm = async (role: string | undefined, routes: string[]) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const open = async (route: string) => {
+      try {
+        await page.goto(route, { timeout: 90_000 });
+        await page.waitForLoadState("networkidle", { timeout: 45_000 });
+      } catch {
+        slow.push(role ? \`\${route} (as \${role})\` : route);
+      }
+    };
+    for (const route of routes) await open(route);
+    await context.close();
+  };
+  await warm(undefined, ["/", "/sample"]);
+  if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
+});
+
+test("Home opens for a visitor", async ({ page }) => {
+  await visit(page, "/");
+});
+test("Sample opens for a visitor", async ({ page }) => {
+  await visit(page, "/sample");
+});
+"
+`;
+
+exports[`../../../examples/product/smithable.yml > file list and generated code 1`] = `
+[
+  "scaffold: .dockerignore",
+  "scaffold: .gitignore",
+  "scaffold: .mcp.json",
+  "kit: AGENTS.md",
+  "scaffold: CLAUDE.md",
+  "kit: Dockerfile",
+  "kit: LICENSES/README.md",
+  "kit: LICENSES/hallmark-MIT.txt",
+  "kit: LICENSES/shadcn-ui.txt",
+  "kit: LICENSES/tweakcn-Apache-2.0.txt",
+  "generated: README.md",
+  "kit: drizzle.config.ts",
+  "generated: package.json",
+  "kit: playwright.config.ts",
+  "scaffold: pnpm-workspace.yaml",
+  "generated: public/favicon.svg",
+  "kit: server.mjs",
+  "generated: smithable.lock",
+  "kit: src/components/ui/badge.tsx",
+  "kit: src/components/ui/button.tsx",
+  "kit: src/components/ui/card.tsx",
+  "kit: src/components/ui/input.tsx",
+  "kit: src/components/ui/table.tsx",
+  "custom: src/custom/styles.css",
+  "kit: src/db/index.ts",
+  "generated: src/db/schema.ts",
+  "generated: src/db/seed.ts",
+  "generated: src/generated/app.ts",
+  "generated: src/generated/custom.ts",
+  "generated: src/generated/dev-door.server.ts",
+  "generated: src/generated/pages.ts",
+  "generated: src/generated/site.ts",
+  "kit: src/kit/ActivityLog.tsx",
+  "kit: src/kit/AiMark.tsx",
+  "kit: src/kit/AppCard.tsx",
+  "kit: src/kit/AppLink.tsx",
+  "kit: src/kit/AppShell.tsx",
+  "kit: src/kit/AppearancePicker.tsx",
+  "kit: src/kit/Combobox.tsx",
+  "kit: src/kit/Consent.tsx",
+  "kit: src/kit/FieldInput.tsx",
+  "kit: src/kit/ImportDialog.tsx",
+  "kit: src/kit/InlineRows.tsx",
+  "kit: src/kit/Landing.tsx",
+  "kit: src/kit/ModelForm.tsx",
+  "kit: src/kit/ModelTable.tsx",
+  "kit: src/kit/MoreOnScroll.tsx",
+  "kit: src/kit/Overflow.tsx",
+  "kit: src/kit/PictureDialog.tsx",
+  "kit: src/kit/RecordSummary.tsx",
+  "kit: src/kit/SearchBox.tsx",
+  "kit: src/kit/Together.tsx",
+  "kit: src/kit/access.ts",
+  "kit: src/kit/address.server.ts",
+  "kit: src/kit/appearance.ts",
+  "kit: src/kit/audit.server.ts",
+  "kit: src/kit/bounded-body.ts",
+  "kit: src/kit/consent.ts",
+  "kit: src/kit/contact-href.ts",
+  "kit: src/kit/csv-read.ts",
+  "kit: src/kit/csv.ts",
+  "kit: src/kit/dev-door.server.ts",
+  "kit: src/kit/file-address.ts",
+  "kit: src/kit/format.ts",
+  "kit: src/kit/formats.ts",
+  "kit: src/kit/formula.ts",
+  "kit: src/kit/import.server.ts",
+  "kit: src/kit/import.ts",
+  "kit: src/kit/limit.ts",
+  "kit: src/kit/log.server.ts",
+  "kit: src/kit/mail.ts",
+  "kit: src/kit/model.ts",
+  "kit: src/kit/now.ts",
+  "kit: src/kit/origin.ts",
+  "kit: src/kit/page-guard.ts",
+  "kit: src/kit/params.ts",
+  "kit: src/kit/people-match.ts",
+  "kit: src/kit/refusal.ts",
+  "kit: src/kit/search.ts",
+  "kit: src/kit/security.ts",
+  "kit: src/kit/time-text.ts",
+  "kit: src/kit/trace.server.ts",
+  "kit: src/kit/unused-samples.ts",
+  "kit: src/kit/visitor.ts",
+  "kit: src/kit/words.ts",
+  "kit: src/kit/words/en.ts",
+  "kit: src/kit/zoned.ts",
+  "kit: src/lib/utils.ts",
+  "generated: src/lib/viewer.server.ts",
+  "kit: src/router.tsx",
+  "generated: src/routes/[_dev]/act.ts",
+  "generated: src/routes/[_dev]/clock.ts",
+  "generated: src/routes/[_dev]/moves.ts",
+  "generated: src/routes/__root.tsx",
+  "kit: src/routes/health.ts",
+  "generated: src/routes/index.tsx",
+  "generated: src/routes/robots[.]txt.ts",
+  "generated: src/routes/sample/index.tsx",
+  "generated: src/routes/sitemap[.]xml.ts",
+  "kit: src/start.ts",
+  "kit: src/styles.css",
+  "generated: src/theme.css",
+  "generated: tests/smoke.spec.ts",
+  "kit: tsconfig.json",
+  "kit: tsr.config.json",
+  "kit: vite.config.ts",
+  "kit: vitest.config.ts",
+]
+`;
+
+exports[`../../../examples/product/smithable.yml > the generated files are as reviewed 1`] = `
+{
+  ".dockerignore": "daf7c505 scaffold",
+  ".gitignore": "a970013a scaffold",
+  ".mcp.json": "05d20cc7 scaffold",
+  "AGENTS.md": "189a41e5 kit",
+  "CLAUDE.md": "141c3f5e scaffold",
+  "Dockerfile": "e44ac00d kit",
+  "LICENSES/README.md": "b1555d0a kit",
+  "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
+  "LICENSES/shadcn-ui.txt": "38dd653a kit",
+  "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
+  "README.md": "3b1b0660 generated",
+  "drizzle.config.ts": "0987fb48 kit",
+  "package.json": "5e6c61b2 generated",
+  "playwright.config.ts": "5ffef2a7 kit",
+  "pnpm-workspace.yaml": "1da1537f scaffold",
+  "public/favicon.svg": "608c5bc6 generated",
+  "server.mjs": "88fa4dc7 kit",
+  "smithable.lock": "5cab2758 generated",
+  "src/components/ui/badge.tsx": "7c9b048e kit",
+  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/card.tsx": "8b030b21 kit",
+  "src/components/ui/input.tsx": "bf810eb3 kit",
+  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/custom/styles.css": "87d7c518 custom",
+  "src/db/index.ts": "ba378d34 kit",
+  "src/db/schema.ts": "a7fcd2b2 generated",
+  "src/db/seed.ts": "21502ed9 generated",
+  "src/generated/app.ts": "98498b9c generated",
+  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/dev-door.server.ts": "58ef487f generated",
+  "src/generated/pages.ts": "6455d46a generated",
+  "src/generated/site.ts": "58b54dbf generated",
+  "src/kit/ActivityLog.tsx": "e53a5289 kit",
+  "src/kit/AiMark.tsx": "f9eb07a2 kit",
+  "src/kit/AppCard.tsx": "76e8455d kit",
+  "src/kit/AppLink.tsx": "841a9af0 kit",
+  "src/kit/AppShell.tsx": "3c4293ab kit",
+  "src/kit/AppearancePicker.tsx": "b77f9260 kit",
+  "src/kit/Combobox.tsx": "c3a18c75 kit",
+  "src/kit/Consent.tsx": "c5ee7e50 kit",
+  "src/kit/FieldInput.tsx": "39e40fcb kit",
+  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/InlineRows.tsx": "5a097006 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
+  "src/kit/ModelTable.tsx": "64482825 kit",
+  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/Overflow.tsx": "fb5e87dc kit",
+  "src/kit/PictureDialog.tsx": "015af7de kit",
+  "src/kit/RecordSummary.tsx": "f0415723 kit",
+  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/access.ts": "fa1402b7 kit",
+  "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/appearance.ts": "b39c153d kit",
+  "src/kit/audit.server.ts": "d14de961 kit",
+  "src/kit/bounded-body.ts": "1ec0bcb1 kit",
+  "src/kit/consent.ts": "d0c2966f kit",
+  "src/kit/contact-href.ts": "16ebbb07 kit",
+  "src/kit/csv-read.ts": "324bc527 kit",
+  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/dev-door.server.ts": "f8d865f5 kit",
+  "src/kit/file-address.ts": "951d9935 kit",
+  "src/kit/format.ts": "b9e92275 kit",
+  "src/kit/formats.ts": "2257fcc1 kit",
+  "src/kit/formula.ts": "d73c0380 kit",
+  "src/kit/import.server.ts": "889830b2 kit",
+  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/log.server.ts": "4d493425 kit",
+  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/model.ts": "4f517d82 kit",
+  "src/kit/now.ts": "5ea87828 kit",
+  "src/kit/origin.ts": "f7090ee4 kit",
+  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/people-match.ts": "09a0f7dc kit",
+  "src/kit/refusal.ts": "de3353a0 kit",
+  "src/kit/search.ts": "080eb55b kit",
+  "src/kit/security.ts": "b6f52acc kit",
+  "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/unused-samples.ts": "860c6650 kit",
+  "src/kit/visitor.ts": "8a06eea1 kit",
+  "src/kit/words.ts": "dd75b285 kit",
+  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/lib/utils.ts": "3e9dc081 kit",
+  "src/lib/viewer.server.ts": "481d8250 generated",
+  "src/router.tsx": "1da2e059 kit",
+  "src/routes/[_dev]/act.ts": "c57e01e2 generated",
+  "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
+  "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
+  "src/routes/__root.tsx": "39b11682 generated",
+  "src/routes/health.ts": "362c9904 kit",
+  "src/routes/index.tsx": "7b8cbe35 generated",
+  "src/routes/robots[.]txt.ts": "886420eb generated",
+  "src/routes/sample/index.tsx": "2b0ef5ea generated",
+  "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
+  "src/start.ts": "ca04f376 kit",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
+  "tests/smoke.spec.ts": "2b88b7a9 generated",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -99903,7 +101224,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -100554,6 +101879,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -100916,7 +102242,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
 exports[`../../../examples/records/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -100967,7 +102293,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
@@ -100975,8 +102301,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -101043,7 +102369,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "a874eeb5 generated",
+  "src/routes/__root.tsx": "98a60169 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/health.ts": "362c9904 kit",
@@ -101055,10 +102381,10 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "22e07c3e generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -106336,7 +107662,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -106805,6 +108135,7 @@ import { deleteMenu, getMenu, menuUi, updateMenu } from "#/generated/menu";
 import { menuSchema } from "#/generated/menu.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { dishUi } from "#/generated/dish";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -106856,6 +108187,7 @@ export const Route = createFileRoute("/menus/$id")({
 
 function MenuPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -106891,7 +108223,7 @@ function MenuPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Dishes"}</h2>
-          {row.dishes.length > 0 && canAdd?.dishes && (
+          {row.dishes.length > 0 && canAdd?.dishes && allows(pageAccess["dishes"], viewer) && (
               <Link to="/dishes/new" search={{ menu: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("dish")}
               </Link>
@@ -106903,7 +108235,7 @@ function MenuPage() {
           rows={row.dishes}
           hide={["menuId"]}
           onOpen={(item) => navigate({ to: "/dishes/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.dishes && (
+          emptyAction={canAdd?.dishes && allows(pageAccess["dishes"], viewer) && (
               <Link to="/dishes/new" search={{ menu: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("dish")}
               </Link>
@@ -107940,6 +109272,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -108366,7 +109699,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 exports[`../../../examples/restaurant/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -108440,8 +109773,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -108499,7 +109832,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "5f0d8671 generated",
+  "src/routes/__root.tsx": "1459ecc1 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/dishes/$id.tsx": "b194179f generated",
@@ -108508,7 +109841,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4acae87e generated",
   "src/routes/menu/index.tsx": "f3c9fe97 generated",
-  "src/routes/menus/$id.tsx": "391c2a5b generated",
+  "src/routes/menus/$id.tsx": "d9d0bfec generated",
   "src/routes/menus/index.tsx": "b8590c03 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",
   "src/routes/robots[.]txt.ts": "82e4d36e generated",
@@ -108521,10 +109854,10 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "5574d5f6 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "7ca39fcb generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -119899,7 +121232,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -120354,6 +121691,7 @@ import { componentSchema } from "#/generated/component.schema";
 import { buttonVariants } from "#/components/ui/button";
 import { incidentUi } from "#/generated/incident";
 import { maintenanceUi } from "#/generated/maintenance";
+import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -120408,6 +121746,7 @@ export const Route = createFileRoute("/components/$id")({
 
 function ComponentPage() {
   const { row, canWrite, canDelete, canAdd, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -120443,7 +121782,7 @@ function ComponentPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Incidents"}</h2>
-          {row.incidents.length > 0 && canAdd?.incidents && (
+          {row.incidents.length > 0 && canAdd?.incidents && allows(pageAccess["incidents"], viewer) && (
               <Link to="/incidents/new" search={{ component: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("incident")}
               </Link>
@@ -120455,7 +121794,7 @@ function ComponentPage() {
           rows={row.incidents}
           hide={["componentId"]}
           onOpen={(item) => navigate({ to: "/incidents/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.incidents && (
+          emptyAction={canAdd?.incidents && allows(pageAccess["incidents"], viewer) && (
               <Link to="/incidents/new" search={{ component: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("incident")}
               </Link>
@@ -120466,7 +121805,7 @@ function ComponentPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Maintenances"}</h2>
-          {row.maintenances.length > 0 && canAdd?.maintenances && (
+          {row.maintenances.length > 0 && canAdd?.maintenances && allows(pageAccess["maintenance"], viewer) && (
               <Link to="/maintenance/new" search={{ component: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("maintenance")}
               </Link>
@@ -120478,7 +121817,7 @@ function ComponentPage() {
           rows={row.maintenances}
           hide={["componentId"]}
           onOpen={(item) => navigate({ to: "/maintenance/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.maintenances && (
+          emptyAction={canAdd?.maintenances && allows(pageAccess["maintenance"], viewer) && (
               <Link to="/maintenance/new" search={{ component: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("maintenance")}
               </Link>
@@ -120980,7 +122319,7 @@ function IncidentPage() {
       <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{"Updates"}</h2>
-          {row.updates.length > 0 && canAdd?.updates && (
+          {row.updates.length > 0 && canAdd?.updates && allows(pageAccess["updates"], viewer) && (
               <Link to="/updates/new" search={{ incident: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("incident update")}
               </Link>
@@ -120992,7 +122331,7 @@ function IncidentPage() {
           rows={row.updates}
           hide={["incidentId"]}
           onOpen={(item) => navigate({ to: "/updates/$id", params: { id: String(item.id) } })}
-          emptyAction={canAdd?.updates && (
+          emptyAction={canAdd?.updates && allows(pageAccess["updates"], viewer) && (
               <Link to="/updates/new" search={{ incident: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("incident update")}
               </Link>
@@ -122636,6 +123975,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -123115,7 +124455,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
 exports[`../../../examples/status/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -123194,7 +124534,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Articles.tsx": "b321bc42 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "98bcd927 kit",
@@ -123204,10 +124544,10 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
-  "src/kit/Landing.tsx": "18c1f7d7 kit",
+  "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -123278,7 +124618,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/[_dev]/ask.ts": "df6443c8 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "82aef05c generated",
+  "src/routes/__root.tsx": "b2a6cc8e generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/components/$id.ts": "cc2ea80b generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
@@ -123291,13 +124631,13 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/incidents[.]csv.ts": "766067c0 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/components/$id.tsx": "feb7ae51 generated",
+  "src/routes/components/$id.tsx": "1bd32eec generated",
   "src/routes/components/index.tsx": "0a0b413b generated",
   "src/routes/components/new.tsx": "0fbd3870 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/history/$address.tsx": "971802d2 generated",
   "src/routes/history/index.tsx": "21415972 generated",
-  "src/routes/incidents/$id.tsx": "f3d64e6f generated",
+  "src/routes/incidents/$id.tsx": "3f2d6373 generated",
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "b83d4238 generated",
@@ -123316,10 +124656,10 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "2e2e1eea generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
@@ -129668,7 +131008,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -130362,12 +131706,13 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
  * layer's refusal passes it on as it is (T2408). */
 class ThreadMoved extends Conflict {}
 
-/** Whether a sender is the record's own address, or one that already wrote in its thread. */
-function known(sender: string, record: Record<string, unknown>, thread: number): boolean {
+/** Whether a sender is the record's own address, or one that already wrote in its thread; read
+ * through q, the reply's own transaction when it is checked inside its insert (T2272). */
+function known(sender: string, record: Record<string, unknown>, thread: number, q: Pick<typeof db, "select"> = db): boolean {
   const s = sender.toLowerCase();
   if (!s) return false;
   if (address(record.customerEmail).toLowerCase() === s) return true;
-  return db
+  return q
     .select({ from: schema.messages.fromEmail })
     .from(schema.messages)
     .where(eq(schema.messages.supportCaseId, thread))
@@ -130496,7 +131841,7 @@ export const Route = createFileRoute("/incoming/support")({
                 const added = await messageData.createGuarded(caller, joining.data, (tx) => {
                   claim(tx);
                   const now = tx.select().from(schema.supportCases).where(and(eq(schema.supportCases.id, to), supportCaseData.readable(caller))).get();
-                  if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();
+                  if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
                 });
                 // The reply is made: from here the id is kept whatever else fails (T2187).
                 madeId = added.id;
@@ -131067,6 +132412,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -131473,7 +132819,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
 exports[`../../../examples/support/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
-  ".gitignore": "984411d3 scaffold",
+  ".gitignore": "a970013a scaffold",
   ".mcp.json": "05d20cc7 scaffold",
   "AGENTS.md": "189a41e5 kit",
   "CLAUDE.md": "141c3f5e scaffold",
@@ -131541,7 +132887,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
@@ -131551,7 +132897,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -131627,7 +132973,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "f3d7d06d generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "8627bc15 generated",
+  "src/routes/__root.tsx": "4677aa45 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/cases/$id.tsx": "ea7a6c40 generated",
@@ -131638,17 +132984,17 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "cadb2e8d generated",
+  "src/routes/incoming/support.ts": "e2f3c189 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
   "src/routes/team/activity.tsx": "468cb15a generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "39de9f19 generated",
-  "tsconfig.json": "802b1b64 kit",
+  "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",

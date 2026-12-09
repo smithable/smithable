@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { test } from "node:test";
-import { groups } from "./full-groups.mjs";
+import { groups, matrices, one } from "./full-groups.mjs";
 
 test("every example is in exactly one group, the slowest alone", () => {
   const examples = readdirSync(new URL("../examples/", import.meta.url), { withFileTypes: true })
@@ -20,4 +20,61 @@ test("a new example lands in a group without any change to the list", () => {
 
 test("a missing slowest example is not invented", () => {
   assert.deepEqual(groups(["a"]), ["a"]);
+});
+
+test("main's full check: every app and every Studio part asked for", () => {
+  const m = matrices("apps=all studio=yes visual=yes why=x", ["crm", "a", "b"], {
+    selection: true,
+    burst: true,
+  });
+  assert.deepEqual(m.apps, { include: [{ group: "crm" }, { group: "a b" }] });
+  assert.deepEqual(
+    m.studio.include.map((p) => p.part),
+    ["walk", "release-review", "visual", "selection", "burst"],
+  );
+});
+
+test("a pull request's plan: only the named apps that exist, Studio only when planned", () => {
+  const m = matrices("apps=crm gone status studio=no visual=no why=row 6", [
+    "crm",
+    "status",
+    "kiosk",
+  ]);
+  assert.deepEqual(m.apps, { include: [{ group: "crm" }, { group: "status" }] });
+  assert.equal(m.studio, null);
+});
+
+test("nothing planned gives no job, not an empty matrix", () => {
+  const m = matrices("apps=none studio=yes visual=no why=only Studio", ["crm"], { lockage: true });
+  assert.equal(m.apps, null);
+  assert.deepEqual(
+    m.studio.include.map((p) => p.part),
+    ["walk", "release-review", "lockage"],
+  );
+});
+
+test("a malformed plan line fails rather than planning nothing", () => {
+  assert.throws(() => matrices("garbage", ["crm"]));
+});
+
+test("one app or one Studio step alone, and nothing else (T2450)", () => {
+  const examples = ["crm", "booking", "barbers", "a$(id)", "Big App"];
+  assert.deepEqual(one("barbers", examples), {
+    apps: { include: [{ group: "barbers" }] },
+    studio: null,
+  });
+  assert.deepEqual(one("studio:walk", examples), {
+    apps: null,
+    studio: { include: [{ part: "walk", run: "pnpm test:studio" }] },
+  });
+  for (const bad of [
+    "",
+    "nope",
+    "crm booking",
+    "studio:",
+    "studio:toString",
+    "studio:walk;x",
+    "../crm",
+  ])
+    assert.equal(one(bad, examples), null, bad);
 });

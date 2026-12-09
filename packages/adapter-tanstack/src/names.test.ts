@@ -316,7 +316,7 @@ test("a conversation without a reply box has its Add button as JSX, not as text"
     generateApp(desk, { smithableVersion: "0.0.0", auth, ux }).find(
       (f) => f.path === "src/routes/incidents/$id.tsx",
     )?.content ?? "";
-  expect(route).toContain("{canAdd?.updates && (");
+  expect(route).toContain(`{canAdd?.updates && allows(pageAccess["incidentUpdates"], viewer) && (`);
   expect(route).not.toMatch(/\n\s+canAdd\?\.updates && \(/);
 });
 
@@ -354,4 +354,40 @@ pages:
   expect(of("stamp")).not.toContain("const was: Record<string, unknown>");
   // A field required in a state reads what the record becomes.
   expect(of("order")).toContain("const next: Record<string, unknown> = { ...was, ...given };");
+});
+
+test("a landing page's cards are named by their parts, not by their number (T2586)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session:
+    namedBy: [startsAt]
+    fields:
+      startsAt: datetime!
+pages:
+  home:
+    route: /
+    landing:
+      times:
+        records: Session
+  sessions:
+    crud: Session
+`,
+  }).ir as SpecIR;
+  const home =
+    generateApp(spec, {
+      smithableVersion: "0.0.0",
+      auth: validateAuth(
+        {
+          path: "smithable.auth.yml",
+          text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: {} }\n",
+        },
+        spec,
+      ).auth as AuthIR,
+    }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
+  expect(home).toContain('import { sessionName } from "#/generated/session.name";');
+  expect(home).toContain("title: sessionName(row as Record<string, unknown>),");
+  expect(home).not.toContain("title: String(row.id)");
 });

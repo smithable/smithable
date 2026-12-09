@@ -74,6 +74,14 @@ test("validate --explain says what a hero's buttons open, by rule or as written"
   expect(invoicing.stdout).toContain("home hero: button opens overview; no second button");
 });
 
+test("validate --explain says what each articles page reads, none for a part left out (T2721)", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "status"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "history articles of Incident: title title, body summary, picture none, date detectedAt, address none, summary none, author none",
+  );
+});
+
 test("validate --explain says each page's frame, by rule or as the ux file says (T1695)", async () => {
   const io = captureIo();
   expect(await run(["validate", join(examples, "invoicing"), "--explain"], io)).toBe(0);

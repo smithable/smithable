@@ -229,7 +229,23 @@ export function repaired(step: Step): Step | undefined {
     const args = repairLongField(step.args);
     return JSON.stringify(args) === JSON.stringify(step.args) ? undefined : { ...step, args };
   }
-  return undefined;
+  // A link to a part of a page ("#services") has no address of its own in an app: the content
+  // refuses it, so it is left out and the rest of the step kept (T2498).
+  const args = withoutFragmentLinks(step.args) as Step["args"];
+  return JSON.stringify(args) === JSON.stringify(step.args) ? undefined : { ...step, args };
+}
+
+/** The value with every "link" that only names a part of a page ("#…") left out. */
+export function withoutFragmentLinks(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutFragmentLinks);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([k, v]): [string, unknown][] =>
+      k === "link" && typeof v === "string" && v.trim().startsWith("#")
+        ? []
+        : [[k, withoutFragmentLinks(v)]],
+    ),
+  );
 }
 
 function describeOperations(operations: AnyOperation[]): string {
@@ -716,6 +732,7 @@ const VISITOR_FLAWS = new Set([
   "public-page-closed-records",
   "shortcut-closed",
   "contact-form-closed",
+  "public-create-unreached",
   "public-personal-data",
   "mine-public",
   "visitors-read-drafts",

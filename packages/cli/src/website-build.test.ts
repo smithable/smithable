@@ -1,6 +1,22 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { applyOperations, YamlEditor } from "@smithable/core";
 import { expect, test, vi } from "vitest";
@@ -23,6 +39,7 @@ const state = vi.hoisted(() => ({
   copiedText: "",
   privacyOnly: false,
   exposeDuringPlacement: false,
+  codeContact: "",
 }));
 vi.mock("@smithable/ai", async (original) => ({
   ...(await original<object>()),
@@ -106,6 +123,10 @@ vi.mock("./generate.js", async (original) => ({
     expect(loaded.ir, messages.join("\n")).toBeDefined();
     expect(loaded.auth, messages.join("\n")).toBeDefined();
     writeFileSync(join(dir, "package.json"), '{"name":"fixture"}');
+    if (state.codeContact) {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src/contact.ts"), `export const mail = "${state.codeContact}";\n`);
+    }
     return 0;
   },
 }));
@@ -171,9 +192,11 @@ test("real multi-page extraction feeds only facts into the existing create pipel
         onWebsite: control?.websiteSummary,
       });
       if (result !== 0) return result;
-      control?.beforeArrival();
-      sync(incoming, target);
-      return 0;
+      if (!control) throw new Error("Expected generation control");
+      return control.arrive(async (paths) => {
+        for (const path of sync(incoming, target)) paths.add(path);
+        return 0;
+      });
     };
     startGeneration(
       dir,
@@ -282,6 +305,48 @@ test("resumed owner-description fallback ignores ambiguous identity and original
   }
 });
 
+test("a build stopped on the source's contact in generated code names the file and removes only what it made (T2561)", async () => {
+  const { extractSiteFacts } = await import("./site-facts.js");
+  const { parseWebsiteInput } = await import("./website-input.js");
+  const url = "https://business.example/";
+  const html =
+    '<meta property="og:site_name" content="Harbour"><h1>Harbour</h1><a href="mailto:hello@example.test">Email</a>';
+  const input = parseWebsiteInput({
+    version: 1,
+    facts: extractSiteFacts(html, url),
+    images: [],
+    sourceCorpus: { version: 1, pages: [] },
+    originals: [],
+    authorization: { id: "auth", site: url, images: false },
+  });
+  state.artifact = "/this-fixture-does-not-exist";
+  state.codeContact = "hello@example.test";
+  const dir = join(tempDir("website-stop-"), "app");
+  // A file there before the build (a prepared lockfile) stays; only what the build made goes.
+  mkdirSync(dir);
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
+  const errors: string[] = [];
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    expect(
+      await create(dir, { ...quiet, err: (message) => errors.push(message) }, "barbers", {
+        websiteInput: input,
+        yes: true,
+        unattended: true,
+        admin: "owner@example.test",
+        pictureData: false,
+      }),
+    ).toBe(1);
+    expect(errors.join("")).toContain("source contact details (src/contact.ts)");
+    expect(errors.join("")).toContain("a folder of its own, now removed");
+    expect(readdirSync(dir)).toEqual(["pnpm-lock.yaml"]);
+    expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+  } finally {
+    state.codeContact = "";
+    vi.unstubAllEnvs();
+  }
+});
+
 test("the existing hosted replacement enables library selection only for website jobs", async () => {
   const module = await import("./new.js"),
     seen: boolean[] = [];
@@ -297,7 +362,9 @@ test("the existing hosted replacement enables library selection only for website
       assumptions: () => {},
       usage: () => {},
       diagnostic: () => {},
-      beforeArrival: () => {},
+      arrive: () => {
+        throw new Error("The failed draft should not arrive.");
+      },
     };
     const input = { version: 1 } as import("./website-input.js").WebsiteGenerationInput;
     await replaceProject(
@@ -462,4 +529,383 @@ test("actual copy-repair branch retains earlier spec/auth sample fields and YAML
     state.personalEmail = "";
     vi.unstubAllEnvs();
   }
+});
+
+test("a build works in a folder of its own: a stop leaves every path of the person's as it was (T2561)", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  mkdirSync(join(dir, "src"), { mode: 0o700 });
+  writeFileSync(join(dir, "src/keep.ts"), "theirs\n");
+  writeFileSync(join(dir, "draft.yml"), "private\n", { mode: 0o600 });
+  linkSync(join(dir, "draft.yml"), join(outside, "twin.yml"));
+  writeFileSync(join(outside, "lock.yaml"), "lockfileVersion: 9\n");
+  symlinkSync(join(outside, "lock.yaml"), join(dir, "pnpm-lock.yaml"));
+  mkdirSync(join(dir, "node_modules/x"), { recursive: true });
+  execFileSync("mkfifo", [join(dir, "pipe")]);
+  const before = (path: string) => {
+    const s = lstatSync(join(dir, path));
+    return [s.ino, s.mode, s.isSymbolicLink() ? readlinkSync(join(dir, path)) : ""];
+  };
+  const paths = ["src", "src/keep.ts", "draft.yml", "pnpm-lock.yaml", "pipe"];
+  const was = paths.map(before);
+  // The build rewrites, replaces, deletes and adds, then stops.
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      writeFileSync(join(at, "draft.yml"), "made\n");
+      rmSync(join(at, "src"), { recursive: true });
+      writeFileSync(join(at, "src"), "made\n");
+      writeFileSync(join(at, "made.ts"), "made\n");
+      writeFileSync(join(at, "node_modules/x/made.js"), "made\n");
+      return 1;
+    },
+  );
+  expect(code).toBe(1);
+  expect(paths.map(before)).toEqual(was);
+  expect(readFileSync(join(dir, "draft.yml"), "utf8")).toBe("private\n");
+  expect(statSync(join(outside, "twin.yml")).ino).toBe(statSync(join(dir, "draft.yml")).ino);
+  expect(readFileSync(join(outside, "lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+  expect(readdirSync(dir).sort()).toEqual([
+    "draft.yml",
+    "node_modules",
+    "pipe",
+    "pnpm-lock.yaml",
+    "src",
+  ]);
+  expect(existsSync(join(dir, BUILDING))).toBe(false);
+  // The prepared dependencies are moved, not copied: what the build installed there stays.
+  expect(readdirSync(join(dir, "node_modules/x"))).toEqual(["made.js"]);
+  // A build that throws leaves the folder the same way.
+  await expect(
+    buildAside(
+      dir,
+      () => {},
+      async (at) => {
+        writeFileSync(join(at, "draft.yml"), "made\n");
+        throw new Error("broke");
+      },
+    ),
+  ).rejects.toThrow("broke");
+  expect(readFileSync(join(dir, "draft.yml"), "utf8")).toBe("private\n");
+  expect(existsSync(join(dir, BUILDING))).toBe(false);
+});
+
+test("a build that succeeds replaces the folder's files with its own, in one pass at the end (T2561)", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = join(tempDir("website-aside-"), "app");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "draft.yml"), "draft\n");
+  writeFileSync(join(dir, "gone.png"), "picture\n");
+  // A file the build did not produce is never read: one nobody may read stays, untouched.
+  writeFileSync(join(dir, "secret.txt"), "theirs\n", { mode: 0o000 });
+  mkdirSync(join(dir, "node_modules"));
+  // A file the build leaves as it was stays the folder's own, hard link included.
+  linkSync(join(dir, "draft.yml"), join(dir, "..", "twin.yml"));
+  execFileSync("mkfifo", [join(dir, "pipe")]);
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      // Nothing reaches the folder while the build runs.
+      writeFileSync(join(at, "app.ts"), "built\n");
+      rmSync(join(at, "gone.png"));
+      expect(readdirSync(dir).sort()).toEqual([
+        BUILDING,
+        "draft.yml",
+        "gone.png",
+        "pipe",
+        "secret.txt",
+      ]);
+      return 0;
+    },
+  );
+  expect(code).toBe(0);
+  expect(readdirSync(dir).sort()).toEqual([
+    "app.ts",
+    "draft.yml",
+    "node_modules",
+    "pipe",
+    "secret.txt",
+  ]);
+  expect(statSync(join(dir, "secret.txt")).mode & 0o777).toBe(0);
+  expect(statSync(join(dir, "draft.yml")).nlink).toBe(2);
+  expect(readFileSync(join(dir, "app.ts"), "utf8")).toBe("built\n");
+});
+
+test("a build never reuses a folder it did not make, and says how to finish one a crash left (T2561)", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  writeFileSync(join(dir, "draft.yml"), "draft\n");
+  const run = vi.fn(async () => 0);
+  for (const make of [
+    () => mkdirSync(join(dir, BUILDING)),
+    () => writeFileSync(join(dir, BUILDING), ""),
+    () => symlinkSync(outside, join(dir, BUILDING)),
+  ]) {
+    make();
+    const errors: string[] = [];
+    expect(await buildAside(dir, (m) => errors.push(m), run)).toBe(1);
+    expect(errors.join("")).toContain("was not made by this build");
+    rmSync(join(dir, BUILDING), { recursive: true });
+  }
+  mkdirSync(join(dir, BUILDING));
+  writeFileSync(join(dir, BUILDING, ".moving"), "");
+  const errors: string[] = [];
+  expect(await buildAside(dir, (m) => errors.push(m), run)).toBe(1);
+  expect(errors.join("")).toContain("stopped while moving its files in");
+  expect(run).not.toHaveBeenCalled();
+  expect(readdirSync(outside)).toEqual([]);
+  expect(readdirSync(join(dir, BUILDING))).toEqual([".moving"]);
+});
+
+test("a stop while the build runs moves the prepared dependencies back and removes its folder (T2561)", async () => {
+  const { buildAside, BUILDING, STOPPED_UNCHANGED } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  writeFileSync(join(dir, "draft.yml"), "draft\n");
+  mkdirSync(join(dir, "node_modules"));
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
+  const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+  const errors: string[] = [];
+  try {
+    await buildAside(
+      dir,
+      (m) => errors.push(m),
+      async (at) => {
+        // Stopped after the prepared ones were moved aside and before the final pass.
+        expect(existsSync(join(at, "node_modules"))).toBe(true);
+        writeFileSync(join(at, "app.ts"), "made\n");
+        process.emit("SIGINT", "SIGINT");
+        return 1;
+      },
+    );
+    expect(exit).toHaveBeenCalledWith(130);
+  } finally {
+    exit.mockRestore();
+  }
+  expect(errors.join("")).toContain(STOPPED_UNCHANGED);
+  expect(readdirSync(dir).sort()).toEqual(["draft.yml", "node_modules", "pnpm-lock.yaml"]);
+  expect(existsSync(join(dir, BUILDING))).toBe(false);
+});
+
+test("a build never writes through a link and removes only what it copied (T2561)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  writeFileSync(join(outside, "theirs.txt"), "theirs\n");
+  // A link where the marker goes, and one where the build writes.
+  symlinkSync(join(outside, "theirs.txt"), join(dir, ".moving"));
+  mkdirSync(join(dir, "src"));
+  symlinkSync(join(outside, "theirs.txt"), join(dir, "src/app.ts"));
+  // A folder the build removes, with a pipe in it that was never copied.
+  mkdirSync(join(dir, "old"));
+  writeFileSync(join(dir, "old/made.ts"), "old\n");
+  execFileSync("mkfifo", [join(dir, "old/pipe")]);
+  const errors: string[] = [];
+  const code = await buildAside(
+    dir,
+    (m) => errors.push(m),
+    async (at) => {
+      expect(existsSync(join(at, "src/app.ts"))).toBe(false);
+      writeFileSync(join(at, "src/app.ts"), "built\n");
+      rmSync(join(at, "old"), { recursive: true });
+      return 0;
+    },
+  );
+  expect(code).toBe(0);
+  expect(readFileSync(join(outside, "theirs.txt"), "utf8")).toBe("theirs\n");
+  expect(lstatSync(join(dir, ".moving")).isSymbolicLink()).toBe(true);
+  expect(lstatSync(join(dir, "src/app.ts")).isFile()).toBe(true);
+  expect(readFileSync(join(dir, "src/app.ts"), "utf8")).toBe("built\n");
+  expect(readdirSync(join(dir, "old"))).toEqual(["pipe"]);
+});
+
+test("a copy that fails moves the prepared dependencies back (T2561)", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  mkdirSync(join(dir, "node_modules"));
+  writeFileSync(join(dir, "draft.yml"), "draft\n");
+  const run = vi.fn(async () => 0);
+  // A folder that can be listed but not entered: the copy fails part way.
+  mkdirSync(join(dir, "locked"));
+  writeFileSync(join(dir, "locked/a.ts"), "x");
+  chmodSync(join(dir, "locked"), 0o600);
+  try {
+    await expect(buildAside(dir, () => {}, run)).rejects.toThrow();
+  } finally {
+    chmodSync(join(dir, "locked"), 0o700);
+  }
+  expect(run).not.toHaveBeenCalled();
+  expect(readdirSync(dir).sort()).toEqual(["draft.yml", "locked", "node_modules"]);
+  expect(existsSync(join(dir, BUILDING))).toBe(false);
+});
+
+test("the build leaves linked dependencies, its marker's name and the person's own changes alone (T2561)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  mkdirSync(join(outside, "modules"));
+  symlinkSync(join(outside, "modules"), join(dir, "node_modules"));
+  mkdirSync(join(dir, ".moving"));
+  writeFileSync(join(dir, "gone.ts"), "old\n");
+  writeFileSync(join(dir, "kept.ts"), "old\n");
+  const errors: string[] = [];
+  const code = await buildAside(
+    dir,
+    (m) => errors.push(m),
+    async (at) => {
+      // A linked node_modules is not moved in, so nothing is installed through it.
+      expect(existsSync(join(at, "node_modules"))).toBe(false);
+      rmSync(join(at, "gone.ts"));
+      writeFileSync(join(at, "kept.ts"), "built\n");
+      // The person changes both while the build runs.
+      rmSync(join(dir, "gone.ts"));
+      writeFileSync(join(dir, "gone.ts"), "theirs\n");
+      rmSync(join(dir, "kept.ts"));
+      writeFileSync(join(dir, "kept.ts"), "theirs\n");
+      return 0;
+    },
+  );
+  expect(code).toBe(0);
+  expect(readdirSync(join(outside, "modules"))).toEqual([]);
+  expect(lstatSync(join(dir, "node_modules")).isSymbolicLink()).toBe(true);
+  expect(lstatSync(join(dir, ".moving")).isDirectory()).toBe(true);
+  expect(readFileSync(join(dir, "gone.ts"), "utf8")).toBe("theirs\n");
+  expect(readFileSync(join(dir, "kept.ts"), "utf8")).toBe("theirs\n");
+  expect(errors.join("")).toContain("changed during the build");
+});
+
+test("a stop moves back only what the build moved, and the final pass never goes through a folder turned link (T2561)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  writeFileSync(join(outside, "lock.yaml"), "theirs\n");
+  symlinkSync(join(outside, "lock.yaml"), join(dir, "pnpm-lock.yaml"));
+  mkdirSync(join(dir, "node_modules"));
+  expect(
+    await buildAside(
+      dir,
+      () => {},
+      async (at) => {
+        writeFileSync(join(at, "pnpm-lock.yaml"), "made\n");
+        return 1;
+      },
+    ),
+  ).toBe(1);
+  expect(lstatSync(join(dir, "pnpm-lock.yaml")).isSymbolicLink()).toBe(true);
+  expect(readFileSync(join(outside, "lock.yaml"), "utf8")).toBe("theirs\n");
+  expect(lstatSync(join(dir, "node_modules")).isDirectory()).toBe(true);
+
+  // A folder moved out and linked back during the build is never gone through.
+  mkdirSync(join(dir, "lib"));
+  writeFileSync(join(dir, "lib/a.ts"), "theirs\n");
+  const errors: string[] = [];
+  expect(
+    await buildAside(
+      dir,
+      (m) => errors.push(m),
+      async (at) => {
+        rmSync(join(at, "lib/a.ts"));
+        renameSync(join(dir, "lib"), join(outside, "lib"));
+        symlinkSync(join(outside, "lib"), join(dir, "lib"));
+        return 0;
+      },
+    ),
+  ).toBe(0);
+  expect(readFileSync(join(outside, "lib/a.ts"), "utf8")).toBe("theirs\n");
+  expect(errors.join("")).toContain("changed during the build");
+});
+
+test("a folder the build removed is removed whole, without a line about a change (T2561)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  mkdirSync(join(dir, "old/deep"), { recursive: true });
+  writeFileSync(join(dir, "old/deep/a.ts"), "old\n");
+  const errors: string[] = [];
+  expect(
+    await buildAside(
+      dir,
+      (m) => errors.push(m),
+      async (at) => {
+        rmSync(join(at, "old"), { recursive: true });
+        return 0;
+      },
+    ),
+  ).toBe(0);
+  expect(existsSync(join(dir, "old"))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("a build whose packages are in place links them in as they are, and installs nothing through them (T2657)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const outside = tempDir("website-outside-");
+  mkdirSync(join(outside, "modules"));
+  writeFileSync(join(outside, "modules", "kept.txt"), "theirs\n");
+  symlinkSync(join(outside, "modules"), join(dir, "node_modules"));
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      // Studio's replacement reads the project's packages through its link (drizzle-kit).
+      expect(readlinkSync(join(at, "node_modules"))).toBe(join(outside, "modules"));
+      expect(readFileSync(join(at, "node_modules", "kept.txt"), "utf8")).toBe("theirs\n");
+      writeFileSync(join(at, "built.ts"), "built\n");
+      return 0;
+    },
+    true,
+  );
+  expect(code).toBe(0);
+  expect(readlinkSync(join(dir, "node_modules"))).toBe(join(outside, "modules"));
+  expect(readdirSync(join(outside, "modules"))).toEqual(["kept.txt"]);
+  expect(readFileSync(join(dir, "built.ts"), "utf8")).toBe("built\n");
+});
+
+test("a relative package link is linked in from one folder down, as written (T2657)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  mkdirSync(join(dir, "..", `${basename(dir)}-modules`));
+  writeFileSync(join(dir, "..", `${basename(dir)}-modules`, "kept.txt"), "theirs\n");
+  symlinkSync(`../${basename(dir)}-modules`, join(dir, "node_modules"));
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      expect(readlinkSync(join(at, "node_modules"))).toBe(`../../${basename(dir)}-modules`);
+      expect(readFileSync(join(at, "node_modules", "kept.txt"), "utf8")).toBe("theirs\n");
+      return 0;
+    },
+    true,
+  );
+  expect(code).toBe(0);
+  expect(readlinkSync(join(dir, "node_modules"))).toBe(`../${basename(dir)}-modules`);
+});
+
+test("a package link through a link is read as the system reads it, never normalised (T2659)", async () => {
+  const { buildAside } = await import("./new.js");
+  const dir = tempDir("website-aside-");
+  const deep = tempDir("website-deep-");
+  // alias/../modules: the system follows alias first, so it lands in deep/modules; a normalised
+  // path would cut alias/.. away and land in the project's own decoy.
+  mkdirSync(join(deep, "inner"));
+  mkdirSync(join(deep, "modules"));
+  writeFileSync(join(deep, "modules", "kept.txt"), "through the link\n");
+  symlinkSync(join(deep, "inner"), join(dir, "alias"));
+  mkdirSync(join(dir, "modules"));
+  writeFileSync(join(dir, "modules", "kept.txt"), "normalised\n");
+  symlinkSync("alias/../modules", join(dir, "node_modules"));
+  const code = await buildAside(
+    dir,
+    () => {},
+    async (at) => {
+      expect(readlinkSync(join(at, "node_modules"))).toBe("../alias/../modules");
+      expect(readFileSync(join(at, "node_modules", "kept.txt"), "utf8")).toBe("through the link\n");
+      return 0;
+    },
+    true,
+  );
+  expect(code).toBe(0);
+  expect(readlinkSync(join(dir, "node_modules"))).toBe("alias/../modules");
 });

@@ -643,6 +643,17 @@ export function explainSpec(
       );
     }
   }
+  // What each articles page reads (T2721): a part left out, by none or for want of a field, says none.
+  for (const page of ir.pages) {
+    const p = page.pattern;
+    if (p.kind !== "articles") continue;
+    const parts = (
+      ["title", "body", "picture", "date", "address", "summary", "author"] as const
+    ).map((k) => `${k} ${p[k] ?? "none"}`);
+    lines.push(
+      `${page.id} articles of ${p.model}: ${parts.join(", ")} (say a part, or none, with setArticles)`,
+    );
+  }
   // Each page's frame (page-sections.md §4; T1695): the ux file's frame, else its kind's.
   for (const page of ir.pages) {
     const kind = page.pattern.kind;

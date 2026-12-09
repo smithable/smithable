@@ -591,7 +591,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
               const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
                 claim(tx);
                 const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
-                if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to))) throw new ThreadMoved();
+                if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
               });
               // The reply is made: from here the id is kept whatever else fails (T2187).
               madeId = added.id;
@@ -642,8 +642,9 @@ import { ${rn.schema} } from "#/generated/${kebab(model.name)}.schema";${outgoin
  * layer's refusal passes it on as it is (T2408). */
 class ThreadMoved extends Conflict {}
 
-/** Whether a sender is the record's own address, or one that already wrote in its thread. */
-function known(sender: string, record: Record<string, unknown>, thread: number): boolean {
+/** Whether a sender is the record's own address, or one that already wrote in its thread; read
+ * through q, the reply's own transaction when it is checked inside its insert (T2272). */
+function known(sender: string, record: Record<string, unknown>, thread: number, q: Pick<typeof db, "select"> = db): boolean {
   const s = sender.toLowerCase();
   if (!s) return false;${
     ownerFrom
@@ -653,7 +654,7 @@ function known(sender: string, record: Record<string, unknown>, thread: number):
   }${
     replyFrom
       ? `
-  return db
+  return q
     .select({ from: ${tableRef(model)}.${replyFrom} })
     .from(${tableRef(model)})
     .where(eq(${tableRef(model)}.${dataKey(ref)}, thread))

@@ -379,7 +379,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo${asking ? ", asks, ai" : ""}${reviews.length ? ", counts" : ""} } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);

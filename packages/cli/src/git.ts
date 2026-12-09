@@ -103,6 +103,8 @@ export function ensureRepository(dir: string): void {
   git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
 }
 
+const ROUTE_TREE = "src/routeTree.gen.ts";
+
 /** Uncommitted changes, as `git status --short` lines. */
 export function uncommitted(dir: string): string[] {
   return git(dir, ["status", "--porcelain"]).out.split("\n").filter(Boolean);
@@ -113,7 +115,15 @@ export function uncommitted(dir: string): string[] {
  * on top of someone's edits could not be undone on its own.
  */
 export function uncommittedRefusal(dir: string, why = ""): string | undefined {
-  const dirty = uncommitted(dir);
+  let dirty = uncommitted(dir);
+  // The route tree alone, rewritten by the preview's own router generator while an undo's or a
+  // change's files were landing, with no route file changed: Studio's generated file, put back
+  // as committed rather than blocking Studio's own next change (T2509). A changed route beside it
+  // still refuses.
+  if (dirty.length === 1 && dirty[0]?.trim() === `M ${ROUTE_TREE}`) {
+    git(dir, ["checkout", "--", ROUTE_TREE]);
+    dirty = uncommitted(dir);
+  }
   if (dirty.length === 0) return undefined;
   return `Commit or discard these changes first${why ? `, ${why}` : ""}:\n${dirty.map((l) => `  ${l}\n`).join("")}`;
 }

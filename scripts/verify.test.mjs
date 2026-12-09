@@ -12,7 +12,18 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.st
 // verify.sh in a repository of its own, with pnpm, the gate and the marker standing in.
 function run(
   changed,
-  { gate = 0, build = 0, vitest = 0, commit = false, main = true, step, held = true } = {},
+  {
+    gate = 0,
+    build = 0,
+    vitest = 0,
+    commit = false,
+    main = true,
+    step,
+    held = true,
+    args = ["--lint"],
+    base,
+    text = "x\n",
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
   try {
@@ -31,10 +42,11 @@ function run(
     write("scripts/gate.sh", `#!/bin/sh\nexit ${gate}\n`, 0o755);
     write(
       "scripts/mark-verified.sh",
-      '#!/bin/sh\n[ "$1" != --lint ] || echo marked >> calls\necho tree\n',
+      '#!/bin/sh\nif [ "$1" = --lint ]; then echo marked >> calls; elif [ "$1" != --tree ]; then echo marked-tests >> calls; fi\necho tree\n',
       0o755,
     );
     write("scripts/embed.mjs", "");
+    write("scripts/slow-tests.txt", "packages/cli/src/slow.test.ts  a slow one\n");
     // The gate's own folder, so that what runs on this machine does not reach the test.
     write("gate-home/.gate-lock", "");
     if (step) write("gate-home/.gate-lock.step", `${step}\n`);
@@ -46,16 +58,17 @@ function run(
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
     write(".gitignore", "calls\npriority\ngate-home\n");
+    if (base) write("package.json", base);
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "main");
     if (main) git("update-ref", "refs/remotes/origin/main", "HEAD");
-    write(changed, "x\n");
+    write(changed, text);
     if (commit) {
       git("add", changed);
       git("commit", "-qm", "branch");
     }
-    const command = ["bash", "scripts/verify.sh", "--lint"];
+    const command = ["bash", "scripts/verify.sh", ...args];
     if (step && held) command.unshift("flock", "gate-home/.gate-lock");
     const r = spawnSync(command[0], command.slice(1), {
       cwd: dir,
@@ -67,7 +80,12 @@ function run(
     return {
       status: r.status,
       priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
-      calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [],
+      calls: existsSync(calls)
+        ? readFileSync(calls, "utf8")
+            .trim()
+            .split("\n")
+            .map((c) => c.split(" --exclude packages/cli/src/slow.test.ts").join(""))
+        : [],
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -138,4 +156,72 @@ test("lint and build give way only while a gate is in a browser step", () => {
   // Another step, and a name a stopped gate left with no lock held, change nothing.
   assert.deepEqual(of({ step: "units" }), usual);
   assert.deepEqual(of({ step: "studio", held: false }), usual);
+});
+
+test("the unit tests are those of the touched packages, and a shared file runs the lot", () => {
+  const units = (changed, opts) =>
+    run(changed, { args: [], ...opts }).calls.filter((c) => c.startsWith("exec vitest run"));
+  assert.deepEqual(units("packages/cli/src/a.ts"), ["exec vitest run packages/cli/src/"]);
+  // A file outside src in a package, and an app, count too; two packages give two filters.
+  assert.deepEqual(units("packages/cli/package.json"), ["exec vitest run packages/cli/src/"]);
+  assert.deepEqual(
+    run("packages/cli/src/a.ts", { args: ["--maxWorkers=4"] }).calls.filter((c) =>
+      c.startsWith("exec vitest run"),
+    ),
+    ["exec vitest run --maxWorkers=4 packages/cli/src/"],
+  );
+  // The root package.json is a shared file only when its dependency fields change (T2744).
+  const base = JSON.stringify({ scripts: { a: "1" }, dependencies: { x: "1" } });
+  const root = (next) =>
+    run("package.json", { args: [], base, text: JSON.stringify(next) }).calls.filter((c) =>
+      c.startsWith("exec vitest run"),
+    );
+  assert.deepEqual(root({ scripts: { a: "2" }, dependencies: { x: "1" } }), []);
+  assert.deepEqual(root({ scripts: { a: "1" }, dependencies: { x: "2" } }), ["exec vitest run"]);
+  assert.deepEqual(
+    root({ scripts: { a: "1" }, dependencies: { x: "1" }, engines: { node: "24" } }),
+    ["exec vitest run"],
+  );
+  assert.deepEqual(units("package.json"), ["exec vitest run"]); // not JSON: counted as changed
+  // Nothing under a package: no unit tests, and the marker is still written.
+  const docs = run("docs/a.md", { args: [] });
+  assert.deepEqual(
+    docs.calls.filter((c) => c.startsWith("exec vitest run")),
+    [],
+  );
+  assert.ok(docs.calls.includes("marked-tests"), docs.calls.join());
+  // A failing unit run gives no test marker.
+  assert.ok(!run("packages/cli/src/a.ts", { args: [], vitest: 1 }).calls.includes("marked-tests"));
+  // No origin/main: the list cannot be trusted as a branch's, but git still lists the working tree.
+  const noMain = run("packages/cli/src/a.ts", { args: [], main: false });
+  assert.equal(noMain.status, 0);
+  assert.ok(noMain.calls.includes("marked-tests"), noMain.calls.join());
+  // A shared file runs every package; a filtering argument gives no test marker.
+  assert.deepEqual(
+    run("pnpm-lock.yaml", { args: [] }).calls.filter((c) => c.startsWith("exec vitest run")),
+    ["exec vitest run"],
+  );
+  assert.ok(!run("packages/cli/src/a.ts", { args: ["-t", "x"] }).calls.includes("marked-tests"));
+  assert.ok(
+    !run("packages/cli/src/a.ts", { args: ["123.test.ts"] }).calls.includes("marked-tests"),
+  );
+  assert.ok(
+    !run("packages/cli/src/a.ts", { args: ["--dir=packages/cli"] }).calls.includes("marked-tests"),
+  );
+  assert.ok(
+    !run("packages/cli/src/a.ts", { args: ["--maxWorkers", "4"] }).calls.includes("marked-tests"),
+  );
+  assert.ok(
+    !run("packages/cli/src/a.ts", { args: ["--shard=1/2"] }).calls.includes("marked-tests"),
+  );
+  assert.ok(
+    !run("packages/cli/src/a.ts", { args: ["packages/cli/src/a.test.ts"] }).calls.includes(
+      "marked-tests",
+    ),
+  );
+  assert.ok(
+    run("packages/cli/src/a.ts", { args: ["--maxWorkers=4"] }).calls.includes("marked-tests"),
+  );
+  // A name Git would quote is still read.
+  assert.deepEqual(units("packages/cli/src/café.ts"), ["exec vitest run packages/cli/src/"]);
 });

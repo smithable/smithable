@@ -131,7 +131,7 @@ describe("the support portal: an owner by address, and reading through a referen
     );
     // A visitor's case starts where its workflow does, whatever the request sent (T2459).
     expect(cases).toContain(
-      'values({ ...{ ...values, customerEmail: ownerFor(viewer, values.customerEmail) }, ...(viewer ? {} : { status: "open" }) })',
+      'values({ ...{ ...values, customerEmail: ownerFor(viewer, values.customerEmail) }, ...(viewer ? {} : { status: "open" }), ...(viewer && !viewer.system && !["admin","agent"].includes(viewer.role) ? { status: "open" } : {}) })',
     );
     // On a change: left out it stays; given, a chooser's as written, anyone else's own.
     expect(cases).toContain(
@@ -406,7 +406,7 @@ test("a visitor's create never sets what moves the record along: its stage or a 
   const made = generate(staged, authText, uxText).file("src/generated/support-case.server.ts");
   // The stage an action sets takes its default; a person is left empty; a choice no action sets is
   // the visitor's to give.
-  expect(made).toContain('...(viewer ? {} : { status: "open", assigneeId: null }) })');
+  expect(made).toContain('...(viewer ? {} : { status: "open", assigneeId: null }),');
   expect(made).not.toContain('priority: "low"');
   // A stage without a default takes its first value.
   const first = generate(
@@ -415,7 +415,7 @@ test("a visitor's create never sets what moves the record along: its stage or a 
     uxText,
   );
   expect(first.file("src/generated/support-case.server.ts")).toContain(
-    '...(viewer ? {} : { status: "closed" }) })',
+    '...(viewer ? {} : { status: "closed" }),',
   );
   expect(made).not.toContain("if (!viewer) throw new AccessDenied(false);");
   // A person the record must name: a visitor's create is refused, never left to the database.
@@ -425,5 +425,50 @@ test("a visitor's create never sets what moves the record along: its stage or a 
     uxText,
   ).file("src/generated/support-case.server.ts");
   expect(required).toContain("if (!viewer) throw new AccessDenied(false);");
-  expect(required).toContain('...(viewer ? {} : { status: "open" }) })');
+  expect(required).toContain('...(viewer ? {} : { status: "open" }),');
+});
+
+test("a signed-in role that runs no action setting a record's stage starts it where its workflow does (T2470)", () => {
+  const server = (s: string, a = authText) =>
+    generate(s, a, uxText).file("src/generated/support-case.server.ts");
+  // Customers (actions: none) add cases but run neither close nor reopen: their status is the
+  // default; admin and agent, who run them, give it as they may later.
+  const fixed =
+    '...(viewer && !viewer.system && !["admin","agent"].includes(viewer.role) ? { status: "open" } : {})';
+  expect(server(spec)).toContain(fixed);
+  // Without a default, the first value.
+  expect(server(spec.replace("status: open | closed", "status: closed | open"))).toContain(
+    '!["admin","agent"].includes(viewer.role) ? { status: "closed" } : {})',
+  );
+  // A locked stage is the lock's, and a choice no action sets is the creator's to give.
+  expect(
+    server(
+      spec.replace(
+        "      status: open | closed\n",
+        "      status: { type: open | closed, locked: true }\n",
+      ),
+    ),
+  ).not.toContain("!viewer.system && !");
+  // A customer who may run the actions only as the case's owner sets it on a case that is theirs:
+  // a role that chooses the owner (writes everyone's) may make it another's, and gets the default.
+  expect(server(spec, authText.replace("    actions: none\n", ""))).toContain(
+    '...(viewer && !viewer.system && !(["admin","agent"].includes(viewer.role) || (["customer"].includes(viewer.role) && !supportCaseAccess.write.roles.includes(viewer.role))) ? { status: "open" } : {})',
+  );
+  // The same on a model owned by a chosen person: a role that writes everyone's names the owner.
+  const personOwned = spec
+    .replace("      customerEmail: { type: email!, locked: true }\n", "      customer: User\n")
+    .replace("    ownedBy: customerEmail\n", "    ownedBy: customer\n")
+    .replace("      contact: { form: SupportCase }\n", "");
+  expect(
+    server(
+      personOwned,
+      authText
+        .replace("    actions: none\n", "")
+        .replace("  create: [SupportCase]\n", "  create: []\n"),
+    ),
+  ).toContain(
+    '...(viewer && !viewer.system && !(["admin","agent"].includes(viewer.role) || (["customer"].includes(viewer.role) && !supportCaseAccess.write.roles.includes(viewer.role))) ? { status: "open" } : {})',
+  );
+  // No spec leaves the roles that run the actions outright empty: admin is always "all" (the
+  // generator still names no empty list, since \`[].includes(role)\` would not type-check).
 });

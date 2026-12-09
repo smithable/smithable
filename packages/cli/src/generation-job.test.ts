@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { expect, test } from "vitest";
@@ -11,6 +11,7 @@ import {
 } from "./generation-job.js";
 import { ensureRepository, git } from "./git.js";
 import { defaultAssumptions } from "./new.js";
+import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { type replaceProject, sync } from "./replace.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { tempDir } from "./test-dir.js";
@@ -46,9 +47,12 @@ const make: typeof replaceProject = async (dir, _io, _to, _progress, control) =>
     currency: "EUR",
   });
   control?.stage?.("building");
-  control?.beforeArrival();
-  writeFileSync(join(dir, "smithable.yml"), "the generated app");
-  return 0;
+  if (!control) throw new Error("Expected generation control");
+  return control.arrive(async (paths) => {
+    writeFileSync(join(dir, "smithable.yml"), "the generated app");
+    paths.add("smithable.yml");
+    return 0;
+  });
 };
 
 test("a completed generation has a checkpoint; replay keeps later Studio edits", async () => {
@@ -120,8 +124,10 @@ test("Studio changes while drafting prevent arrival without overwriting them", a
   const dir = setup();
   const edit: typeof replaceProject = async (dir, _io, _to, _progress, control) => {
     writeFileSync(join(dir, "smithable.yml"), "The owner's edit");
-    control?.beforeArrival();
-    throw new Error("must not arrive");
+    if (!control) throw new Error("Expected generation control");
+    return control.arrive(async () => {
+      throw new Error("must not arrive");
+    });
   };
   startGeneration(dir, "job-1", { describe: "An app" }, true, quiet, false, undefined, edit);
   expect(await settled(dir)).toMatchObject({ status: "failed", retryable: false });
@@ -263,7 +269,12 @@ test.each([
 
 test("real sync preserves the waiting history and generation is setup rather than an undoable owner change", async () => {
   const dir = setup();
+  writeFileSync(join(dir, "old"), "the old file");
   const incoming = setup();
+  mkdirSync(join(incoming, "old"));
+  writeFileSync(join(incoming, "old", "new.txt"), "a generated file");
+  writeFileSync(join(incoming, ".gitignore"), "private.txt\n");
+  writeFileSync(join(incoming, "private.txt"), "an ignored file");
   ensureRepository(incoming);
   writeFileSync(join(incoming, "smithable.yml"), "The generated source");
   git(incoming, ["add", "-A"]);
@@ -278,15 +289,29 @@ test("real sync preserves the waiting history and generation is setup rather tha
     false,
     () => completed++,
     async (dir, _io, _to, _progress, control) => {
-      control?.beforeArrival();
-      sync(incoming, dir);
-      return 0;
+      if (!control) throw new Error("Expected generation control");
+      return control.arrive(async (paths) => {
+        expect(() => withProjectMutationSync(dir, () => undefined)).toThrow(ProjectBusyError);
+        for (const path of sync(incoming, dir)) paths.add(path);
+        writeFileSync(join(dir, "generated-later.txt"), "output after the sync");
+        paths.add("generated-later.txt");
+        writeFileSync(join(dir, "old", "owner.txt"), "an unrelated edit");
+        return 0;
+      });
     },
   );
   const stored = JSON.parse(readFileSync(`${resolve(dir)}.generation.json`, "utf8"));
   const ready = await settled(dir);
   expect(ready?.status).toBe("ready");
   expect(git(dir, ["rev-parse", `${ready?.checkpoint}^`]).out).toBe(stored.base);
+  expect(git(dir, ["ls-tree", "-r", "--name-only", "HEAD"]).out.split("\n")).toEqual([
+    ".gitignore",
+    "generated-later.txt",
+    "old/new.txt",
+    "smithable.yml",
+  ]);
+  expect(readFileSync(join(dir, "old", "owner.txt"), "utf8")).toBe("an unrelated edit");
+  expect(readFileSync(join(dir, "private.txt"), "utf8")).toBe("an ignored file");
   expect(undoableChanges(dir)).toEqual([]);
   expect(completed).toBe(1);
   const failed = setup();

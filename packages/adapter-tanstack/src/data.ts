@@ -2,6 +2,7 @@
 
 import {
   type AuthIR,
+  actionAccess,
   apiOffers,
   type Condition,
   defaultColumns,
@@ -43,7 +44,7 @@ import {
   cancelMembers,
   freeTimesMember,
   movingKeys,
-  OCCUPIES_DRIZZLE,
+  occupiesDrizzle,
   occupiesHelpers,
   occupiesImports,
   occupying,
@@ -79,6 +80,7 @@ import {
   relatedTitle,
   SCHEMA_IMPORT,
   sequenceEntries,
+  sequencePerOwner,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -122,24 +124,24 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
   const n = names(model, t);
   // Records visitors add, without an account (e.g. a contact form's messages).
   const visitors = modelAccess(model, auth).create.public;
-  const refinements = [
-    ...storedFields(model).flatMap((f) => {
-      const r = refinement(f, visitors, kebab(model.name));
-      return r ? [`  ${f.name}: ${r},`] : [];
-    }),
-    // A required owner (ownedBy) may be left out: the server makes it the viewer's own (ownerFor),
-    // and a form leaves the field out for whoever cannot choose someone else. An address owner
-    // too, unless visitors add these records: their form takes the address written
-    // (support-portal-path.md §2), and one schema serves them and the members.
-    ...model.fields
-      .filter(
-        (f) =>
-          f.name === model.ownedBy &&
-          f.required &&
-          (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors)),
-      )
-      .map((f) => `  ${dataKey(f)}: (s) => s.optional(),`),
-  ];
+  // A required owner (ownedBy) may be left out: the server makes it the viewer's own (ownerFor),
+  // and a form leaves the field out for whoever cannot choose someone else. An address owner
+  // too, unless visitors add these records: their form takes the address written
+  // (support-portal-path.md §2), and one schema serves them and the members.
+  const leftOut = (f: FieldIR) =>
+    f.name === model.ownedBy &&
+    f.required &&
+    (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors));
+  const refinements = storedFields(model).flatMap((f) => {
+    const r = refinement(f, visitors, kebab(model.name));
+    // One key per field (T2727): an address owner's own check (z.email) is made optional, never
+    // given a second key, which an object literal refuses.
+    if (leftOut(f))
+      return [
+        `  ${dataKey(f)}: ${!r ? "(s) => s.optional()" : r.startsWith("(s) =>") ? `(s) => (${r})(s).optional()` : `${r}.optional()`},`,
+      ];
+    return r ? [`  ${f.name}: ${r},`] : [];
+  });
   const schema = refinements.length
     ? `createInsertSchema(${n.table}, {\n${refinements.join("\n")}\n})`
     : `createInsertSchema(${n.table})`;
@@ -1016,12 +1018,14 @@ export function dataModule(
     .map(({ f, target }) => ({ f, target, title: titleField(target) }))
     .filter(({ title }) => title !== "id");
   const referenced = needsRecordOptions(ir, model);
-  // A list page filters by a reference to these records (A 208): its filter counts them, and
-  // finds them by their title as the person types, without listing them all.
+  // A list or calendar page filters by a reference to these records (A 208): its filter counts
+  // them, and finds them by their title as the person types, without listing them all. A
+  // calendar's filters are a list's (filterCode), so they need the same functions (T2727).
   const filteredBy =
     model.name !== "User" &&
     ir.pages.some((p) => {
-      const listed = ir.models.find((m) => m.name === pageModel(p));
+      const shown = p.pattern.kind === "calendar" ? p.pattern.model : pageModel(p);
+      const listed = ir.models.find((m) => m.name === shown);
       return (p.filters ?? []).some((name) => {
         const f = listed?.fields.find((x) => x.name === name);
         return f?.type.kind === "relation" && !f.type.many && f.type.model === model.name;
@@ -1082,7 +1086,7 @@ export function dataModule(
     ...(capacity ? ["ne"] : []),
     ...(nameSearch.some((c) => c.includes("isNull(")) ? ["isNull"] : []),
     ...(wordCode.includes("or(") ? ["or"] : []),
-    ...(occ ? OCCUPIES_DRIZZLE : []),
+    ...(occ ? occupiesDrizzle(Boolean(occ.resource.schedule?.away)) : []),
     ...(occ &&
     (model.trash ||
       (occ.resource.schedule?.away && modelNamed(ir, occ.resource.schedule.away.model).trash))
@@ -1263,24 +1267,72 @@ export function dataModule(
   // A person the record must name cannot be left empty, and a visitor may not choose one: a
   // visitor's create of such a record is refused as not allowed, never failed by the database.
   let visitorRefused = false;
+  const stagedBy = (f: FieldIR) =>
+    ir.actions.filter(
+      (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+    );
+  const startValue = (f: FieldIR) =>
+    JSON.stringify(
+      typeof f.default === "string" ? f.default : (f.type as { values: string[] }).values[0],
+    );
   if (auth.public.create.includes(model.name))
     for (const f of storedFields(model)) {
       if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
-      const staged = ir.actions.some(
-        (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
-      );
-      if (staged && f.type.kind === "choice")
-        visitorFixed.push(
-          `${dataKey(f)}: ${JSON.stringify(typeof f.default === "string" ? f.default : f.type.values[0])}`,
-        );
+      if (stagedBy(f).length && f.type.kind === "choice")
+        visitorFixed.push(`${dataKey(f)}: ${startValue(f)}`);
       else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
         if (f.required) visitorRefused = true;
         else visitorFixed.push(`${dataKey(f)}: null`);
       }
     }
-  const createValues = visitorFixed.length
-    ? `{ ...${filled}, ...(viewer ? {} : { ${visitorFixed.join(", ")} }) }`
-    : filled;
+  // The same for a person signed in (T2470): a role that may add the record but runs none of the
+  // actions that set its stage starts it where its workflow does too, as the form's own warning
+  // (actions-none-form-writes) asked; a role that may run one of them, as the record's owner
+  // included (it owns what it adds), sets the stage as it may later. A locked stage is the lock's.
+  const roleFixed = signedIn
+    ? storedFields(model).flatMap((f) => {
+        if (f.type.kind !== "choice" || f.byApp || f.formula || f.locked) return [];
+        const actions = stagedBy(f);
+        if (!actions.length) return [];
+        const runs = new Set<string>();
+        const asOwner = new Set<string>();
+        for (const a of actions) {
+          const may = actionAccess(a, auth, ir.models);
+          for (const r of may.roles) runs.add(r);
+          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) asOwner.add(r);
+        }
+        // An owner-only action counts for the new record only when the creator owns it: always where
+        // the creator is the owner; on a model owned by an address or a chosen person, only for a
+        // role that does not choose the owner, since a chooser may make the record another's (T2470).
+        const owns = creatorOwned(model);
+        if (owns) for (const r of asOwner) runs.add(r);
+        const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
+        if (auth.roles.every((r) => runs.has(r.name))) return [];
+        // Each part only when it names a role: `[].includes(role)` does not type-check (never[]).
+        const exempt = [
+          ...(runs.size ? [`${JSON.stringify([...runs].sort())}.includes(viewer.role)`] : []),
+          ...(ownerOnly.length
+            ? [
+                `(${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role))`,
+              ]
+            : []),
+        ];
+        const exempted =
+          exempt.length === 1
+            ? ` && !${exempt[0]}`
+            : exempt.length
+              ? ` && !(${exempt.join(" || ")})`
+              : "";
+        return [
+          `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+        ];
+      })
+    : [];
+  const fixed = [
+    ...(visitorFixed.length ? [`...(viewer ? {} : { ${visitorFixed.join(", ")} })`] : []),
+    ...roleFixed,
+  ];
+  const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
   // API or Ask (an action's set may change a locked field it names, which is how a case is
   // reopened; `frees` lists them), and
@@ -1704,6 +1756,7 @@ ${indent}}`
     : "";
   if (usesOr) drizzle.push("or");
   if (model.fields.some((f) => f.sequence)) drizzle.push("max");
+  if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");

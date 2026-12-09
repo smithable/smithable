@@ -199,6 +199,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-kit="order-placed"",
     "data-kit="order"",
     "data-part="choice"",
+    "data-kit="order-total"",
   ],
   "src/kit/Overflow.tsx": [
     "data-part="more-actions"",
