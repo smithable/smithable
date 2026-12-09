@@ -184,6 +184,8 @@ export interface Project {
   localDir?: string;
   /** Changes offers "See this version": on the person's own machine, not when hosted. */
   oldVersions?: true;
+  /** An administrator: the content lab is offered (T2471). Whoever runs Studio locally. */
+  admin?: boolean;
   /** Where the project's publishing and settings live, when Studio is hosted. */
   home?: string;
   /** A message for the first to open Studio, e.g. why a description could not be used. */
@@ -617,6 +619,24 @@ export const api = {
   reloadPicture: (file: string) => changing(call<Result>("/api/proposal/picture", { file })),
   /** New sample records for one model, written by the configured model. */
   reloadSamples: (model: string) => changing(call<Result>("/api/proposal/samples", { model })),
+  /** The content lab (T2471): what the content command proposes, for an administrator. */
+  lab: () =>
+    call<{
+      pictures: {
+        file: string;
+        place: string;
+        alt?: string;
+        why: string[];
+        entry?: string;
+        seed?: number;
+      }[];
+      texts: { page: string; section?: string; texts: Record<string, string> }[];
+      samples: { model: string; records: string[] }[];
+      misses: string[];
+    }>("/api/lab"),
+  /** A page's or section's texts drafted again by the model, as one change undo takes back. */
+  reloadTexts: (page: string, section?: string) =>
+    changing(call<Result>("/api/lab/texts", { page, ...(section ? { section } : {}) })),
   /** The language's empty texts drafted by the configured model (smithable translate). */
   translate: (language: string) => changing(call<Result>("/api/translate", { language })),
   undo: () => changing(call<Result>("/api/undo", {})),
