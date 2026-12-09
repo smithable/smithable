@@ -6,6 +6,7 @@ import type { Diagnostic } from "@smithable/core";
 import type { Part, SummarySection } from "@smithable/index";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { type Assumption, api, type Proposal, type TraceEntry } from "../api";
+import { ChatNotice } from "../chat/Chat";
 import type { GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -1661,70 +1662,29 @@ function AiNotice({
   eu: boolean;
   privacy?: string | undefined;
 }) {
-  const [which, setWhich] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const overlay = useId();
-  const close = () => {
-    setWhich(false);
-    trigger.current?.focus();
-  };
   if (!to.length)
     return (
       <p data-part="ai-notice" className="rounded-md bg-subtle px-3 py-2 text-xs text-muted">
         No AI model is in use here: Smith answers by rule, and nothing you type leaves Studio.
       </p>
     );
+  // The shared chat's notice (chat/Chat.tsx): the first sentence, the whole of it under "?".
   return (
-    <div
-      data-part="ai-notice"
-      className="relative rounded-md bg-subtle px-3 py-2 text-xs text-muted"
+    <ChatNotice
+      text={`AI assistant — answers may be wrong. What you ask, with the app's files and this conversation, may be sent to an AI service${eu ? " and processed in the EU" : ""}. Do not include prohibited sensitive information.`}
+      label="Which AI?"
+      close="Close"
     >
-      <p>
-        {`AI assistant — answers may be wrong. What you ask, with the app's files and this conversation, may be sent to an AI service${eu ? " and processed in the EU" : ""}. Do not include prohibited sensitive information.`}{" "}
-        <button
-          type="button"
-          ref={trigger}
-          data-part="which-ai"
-          aria-expanded={which}
-          className="cursor-pointer text-accent underline"
-          aria-controls={overlay}
-          onClick={() => setWhich((shown) => !shown)}
-        >
-          Which AI?
-        </button>
-      </p>
-      {which && (
-        <div
-          role="dialog"
-          aria-label="Which AI?"
-          id={overlay}
-          data-part="which-ai-overlay"
-          className="absolute inset-x-0 top-full z-10 mt-1 space-y-1 rounded-md border border-line bg-surface p-3 text-fg shadow-lg"
-          onKeyDown={(e) => {
-            // Escape closes the overlay, not the conversation around it.
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-          }}
-        >
-          <p>{`Sent to ${to.join(" or ")}.`}</p>
-          <p>
-            What is sent: your question, this conversation, and the app's files the answer needs.
-          </p>
-          {privacy && (
-            <p>
-              <a href={privacy} target="_blank" rel="noreferrer" className="text-accent underline">
-                Privacy
-              </a>
-            </p>
-          )}
-          <button type="button" className="cursor-pointer underline" onClick={close}>
-            Close
-          </button>
-        </div>
+      <p>{`Sent to ${to.join(" or ")}.`}</p>
+      <p>What is sent: your question, this conversation, and the app's files the answer needs.</p>
+      {privacy && (
+        <p>
+          <a href={privacy} target="_blank" rel="noreferrer" className="text-accent underline">
+            Privacy
+          </a>
+        </p>
       )}
-    </div>
+    </ChatNotice>
   );
 }
 

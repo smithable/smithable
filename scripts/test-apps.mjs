@@ -6338,20 +6338,16 @@ async function askPanelFlow(dir, base) {
     // The first page is the team page, which a member may not open: they land on the first
     // they may, not on a refusal.
     await page.waitForURL(`${base}/admin`, { timeout: 10000 * P });
-    const launcherAtLowerLeft = await page
-      .locator("[data-kit=ask-launch] [data-ask-label]")
-      .evaluate((node) => {
-        const icon = node.querySelector("[data-ask-icon]").getBoundingClientRect();
-        const text = node.lastElementChild.getBoundingClientRect();
-        return icon.left < text.left && icon.bottom > text.bottom;
-      });
-    if (!launcherAtLowerLeft)
-      throw new Error("Ask's launcher icon is not at the label's lower left");
-    // Ask's button covers nothing (T2755): with it hidden, what is where it stands is its own row,
-    // never a link, a button, a field or a table cell; at the top and at the end of the page, on a
-    // desktop and on a phone.
+    // Ask is the shared chat's launcher (T2775): a round button named Ask, the hint beside it.
+    const hint = page.locator('[data-chat="hint"]');
+    await hint.waitFor({ timeout: 10000 * P });
+    if ((await page.locator('[data-kit="ask-launch"]').getAttribute("aria-label")) !== "Ask")
+      throw new Error("Ask's launcher is not named Ask");
+    // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
+    // is their own row, never a link, a button, a field or a table cell; at the top and at the end
+    // of the page, on a desktop and on a phone.
     const behindLauncher = () =>
-      page.locator('[data-kit="ask-launch"]').evaluate((launcher) => {
+      page.locator('[data-chat="corner"]').evaluate((launcher) => {
         const box = launcher.getBoundingClientRect();
         launcher.style.visibility = "hidden";
         const found = [];
@@ -6390,6 +6386,16 @@ async function askPanelFlow(dir, base) {
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
+    await hydrated(page);
+    await hint.click();
+    await page.getByRole("dialog", { name: "Ask" }).waitFor();
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "detached" });
+    await page.reload();
+    await hydrated(page);
+    await page.locator('[data-kit="ask-launch"]').waitFor();
+    if (await hint.count()) throw new Error("Ask's hint came back after Ask had opened");
     // A form's sticky Save row stands on Ask's row: its foot is the row's top.
     const listed = page.url();
     await page.goto(`${base}/admin/tasks/new`);
