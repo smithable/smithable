@@ -1867,7 +1867,7 @@ const setArticles: Operation<
 > = {
   name: "setArticles",
   summary:
-    "Name the fields an articles page reads, when the inferred ones are not the right ones: title, body, picture, date, address, summary, author. none removes one, so it is inferred again.",
+    "Name the fields an articles page reads, when the inferred ones are not the right ones: title, body, picture, date, address, summary, author. none leaves an optional part out (picture, date, address, summary, author), inference off; an empty value removes the name, so the part is inferred again.",
   sets: [
     "smithable.yml:pages.*.articles",
     "smithable.yml:pages.*.articles.model",
@@ -1897,7 +1897,14 @@ const setArticles: Operation<
   apply({ spec }, args, ir) {
     const found = pageOfKind(ir, args.page, "articles", "an articles page");
     const parts = given(
-      Object.fromEntries(ARTICLE_PARTS.map((p) => [p, orRemoved(args[p], ["none", ""])])),
+      // none is written for an optional part, so its inference stays off (T2721); title and body
+      // are required, so there none, like an empty value, infers them again.
+      Object.fromEntries(
+        ARTICLE_PARTS.map((p) => [
+          p,
+          orRemoved(args[p], p === "title" || p === "body" ? ["none", ""] : [""]),
+        ]),
+      ),
     );
     if (!Object.keys(parts).length)
       throw new OperationError(
