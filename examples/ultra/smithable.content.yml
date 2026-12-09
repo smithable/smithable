@@ -25,6 +25,8 @@ models:
 
 actions:
   answered: { label: Mark answered }
+  packOrder: { label: Mark packed }
+  collectOrder: { label: Record kit collection }
   beginRepair: { label: Start repair }
   markReady: { label: Mark ready }
   recordCollection: { label: Record collection }
@@ -33,6 +35,12 @@ outgoing:
   bookingReminder:
     subject: "Your Fallowglass session is tomorrow"
     text: "A reminder for {session}. Open your booking for details."
+
+assistant:
+  name: Ask the workshop
+  greeting: Ask about a class, a guide, or a repair you can open.
+  placeholder: Which textile classes are coming up?
+  about: Finds workshop records and summarizes what you can read.
 
 pages:
   home:
@@ -158,7 +166,7 @@ pages:
       minutes: { label: Bench time in minutes }
       hourlyRate: { label: Hourly rate }
   uploadReview:
-    title: Review repair attachments
+    title: Review guide covers
 
   benches:
     title: Shared workbenches
@@ -173,3 +181,6 @@ pages:
   kitOrders:
     title: Kit orders
     document: { title: Kit order, lines: Items, totals: Total, note: Collection notes }
+
+  benchMaintenance:
+    title: Bench maintenance

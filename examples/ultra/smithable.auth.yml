@@ -14,7 +14,7 @@ roles:
     write: all
     delete: [Session, Guide, Message]
     review: [Guide]
-    actions: [answered, beginRepair, markReady, recordCollection]
+    actions: [answered, beginRepair, markReady, recordCollection, packOrder, collectOrder]
   mentor:
     description: Plans classes and reads their booking lists.
     pages: [sessions, calendar, bookings, savedSessions, profile, welcome, benches, appointments, benchCalendar]

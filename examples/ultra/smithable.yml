@@ -85,7 +85,7 @@ models:
     namedBy: [number, item]
     ownedBy: member
     fields:
-      number: { type: int!, sequence: true }
+      number: { type: int!, sequence: true, unique: app }
       item: { type: string!, min: 3, max: 120 }
       member: User
       memberEmail: email
@@ -117,6 +117,15 @@ models:
       hours: { tue-fri: "09:00-17:00", sat: "10:00-15:00" }
       breaks: "12:00-12:30"
       gap: 10
+      away: { model: BenchMaintenance, resource: bench, from: startsAt, until: endsAt }
+
+  BenchMaintenance:
+    description: A maintenance window that takes a workbench out of use.
+    fields:
+      bench: Bench!
+      startsAt: datetime!
+      endsAt: datetime!
+      reason: string!
 
   Appointment:
     namedBy: [bench, startsAt]
@@ -125,7 +134,7 @@ models:
       startsAt: datetime!
       minutes: { type: int!, default: 60, min: 30, max: 120 }
       status: { type: booked | canceled, default: booked, by: app }
-      project: string
+      project: { type: string, required: { status: booked } }
     occupies:
       resource: bench
       starts: startsAt
@@ -145,11 +154,11 @@ models:
   KitOrder:
     namedBy: number
     fields:
-      number: { type: int!, sequence: true }
+      number: { type: int!, sequence: true, unique: app }
       name: string!
       email: email!
       notes: text
-      status: placed | packed | collected
+      status: { type: placed | packed | collected, default: placed, by: app }
       lines: KitLine[]
       total: { type: money, formula: SUM(lines.total) }
 
@@ -168,6 +177,14 @@ models:
             expected: 7
 
 actions:
+  packOrder:
+    on: KitOrder
+    when: { status: placed }
+    set: { status: packed }
+  collectOrder:
+    on: KitOrder
+    when: { status: packed }
+    set: { status: collected }
   beginRepair:
     on: Repair
     when: { status: received }
@@ -329,6 +346,10 @@ pages:
 
   benches:
     crud: Bench
+  benchMaintenance:
+    crud: BenchMaintenance
+    filters: [bench, startsAt]
+    sortable: [startsAt]
   appointments:
     crud: Appointment
     mine: true
@@ -355,6 +376,7 @@ pages:
     sortable: [name, price]
   kitOrders:
     crud: KitOrder
+    actions: [packOrder, collectOrder]
     filters: [status]
     sortable: [number]
     document:
@@ -366,4 +388,4 @@ pages:
 navigation:
   main: [sessions, calendar, bookings, savedSessions, repairs, profile]
   benches: [benches, appointments, benchCalendar]
-  desk: [repairDesk, guideDesk, messages, people, kits, kitOrders, uploadReview, team, workshopData]
+  desk: [repairDesk, guideDesk, messages, people, benchMaintenance, kits, kitOrders, uploadReview, team, workshopData]
