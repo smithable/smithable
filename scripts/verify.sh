@@ -40,8 +40,9 @@ gently() {
 }
 # The files the change touches; a list that cannot be made (no origin/main) names the places every check looks at.
 changed_files() {
-  git diff --no-renames --name-only origin/main...HEAD && git diff --no-renames --name-only HEAD &&
-    git ls-files --others --exclude-standard
+  # NUL-delimited, so that a name Git would quote (an accent, a quote) is listed as it is.
+  { git diff -z --no-renames --name-only origin/main...HEAD && git diff -z --no-renames --name-only HEAD &&
+    git ls-files -z --others --exclude-standard; } | tr '\0' '\n'
 }
 changed_checks() {
   local changed idle=0 tests
@@ -82,9 +83,14 @@ for a in "$@"; do [ "$a" = --all ] && all=1 || args+=("$a"); done
 filters=() skip_units=
 if [ -z "$all" ]; then
   if files=$(changed_files); then
+    # A file every package's tests read (dependencies, the Vitest or TypeScript config) runs every package.
+    if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files"; then
+      echo "verify: a shared file changed: every package's unit tests."
+    else
     mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+)/.*#\1/src/#p' <<<"$files" | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done)
     if [ ${#filters[@]} -gt 0 ]; then echo "verify: unit tests of the touched packages only (--all runs every one): ${filters[*]}"
     else echo "verify: no package touched: no unit tests (--all runs every one)."; skip_units=1; fi
+    fi
   else
     echo "verify: the changed files cannot be listed: every package's unit tests."
   fi
@@ -107,4 +113,11 @@ if ! { gently pnpm lint && { ! current || scripts/mark-verified.sh --lint "$befo
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi
+# A name filter or a file filter runs part of what the marker claims.
+for a in "${args[@]}"; do
+  if [[ $a == -t || $a == --testNamePattern* || $a != -* && $a != [0-9]* ]]; then
+    echo "verify: the unit run was filtered by the arguments ($a): no test marker written." >&2
+    exit 0
+  fi
+done
 scripts/mark-verified.sh "$before"

@@ -180,5 +180,23 @@ test("without --all the unit tests are those of the touched packages, and --all 
   // A failing unit run gives no test marker.
   assert.ok(!run("packages/cli/src/a.ts", { args: [], vitest: 1 }).calls.includes("marked-tests"));
   // No origin/main: the list cannot be trusted as a branch's, but git still lists the working tree.
-  assert.notEqual(run("packages/cli/src/a.ts", { args: [], main: false }).status, null);
+  const noMain = run("packages/cli/src/a.ts", { args: [], main: false });
+  assert.equal(noMain.status, 0);
+  assert.ok(noMain.calls.includes("marked-tests"), noMain.calls.join());
+  // A shared file runs every package; a filtering argument gives no test marker.
+  assert.deepEqual(
+    run("pnpm-lock.yaml", { args: [] }).calls.filter((c) => c.startsWith("exec vitest run")),
+    ["exec vitest run"],
+  );
+  assert.ok(!run("packages/cli/src/a.ts", { args: ["-t", "x"] }).calls.includes("marked-tests"));
+  assert.ok(
+    !run("packages/cli/src/a.ts", { args: ["packages/cli/src/a.test.ts"] }).calls.includes(
+      "marked-tests",
+    ),
+  );
+  assert.ok(
+    run("packages/cli/src/a.ts", { args: ["--maxWorkers=4"] }).calls.includes("marked-tests"),
+  );
+  // A name Git would quote is still read.
+  assert.deepEqual(units("packages/cli/src/café.ts"), ["exec vitest run packages/cli/src/"]);
 });
