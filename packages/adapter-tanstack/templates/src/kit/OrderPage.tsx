@@ -207,7 +207,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
         ))
       )}
       {step === "choose" && (
-        <div className="fixed inset-x-0 bottom-0 border-t bg-background/95 p-3 backdrop-blur">
+        <div className="fixed inset-x-0 bottom-[var(--ask-lane,0px)] z-20 border-t bg-background/95 p-3 backdrop-blur">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
             <span aria-live="polite">{count ? w.orderBar(count, money(total)) : w.orderEmpty}</span>
             <Button disabled={!count || !menu.open} onClick={() => setStep("details")}>
