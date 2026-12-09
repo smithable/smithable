@@ -44,7 +44,7 @@ import {
   cancelMembers,
   freeTimesMember,
   movingKeys,
-  OCCUPIES_DRIZZLE,
+  occupiesDrizzle,
   occupiesHelpers,
   occupiesImports,
   occupying,
@@ -80,6 +80,7 @@ import {
   relatedTitle,
   SCHEMA_IMPORT,
   sequenceEntries,
+  sequencePerOwner,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -123,24 +124,24 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
   const n = names(model, t);
   // Records visitors add, without an account (e.g. a contact form's messages).
   const visitors = modelAccess(model, auth).create.public;
-  const refinements = [
-    ...storedFields(model).flatMap((f) => {
-      const r = refinement(f, visitors, kebab(model.name));
-      return r ? [`  ${f.name}: ${r},`] : [];
-    }),
-    // A required owner (ownedBy) may be left out: the server makes it the viewer's own (ownerFor),
-    // and a form leaves the field out for whoever cannot choose someone else. An address owner
-    // too, unless visitors add these records: their form takes the address written
-    // (support-portal-path.md §2), and one schema serves them and the members.
-    ...model.fields
-      .filter(
-        (f) =>
-          f.name === model.ownedBy &&
-          f.required &&
-          (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors)),
-      )
-      .map((f) => `  ${dataKey(f)}: (s) => s.optional(),`),
-  ];
+  // A required owner (ownedBy) may be left out: the server makes it the viewer's own (ownerFor),
+  // and a form leaves the field out for whoever cannot choose someone else. An address owner
+  // too, unless visitors add these records: their form takes the address written
+  // (support-portal-path.md §2), and one schema serves them and the members.
+  const leftOut = (f: FieldIR) =>
+    f.name === model.ownedBy &&
+    f.required &&
+    (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors));
+  const refinements = storedFields(model).flatMap((f) => {
+    const r = refinement(f, visitors, kebab(model.name));
+    // One key per field (T2727): an address owner's own check (z.email) is made optional, never
+    // given a second key, which an object literal refuses.
+    if (leftOut(f))
+      return [
+        `  ${dataKey(f)}: ${!r ? "(s) => s.optional()" : r.startsWith("(s) =>") ? `(s) => (${r})(s).optional()` : `${r}.optional()`},`,
+      ];
+    return r ? [`  ${f.name}: ${r},`] : [];
+  });
   const schema = refinements.length
     ? `createInsertSchema(${n.table}, {\n${refinements.join("\n")}\n})`
     : `createInsertSchema(${n.table})`;
@@ -1017,12 +1018,14 @@ export function dataModule(
     .map(({ f, target }) => ({ f, target, title: titleField(target) }))
     .filter(({ title }) => title !== "id");
   const referenced = needsRecordOptions(ir, model);
-  // A list page filters by a reference to these records (A 208): its filter counts them, and
-  // finds them by their title as the person types, without listing them all.
+  // A list or calendar page filters by a reference to these records (A 208): its filter counts
+  // them, and finds them by their title as the person types, without listing them all. A
+  // calendar's filters are a list's (filterCode), so they need the same functions (T2727).
   const filteredBy =
     model.name !== "User" &&
     ir.pages.some((p) => {
-      const listed = ir.models.find((m) => m.name === pageModel(p));
+      const shown = p.pattern.kind === "calendar" ? p.pattern.model : pageModel(p);
+      const listed = ir.models.find((m) => m.name === shown);
       return (p.filters ?? []).some((name) => {
         const f = listed?.fields.find((x) => x.name === name);
         return f?.type.kind === "relation" && !f.type.many && f.type.model === model.name;
@@ -1083,7 +1086,7 @@ export function dataModule(
     ...(capacity ? ["ne"] : []),
     ...(nameSearch.some((c) => c.includes("isNull(")) ? ["isNull"] : []),
     ...(wordCode.includes("or(") ? ["or"] : []),
-    ...(occ ? OCCUPIES_DRIZZLE : []),
+    ...(occ ? occupiesDrizzle(Boolean(occ.resource.schedule?.away)) : []),
     ...(occ &&
     (model.trash ||
       (occ.resource.schedule?.away && modelNamed(ir, occ.resource.schedule.away.model).trash))
@@ -1753,6 +1756,7 @@ ${indent}}`
     : "";
   if (usesOr) drizzle.push("or");
   if (model.fields.some((f) => f.sequence)) drizzle.push("max");
+  if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
