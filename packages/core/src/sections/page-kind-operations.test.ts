@@ -104,10 +104,17 @@ test("setCalendar writes the long form, keeps one length, and goes back to the s
   expect(refused("setCalendar", { page: "schedule", ends: "title" })).toMatch(/invalid/);
 });
 
-test("setArticles names a part, and none infers it again", () => {
+test("setArticles names a part; none on title or body, or an empty value, infers it again", () => {
   const named = ok("setArticles", { page: "blog", title: "headline" });
   expect(page(named.files.spec, "blog").articles).toEqual({ model: "Post", title: "headline" });
   const back = ok("setArticles", { page: "blog", title: "none" }, named.files);
+  expect(page(back.files.spec, "blog").articles).toBe("Post");
+});
+
+test("setArticles writes none for an optional part, so it is no longer inferred (T2721)", () => {
+  const off = ok("setArticles", { page: "blog", author: "none" });
+  expect(page(off.files.spec, "blog").articles).toEqual({ model: "Post", author: "none" });
+  const back = ok("setArticles", { page: "blog", author: "" }, off.files);
   expect(page(back.files.spec, "blog").articles).toBe("Post");
 });
 
