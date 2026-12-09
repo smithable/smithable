@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { expect, test } from "vitest";
@@ -48,8 +48,9 @@ const make: typeof replaceProject = async (dir, _io, _to, _progress, control) =>
   });
   control?.stage?.("building");
   if (!control) throw new Error("Expected generation control");
-  return control.arrive(async () => {
+  return control.arrive(async (paths) => {
     writeFileSync(join(dir, "smithable.yml"), "the generated app");
+    paths.add("smithable.yml");
     return 0;
   });
 };
@@ -268,7 +269,12 @@ test.each([
 
 test("real sync preserves the waiting history and generation is setup rather than an undoable owner change", async () => {
   const dir = setup();
+  writeFileSync(join(dir, "old"), "the old file");
   const incoming = setup();
+  mkdirSync(join(incoming, "old"));
+  writeFileSync(join(incoming, "old", "new.txt"), "a generated file");
+  writeFileSync(join(incoming, ".gitignore"), "private.txt\n");
+  writeFileSync(join(incoming, "private.txt"), "an ignored file");
   ensureRepository(incoming);
   writeFileSync(join(incoming, "smithable.yml"), "The generated source");
   git(incoming, ["add", "-A"]);
@@ -284,9 +290,12 @@ test("real sync preserves the waiting history and generation is setup rather tha
     () => completed++,
     async (dir, _io, _to, _progress, control) => {
       if (!control) throw new Error("Expected generation control");
-      return control.arrive(async () => {
+      return control.arrive(async (paths) => {
         expect(() => withProjectMutationSync(dir, () => undefined)).toThrow(ProjectBusyError);
-        sync(incoming, dir);
+        for (const path of sync(incoming, dir)) paths.add(path);
+        writeFileSync(join(dir, "generated-later.txt"), "output after the sync");
+        paths.add("generated-later.txt");
+        writeFileSync(join(dir, "old", "owner.txt"), "an unrelated edit");
         return 0;
       });
     },
@@ -295,6 +304,14 @@ test("real sync preserves the waiting history and generation is setup rather tha
   const ready = await settled(dir);
   expect(ready?.status).toBe("ready");
   expect(git(dir, ["rev-parse", `${ready?.checkpoint}^`]).out).toBe(stored.base);
+  expect(git(dir, ["ls-tree", "-r", "--name-only", "HEAD"]).out.split("\n")).toEqual([
+    ".gitignore",
+    "generated-later.txt",
+    "old/new.txt",
+    "smithable.yml",
+  ]);
+  expect(readFileSync(join(dir, "old", "owner.txt"), "utf8")).toBe("an unrelated edit");
+  expect(readFileSync(join(dir, "private.txt"), "utf8")).toBe("an ignored file");
   expect(undoableChanges(dir)).toEqual([]);
   expect(completed).toBe(1);
   const failed = setup();

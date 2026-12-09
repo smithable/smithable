@@ -627,6 +627,15 @@ export function oldAppEcho(
   return path !== undefined && !existsSync(join(dir, path));
 }
 
+export function studioRequestUrl(
+  target: string | undefined,
+  json: (body: { ok: false; output: string }, status: number) => void,
+): URL | null {
+  const url = URL.parse(target ?? "/", "http://localhost");
+  if (!url) json({ ok: false, output: "Invalid request target." }, 400);
+  return url;
+}
+
 export async function studio(
   dir: string,
   io: Io,
@@ -1329,8 +1338,8 @@ export async function studio(
     };
     const body = () => readJson(req, req.headers["content-length"]);
     try {
-      const url = URL.parse(req.url ?? "/", "http://localhost");
-      if (!url) return json({ ok: false, output: "Invalid request target." }, 400);
+      const url = studioRequestUrl(req.url, json);
+      if (!url) return;
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
       // Someone is using Studio: running sample users keep going.

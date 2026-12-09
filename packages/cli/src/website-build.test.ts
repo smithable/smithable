@@ -193,8 +193,8 @@ test("real multi-page extraction feeds only facts into the existing create pipel
       });
       if (result !== 0) return result;
       if (!control) throw new Error("Expected generation control");
-      return control.arrive(async () => {
-        sync(incoming, target);
+      return control.arrive(async (paths) => {
+        for (const path of sync(incoming, target)) paths.add(path);
         return 0;
       });
     };

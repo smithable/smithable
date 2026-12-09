@@ -10,11 +10,28 @@ import {
   projectPhotos,
   refusal,
   studio,
+  studioRequestUrl,
   trace,
   unchangedEdit,
 } from "./studio.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+
+test("Studio answers an unparseable request target with a fixed bad-request response", () => {
+  const json = vi.fn();
+  expect(studioRequestUrl("/api/status", json)?.pathname).toBe("/api/status");
+  expect(json).not.toHaveBeenCalled();
+  const parse = vi.spyOn(URL, "parse").mockReturnValueOnce(null);
+  try {
+    expect(studioRequestUrl("/api/status", json)).toBeNull();
+    expect(json).toHaveBeenCalledExactlyOnceWith(
+      { ok: false, output: "Invalid request target." },
+      400,
+    );
+  } finally {
+    parse.mockRestore();
+  }
+});
 
 test("Studio ends event streams before closing and bounds the wait for other connections", async () => {
   vi.useFakeTimers();

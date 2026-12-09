@@ -109,6 +109,29 @@ const publicReceipt = ({
 const unchanged = (dir: string, receipt: Stored) =>
   head(dir) === receipt.base && uncommitted(dir).length === 0;
 
+function stageArrival(dir: string, paths: ReadonlySet<string>): void {
+  const status = git(dir, [
+    "status",
+    "--porcelain=v2",
+    "-z",
+    "--untracked-files=all",
+    "--no-renames",
+  ]);
+  if (!status.ok) throw new Error(status.out);
+  const names: string[] = [];
+  for (const entry of status.out.split("\0")) {
+    if (!entry) continue;
+    if (!entry.startsWith("? ") && !entry.startsWith("1 ."))
+      throw new Error("The project index changed while the app arrived. Your files were kept.");
+    const path = entry.startsWith("? ") ? entry.slice(2) : entry.split(" ").slice(8).join(" ");
+    if (paths.has(path)) names.push(path);
+  }
+  if (names.length === 0) return;
+  // update-index takes exact file names, including when a file became a directory.
+  const added = git(dir, ["update-index", "--add", "--remove", "--replace", "--", ...names]);
+  if (!added.ok) throw new Error(added.out);
+}
+
 const budgetFailure = (bound: GenerationBound) => ({
   status: "failed" as const,
   retryable: false,
@@ -283,14 +306,14 @@ export function startGeneration(
                 "The project changed while the app was being made. Your edits were kept.",
               );
             stage("arriving");
-            const code = await write();
+            const paths = new Set<string>();
+            const code = await write(paths);
             if (code !== 0 || receipt.budgetBound) return code;
             if (head(dir) !== receipt.base)
               throw new Error(
                 "The project's history changed while the app arrived. Your files were kept.",
               );
-            const added = git(dir, ["add", "-A"]);
-            if (!added.ok) throw new Error(added.out);
+            stageArrival(dir, paths);
             const tree = git(dir, ["write-tree"]);
             if (!tree.ok || !/^[a-f0-9]{40}$/.test(tree.out))
               throw new Error(tree.out || "The generated tree could not be recorded.");
