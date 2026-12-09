@@ -17,6 +17,12 @@ test("a full run is told from one that names a path or a filter", () => {
   assert.ok(!isFull(["--changed"]));
   assert.ok(!isFull(["--maxWorkers", "4", "packages/core"]));
   assert.ok(isFull(["--testTimeout", "5000"]));
+  assert.ok(isFull(["--testTimeout", "60000"]));
+  assert.ok(isFull(["--pool", "forks"]));
+  assert.ok(isFull(["--bail", "1"]));
+  assert.ok(isFull(["--config", "x"]));
+  assert.ok(!isFull(["a.test.ts"]));
+  assert.ok(!isFull(["scripts"]));
   assert.ok(isFull(["--", "--reporter=dot"]));
   assert.ok(!isFull(["--", "packages/core"]));
 });

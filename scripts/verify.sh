@@ -81,19 +81,17 @@ printf '%s\t%s\n' "${SESSION:-?}" "$PWD" > "$note" 2>/dev/null && trap 'rm -f "$
 args=("$@")
 asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclude are added
 filters=() skip_units=
-if true; then
-  if files=$(changed_files); then
-    # A file every package's tests read (dependencies, the Vitest or TypeScript config) runs every package.
-    if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files"; then
-      echo "verify: a shared file changed: every package's unit tests."
-    else
-    mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+)/.*#\1/src/#p' <<<"$files" | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done)
-    if [ ${#filters[@]} -gt 0 ]; then echo "verify: unit tests of the touched packages only: ${filters[*]}"
-    else echo "verify: no package touched: no unit tests."; skip_units=1; fi
-    fi
+if files=$(changed_files); then
+  # A file every package's tests read (dependencies, the Vitest or TypeScript config) runs every package.
+  if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files"; then
+    echo "verify: a shared file changed: every package's unit tests."
   else
-    echo "verify: the changed files cannot be listed: every package's unit tests."
+  mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+)/.*#\1/src/#p' <<<"$files" | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done)
+  if [ ${#filters[@]} -gt 0 ]; then echo "verify: unit tests of the touched packages only: ${filters[*]}"
+  else echo "verify: no package touched: no unit tests."; skip_units=1; fi
   fi
+else
+  echo "verify: the changed files cannot be listed: every package's unit tests."
 fi
 if ! scripts/gate.sh --idle; then
   given=("${args[@]}")
