@@ -2,6 +2,8 @@
    Colors follow shadcn/ui's token names. */
 @import "tailwindcss";
 @import "./theme.css";
+/* Ask's look, the same chat as Studio's (src/kit/Chat.tsx), on the app's colours. */
+@import "./kit/chat.css";
 /* The app's own styles (never overwritten). Tailwind's styles are in cascade layers, so these
    rules win over the kit's without !important, wherever they are imported. */
 @import "./custom/styles.css";
@@ -470,6 +472,18 @@
   [data-kit="inline-rows"] > div > table > tfoot > tr > td:empty {
     display: none;
   }
+}
+
+/* Ask's colours in the shared chat's look (src/kit/chat.css): the app's own. */
+:root {
+  --chat-accent: var(--primary);
+  --chat-surface: var(--card);
+  --chat-line: var(--border);
+  --chat-fg: var(--card-foreground);
+  --chat-muted: var(--muted-foreground);
+  --chat-theirs: var(--muted);
+  --chat-mine: color-mix(in oklch, var(--primary) 14%, var(--card));
+  --chat-mine-fg: var(--card-foreground);
 }
 
 /* Ask's button has a row of its own at the window's foot (T2755): the page ends above it, and what

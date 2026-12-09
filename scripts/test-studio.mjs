@@ -1146,14 +1146,16 @@ try {
       );
       try {
         await page.locator('[data-beta="intro"]').waitFor({ timeout: 30000 * P });
-        // Smith says he is AI and where a question may go, or that nothing leaves Studio
-        // (legal-1.0 U6).
-        await page
-          .locator('[data-part="ai-notice"]', {
-            hasText: "may be sent to an AI service",
-          })
-          .first()
-          .waitFor();
+        // Smith says he is AI, and under "?" the whole notice with where a question may go
+        // (legal-1.0 U6; the shared chat's notice, T2775).
+        const notice = page
+          .locator('[data-part="ai-notice"]', { hasText: "AI assistant — answers may be wrong." })
+          .first();
+        await notice.waitFor();
+        await notice.locator('[data-part="which-ai"]').click();
+        await notice.getByText("may be sent to an AI service").waitFor();
+        await page.keyboard.press("Escape");
+        await notice.locator('[data-part="which-ai-overlay"]').waitFor({ state: "detached" });
         await page.getByText(/^Sandbox: (9|10) min left$/).waitFor({ timeout: 10000 * P });
         await page.locator('[data-beta="soon"]').waitFor();
         const invite = page.getByRole("link", { name: "Ask for an invite" }).first();

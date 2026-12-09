@@ -1,4 +1,7 @@
-// The chat's bubbles and chips, Smith's and the person's (Ask, and the history's flows).
+// The chat's bubbles and chips, Smith's and the person's (Ask, and the history's flows). The
+// bubbles are the shared chat's (chat/Chat.tsx), as in the website's and the apps' chats.
+import { MINE as CHAT_MINE, THEIRS } from "../chat/Chat";
+
 /** A chip under a line of Smith's, and the one that goes on. */
 export const CHIP =
   "smith-chip rounded-full border border-line px-2.5 py-0.5 text-xs text-muted hover:border-accent hover:text-accent";
@@ -6,7 +9,5 @@ export const CHIP_MAIN =
   "smith-chip rounded-full border border-accent px-2.5 py-0.5 text-xs text-accent hover:bg-accent-soft";
 
 /** A message's bubble: the person's on the right, Smith's on the left; Smith's rise as they come. */
-export const MINE =
-  "ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-emerald-50 px-3 py-2 text-sm text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-100";
-export const SMITHS =
-  "smith-line mr-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-accent-soft px-3 py-2 text-sm";
+export const MINE = CHAT_MINE;
+export const SMITHS = `smith-line ${THEIRS}`;

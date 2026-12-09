@@ -16,10 +16,13 @@ test("embed --check names a generated file that no longer matches, and writes no
     "packages/adapter-tanstack/src",
     "packages/cli/src",
     "packages/core/src",
+    "apps/studio/src/chat",
   ])
     mkdirSync(join(repo, dir), { recursive: true });
   copyFileSync(new URL("embed.mjs", import.meta.url), join(repo, "scripts/embed.mjs"));
   writeFileSync(join(repo, "packages/core/src/csv.ts"), "");
+  for (const file of ["Chat.tsx", "chat.css"])
+    writeFileSync(join(repo, "apps/studio/src/chat", file), "");
   const embed = (...args) =>
     spawnSync("node", [join(repo, "scripts/embed.mjs"), ...args], { encoding: "utf8" });
 
