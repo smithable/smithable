@@ -6369,13 +6369,6 @@ async function askPanelFlow(dir, base) {
             found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
         }
         launcher.style.visibility = "";
-        // A form's Save row stands on Ask's row.
-        const row = window.innerHeight - launcher.getBoundingClientRect().height - 24;
-        for (const bar of document.querySelectorAll('[data-part="actions"]')) {
-          const at = bar.getBoundingClientRect();
-          if (at.height && at.bottom > row + 1 && at.top < window.innerHeight)
-            found.push(`the bar "${bar.textContent?.trim().slice(0, 40)}" in Ask's row`);
-        }
         return found;
       });
     for (const size of [
@@ -6397,6 +6390,26 @@ async function askPanelFlow(dir, base) {
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    // A form's sticky Save row stands on Ask's row: its foot is the row's top.
+    const listed = page.url();
+    await page.goto(`${base}/admin/tasks/new`);
+    const save = page.locator('[data-kit="model-form"] [data-part="actions"]');
+    await save.waitFor({ timeout: 10000 * P });
+    for (const size of [
+      { width: 1440, height: 500 },
+      { width: 390, height: 500 },
+    ]) {
+      await page.setViewportSize(size);
+      const gap = await save.evaluate((bar) => {
+        const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
+        return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
+      });
+      if (Math.abs(gap) > 1)
+        throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(listed);
+    await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
     const sheet = page.getByRole("dialog", { name: "Ask" });
     await sheet.getByLabel("Question").fill("how many tasks");

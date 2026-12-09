@@ -485,6 +485,10 @@
   html:has([data-kit="ask-launch"]):not(:has([data-kit="model-form"] [data-part="actions"])) {
     scroll-padding-bottom: var(--ask-lane);
   }
+  /* An order's total bar stands on the row: a quantity reached by Tab stops above both. */
+  html:has([data-kit="order-total"]) {
+    scroll-padding-bottom: calc(6rem + var(--ask-lane, 0px));
+  }
   dialog {
     --ask-lane: 0px;
   }
@@ -504,7 +508,8 @@
     inset-inline: 0;
     bottom: 0;
     height: var(--ask-lane);
-    z-index: 19;
+    /* Over the page's own raised controls (a card's checkbox is z-20), under the button. */
+    z-index: 29;
     border-top: 1px solid var(--border);
     background-color: var(--background);
   }
