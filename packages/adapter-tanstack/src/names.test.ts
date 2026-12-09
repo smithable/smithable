@@ -355,3 +355,39 @@ pages:
   // A field required in a state reads what the record becomes.
   expect(of("order")).toContain("const next: Record<string, unknown> = { ...was, ...given };");
 });
+
+test("a landing page's cards are named by their parts, not by their number (T2586)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session:
+    namedBy: [startsAt]
+    fields:
+      startsAt: datetime!
+pages:
+  home:
+    route: /
+    landing:
+      times:
+        records: Session
+  sessions:
+    crud: Session
+`,
+  }).ir as SpecIR;
+  const home =
+    generateApp(spec, {
+      smithableVersion: "0.0.0",
+      auth: validateAuth(
+        {
+          path: "smithable.auth.yml",
+          text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: {} }\n",
+        },
+        spec,
+      ).auth as AuthIR,
+    }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
+  expect(home).toContain('import { sessionName } from "#/generated/session.name";');
+  expect(home).toContain("title: sessionName(row as Record<string, unknown>),");
+  expect(home).not.toContain("title: String(row.id)");
+});
