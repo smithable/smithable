@@ -3952,6 +3952,37 @@ async function favoritesFlow(base) {
 }
 
 /**
+ * On a phone, a list's New link draws the new record's form in place of the list (T2708): the
+ * address moved to /new while the list and its controls stayed.
+ */
+async function newLinkFlow(base, route, label) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}${route}`);
+    const link = page.getByRole("link", { name: `New ${label}`, exact: true }).first();
+    const clicked = Date.now();
+    await link.click();
+    await page.waitForURL(`${base}${route}/new`);
+    await page
+      .getByRole("heading", { name: `New ${label}`, exact: true })
+      .waitFor({ timeout: 15000 * P });
+    await link.waitFor({ state: "detached", timeout: 15000 * P });
+    console.log(
+      `  ✓ browser: on a phone, the list's New ${label} link draws the form, the list gone (${Date.now() - clicked} ms)`,
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("new link flow");
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
  * The production build, signed in (a demo's sign-in, DEMO_SIGN_IN=1): an administrator opens a new
  * customer straight from its address and gets the form, the account manager's choices loaded on
  * the server. One server function calling another failed there with "Server function info not
@@ -11032,6 +11063,7 @@ test("the session cookie's name and attributes", async () => {
       await legalCheck(dir, base);
       await logoCheck(dir, base);
       await aiMarkCheck(dir, base);
+      if (example === "records") await newLinkFlow(base, "/items", "card");
       if (example === "crm") {
         await browserFlow(dir, base);
         await filtersFlow(base);
