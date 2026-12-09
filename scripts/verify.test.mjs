@@ -21,6 +21,8 @@ function run(
     step,
     held = true,
     args = ["--lint"],
+    base,
+    text = "x\n",
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
@@ -56,11 +58,12 @@ function run(
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
     write(".gitignore", "calls\npriority\ngate-home\n");
+    if (base) write("package.json", base);
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "main");
     if (main) git("update-ref", "refs/remotes/origin/main", "HEAD");
-    write(changed, "x\n");
+    write(changed, text);
     if (commit) {
       git("add", changed);
       git("commit", "-qm", "branch");
@@ -155,7 +158,7 @@ test("lint and build give way only while a gate is in a browser step", () => {
   assert.deepEqual(of({ step: "studio", held: false }), usual);
 });
 
-test("without --all the unit tests are those of the touched packages, and --all runs the lot", () => {
+test("the unit tests are those of the touched packages, and a shared file runs the lot", () => {
   const units = (changed, opts) =>
     run(changed, { args: [], ...opts }).calls.filter((c) => c.startsWith("exec vitest run"));
   assert.deepEqual(units("packages/cli/src/a.ts"), ["exec vitest run packages/cli/src/"]);
@@ -167,6 +170,19 @@ test("without --all the unit tests are those of the touched packages, and --all 
     ),
     ["exec vitest run --maxWorkers=4 packages/cli/src/"],
   );
+  // The root package.json is a shared file only when its dependency fields change (T2744).
+  const base = JSON.stringify({ scripts: { a: "1" }, dependencies: { x: "1" } });
+  const root = (next) =>
+    run("package.json", { args: [], base, text: JSON.stringify(next) }).calls.filter((c) =>
+      c.startsWith("exec vitest run"),
+    );
+  assert.deepEqual(root({ scripts: { a: "2" }, dependencies: { x: "1" } }), []);
+  assert.deepEqual(root({ scripts: { a: "1" }, dependencies: { x: "2" } }), ["exec vitest run"]);
+  assert.deepEqual(
+    root({ scripts: { a: "1" }, dependencies: { x: "1" }, engines: { node: "24" } }),
+    ["exec vitest run"],
+  );
+  assert.deepEqual(units("package.json"), ["exec vitest run"]); // not JSON: counted as changed
   // Nothing under a package: no unit tests, and the marker is still written.
   const docs = run("docs/a.md", { args: [] });
   assert.deepEqual(
@@ -174,14 +190,6 @@ test("without --all the unit tests are those of the touched packages, and --all 
     [],
   );
   assert.ok(docs.calls.includes("marked-tests"), docs.calls.join());
-  // --all (anywhere among the arguments) runs every package.
-  assert.deepEqual(units("packages/cli/src/a.ts", { args: ["--all"] }).length, 1);
-  assert.deepEqual(
-    run("packages/cli/src/a.ts", { args: ["--all"] }).calls.filter((c) =>
-      c.startsWith("exec vitest run"),
-    ),
-    ["exec vitest run"],
-  );
   // A failing unit run gives no test marker.
   assert.ok(!run("packages/cli/src/a.ts", { args: [], vitest: 1 }).calls.includes("marked-tests"));
   // No origin/main: the list cannot be trusted as a branch's, but git still lists the working tree.
@@ -195,9 +203,7 @@ test("without --all the unit tests are those of the touched packages, and --all 
   );
   assert.ok(!run("packages/cli/src/a.ts", { args: ["-t", "x"] }).calls.includes("marked-tests"));
   assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--all", "123.test.ts"] }).calls.includes(
-      "marked-tests",
-    ),
+    !run("packages/cli/src/a.ts", { args: ["123.test.ts"] }).calls.includes("marked-tests"),
   );
   assert.ok(
     !run("packages/cli/src/a.ts", { args: ["--dir=packages/cli"] }).calls.includes("marked-tests"),
@@ -206,9 +212,7 @@ test("without --all the unit tests are those of the touched packages, and --all 
     !run("packages/cli/src/a.ts", { args: ["--maxWorkers", "4"] }).calls.includes("marked-tests"),
   );
   assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--all", "--shard=1/2"] }).calls.includes(
-      "marked-tests",
-    ),
+    !run("packages/cli/src/a.ts", { args: ["--shard=1/2"] }).calls.includes("marked-tests"),
   );
   assert.ok(
     !run("packages/cli/src/a.ts", { args: ["packages/cli/src/a.test.ts"] }).calls.includes(
