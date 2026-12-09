@@ -151,12 +151,20 @@ interface Read {
  * A few recent results by key. The halving in accepted() mostly changes one file at a time, so
  * the others read as before: each result is kept by the texts it was read from.
  */
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
 function memo<T>(size: number) {
   const kept = new Map<string, T>();
   return (key: string, make: () => T): T => {
     const hit = kept.get(key);
     if (hit !== undefined) return hit;
-    const made = make();
+    // Frozen, so a later reader that changed a kept result would fail here, not pass on stale data.
+    const made = deepFreeze(make());
     kept.set(key, made);
     if (kept.size > size) kept.delete(kept.keys().next().value as string);
     return made;
@@ -177,19 +185,21 @@ function read(texts: Record<string, string>): Read {
   const ir = spec.ir as SpecIR;
   if (!spec.ir) return { ir, auth: undefined as unknown as AuthIR, errors };
   const t = texts["smithable.auth.yml"] ?? "";
-  const a = authOf(`${s}\0${t}`, () => validateAuth({ path: "smithable.auth.yml", text: t }, ir));
+  const a = authOf(JSON.stringify([s, t]), () =>
+    validateAuth({ path: "smithable.auth.yml", text: t }, ir),
+  );
   errors.push(...errorsOf("smithable.auth.yml", a.diagnostics));
   const c = texts["smithable.content.yml"];
   // Content and ux each read the spec and the sign-in rules, never each other.
   const content = c
-    ? contentOf(`${s}\0${t}\0${c}`, () =>
+    ? contentOf(JSON.stringify([s, t, c]), () =>
         validateContent({ path: "smithable.content.yml", text: c }, ir, undefined, a.auth),
       )
     : undefined;
   if (content) errors.push(...errorsOf("smithable.content.yml", content.diagnostics));
   const u = texts["smithable.ux.yml"];
   const ux = u
-    ? uxOf(`${s}\0${t}\0${u}`, () =>
+    ? uxOf(JSON.stringify([s, t, u]), () =>
         validateUx({ path: "smithable.ux.yml", text: u }, ir, [], a.auth),
       )
     : undefined;
