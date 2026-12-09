@@ -5,6 +5,8 @@
 // Every planned folder of examples/ is in exactly one group, so a new example is never left out:
 // the slowest ones (CI's times, 2026-12-04) run alone, the rest three at a time.
 //   node scripts/full-groups.mjs [--plan "<gate.sh --plan line>"] [--selection] [--burst] [--lockage]
+//   node scripts/full-groups.mjs --one <example | studio:part>   one app or one Studio step alone
+//     (.github/workflows/one.yml, T2450); anything else exits 2, so no other command can run.
 // Without --plan: every app, Studio, the visual matrix. Prints two lines for $GITHUB_OUTPUT:
 //   apps=<{"include":[{"group":"crm"},…]} or empty>   studio=<{"include":[{"part":…,"run":…}]} or empty>
 // An empty value means no job of that kind (a matrix cannot be empty).
@@ -64,6 +66,22 @@ export function matrices(line, examples, extra = {}) {
   };
 }
 
+/**
+ * One example app or one Studio step, as its own matrices, or null when it is neither (T2450).
+ * @param {string} selection "crm", or "studio:walk"
+ * @param {string[]} examples the folders of examples/
+ */
+export function one(selection, examples) {
+  if (selection.startsWith("studio:")) {
+    const part = selection.slice("studio:".length);
+    if (!Object.hasOwn(STUDIO, part)) return null;
+    return { apps: null, studio: { include: [{ part, run: STUDIO[part] }] } };
+  }
+  // A plain folder name only: it reaches a shell (through env, quoted) on a hosted runner.
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(selection) || !examples.includes(selection)) return null;
+  return { apps: { include: [{ group: selection }] }, studio: null };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   const at = args.indexOf("--plan");
@@ -71,11 +89,21 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const examples = readdirSync(new URL("../examples/", import.meta.url), { withFileTypes: true })
     .filter((e) => e.isDirectory())
     .map((e) => e.name);
-  const m = matrices(line, examples, {
-    selection: args.includes("--selection"),
-    burst: args.includes("--burst"),
-    lockage: args.includes("--lockage"),
-  });
+  const pick = args.indexOf("--one");
+  const m =
+    pick >= 0
+      ? one(args[pick + 1] ?? "", examples)
+      : matrices(line, examples, {
+          selection: args.includes("--selection"),
+          burst: args.includes("--burst"),
+          lockage: args.includes("--lockage"),
+        });
+  if (!m) {
+    console.error(
+      `full-groups: "${args[pick + 1] ?? ""}" is neither a folder of examples/ nor studio:<${Object.keys(STUDIO).join("|")}>`,
+    );
+    process.exit(2);
+  }
   console.log(`apps=${m.apps ? JSON.stringify(m.apps) : ""}`);
   console.log(`studio=${m.studio ? JSON.stringify(m.studio) : ""}`);
 }
