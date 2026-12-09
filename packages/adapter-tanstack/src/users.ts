@@ -326,6 +326,9 @@ ${uses
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -567,6 +570,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@${domain}", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@${domain}", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@${domain}", role, ORIGIN)).rejects.toThrow(AccessDenied);

@@ -10602,6 +10602,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -10757,6 +10760,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -14291,8 +14296,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.ts": "eb8e7957 generated",
   "src/generated/uploads.ts": "4c667ab4 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "69df2677 generated",
-  "src/generated/users.test.ts": "8ad7ab74 generated",
+  "src/generated/users.server.ts": "8aa5c74a generated",
+  "src/generated/users.test.ts": "9e025af0 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -14320,7 +14325,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/api.server.ts": "3dcef74d kit",
@@ -42859,6 +42864,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -43002,6 +43010,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -46238,8 +46248,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.ts": "9a7c74b4 generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "d2883bc8 generated",
-  "src/generated/users.server.ts": "502caa5a generated",
-  "src/generated/users.test.ts": "76509344 generated",
+  "src/generated/users.server.ts": "2c4d2769 generated",
+  "src/generated/users.test.ts": "64e65270 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -46269,7 +46279,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "531e264f kit",
@@ -49131,6 +49141,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -49270,6 +49283,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -51854,8 +51869,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
   "src/generated/uploads.ts": "996d781c generated",
-  "src/generated/users.server.ts": "6b4d75cf generated",
-  "src/generated/users.test.ts": "19deb20b generated",
+  "src/generated/users.server.ts": "cd072288 generated",
+  "src/generated/users.test.ts": "fa06f0b7 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -51883,7 +51898,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -53049,7 +53064,8 @@ export async function previewMergeCustomers(viewer: Viewer | null, ids: number[]
     } as Record<string, (ids: number[]) => number>;
     const values = valuesOf(raw, {}, free);
     return {
-      records: raw,
+      // The records as get() shows them to the viewer (veiled files, hidden owners); the stored rows stay here.
+      records: rows as unknown as Raw[],
       titles,
       asked: asked(raw, free).map((key) => ({ key, kind: RULES[key]?.kind ?? "other" })),
       refs: refsOf(rows as Record<string, unknown>[]),
@@ -53063,7 +53079,7 @@ export async function previewMergeCustomers(viewer: Viewer | null, ids: number[]
     };
   } catch (error) {
     if (!(error instanceof Conflict)) throw error;
-    return { records: raw, titles, asked: [], refs: {}, taken: [], moves: [], goes: fate, emptied: [] as string[], removable: false, refused: error.message };
+    return { records: rows as unknown as Raw[], titles, asked: [], refs: {}, taken: [], moves: [], goes: fate, emptied: [] as string[], removable: false, refused: error.message };
   }
 }
 
@@ -53110,8 +53126,13 @@ export async function runMergeCustomers(viewer: Viewer | null, ids: number[], gi
         const from = <T extends { from: number }>(list: T[]) => list.filter((x) => x.from === other.id);
         audit(tx, viewer, { action: goes.has(other.id) ? "merged" : "merged, kept", model: "Customer", record: other.id, title: other.name, details: { into: kept.id, by: "mergeCustomers", trashedAt: goes.has(other.id) ? when.getTime() : null, moved: from(plan.moved), trashed: from(plan.trashed), cleared: plan.cleared.filter((c) => c.from === other.id || c.id === other.id), before: Object.fromEntries(changed.map((key) => [key, kept[key as keyof Raw]])), after: values } });
       }
-      // After the others have gone, so a unique value one gives the kept record is free.
-      if (changed.length) tx.update(schema.customers).set(values as Partial<Raw>).where(eq(schema.customers.id, kept.id)).run();
+      // After the others have gone, so a unique value one gives the kept record is free. The values
+      // pass what an ordinary change of the kept record passes (its files, locks and rules), and a
+      // new file in a reviewed field waits for review.
+      if (changed.length) {
+        const checked = customerData.checkUpdate(tx, viewer, kept.id, values as never, kept);
+        const after = tx.update(schema.customers).set(checked as Partial<Raw>).where(eq(schema.customers.id, kept.id)).returning().get();
+      }
       audit(tx, viewer, { action: "mergeCustomers", model: "Customer", record: kept.id, fields: changed, details: { merged: others.map((o) => o.id) } });
     });
   } catch (error) {
@@ -58359,6 +58380,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -58502,6 +58526,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@acme.example", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@acme.example", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@acme.example", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -61893,7 +61919,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/db/schema.ts": "53da9b50 generated",
   "src/db/seed.ts": "962bef0c generated",
   "src/generated/access.test.ts": "0e8a6036 generated",
-  "src/generated/actions/merge-customers.server.ts": "672ac5eb generated",
+  "src/generated/actions/merge-customers.server.ts": "780f1ba0 generated",
   "src/generated/actions/merge-customers.ts": "68575f8a generated",
   "src/generated/actions/schedule-follow-ups.input.ts": "5ecb6336 generated",
   "src/generated/actions/schedule-follow-ups.server.ts": "b3847e01 generated",
@@ -61927,8 +61953,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "aedee060 generated",
-  "src/generated/users.test.ts": "18f42451 generated",
+  "src/generated/users.server.ts": "e792f253 generated",
+  "src/generated/users.test.ts": "cd668dc5 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -61960,7 +61986,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/Trash.tsx": "23a35263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "531e264f kit",
@@ -80270,6 +80296,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -80421,6 +80450,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -84364,8 +84395,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.server.ts": "7e968ad0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "3e6715e1 generated",
-  "src/generated/users.server.ts": "fe8c1c63 generated",
-  "src/generated/users.test.ts": "7acaec15 generated",
+  "src/generated/users.server.ts": "b669a196 generated",
+  "src/generated/users.test.ts": "9d057759 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -84395,7 +84426,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -86387,6 +86418,11 @@ export const itemData = {
     return updated;
   },
 
+  /** A change written outside update() (a merge) puts its new files in the review queue, as update() does. */
+  queueReviews(tx: Tx, viewer: Viewer | null, id: number, before: Record<string, unknown>, after: Record<string, unknown>): void {
+    queueReviews(tx, viewer, id, before, after);
+  },
+
   /** A condition for the items the viewer may read. */
   readable(viewer: Viewer | null) {
     // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).
@@ -87128,12 +87164,13 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // Files reviewed before others see them (docs/design/file-review.md): the review page's list
 // and decisions, the menu's count, and the waiting file itself for a reviewer.
-import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { type AnyColumn, and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import type { ReviewItem } from "#/kit/Review";
+import { keepsUpload } from "#/kit/receipts.server";
 import { deleteFile, deletePicture, uploadResponse } from "#/kit/uploads";
 import { REVIEWERS as itemReviewers } from "./item.server";
 
@@ -87143,7 +87180,7 @@ interface Reviewed {
   titles(ids: number[]): Map<number, string>;
   href(id: number): string | undefined;
   fields: Record<string, { label: string; kind: "picture" | "file" }>;
-  usedElsewhere(file: string, id: number): boolean;
+  usedElsewhere(file: string, id: number, field: string): boolean;
   takeOut(id: number, field: string, file: string): { smaller?: { file: string }[] } | undefined;
 }
 
@@ -87175,13 +87212,21 @@ const MODELS: Record<string, Reviewed> = {
       }
       return undefined;
     },
-    // Another record still shows the same file (files are named by their content).
-    usedElsewhere: (file, id) =>
-      !!db
-        .select({ id: schema.items.id })
-        .from(schema.items)
-        .where(and(ne(schema.items.id, id), sql\`\${schema.items.photos} like \${\`%"file":"\${file}"%\`}\`))
-        .get(),
+    // Anything else still holds the same file (files are named by their content): any upload field
+    // of another record, the trash too, another field of this one, or an upload not yet attached.
+    usedElsewhere: (file, id, field) => {
+      const has = (fields: [string, AnyColumn][]) => fields.map(([, c]) => sql\`\${c} like \${\`%"file":"\${file}"%\`}\`);
+      const all = Object.entries({ "photos": schema.items.photos });
+      const others = has(all.filter(([k]) => k !== field));
+      return (
+        keepsUpload(file) ||
+        !!db
+          .select({ id: schema.items.id })
+          .from(schema.items)
+          .where(or(and(ne(schema.items.id, id), or(...has(all))), others.length ? and(eq(schema.items.id, id), or(...others)) : undefined))
+          .get()
+      );
+    },
   },
 };
 
@@ -87296,12 +87341,12 @@ export function decide(viewer: Viewer | null, id: number, approve: boolean, reas
   if (approve || !model) return;
   const out = model.takeOut(row.recordId, row.field, row.file);
   const stored = { file: row.file, alt: "", width: 0, height: 0, name: "", type: "", size: 0 };
-  const used = model.usedElsewhere(row.file, row.recordId);
+  const used = model.usedElsewhere(row.file, row.recordId, row.field);
   if (model.fields[row.field]?.kind === "picture")
     deletePicture(
       { ...stored, smaller: out?.smaller?.map((s) => ({ file: s.file, width: 0, height: 0 })) },
       used,
-      (file) => model.usedElsewhere(file, row.recordId),
+      (file) => model.usedElsewhere(file, row.recordId, row.field),
     );
   else deleteFile(stored, used);
 }
@@ -89889,11 +89934,11 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/item.import.server.ts": "0fe6563a generated",
   "src/generated/item.import.ts": "0cb7ece1 generated",
   "src/generated/item.schema.ts": "b554672d generated",
-  "src/generated/item.server.ts": "93a08a4e generated",
+  "src/generated/item.server.ts": "93f12505 generated",
   "src/generated/item.ts": "cb9fe869 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "85e88911 generated",
-  "src/generated/review.server.ts": "41afd3db generated",
+  "src/generated/review.server.ts": "16d06b83 generated",
   "src/generated/review.ts": "c0f62730 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "40202615 generated",
@@ -93933,6 +93978,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -94072,6 +94120,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -96953,8 +97003,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
   "src/generated/uploads.ts": "3af32af5 generated",
-  "src/generated/users.server.ts": "f548b85c generated",
-  "src/generated/users.test.ts": "ec49197c generated",
+  "src/generated/users.server.ts": "46af31c9 generated",
+  "src/generated/users.test.ts": "d3657858 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -96984,7 +97034,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "531e264f kit",
@@ -106240,6 +106290,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -106387,6 +106440,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -109755,8 +109810,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.server.ts": "37717c8c generated",
   "src/generated/service-hour.ts": "ecd24c18 generated",
   "src/generated/site.ts": "997347ac generated",
-  "src/generated/users.server.ts": "f378fedd generated",
-  "src/generated/users.test.ts": "5b234f2d generated",
+  "src/generated/users.server.ts": "3ce5fd60 generated",
+  "src/generated/users.test.ts": "03047701 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "8367f448 generated",
   "src/generated/venue.ts": "e846e54f generated",
@@ -109784,7 +109839,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -120017,6 +120072,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -120172,6 +120230,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -124524,8 +124584,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "39b04dfb generated",
-  "src/generated/users.server.ts": "82848c13 generated",
-  "src/generated/users.test.ts": "253c266e generated",
+  "src/generated/users.server.ts": "7cc49030 generated",
+  "src/generated/users.test.ts": "b99e84fa generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -124558,7 +124618,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "531e264f kit",
@@ -129915,6 +129975,9 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -130062,6 +130125,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -132877,8 +132942,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.ts": "5907cc67 generated",
   "src/generated/uploads.ts": "8e5fb9e5 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "a6b70aa0 generated",
-  "src/generated/users.test.ts": "5cb4d084 generated",
+  "src/generated/users.server.ts": "36ad8e89 generated",
+  "src/generated/users.test.ts": "eae8c848 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -132909,7 +132974,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "3ec3175e kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/appearance.ts": "b39c153d kit",
