@@ -323,6 +323,52 @@ try {
     ).json();
     if (!answer.ok) throw new Error(`${name}: ${answer.output}`);
   };
+  // A change made through the API does not tell the preview to expect a reload, as one made in
+  // Studio does: the walk listens to the daemon's "changed" events from before its changes, and
+  // opens the preview only once one names the commit the project is at now (on a slower runner
+  // the rebuild ends later; an earlier change's late event or merged events count for nothing; T2650).
+  const watchChanges = () =>
+    page.evaluate(
+      (wait) =>
+        new Promise((resolve, reject) => {
+          const source = new EventSource("/api/events");
+          window.__walkChanges = { source, changes: [] };
+          source.addEventListener("changed", (event) =>
+            window.__walkChanges.changes.push(JSON.parse(event.data).change),
+          );
+          const late = setTimeout(() => {
+            source.close();
+            reject(new Error("the events stream did not open"));
+          }, wait);
+          source.addEventListener(
+            "open",
+            () => {
+              clearTimeout(late);
+              resolve(undefined);
+            },
+            { once: true },
+          );
+        }),
+      30000 * P,
+    );
+  const changesReached = async () => {
+    const at = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: dir,
+      encoding: "utf8",
+    }).stdout.trim();
+    try {
+      await page.waitForFunction((head) => window.__walkChanges.changes.includes(head), at, {
+        timeout: 60000 * P,
+      });
+    } finally {
+      const seen = await page.evaluate(() => {
+        window.__walkChanges.source.close();
+        return window.__walkChanges.changes;
+      });
+      if (!seen.includes(at))
+        console.error(`changed events named ${JSON.stringify(seen)}, not ${at}`);
+    }
+  };
   const openSuggestedTopics = async (scope) => {
     const summary = scope.getByText("Suggested topics", { exact: true });
     await summary.waitFor();
@@ -1619,6 +1665,7 @@ try {
       changes++;
       await waitAuth((t) => !/^assistant:/m.test(t), "no assistant");
       // Everything undone, as later steps expect the file as it was.
+      await watchChanges();
       for (let i = 0; i < changes; i++) {
         const undone = await fetch(`${base}/api/undo`, {
           method: "POST",
@@ -1628,6 +1675,7 @@ try {
         if (!undone.ok) throw new Error(`undo answered ${undone.status}`);
       }
       await waitAuth((t) => t === before, "the file as it was");
+      await changesReached();
       await sub("Behavior");
     },
   );
@@ -1659,8 +1707,18 @@ try {
       // Behavior opens at the field picked.
       const email = page
         .getByRole("region", { name: "What the app does" })
-        .locator("details[open]", { has: page.locator('summary:text-is("email")') })
+        .locator("details[open] > summary")
+        .filter({ hasText: /^email$/ })
+        .locator("xpath=..")
         .first();
+      // The pick opened the field: said, not assumed (T2650).
+      await email.waitFor({ timeout: 60000 * P }).catch(async () => {
+        const open = await page
+          .getByRole("region", { name: "What the app does" })
+          .locator("details[open] > summary")
+          .allTextContents();
+        throw new Error(`the email pick opened ${JSON.stringify(open)}`);
+      });
       await email.getByRole("checkbox", { name: "Required" }).check();
       await email.getByRole("button", { name: "Change field" }).click();
       await status
@@ -3228,7 +3286,9 @@ try {
         .getByRole("form", { name: original, exact: true })
         .getByRole("button", { name: "Cancel", exact: true })
         .click();
+      await watchChanges();
       await op("setMenuLayout", { navigation: menuSource ?? "inherit" });
+      await changesReached();
       // Only this page: the page's frame, through the menu (T1695); Default says the rule.
       await openPreview("/customers");
       await pick(workspace, { x: 4, y: 4 });
@@ -4412,7 +4472,8 @@ try {
           !done.ok ||
           !done.output.includes("No model is set up, so this is the records starter unchanged")
         )
-          throw new Error(done.output);
+          // The end: what stopped it follows the summary the step prints first.
+          throw new Error(`ok ${done.ok}: ${done.output.trim().split("\n").slice(-11).join("\n")}`);
         const project = await (await fetch(`${other}/api/project`)).json();
         if (project.name !== "Dogs") throw new Error(`Studio shows ${project.name}`);
         if (!project.notice?.includes("starter unchanged, not an app made from your description"))
