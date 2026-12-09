@@ -11660,7 +11660,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -14375,7 +14379,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "bf4a5d88 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "fe141789 generated",
+  "src/routes/__root.tsx": "be3e8d5d generated",
   "src/routes/admin/activity.tsx": "225b605d generated",
   "src/routes/admin/ask.tsx": "0430add2 generated",
   "src/routes/admin/index.tsx": "e9f3b1b5 generated",
@@ -20089,7 +20093,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -22360,7 +22368,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "8d600986 generated",
+  "src/routes/__root.tsx": "2723ec74 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/appointments/$id.tsx": "56dc2858 generated",
@@ -33044,7 +33052,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -38138,7 +38150,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "66ce855e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "07a47e68 generated",
+  "src/routes/__root.tsx": "23bede8e generated",
   "src/routes/about/index.tsx": "43aa18d2 generated",
   "src/routes/admin/activity.tsx": "dc7f9a31 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
@@ -43888,7 +43900,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -46300,7 +46316,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "4968221e generated",
+  "src/routes/__root.tsx": "df600618 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "52913e46 generated",
@@ -50013,7 +50029,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -51908,7 +51928,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "e6f3d49d generated",
+  "src/routes/__root.tsx": "aae280ed generated",
   "src/routes/about/index.tsx": "dd9128fd generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -59441,7 +59461,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -61989,7 +62013,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "3e066e2e generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "52aba507 generated",
+  "src/routes/__root.tsx": "611db309 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/customers/$id.tsx": "a6d59a47 generated",
@@ -70447,7 +70471,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -72576,7 +72604,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "547c186a generated",
+  "src/routes/__root.tsx": "c6d0297c generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/clients/$id.tsx": "693414af generated",
@@ -81477,7 +81505,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -84414,7 +84446,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "eeb54c4e generated",
+  "src/routes/__root.tsx": "ec73d282 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/catering/index.tsx": "f37d7ecd generated",
@@ -88171,7 +88203,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai, counts } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -89944,7 +89980,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "cfe1516b generated",
+  "src/routes/__root.tsx": "eabb6ead generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -94870,7 +94906,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -96985,7 +97025,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "766c76db generated",
+  "src/routes/__root.tsx": "801b4457 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "c26f7785 generated",
@@ -97585,7 +97625,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -98139,7 +98183,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "6cf854a2 generated",
+  "src/routes/__root.tsx": "39b11682 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "7b8cbe35 generated",
   "src/routes/robots[.]txt.ts": "886420eb generated",
@@ -101169,7 +101213,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -102309,7 +102357,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "a874eeb5 generated",
+  "src/routes/__root.tsx": "98a60169 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/health.ts": "362c9904 kit",
@@ -107602,7 +107650,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -109767,7 +109819,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "5f0d8671 generated",
+  "src/routes/__root.tsx": "1459ecc1 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/dishes/$id.tsx": "b194179f generated",
@@ -121167,7 +121219,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -124548,7 +124604,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/[_dev]/ask.ts": "df6443c8 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "82aef05c generated",
+  "src/routes/__root.tsx": "b2a6cc8e generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/components/$id.ts": "cc2ea80b generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
@@ -130938,7 +130994,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo, asks, ai } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -132898,7 +132958,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "f3d7d06d generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "8627bc15 generated",
+  "src/routes/__root.tsx": "4677aa45 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/cases/$id.tsx": "ea7a6c40 generated",

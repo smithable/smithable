@@ -27,9 +27,11 @@ import {
 } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
 import { calculatorModel } from "../calculators.js";
+import { nameFunction } from "../names.js";
 import {
   attr,
   code,
+  composedName,
   guard,
   HEADER,
   importList,
@@ -366,6 +368,9 @@ export function landingRoute(
         const n = names(model, t);
         imports.add("#/kit/Landing", "RecordCards");
         const title = titleField(model);
+        // A name made of parts (record-names.md) by its function, as the record page has it (T2586).
+        const named = composedName(model);
+        if (named) imports.add(`${n.module}.name`, nameFunction(model));
         const summary = model.fields.find(
           (f) => f.type.kind === "scalar" && f.type.name === "text",
         );
@@ -465,7 +470,7 @@ export function landingRoute(
           }
           cards={data[${JSON.stringify(section.name)}].map((row) => ({
             key: row.id,
-            title: String(row.${title}),${
+            title: ${named ? `${nameFunction(model)}(row as Record<string, unknown>)` : `String(row.${title})`},${
               line
                 ? line.type.kind === "choice"
                   ? `

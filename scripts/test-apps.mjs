@@ -6881,6 +6881,10 @@ async function landingFlow(dir, base) {
     }
     await shortcuts.getByRole("link", { name: "Schedule" }).click();
     await page.waitForURL(`${base}/schedule`);
+    // The page the link leads to, not the home page under its address in the site frame (T2586).
+    await page.getByRole("heading", { level: 1, name: "Schedule" }).waitFor({ timeout: 5000 * P });
+    if (await page.locator('[data-section="classes"]').count())
+      throw new Error("a link from the home page drew the home page under the new address");
     const unset = smithable(dir, "op", "setShortcuts", "home");
     if (unset.code !== 0) throw new Error(unset.out);
     shortcutsSet = false;
