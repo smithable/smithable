@@ -1,16 +1,11 @@
 import { spawnSync } from "node:child_process";
 import {
   accessSync,
-  closeSync,
   constants,
   cpSync,
   existsSync,
-  fchmodSync,
-  fchownSync,
-  fstatSync,
   lstatSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readlinkSync,
   renameSync,
@@ -987,30 +982,6 @@ function foundAside(at: string): string {
     : `${at} is already there and was not made by this build. Remove or rename it, then build again. Nothing was changed.\n`;
 }
 
-/**
- * Gives the build folder the project folder's group, and its group rights when the group may write
- * there (T2668). A host may run the build's commands as another user of that group (the hosted
- * workspace: Studio as one user, the project's commands as node), and the folder this process made
- * carries its own umask and group. Only the folder itself: what is copied in keeps the mode the
- * project gave it. It is changed through a descriptor that refuses a link, so nothing swapped in
- * meanwhile is changed instead, and only a folder of this process's own with nothing in it yet (a
- * folder moved into its place is refused). The group gets what it has on the project folder.
- */
-export function shareLike(dir: string, at: string): void {
-  const parent = lstatSync(dir);
-  if (!(parent.mode & 0o020)) return;
-  const fd = openSync(at, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    const s = fstatSync(fd);
-    if (s.uid !== process.getuid?.() || s.nlink !== 2 || readdirSync(at).length > 0)
-      throw new Error(`${at} is not the empty folder this build just made`);
-    if (s.gid !== parent.gid) fchownSync(fd, -1, parent.gid);
-    fchmodSync(fd, (s.mode & 0o7707) | (parent.mode & 0o2070));
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** What a copied entry was, to tell later whether the build changed it (never its contents). */
 function stamp(path: string): string {
   const s = lstatSync(path, { bigint: true });
@@ -1068,7 +1039,6 @@ export async function buildAside(
   try {
     let code = 1;
     try {
-      shareLike(dir, at);
       for (const name of readdirSync(dir).filter((f) => f !== BUILDING && f !== MOVING)) {
         // The prepared dependencies move as they are, only when they are what they seem (a
         // folder, a file): a link there is left alone, never installed into or through.
