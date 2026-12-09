@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -47,9 +47,13 @@ test("sweep-tmp removes old smithable-* folders, keeps new, other and in-use one
 test("sweep-tmp with nothing old removes nothing and says so (it does not look at the processes first)", () => {
   const { root, make } = setup();
   const fresh = make("smithable-db-eeeeee", false);
-  const r = sweep(root);
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "readlink"), `#!/bin/sh\necho x >> "${root}/looked"\n`, { mode: 0o755 });
+  const r = sweep(root, { PATH: `${bin}:${process.env.PATH}` });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /0 folder\(s\) removed/);
+  assert.ok(!existsSync(join(root, "looked")), "no look at the processes");
   assert.ok(existsSync(fresh));
   rmSync(root, { recursive: true, force: true });
 });

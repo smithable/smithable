@@ -20,6 +20,8 @@ for dir in "${old[@]}"; do
   # In use: a process's folder or open file is the folder itself or under it.
   printf '%s\n' "$used" | grep -qxF -- "$dir" && continue
   printf '%s\n' "$used" | grep -qF -- "$dir/" && continue
+  # Still there and still old after the look: a folder made again at the same path is new.
+  [ -n "$(find "$dir" -maxdepth 0 -type d -mmin "+$min" 2>/dev/null)" ] || continue
   if [ -n "${SWEEP_DRY:-}" ]; then echo "would remove $dir"; else rm -rf -- "$dir"; fi
   n=$((n + 1))
 done
