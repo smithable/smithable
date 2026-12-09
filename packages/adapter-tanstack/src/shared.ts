@@ -712,7 +712,13 @@ export function optionsFor(
   if (owner) {
     const n = names(model, t);
     modules.set(n.module, [...(modules.get(n.module) ?? []), n.ownerOptions]);
-    entries.push(`${dataKey(owner)}: await ${n.ownerOptions}()`);
+    // An address owner's answer is null (left out) or undefined (written in): Options holds
+    // choices or null, so the key is there only when it is null (T2727).
+    entries.push(
+      addressOwned(model)
+        ? `...((await ${n.ownerOptions}()) === null ? { ${dataKey(owner)}: null } : {})`
+        : `${dataKey(owner)}: await ${n.ownerOptions}()`,
+    );
   }
   return {
     imports: [...modules].map(([module, fns]) => `import { ${fns.join(", ")} } from "${module}";`),
