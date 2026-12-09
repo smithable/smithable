@@ -114,14 +114,11 @@ if ! { gently pnpm lint && { ! current || scripts/mark-verified.sh --lint "$befo
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi
-# Only arguments known to leave the coverage alone (workers, reporter, colour) keep the test marker: a name,
+# Only arguments known to leave the coverage alone (the = forms of workers and reporter, colour) keep the test marker: a name,
 # file, shard, directory or project filter runs part of what the marker claims.
-skip=
 for a in "${asked[@]}"; do
-  if [ -n "$skip" ]; then skip=; continue; fi
   case $a in
     --maxWorkers=* | --minWorkers=* | --reporter=* | --silent | --no-color | --color) ;;
-    --maxWorkers | --minWorkers | --reporter) skip=1 ;;
     *)
       echo "verify: the unit run was narrowed or changed by an argument ($a): no test marker written." >&2
       exit 0
