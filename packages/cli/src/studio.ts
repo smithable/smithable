@@ -1308,7 +1308,6 @@ export async function studio(
   };
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
     // Studio is never shown inside another site's page (clickjacking its buttons).
     res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -1330,6 +1329,8 @@ export async function studio(
     };
     const body = () => readJson(req, req.headers["content-length"]);
     try {
+      const url = URL.parse(req.url ?? "/", "http://localhost");
+      if (!url) return json({ ok: false, output: "Invalid request target." }, 400);
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
       // Someone is using Studio: running sample users keep going.
@@ -1639,7 +1640,7 @@ export async function studio(
         });
         res.write(": connected\n\n");
         clients.add(res);
-        req.on("close", () => clients.delete(res));
+        res.once("close", () => clients.delete(res));
         return;
       }
       // The sample users act in the preview, not on the spec: they may be paused at any time.
@@ -2449,6 +2450,17 @@ export async function studio(
   });
   previewServer.close();
   inkWash.clear();
-  server.close();
+  for (const client of clients) client.end();
+  clients.clear();
+  await new Promise<void>((resolve) => {
+    const deadline = setTimeout(() => {
+      server.closeAllConnections();
+      resolve();
+    }, 5000);
+    server.close(() => {
+      clearTimeout(deadline);
+      resolve();
+    });
+  });
   return 0;
 }
