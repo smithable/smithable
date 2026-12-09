@@ -213,6 +213,13 @@ test("whose record it is is chosen only by a role that may change everyone's", (
   );
 });
 
+// With `server.watch` named in the app's vite.config, Studio's preview went on answering Not found
+// for a page whose route was on disk, minutes after the route tree named it (T2741: the Studio walk
+// failed with it and passed without it). The dev server keeps Vite's own watch settings.
+test("the app's dev server keeps Vite's own watch settings", () => {
+  expect(TEMPLATES["vite.config.ts"]).not.toMatch(/\bwatch\s*:/);
+});
+
 describe("custom pages", () => {
   const path = "../../../examples/crm/smithable.yml";
   const spec = ir(path, examples[path] as string);
