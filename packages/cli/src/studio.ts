@@ -93,7 +93,7 @@ import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
-import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
+import { labOf, proposalOf, reloadPicture, reloadSamples, reloadTexts } from "./proposal.js";
 import { redo, redoTarget } from "./redo.js";
 import { releaseReview } from "./release-review.js";
 import {
@@ -526,6 +526,19 @@ export function refusal(
   const ok = typeof given === "string" && timingSafeEqual(digest(given), digest(token));
   return ok ? undefined : { status: 401, message: "Studio needs its token." };
 }
+
+/**
+ * Whether the person is an administrator, for the content lab (T2471). On a person's own machine
+ * Studio has one person and no sign-in: whoever runs it. Behind the service, only when the
+ * service says so with its own header, which it sets for an administrator and strips from what
+ * the browser sends; Studio trusts it only with its token set, so nobody reaching Studio
+ * directly can claim it (with --insecure, nobody is an administrator).
+ */
+export const labAdmin = (
+  headers: IncomingMessage["headers"],
+  host: string | undefined,
+  token: string | undefined,
+): boolean => !host || (Boolean(token) && headers["x-smithable-service-admin"] === "1");
 
 /**
  * `smithable studio [dir]`: the local daemon (ARCHITECTURE §11). It runs the app's dev
@@ -1410,7 +1423,7 @@ export async function studio(
         }
         // The one-time notice stays until Builder says it showed it (/api/notice/seen), so a read
         // that is not the page's (the release smoke's probe) does not take it (T1599).
-        return json(state());
+        return json({ ...state(), admin: labAdmin(req.headers, options.host, studioToken()) });
       }
       // The app card, written from the spec files as `smithable card` writes it (A 233).
       if (url.pathname === "/api/card" && req.method === "GET") return json(cardTexts(dir));
@@ -2175,6 +2188,20 @@ export async function studio(
         const result = await capture((io) => reloadSamples(dir, io, String(model)));
         if (result.ok) changed({});
         return json(result);
+      }
+      // The content lab (T2471): administrators only, its endpoints refuse anyone else.
+      if (url.pathname.startsWith("/api/lab")) {
+        if (!labAdmin(req.headers, options.host, studioToken()))
+          return json({ ok: false, output: "The content lab is for administrators." }, 403);
+        if (req.method === "GET" && url.pathname === "/api/lab") return json(labOf(dir));
+        if (req.method === "POST" && url.pathname === "/api/lab/texts") {
+          const { page, section } = await body();
+          const result = await capture((io) =>
+            reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section)),
+          );
+          if (result.ok) changed({});
+          return json(result);
+        }
       }
       if (req.method === "POST" && url.pathname === "/api/redo") {
         // As an operation: the app regenerates and the preview follows.
