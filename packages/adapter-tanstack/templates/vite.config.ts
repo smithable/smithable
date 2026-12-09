@@ -29,8 +29,6 @@ export default defineConfig({
   // data is not for that: the database, the uploads, and the outbox with its sign-in codes.
   // Vite's own list comes first, since naming one replaces it.
   server: {
-    // Where `smithable new` builds the app before moving it in: never this app's own files.
-    watch: { ignored: ["**/.smithable-build/**"] },
     fs: {
       deny: [
         ".env",

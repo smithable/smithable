@@ -2,6 +2,8 @@
    Colors follow shadcn/ui's token names. */
 @import "tailwindcss";
 @import "./theme.css";
+/* Ask's look, the same chat as Studio's (src/kit/Chat.tsx), on the app's colours. */
+@import "./kit/chat.css";
 /* The app's own styles (never overwritten). Tailwind's styles are in cascade layers, so these
    rules win over the kit's without !important, wherever they are imported. */
 @import "./custom/styles.css";
@@ -145,11 +147,11 @@
   /* A hero's height (its look's height): the window's under the header (the whole window when the
      header stands over it), or only its content's. */
   [data-hero][data-height="full"] {
-    min-height: calc(100svh - 4.5rem) !important;
+    min-height: calc(100svh - 4.5rem - var(--ask-lane, 0px)) !important;
     align-content: center;
   }
   [data-header="over"] [data-hero][data-height="full"] {
-    min-height: 100svh !important;
+    min-height: calc(100svh - var(--ask-lane, 0px)) !important;
   }
   [data-hero][data-height="auto"] {
     min-height: 0 !important;
@@ -233,7 +235,7 @@
   /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
      scrolling stops above it, not behind it. */
   html:has([data-kit="model-form"] [data-part="actions"]) {
-    scroll-padding-bottom: 6rem;
+    scroll-padding-bottom: calc(6rem + var(--ask-lane, 0px));
   }
 
   /* A landing section's band (its own, or a banded theme's): the section on a
@@ -315,13 +317,14 @@
        text column, a card) then grows past its column instead of breaking the word. */
     overflow-wrap: anywhere;
   }
-  /* The app's name is its mark (app-logo.md §0): set in the heading face, a little tight, in the
+  /* The app's name is its mark (app-logo.md §0): set in the heading face, a little tight (never in a
+     face fitted tight already, themes.ts), in the
      theme's heading weight and case (700 and as written where a theme says nothing). */
   [data-part="wordmark"] {
     font-family: var(--font-heading, inherit);
     font-weight: var(--heading-weight, 700);
     text-transform: var(--heading-case, none);
-    letter-spacing: -0.02em;
+    letter-spacing: var(--wordmark-tracking, -0.02em);
   }
   [data-kit="model-table"] td {
     font-variant-numeric: var(--table-numbers, normal);
@@ -471,10 +474,64 @@
   }
 }
 
-/* Leave a separate lane for the floating Ask launcher beside mobile sticky form actions. */
-@media (max-width: 639px) {
-  body:has([data-kit="ask-launch"]) [data-kit="model-form"] [data-part="actions"] {
-    padding-inline-end: max(var(--card-padding), 8rem);
+/* Ask's colours in the shared chat's look (src/kit/chat.css): the app's own. */
+:root {
+  --chat-accent: var(--primary);
+  --chat-surface: var(--card);
+  --chat-line: var(--border);
+  --chat-fg: var(--card-foreground);
+  --chat-muted: var(--muted-foreground);
+  --chat-theirs: var(--muted);
+  --chat-mine: color-mix(in oklch, var(--primary) 14%, var(--card));
+  --chat-mine-fg: var(--card-foreground);
+}
+
+/* Ask's button has a row of its own at the window's foot (T2755): the page ends above it, and what
+   scrolls past goes under the row, never under the button, so no control is ever behind it. The
+   row is the button's 3rem and 0.75rem on each side, with the phone's safe area. What else stands
+   at the foot (a form's Save row, an order's total) stands on the row; the sidebar ends above it,
+   and so does a full-height hero. A control reached by Tab stops above the row. A dialog stands
+   over Ask and keeps its own foot; a printed page has neither the row nor the button. */
+@media screen {
+  html:has([data-kit="ask-launch"]) {
+    --ask-lane: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+  /* A form with its Save row has its own allowance, which counts the row in. */
+  html:has([data-kit="ask-launch"]):not(
+    :has([data-kit="model-form"] [data-part="actions"], [data-kit="order-total"])
+  ) {
+    scroll-padding-bottom: var(--ask-lane);
+  }
+  /* An order's total bar stands on the row: a quantity reached by Tab stops above both. */
+  html:has([data-kit="order-total"]) {
+    scroll-padding-bottom: calc(6rem + var(--ask-lane, 0px));
+  }
+  dialog {
+    --ask-lane: 0px;
+  }
+  body:has([data-kit="ask-launch"]) {
+    padding-bottom: var(--ask-lane);
+  }
+}
+@media print {
+  [data-kit="ask-launch"] {
+    display: none !important;
+  }
+}
+@media screen {
+  body:has([data-kit="ask-launch"])::after {
+    content: "";
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    height: var(--ask-lane);
+    /* Over the page's own raised controls (a card's checkbox is z-20), under the button. */
+    z-index: 29;
+    border-top: 1px solid var(--border);
+    background-color: var(--background);
+  }
+  body:has([data-kit="ask-launch"]) [data-kit="app-shell"] > aside {
+    height: calc(100vh - var(--ask-lane));
   }
 }
 

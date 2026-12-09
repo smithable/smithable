@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { draftSamples, type Provider } from "@smithable/ai";
 import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "@smithable/core";
-import { pausedText, providersFor, usageLine } from "./ask.js";
+import { applyProposal, pausedText, proposeFor, providersFor, usageLine } from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
 import { generate } from "./generate.js";
 import { discardChanges, ensureRepository, git, ownRepository, uncommittedRefusal } from "./git.js";
@@ -397,4 +397,108 @@ function titlesOf(ir: SpecIR, samples: SamplesIR | undefined, name: string): str
     const value = record[field];
     return typeof value === "string" ? value : "";
   });
+}
+
+/**
+ * The content lab (T2471): everything the content command proposes for this app, for an
+ * administrator to try: each picture with where it is in words, the visitors' texts by page and
+ * section, and a few records of each type. Its reloads are the Content tab's, and reloadTexts.
+ */
+export interface Lab {
+  pictures: (Proposal["pictures"][number] & { place: string })[];
+  texts: { page: string; section?: string; texts: Record<string, string> }[];
+  samples: { model: string; records: string[] }[];
+  misses: string[];
+}
+
+/** Where a placed picture is, in words: "every page, the mark", "Incident records, picture 2". */
+export const placeOf = (file: string): string => {
+  if (file === "logo.webp") return "every page, the mark";
+  if (file === "hero.webp") return "the landing page, at the top";
+  const [, name, n] = /^samples\/([a-z0-9-]+)-(\d+)\.webp$/.exec(file) ?? [];
+  return `${(name ?? file).replace(/-/g, " ")} records, picture ${n ?? "?"}`;
+};
+
+const strings = (value: object | undefined): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(value ?? {}).filter((e): e is [string, string] => typeof e[1] === "string"),
+  );
+
+export function labOf(dir: string): Lab {
+  const proposal = proposalOf(dir);
+  const { ir, content, samples } = loadSpec(dir, { out: () => {}, err: () => {} });
+  const texts: Lab["texts"] = Object.entries(content?.pages ?? {}).flatMap(([page, given]) => {
+    const own = strings({
+      title: given.title,
+      subtitle: given.subtitle,
+      description: given.description,
+    });
+    return [
+      ...(Object.keys(own).length ? [{ page, texts: own }] : []),
+      ...Object.entries(given.sections ?? {}).flatMap(([section, words]) => {
+        const said = strings(words);
+        return Object.keys(said).length ? [{ page, section, texts: said }] : [];
+      }),
+    ];
+  });
+  return {
+    pictures: proposal.pictures.map((p) => ({ ...p, place: placeOf(p.file) })),
+    texts,
+    // A few of each type, by their titles: enough to see what the model wrote.
+    samples: ir
+      ? Object.keys(samples ?? {})
+          .sort()
+          .map((model) => ({ model, records: titlesOf(ir, samples, model).slice(0, 3) }))
+      : [],
+    misses: proposal.misses,
+  };
+}
+
+/**
+ * One page's or section's texts drafted again by the model, as one change undo takes back: Ask's
+ * proposal under the AI policy, kept only when it is one setTexts on that place alone, so a
+ * reload never changes anything else. The site content rules hold as for any drafted text.
+ */
+export async function reloadTexts(
+  dir: string,
+  io: Io,
+  page: string,
+  section: string | undefined,
+  deps: { propose?: typeof proposeFor; apply?: typeof applyProposal } = {},
+): Promise<number> {
+  const place = labOf(dir).texts.find((t) => t.page === page && t.section === section);
+  if (!place) {
+    io.err(`${section ? `${page}, ${section}` : page} has no texts to draft again.\n`);
+    return 1;
+  }
+  const at = section ? `pages.${page}.${section}.` : `pages.${page}.`;
+  const keys = Object.keys(place.texts).map((k) => `${at}${k}`);
+  const request = `Write these visitor texts again with new wording and the same meaning, as one setTexts with exactly these keys and nothing else: ${keys.join(", ")}. Now: ${JSON.stringify(place.texts)}.`;
+  const quiet = { out: () => {}, err: (text: string) => io.err(text) };
+  const proposal = await (deps.propose ?? proposeFor)(dir, quiet, request);
+  if (!proposal) return 1;
+  if (proposal.kind === "paused") {
+    io.err(`${pausedText(proposal.paused)}\n`);
+    return 1;
+  }
+  if (proposal.usage.length) io.out(`${usageLine(proposal.usage)}\n`);
+  const [only] = proposal.kind === "change" ? proposal.operations : [];
+  const given =
+    only?.op === "setTexts" ? (only.args as { texts?: Record<string, unknown> }).texts : undefined;
+  const fits =
+    proposal.kind === "change" &&
+    proposal.operations.length === 1 &&
+    given !== undefined &&
+    !("language" in (only?.args ?? {})) &&
+    Object.keys(given).length > 0 &&
+    Object.entries(given).every(
+      ([k, v]) => keys.includes(k) && typeof v === "string" && v.trim() !== "",
+    );
+  if (!fits || proposal.kind !== "change") {
+    io.err("The model did not write those texts again. Nothing was changed.\n");
+    return 1;
+  }
+  const code = await (deps.apply ?? applyProposal)(dir, io, request, proposal);
+  if (code === 0) io.out("Texts drafted again. Undo puts the last ones back.\n");
+  return code;
 }

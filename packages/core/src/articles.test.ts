@@ -122,6 +122,20 @@ test("what cannot be inferred, is found twice or is the wrong kind is an error t
   );
 });
 
+test("setArticles --author none turns the inferred author off, so its field can go (T2721)", () => {
+  const files = { spec: spec("Post", "title: string!, body: markdown!, writer: User") };
+  expect(read(files.spec).ir?.pages[1]?.pattern).toMatchObject({ author: "writer" });
+  const off = applyOperation(files, "setArticles", { page: "blog", author: "none" });
+  if (!off.ok) throw new Error(off.message);
+  expect(off.files.spec).toContain("author: none");
+  expect(read(off.files.spec).ir?.pages[1]?.pattern).not.toHaveProperty("author");
+  expect(
+    applyOperation(off.files, "removeField", { model: "Post", field: "writer" }),
+  ).toMatchObject({
+    ok: true,
+  });
+});
+
 test("a renamed field is followed in the long form; a removal the page relies on is refused", () => {
   const files = { spec: spec("{ model: Post, title: title, body: body }") };
   const renamed = applyOperation(files, "renameField", { model: "Post", from: "body", to: "text" });

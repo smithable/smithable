@@ -2,15 +2,17 @@
 // button that opens a sheet with a question field; the answer is worked out by the app with what
 // the person may read, marked as from the records or by an AI, and can be read aloud. A chat
 // (A 152): oldest first, earlier turns go with each question, and the conversation stays for the
-// browser tab, kept by person, so a reload keeps it and signing out forgets it.
+// browser tab, kept by person, so a reload keeps it and signing out forgets it. It looks like
+// Studio's chat (./Chat.tsx, T2775): a round button with a hint beside it until it first opens.
 import { Sparkles } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { AppLink } from "./AppLink";
 import type { Turn } from "./ask";
 import type { Answer } from "./assistant.server";
+import { ChatLauncher, ChatNotice, MINE } from "./Chat";
 import { Shown } from "./Inspector";
 import { w } from "./words";
 
@@ -113,13 +115,6 @@ export function Ask({
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<Asked[]>([]);
   const [busy, setBusy] = useState(false);
-  const [which, setWhich] = useState(false);
-  const whichButton = useRef<HTMLButtonElement>(null);
-  const whichId = useId();
-  const closeWhich = () => {
-    setWhich(false);
-    whichButton.current?.focus();
-  };
   const end = useRef<HTMLLIElement>(null);
   // The tab's conversation for this person, once the page runs in the browser; another person's
   // (signed out, or someone else signed in) is forgotten.
@@ -169,23 +164,22 @@ export function Ask({
   };
   return (
     <>
-      <button
-        type="button"
+      <ChatLauncher
         data-kit="ask-launch"
-        className="fixed right-4 bottom-4 z-20 inline-flex h-12 cursor-pointer items-center gap-2 rounded-full border bg-card pr-5 pl-2 text-sm font-semibold text-card-foreground shadow-xl outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={() => {
+        name={name}
+        hint={w.askTheApp}
+        seenKey="ask:hint-seen"
+        open={open}
+        onOpen={() => {
           setOpen(true);
           sheet.current?.showModal();
         }}
       >
-        <AskLabel name={name} />
-      </button>
+        <Sparkles data-ask-icon aria-hidden className="size-5" />
+      </ChatLauncher>
       <dialog
         ref={sheet}
-        onClose={() => {
-          setOpen(false);
-          setWhich(false);
-        }}
+        onClose={() => setOpen(false)}
         aria-labelledby="ask-title"
         className="m-0 mt-auto w-full max-w-none rounded-t-xl border bg-background p-0 text-foreground backdrop:bg-black/40 sm:m-auto sm:max-w-xl sm:rounded-xl"
       >
@@ -205,62 +199,25 @@ export function Ask({
             </div>
           )}
           {ai && (
-            // That it is AI, may be wrong and what is sent, at the first interaction and on (U6);
-            // which service and where, under "Which AI?".
-            <div
-              data-part="ai-notice"
-              className="relative rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground"
-            >
+            // That it is AI, may be wrong and what is sent, at the first interaction and on (U6):
+            // its first sentence, the whole of it with which service and where under "?".
+            <ChatNotice text={w.aiNotice(Boolean(ai.eu))} label={w.aiWhich} close={w.close}>
               <p>
-                {w.aiNotice(Boolean(ai.eu))}{" "}
-                <button
-                  type="button"
-                  ref={whichButton}
-                  data-part="which-ai"
-                  aria-expanded={which}
-                  className="cursor-pointer underline"
-                  aria-controls={whichId}
-                  onClick={() => setWhich((shown) => !shown)}
-                >
-                  {w.aiWhich}
-                </button>
+                {w.aiSentTo(
+                  ai.region
+                    ? w.aiIn(ai.provider ?? w.aiConfigured, ai.region)
+                    : (ai.provider ?? w.aiConfigured),
+                )}
               </p>
-              {which && (
-                <div
-                  role="dialog"
-                  aria-label={w.aiWhich}
-                  onKeyDown={(e) => {
-                    // Escape closes the overlay, not the conversation around it.
-                    if (e.key !== "Escape") return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    closeWhich();
-                  }}
-                  id={whichId}
-                  data-part="which-ai-overlay"
-                  className="absolute inset-x-0 top-full z-10 mt-1 space-y-1 rounded-md border bg-card p-3 text-card-foreground shadow-lg"
-                >
-                  <p>
-                    {w.aiSentTo(
-                      ai.region
-                        ? w.aiIn(ai.provider ?? w.aiConfigured, ai.region)
-                        : (ai.provider ?? w.aiConfigured),
-                    )}
-                  </p>
-                  <p>{w.aiWhat}</p>
-                  {privacy && (
-                    <p>
-                      <AppLink href={privacy} className="underline">
-                        {w.privacy}
-                      </AppLink>
-                    </p>
-                  )}
-                  <Button type="button" variant="ghost" size="sm" onClick={closeWhich}>
-                    {w.close}
-                  </Button>
-                </div>
+              <p>{w.aiWhat}</p>
+              {privacy && (
+                <p>
+                  <AppLink href={privacy} className="underline">
+                    {w.privacy}
+                  </AppLink>
+                </p>
               )}
-            </div>
+            </ChatNotice>
           )}
           <ol className="space-y-3">
             {asked.map((a, i) => (
@@ -271,7 +228,7 @@ export function Ask({
                 data-answer
                 className="space-y-2"
               >
-                <p className="ml-8 rounded-lg bg-muted px-3 py-2 text-sm">{a.question}</p>
+                <p className={MINE}>{a.question}</p>
                 <div className="space-y-2 rounded-lg border p-3">
                   {(a.answer?.source === "records" || a.answer?.source === "ai") && (
                     <div className="flex justify-end">
@@ -330,7 +287,7 @@ export function Ask({
   );
 }
 
-/** The mark stays at the lower left of the label, in the launcher and the open panel. */
+/** The mark stays at the lower left of the label in the open panel. */
 function AskLabel({ name }: { name: string }) {
   return (
     <span data-ask-label className="inline-flex items-end gap-2">

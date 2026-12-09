@@ -26,6 +26,7 @@ import { keepNewerBeta } from "./beta-read";
 import wordmark from "./brand/wordmark.svg";
 import wordmarkDark from "./brand/wordmark-dark.svg";
 import { Ask, type AudioActivity, usePresentation } from "./builder/Ask";
+import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
 import { PhotoLibrary } from "./builder/PhotoLibrary";
@@ -309,6 +310,7 @@ export function App() {
   const [addressHost, setAddressHost] = useState<HTMLDivElement | null>(null);
   // The sample users' panel, their state as the daemon last said, and a page for the preview (Follow).
   const [peopleOpen, setPeopleOpen] = useState(false);
+  const [labOpen, setLabOpen] = useState(false);
   const [people, setPeople] = useState<PeopleState>();
   const [go, setGo] = useState<{ path: string; key: number }>();
   // The sample user the preview was last signed in as by Follow, said beside its address (T1687).
@@ -1983,6 +1985,15 @@ export function App() {
                     >
                       Sample users{people?.running ? " (running)" : ""}
                     </Button>
+                    {project.admin && (
+                      <Button
+                        variant="ghost"
+                        className="justify-start"
+                        onClick={() => setLabOpen(true)}
+                      >
+                        Content lab
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       className="justify-start"
@@ -2237,6 +2248,9 @@ export function App() {
               </div>
             )}
           {reporting && <ReportDialog onClose={() => setReporting(false)} />}
+          {labOpen && project.admin && (
+            <ContentLab version={project.revision} onClose={() => setLabOpen(false)} />
+          )}
           {feedback !== undefined && (
             <FeedbackDialog
               prefill={feedback}

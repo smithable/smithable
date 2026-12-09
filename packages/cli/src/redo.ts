@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { git, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
-import { runOperation } from "./op.js";
+import { type LockedOperation, withOperationMutation } from "./op.js";
 import { projectRevision } from "./project-revision.js";
 import { restore } from "./restore.js";
 
@@ -16,6 +16,15 @@ export async function redo(
   dir: string,
   io: Io,
   flags: { yes?: boolean; mcp?: boolean; plan?: string } = {},
+): Promise<number> {
+  return withOperationMutation(dir, io, (root, run) => redoLocked(root, io, flags, run));
+}
+
+async function redoLocked(
+  dir: string,
+  io: Io,
+  flags: { yes?: boolean; mcp?: boolean; plan?: string },
+  run: LockedOperation,
 ): Promise<number> {
   if (!ownRepository(dir)) {
     io.err("There is nothing to redo: this project has no history yet.\n");
@@ -49,27 +58,27 @@ export async function redo(
   // An applied version is planned again against the project as it is now (apply-old-version.md
   // §6): what it would cost may have changed since, so a loss or a role people hold asks again.
   if (recorded.op === "restoreVersion" && typeof recorded.args?.version === "string")
-    return restore(dir, io, recorded.args.version, {
-      ...flags,
-      expectedRevision: projectRevision(dir),
-      trailer: `Smithable-Redo: ${target.undo}`,
-    });
+    return restore(
+      dir,
+      io,
+      recorded.args.version,
+      {
+        ...flags,
+        expectedRevision: projectRevision(dir),
+        trailer: `Smithable-Redo: ${target.undo}`,
+      },
+      run,
+    );
   // A theme Apply's precondition and request id are the host's, not the record's: this redo is
   // a request of its own, against the source as it is now. A record from before 2026-11-03 still
   // has them among its arguments; they are left out.
   const { expectedRevision: _revision, requestId: _request, ...args } = recorded.args ?? {};
-  return runOperation(
-    dir,
-    io,
-    recorded.op,
-    recorded.op === "applyTheme" ? args : (recorded.args ?? {}),
-    {
-      yes: true,
-      expectedRevision: projectRevision(dir),
-      ...(recorded.op === "applyTheme" ? { requestId: randomUUID() } : {}),
-      trailer: `Smithable-Redo: ${target.undo}`,
-    },
-  );
+  return run(recorded.op, recorded.op === "applyTheme" ? args : (recorded.args ?? {}), {
+    yes: true,
+    expectedRevision: projectRevision(dir),
+    ...(recorded.op === "applyTheme" ? { requestId: randomUUID() } : {}),
+    trailer: `Smithable-Redo: ${target.undo}`,
+  });
 }
 
 /**
