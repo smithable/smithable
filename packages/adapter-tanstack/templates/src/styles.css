@@ -482,7 +482,9 @@
     --ask-lane: calc(4.5rem + env(safe-area-inset-bottom));
   }
   /* A form with its Save row has its own allowance, which counts the row in. */
-  html:has([data-kit="ask-launch"]):not(:has([data-kit="model-form"] [data-part="actions"])) {
+  html:has([data-kit="ask-launch"]):not(
+    :has([data-kit="model-form"] [data-part="actions"], [data-kit="order-total"])
+  ) {
     scroll-padding-bottom: var(--ask-lane);
   }
   /* An order's total bar stands on the row: a quantity reached by Tab stops above both. */

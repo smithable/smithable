@@ -6402,9 +6402,10 @@ async function askPanelFlow(dir, base) {
       await page.setViewportSize(size);
       const gap = await save.evaluate((bar) => {
         const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
+        if (!(lane > 0) || !(bar.getBoundingClientRect().height > 0)) return Number.NaN;
         return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
       });
-      if (Math.abs(gap) > 1)
+      if (!(Math.abs(gap) <= 1))
         throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
