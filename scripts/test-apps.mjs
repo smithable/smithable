@@ -3957,24 +3957,37 @@ async function favoritesFlow(base) {
  */
 async function newLinkFlow(base, route, label) {
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  let page;
   try {
+    page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await signInAs(page, base, "admin");
     await open(page, `${base}${route}`);
-    const link = page.getByRole("link", { name: `New ${label}`, exact: true }).first();
+    // A record of the list (its selection box): once the form draws, it must be gone too, not only the link.
+    const row = page.locator("main input[type=checkbox], main [role=checkbox]").first();
+    await row.waitFor({ timeout: 15000 * P });
+    const link = page
+      .locator("main")
+      .getByRole("link", { name: `New ${label}`, exact: true })
+      .first();
     const clicked = Date.now();
     await link.click();
     await page.waitForURL(`${base}${route}/new`);
     await page
       .getByRole("heading", { name: `New ${label}`, exact: true })
       .waitFor({ timeout: 15000 * P });
+    await page
+      .locator("main form")
+      .locator("input:visible, textarea:visible, select:visible, [role=combobox]:visible")
+      .first()
+      .waitFor({ timeout: 15000 * P });
     await link.waitFor({ state: "detached", timeout: 15000 * P });
+    await row.waitFor({ state: "detached", timeout: 15000 * P });
     console.log(
       `  ✓ browser: on a phone, the list's New ${label} link draws the form, the list gone (${Date.now() - clicked} ms)`,
     );
   } catch (error) {
     console.log(
-      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+      `  ✗ browser: ${error.message.split("\n")[0]}${page ? `\n    at ${page.url()}, see ${await screenshot(page)}` : ""}`,
     );
     failures.push("new link flow");
   } finally {
