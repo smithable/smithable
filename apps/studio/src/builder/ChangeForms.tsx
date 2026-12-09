@@ -217,11 +217,6 @@ function SpecNote({ label, text }: { label: string; text: string }) {
   ) : null;
 }
 
-/** Operations whose form can hold everything a proposal gives them (the change box → the Change tab). */
-export const PREFILLED = ["addField", "changeField", "renameField", "removeField", "addPage"];
-
-export type Prefill = { op: string; args: Record<string, unknown> };
-
 function Submit({ label, disabled }: { label: string; disabled?: boolean }) {
   return (
     <Button type="submit" disabled={disabled} className="w-full">

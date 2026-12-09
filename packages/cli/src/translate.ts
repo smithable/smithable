@@ -6,7 +6,7 @@ import { draftTranslation } from "@smithable/ai";
 import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithable/core";
 import { providersFor } from "./ask.js";
 import type { Io } from "./io.js";
-import { runOperation } from "./op.js";
+import { withOperationMutation } from "./op.js";
 import { loadSpec } from "./validate.js";
 
 export async function translate(
@@ -63,19 +63,38 @@ export async function translate(
     cost: Number(draft.usage.reduce((n, u) => n + u.cost, 0).toFixed(6)),
     currency: last?.currency,
   })}`;
-  const code = await runOperation(
-    dir,
-    io,
-    "setTexts",
-    { texts: draft.texts, language },
-    {
-      yes: true,
-      trailer,
-    },
-  );
-  if (code === 0)
-    io.out(
-      `${drafted} of ${count} texts drafted in ${language} by ${last?.model ?? "the model"}: read them in Studio's Languages tab or smithable.content.${language}.yml.\n`,
+  return withOperationMutation(dir, io, async (root, run) => {
+    const now = loadSpec(root, io);
+    if (!now.ir || !now.content) return 1;
+    const target = now.content.translations?.[language as Language];
+    if (
+      now.content.language !== content.language ||
+      !now.content.languages?.includes(language as Language) ||
+      !target
+    ) {
+      io.err("The app's languages changed while these texts were being drafted. Draft again.\n");
+      return 1;
+    }
+    const source = textsToTranslate(now.content, now.ir);
+    const translated = textPaths(target);
+    const texts = Object.fromEntries(
+      Object.entries(draft.texts).filter(
+        ([path]) =>
+          Object.hasOwn(empty, path) &&
+          source.get(path) === empty[path] &&
+          !translated.get(path)?.trim(),
+      ),
     );
-  return code;
+    const saved = Object.keys(texts).length;
+    if (!saved) {
+      io.out("The drafted texts changed or already have translations. Nothing was written.\n");
+      return 0;
+    }
+    const code = await run("setTexts", { texts, language }, { yes: true, trailer });
+    if (code === 0)
+      io.out(
+        `${saved} of ${count} texts drafted in ${language} by ${last?.model ?? "the model"}: read them in Studio's Languages tab or smithable.content.${language}.yml.\n`,
+      );
+    return code;
+  });
 }

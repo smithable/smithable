@@ -6347,6 +6347,70 @@ async function askPanelFlow(dir, base) {
       });
     if (!launcherAtLowerLeft)
       throw new Error("Ask's launcher icon is not at the label's lower left");
+    // Ask's button covers nothing (T2755): with it hidden, what is where it stands is its own row,
+    // never a link, a button, a field or a table cell; at the top and at the end of the page, on a
+    // desktop and on a phone.
+    const behindLauncher = () =>
+      page.locator('[data-kit="ask-launch"]').evaluate((launcher) => {
+        const box = launcher.getBoundingClientRect();
+        launcher.style.visibility = "hidden";
+        const found = [];
+        for (const [x, y] of [
+          [box.left + 2, box.top + 2],
+          [box.right - 2, box.top + 2],
+          [box.left + 2, box.bottom - 2],
+          [box.right - 2, box.bottom - 2],
+          [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
+        ]) {
+          const hit = document
+            .elementFromPoint(x, y)
+            ?.closest("a, button, input, select, textarea, td, th");
+          if (hit)
+            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+        }
+        launcher.style.visibility = "";
+        return found;
+      });
+    for (const size of [
+      { width: 1440, height: 1000 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      for (const end of [false, true]) {
+        await page.evaluate(
+          (bottom) => window.scrollTo(0, bottom ? document.body.scrollHeight : 0),
+          end,
+        );
+        const under = await behindLauncher();
+        if (under.length)
+          throw new Error(
+            `Ask's button covers ${under.join(", ")} (${size.width} px, ${end ? "end" : "top"} of ${page.url()})`,
+          );
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // A form's sticky Save row stands on Ask's row: its foot is the row's top.
+    const listed = page.url();
+    await page.goto(`${base}/admin/tasks/new`);
+    const save = page.locator('[data-kit="model-form"] [data-part="actions"]');
+    await save.waitFor({ timeout: 10000 * P });
+    for (const size of [
+      { width: 1440, height: 500 },
+      { width: 390, height: 500 },
+    ]) {
+      await page.setViewportSize(size);
+      const gap = await save.evaluate((bar) => {
+        const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
+        if (!(lane > 0) || !(bar.getBoundingClientRect().height > 0)) return Number.NaN;
+        return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
+      });
+      if (!(Math.abs(gap) <= 1))
+        throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(listed);
+    await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
     const sheet = page.getByRole("dialog", { name: "Ask" });
     await sheet.getByLabel("Question").fill("how many tasks");

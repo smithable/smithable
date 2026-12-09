@@ -232,6 +232,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     // the change was rolled back (a refusal has said its diagnostics already).
     const v = applied?.ok ? applied.verification : undefined;
     if (v && (v.revision || v.checks.some((c) => c.state === "failed"))) io.out(notPassedLines(v));
+    if (v?.revision) for (const consequence of v.consequences) io.out(`${consequence.says}\n`);
     return code;
   }
   if (command === "verify") {

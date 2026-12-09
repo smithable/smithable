@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal, searchPhrases } from "@smithable/ai";
@@ -638,6 +638,15 @@ export function oldAppEcho(
   if (!replacedAt || now - replacedAt > 10_000) return false;
   const path = /Failed to load url (\/src\/[^\s?]+)/.exec(line)?.[1];
   return path !== undefined && !existsSync(join(dir, path));
+}
+
+export function studioRequestUrl(
+  target: string | undefined,
+  json: (body: { ok: false; output: string }, status: number) => void,
+): URL | null {
+  const url = URL.parse(target ?? "/", "http://localhost");
+  if (!url) json({ ok: false, output: "Invalid request target." }, 400);
+  return url;
 }
 
 export async function studio(
@@ -1321,7 +1330,6 @@ export async function studio(
   };
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
     // Studio is never shown inside another site's page (clickjacking its buttons).
     res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -1343,6 +1351,8 @@ export async function studio(
     };
     const body = () => readJson(req, req.headers["content-length"]);
     try {
+      const url = studioRequestUrl(req.url, json);
+      if (!url) return;
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
       // Someone is using Studio: running sample users keep going.
@@ -1652,7 +1662,7 @@ export async function studio(
         });
         res.write(": connected\n\n");
         clients.add(res);
-        req.on("close", () => clients.delete(res));
+        res.once("close", () => clients.delete(res));
         return;
       }
       // The sample users act in the preview, not on the spec: they may be paused at any time.
@@ -2476,6 +2486,24 @@ export async function studio(
   });
   previewServer.close();
   inkWash.clear();
-  server.close();
+  await closeStudioServer(server, clients);
   return 0;
+}
+
+export async function closeStudioServer(
+  server: Server,
+  clients: Set<{ end(): unknown }>,
+): Promise<void> {
+  for (const client of clients) client.end();
+  clients.clear();
+  await new Promise<void>((resolve) => {
+    const deadline = setTimeout(() => {
+      server.closeAllConnections();
+      resolve();
+    }, 5000);
+    server.close(() => {
+      clearTimeout(deadline);
+      resolve();
+    });
+  });
 }

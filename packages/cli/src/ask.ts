@@ -26,6 +26,7 @@ import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
 import { requiredButEmpty, runOperation } from "./op.js";
 import { loadPlugins } from "./plugins.js";
+import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
 import { loadSpec, projectThemes } from "./validate.js";
@@ -408,12 +409,13 @@ export async function applyProposal(
   io: Io,
   request: string,
   proposal: Extract<Proposal, { kind: "change" }>,
-  /** The revision the proposal was made against: the first operation refuses if it moved. */
-  base?: string,
+  /** The revision the proposal was made against. */
+  base = projectRevision(dir),
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
   const cost = proposal.usage.reduce((sum, u) => sum + u.cost, 0);
   const last = proposal.usage.at(-1);
+  let revision = base;
   for (const [i, { op, args }] of proposal.operations.entries()) {
     // A change a wording rule read (no model) is recorded as the generator's, with the rule.
     const trailer = `Smithable-AI: ${JSON.stringify({
@@ -428,7 +430,10 @@ export async function applyProposal(
       yes: true,
       from: "model",
       trailer,
-      ...(i === 0 && base ? { expectedRevision: base } : {}),
+      expectedRevision: revision,
+      onSuccessRevision: (after) => {
+        revision = after;
+      },
     });
     if (code !== 0) {
       if (i > 0)
@@ -485,6 +490,7 @@ export async function ask(
     return 2;
   }
   const id = randomUUID();
+  const base = projectRevision(dir);
   const proposal = await proposeFor(dir, io, request, id);
   if (!proposal) return 1;
   io.out(
@@ -528,7 +534,7 @@ export async function ask(
     proposalOutcome(dir, id, "declined");
     return confirmed;
   }
-  const applied = await applyProposal(dir, io, request, proposal);
+  const applied = await applyProposal(dir, io, request, proposal, base);
   proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
   if (applied !== 0) return applied;
   // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).

@@ -13794,6 +13794,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -14299,7 +14300,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
@@ -14308,7 +14309,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -14421,12 +14422,12 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/activity.tsx": "f071bc95 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "da71eb59 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -21767,6 +21768,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -22301,7 +22303,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -22395,12 +22397,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "55a80551 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -37416,6 +37418,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -38057,7 +38060,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Articles.tsx": "b321bc42 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
   "src/kit/Calendar.tsx": "0b0139ae kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
@@ -38073,7 +38076,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -38210,12 +38213,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "2cfd60c9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -45735,6 +45738,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -46254,7 +46258,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -46341,12 +46345,12 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "6b0a8c76 generated",
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "3f79461b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -51397,6 +51401,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -51867,7 +51872,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -51951,12 +51956,12 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/activity.tsx": "ea69a859 generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "f792de40 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -61415,6 +61420,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -61931,7 +61937,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "98bcd927 kit",
@@ -61942,7 +61948,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -62037,12 +62043,12 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "7b346047 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -71968,6 +71974,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -72512,7 +72519,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "98bcd927 kit",
@@ -72526,7 +72533,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -72628,12 +72635,12 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "ad2a6a87 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "733dba3b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -83796,6 +83803,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -84374,10 +84382,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
-  "src/kit/OrderPage.tsx": "247ffe56 kit",
+  "src/kit/OrderPage.tsx": "0d915352 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "015af7de kit",
   "src/kit/PictureInput.tsx": "e0362347 kit",
@@ -84475,12 +84483,12 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "57405fb7 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -89433,6 +89441,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -89896,7 +89905,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "77a395cc kit",
@@ -89907,7 +89916,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -90002,12 +90011,12 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
   "src/routes/welcome/index.tsx": "427e81bc generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "0dc63634 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -96467,6 +96476,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -96963,7 +96973,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -97047,12 +97057,12 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "5a20d270 generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "334de5a0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -97840,6 +97850,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -98134,7 +98145,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -98190,12 +98201,12 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sample/index.tsx": "2b0ef5ea generated",
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "ca04f376 kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -101868,6 +101879,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -102281,7 +102293,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
@@ -102290,7 +102302,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -102369,12 +102381,12 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "22e07c3e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -109260,6 +109272,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -109761,7 +109774,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "07f5864f kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -109841,12 +109854,12 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "5574d5f6 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "7ca39fcb generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -123962,6 +123975,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -124520,7 +124534,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
   "src/kit/Articles.tsx": "b321bc42 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "98bcd927 kit",
@@ -124533,7 +124547,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -124642,12 +124656,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "2e2e1eea generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -132398,6 +132412,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
@@ -132872,7 +132887,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "3c4293ab kit",
   "src/kit/AppearancePicker.tsx": "b77f9260 kit",
-  "src/kit/Ask.tsx": "e5277427 kit",
+  "src/kit/Ask.tsx": "9086e9dc kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
@@ -132882,7 +132897,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "e56676f3 kit",
+  "src/kit/ModelForm.tsx": "8e306a93 kit",
   "src/kit/ModelTable.tsx": "64482825 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -132976,12 +132991,12 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "468cb15a generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "6205038a kit",
-  "src/theme.css": "a0109e1d generated",
+  "src/styles.css": "20ea4ed2 kit",
+  "src/theme.css": "5f3fb772 generated",
   "tests/smoke.spec.ts": "39de9f19 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "ed0323c7 kit",
+  "vite.config.ts": "9350497c kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;

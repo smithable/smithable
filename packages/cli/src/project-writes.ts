@@ -46,6 +46,12 @@ export class ProjectWrites {
     return [...this.files.values()].some(({ before, after }) => !same(before, after));
   }
 
+  changedPaths(): string[] {
+    return [...this.files].flatMap(([path, { before, after }]) =>
+      same(before, after) ? [] : [this.relativePath(path)],
+    );
+  }
+
   /** Begins recording one write phase with known output paths, including tools that add files. */
   watch(paths: () => string[]): () => void {
     const before = new Map<string, File>();

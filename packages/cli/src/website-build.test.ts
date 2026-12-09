@@ -192,9 +192,11 @@ test("real multi-page extraction feeds only facts into the existing create pipel
         onWebsite: control?.websiteSummary,
       });
       if (result !== 0) return result;
-      control?.beforeArrival();
-      sync(incoming, target);
-      return 0;
+      if (!control) throw new Error("Expected generation control");
+      return control.arrive(async (paths) => {
+        for (const path of sync(incoming, target)) paths.add(path);
+        return 0;
+      });
     };
     startGeneration(
       dir,
@@ -360,7 +362,9 @@ test("the existing hosted replacement enables library selection only for website
       assumptions: () => {},
       usage: () => {},
       diagnostic: () => {},
-      beforeArrival: () => {},
+      arrive: () => {
+        throw new Error("The failed draft should not arrive.");
+      },
     };
     const input = { version: 1 } as import("./website-input.js").WebsiteGenerationInput;
     await replaceProject(
