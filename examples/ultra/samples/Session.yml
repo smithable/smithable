@@ -1,0 +1,28 @@
+- title: Patch a worn cuff
+  introduction: Practice on canvas, then bring the same stitch to a cuff that has worn thin.
+  startsAt: "2026-12-10 18:00"
+  durationMinutes: 75
+  seats: 8
+  topic: textiles
+  listed: true
+  mentor: Fenna Spindle
+- title: Tighten a loose stool joint
+  introduction: Learn to find the moving joint and check the fit before reaching for glue.
+  startsAt: "2026-12-12 10:00"
+  durationMinutes: 90
+  seats: 6
+  topic: timber
+  listed: true
+  mentor: Orrin Knotwell
+- title: Check a bike before a ride
+  introduction: Work through the tires, brakes, and chain, with time to ask about your own bike.
+  startsAt: "2026-12-15 17:30"
+  durationMinutes: 60
+  seats: 6
+  topic: tools
+  listed: true
+  mentor: Mirel Treadle
+- title: Plan a tool-care class
+  startsAt: "2026-12-19 10:30"
+  topic: tools
+  listed: false

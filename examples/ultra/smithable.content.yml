@@ -1,0 +1,161 @@
+smithableContent: 0.1
+
+models:
+  Employee:
+    label: Mentor
+    fields:
+      role: { label: Specialty }
+      order: { label: Display order }
+  Session:
+    label: Workshop session
+    fields:
+      startsAt: { label: Starts }
+      durationMinutes: { label: Minutes }
+      listed: { label: Published }
+  Repair:
+    fields:
+      memberEmail: { label: Member email }
+      receivedOn: { label: Received }
+      status:
+        values: { received: Received, working: In progress, ready: Ready to collect, collected: Collected }
+  Message:
+    fields:
+      message: { label: Your message }
+      status: { values: { new: New, answered: Answered } }
+
+actions:
+  answered: { label: Mark answered }
+  beginRepair: { label: Start repair }
+  markReady: { label: Mark ready }
+  recordCollection: { label: Record collection }
+
+outgoing:
+  bookingReminder:
+    subject: "Your Fallowglass session is tomorrow"
+    text: "A reminder for {session}. Open your booking for details."
+
+pages:
+  home:
+    description: Hands-on repair classes and a repair desk at Fallowglass Workshop.
+    hero:
+      title: Learn to mend what you use
+      subtitle: Bring a torn seam, a wobbly stool, or a squeaky bike. Learn what went wrong and practice the fix beside a mentor.
+      image: { src: images/ultra/workbench.webp, alt: Hand tools above a carpenter's workbench, generated: true, kind: ai-realistic }
+    nextClasses:
+      title: Upcoming sessions
+    callToAction:
+      title: Work out an estimate
+      text: Enter the expected bench time and the cost of parts.
+      button: Open the repair calculator
+    features:
+      title: What you can do at the workshop
+      items:
+        - title: Join a small class
+          text: Practice a repair from start to finish with materials and shared tools at your bench.
+        - title: Bring an item to the repair desk
+          text: We assess the damage, agree on the work, and post updates as your item moves toward collection.
+        - title: Try a fix at home
+          text: Our guides list what you need and show you how to check your work.
+    gallery:
+      title: At the bench
+      items:
+        - caption: Hand tools for furniture repairs
+          image: { src: images/ultra/workbench.webp, alt: A sunlit carpenter's workbench, generated: true, kind: ai-realistic }
+        - caption: Bikes for maintenance practice
+          image: { src: images/ultra/city-bike.webp, alt: A city bicycle, generated: true, kind: ai-realistic }
+    contact:
+      title: Ask the repair desk
+      text: Tell us what needs fixing and when you could bring it in.
+    footer:
+      text: Fallowglass Workshop
+      items:
+        - { label: Browse classes, link: /sessions }
+        - { label: Repair guides, link: /guides }
+  services:
+    title: Classes and repairs
+    description: What to bring, what you can learn, and how the repair desk works.
+    hero:
+      title: Choose a repair to work on
+      subtitle: Start with a class, or ask the repair desk to look at the item with you.
+      button: Meet the workshop
+    features:
+      title: What we teach
+      items:
+        - title: Textiles
+          text: Practice closing torn seams and sewing patches that can take a wash.
+        - title: Timber
+          text: Learn to clean and reglue a loose joint, then check it for movement.
+        - title: Tools and bikes
+          text: Clean and adjust a moving part, then check it before you put the tool back to work.
+    contact:
+      title: Check a repair before you visit
+      text: Describe the item and what you have already tried.
+  about:
+    title: About the workshop
+    description: How a Fallowglass session runs and what to bring.
+    hero:
+      title: A bench, a mentor, and time to practice
+      subtitle: We keep classes small so everyone gets a turn with the tools and time to ask questions.
+      image: { src: images/ultra/workbench.webp, alt: Hand tools and wood shavings at the workshop bench, generated: true, kind: ai-realistic }
+    office:
+      title: What happens at a session
+      text: A mentor demonstrates the repair first. You practice on a sample, then try it on your own item with help nearby.
+    features:
+      title: Before you visit
+      items:
+        - title: Check the session listing
+          text: It gives the start time, topic, and number of places.
+        - title: Bring a practice piece if you have one
+          text: Scraps of fabric and small pieces of timber make good test pieces. We keep spares.
+    faq:
+      title: Before your first class
+      items:
+        - question: Do I need tools?
+          answer: We provide tools and practice materials for each session.
+        - question: Can I cancel a place?
+          answer: You can cancel from your booking up to 24 hours before the session.
+    callToAction:
+      title: Find a repair to try
+      button: See classes and repairs
+  people:
+    title: Mentors
+    subtitle: Meet the people who teach at the workshop.
+  messages:
+    title: Repair desk inbox
+  calendar:
+    title: Workshop calendar
+  guideDesk:
+    title: Edit guides
+  repairs:
+    title: Repair tickets
+    document:
+      title: Repair summary
+      totals: Estimate
+      note: Condition on arrival
+      print: Print repair summary
+  profile:
+    title: Member profile
+  workshopData:
+    title: Workshop records
+  privacy:
+    title: Privacy
+    operator:
+      name: Fallowglass Workshop
+      email: desk@fallowglass.invalid
+    more: { title: About this example, text: Fallowglass Workshop is a fictional example. }
+
+  welcome:
+    title: Set up your workshop profile
+    introduction: { title: What should we call you? }
+    interests: { title: What would you like to learn? }
+  repairDesk:
+    title: Repair desk
+  repairEstimate:
+    title: Repair estimate
+    results: { title: Approximate cost }
+    fields:
+      parts: { label: Cost of parts }
+      minutes: { label: Bench time in minutes }
+      hourlyRate: { label: Hourly rate }
+  uploadReview:
+    title: Review repair attachments

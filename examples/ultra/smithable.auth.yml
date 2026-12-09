@@ -1,0 +1,46 @@
+smithableAuth: 0.1
+
+signIn:
+  providers: [email]
+  selfSignUp: false
+defaultAccess: private
+roles:
+  admin: all
+  staff:
+    description: Runs the repair desk, manages sessions, and publishes guides.
+    pages: all
+    read: all
+    create: all
+    write: all
+    delete: [Session, Guide, Message]
+    review: [Repair]
+    actions: [answered, beginRepair, markReady, recordCollection]
+  mentor:
+    description: Plans classes and reads their booking lists.
+    pages: [sessions, calendar, bookings, savedSessions, profile, welcome]
+    read: [Session, Booking]
+    create: [Session, Booking, MemberProfile]
+    write: [Session]
+  member:
+    description: Books a place, edits a profile, and follows their own repairs.
+    pages: [sessions, calendar, bookings, savedSessions, profile, repairs, welcome]
+    create: [Booking, MemberProfile]
+    actions: none
+defaultRole: member
+admins: [desk@fallowglass.invalid]
+
+public:
+  pages: [home, services, about, people, privacy, calendar, sessions, guides, repairEstimate]
+  read:
+    - Employee
+    - Session: { where: { listed: true } }
+    - Guide: { where: { status: published } }
+  create: [Message]
+
+api:
+  models: [Session]
+  assistants: true
+
+assistant:
+  for: [admin, staff, mentor, member]
+  may: read

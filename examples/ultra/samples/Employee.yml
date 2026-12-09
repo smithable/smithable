@@ -1,0 +1,12 @@
+- name: Fenna Spindle
+  role: Textile repair
+  about: Teaches hand stitching, patching, and how to diagnose a pulling seam.
+  order: 1
+- name: Orrin Knotwell
+  role: Furniture repair
+  about: Teaches joint repairs and helps people identify fasteners and glues.
+  order: 2
+- name: Mirel Treadle
+  role: Bicycle maintenance
+  about: Teaches basic adjustments and shows riders what to check before a trip.
+  order: 3

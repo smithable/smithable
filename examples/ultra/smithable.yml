@@ -1,0 +1,262 @@
+smithable: 0.1
+
+app:
+  name: Fallowglass Workshop
+  description: A repair workshop's public guides and classes, member bookings, and staff repair desk.
+  intent: Help people learn practical repair skills and see the progress of a repair.
+  clock: 24h
+  date: day-month
+  week: monday
+  numbers: point
+  currency: EUR
+  timezone: Europe/Mariehamn
+
+models:
+  Employee:
+    description: A workshop mentor whose profile is shown to visitors.
+    fields:
+      name: string!
+      role: string
+      about: text                       # a line or two visitors read
+      photo: picture                    # optional; its description is read aloud
+      order: int                        # where they come in the list, lowest first
+
+  Message:
+    description: What a visitor wrote from the contact form.
+    fields:
+      name: string!
+      email: email!
+      phone: phone
+      message: text!
+      # The business's own: never asked of the visitor.
+      status: { type: new | answered, default: new, by: app }
+
+  Session:
+    namedBy: [title, startsAt]
+    description: A scheduled, hands-on class at the workshop.
+    fields:
+      title: { type: string!, min: 3, max: 100 }
+      introduction: markdown
+      startsAt: datetime!
+      durationMinutes: { type: int!, default: 90, min: 15, max: 240 }
+      seats: { type: int!, default: 6, min: 1, max: 24 }
+      topic: textiles | timber | tools
+      listed: { type: bool, default: true }
+      mentor: Employee
+      photos: pictures
+      bookings: Booking[]
+
+  Booking:
+    namedBy: session
+    fields:
+      session: { type: Session!, unique: owner, locked: true }
+      status: { type: confirmed | canceled, default: confirmed, by: app }
+    capacity:
+      per: session
+      max: session.seats
+      where: { status: confirmed }
+      closes: 2 hours before session.startsAt
+      cancelUntil: 24 hours before session.startsAt
+
+  Guide:
+    trash: true
+    namedBy: title
+    fields:
+      title: string!
+      address: { type: string, unique: app }
+      summary: text
+      body: markdown!
+      cover: picture
+      publishedOn: date
+      status: draft | published
+      resource: url
+
+  MemberProfile:
+    namedBy: displayName
+    fields:
+      displayName: string!
+      topic: { type: textiles | timber | tools, default: none }
+      updates: { type: bool, default: false }
+      interests: text
+
+  Repair:
+    review: [attachments]
+    namedBy: [number, item]
+    ownedBy: memberEmail
+    fields:
+      number: { type: int!, sequence: true }
+      item: { type: string!, min: 3, max: 120 }
+      memberEmail: email!
+      condition: { type: text!, locked: { status: collected } }
+      status: { type: received | working | ready | collected, default: received, by: app }
+      estimate: { type: money, min: 0, required: { status: ready } }
+      paid: { type: bool, default: false, by: app }
+      hours: { type: decimal, min: 0 }
+      receivedOn: { type: date, default: TODAY() }
+      assignee: { type: User, default: ME() }
+      assessment: file
+      attachments: files
+      updates: RepairUpdate[]
+
+  RepairUpdate:
+    ownedBy: repair
+    fields:
+      repair: Repair!
+      note: text!
+      attachment: file
+
+actions:
+  beginRepair:
+    on: Repair
+    when: { status: received }
+    set: { status: working }
+  markReady:
+    on: Repair
+    when: { status: working }
+    set: { status: ready }
+  recordCollection:
+    on: Repair
+    when: { status: ready }
+    set: { status: collected }
+  answered:
+    on: Message
+    when: { status: new }
+    set: { status: answered }
+
+timers:
+  remindBeforeClass:
+    on: Booking
+    at: 1 day before session.startsAt
+    where: { status: confirmed }
+
+outgoing:
+  bookingReminder:
+    when: remindBeforeClass
+    to: mail
+    recipient: owner
+    show: [session]
+
+payments:
+  repairCollection:
+    on: Repair
+    amount: estimate
+    when: { status: ready }
+    paid: { set: { paid: true } }
+    description: "Repair {number}"
+
+pages:
+  home:
+    route: /
+    landing:
+      hero: { button: sessions, secondButton: guides, shortcuts: [calendar, people] }
+      nextClasses: { records: Session, search: true, filters: [topic], where: { listed: true }, limit: 3 }
+      features:                         # what the business does, as text
+      gallery:                          # pictures that open large
+      contact: { form: Message }        # address with a map link, phone, email, hours, and the form
+      callToAction: { button: repairEstimate }
+      footer:
+  services:
+    route: /services
+    sections:                           # a page of parts, in the site's frame (the ux file)
+      hero: { button: about }
+      features:                         # each service, and who it is for
+      contact: { form: Message }        # book a meeting where the services are read
+  about:
+    route: /about
+    sections:
+      hero:
+      office: { mediaText: true }       # the office, as text
+      features:                         # how working together starts
+      faq:
+      callToAction: { button: services }
+  people:                               # public: the people, each with a page, not on the landing page
+    crud: Employee
+    sortable: [order, name]
+  messages:
+    crud: Message
+    search: [name, email, message]
+    filters: [status]
+    defaultFilter: { status: new }
+    sortable: [createdAt]
+    actions: [answered]
+  team:
+    users: manage
+  privacy:
+    route: /privacy
+    legal: privacy
+
+  sessions:
+    crud: Session
+    search: [title, mentor]
+    filters: [topic, listed, startsAt]
+    defaultFilter: { startsAt: upcoming }
+    sortable: [startsAt, durationMinutes, seats]
+    favorites: true
+    import: false
+  savedSessions:
+    crud: Session
+    favorites: only
+  calendar:
+    calendar: { model: Session, starts: startsAt, duration: durationMinutes, title: title }
+    filters: [topic, mentor]
+  bookings:
+    crud: Booking
+    mine: true
+    import: false
+    export: false
+    filters: [status, session.startsAt]
+  guides:
+    articles: { model: Guide, author: none }
+  guideDesk:
+    crud: Guide
+    search: [title, summary]
+    filters: [status]
+    sortable: [publishedOn, title]
+    import: true
+  repairs:
+    crud: Repair
+    search: [item, condition]
+    filters: [status, assignee, receivedOn, estimate]
+    defaultFilter: { status: [received, working, ready] }
+    sortable: [number, receivedOn, estimate]
+    actions: [beginRepair, markReady, recordCollection]
+    document:
+      show: [number, item, receivedOn, status]
+      totals: [estimate]
+      note: condition
+  profile:
+    settings: MemberProfile
+  welcome:
+    onboarding:
+      model: MemberProfile
+      steps:
+        introduction: [displayName]
+        interests: [topic, interests, updates]
+  repairDesk:
+    dashboard:
+      ready: { count: Repair, where: { status: ready } }
+      estimates: { sum: Repair.estimate }
+      averageEstimate: { average: Repair.estimate }
+      byStatus: { count: Repair, by: status }
+      byWeek: { count: Repair, by: receivedOn, period: week }
+      recentTickets: { list: Repair, limit: 5 }
+      changes: { activity: changes, limit: 6 }
+    period: receivedOn
+  repairEstimate:
+    calculator:
+      fields:
+        parts: { type: money, default: 10, min: 0 }
+        minutes: { type: int, default: 30, min: 0, max: 240 }
+        hourlyRate: { type: money, default: 24, min: 0 }
+        estimate: { type: money, formula: parts + hourlyRate * minutes / 60 }
+      examples:
+        - input: { parts: 10, minutes: 45, hourlyRate: 24 }
+          expected: { estimate: 28 }
+  uploadReview:
+    review: [Repair]
+  workshopData:
+    data: all
+
+navigation:
+  main: [sessions, calendar, bookings, savedSessions, repairs, profile]
+  desk: [repairDesk, guideDesk, messages, people, uploadReview, team, workshopData]
