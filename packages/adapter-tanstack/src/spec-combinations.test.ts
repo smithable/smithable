@@ -2,11 +2,12 @@ import { emptyContent, type SpecIR, validateAuth, validateSpec } from "@smithabl
 import { describe, expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
-// Three combinations a spec may write that validated and then generated code that did not
-// type-check (T2727): an owner that is a required address, a calendar filtering by a reference its
-// model's own list does not, and a review of a field of files. Each fixed in what is generated.
+// Combinations a spec may write that validated and then generated code that did not type-check
+// (T2727): an owner that is a required address, a calendar filtering by a reference its model's own
+// list does not, a review of a field of files, a number counting up per owner where the owner may be
+// nobody, and a schedule without days off. Each fixed in what is generated.
 const spec = `smithable: 0.1
-app: { name: Workshop }
+app: { name: Workshop, timezone: Europe/Mariehamn }
 models:
   Employee:
     fields:
@@ -24,6 +25,26 @@ models:
       item: string!
       memberEmail: email!
       attachments: files
+      number: { type: int!, sequence: true }
+  Bench:
+    fields:
+      name: string!
+    schedule:
+      hours: { mon-fri: "09:00-17:00" }
+      breaks: "12:00-12:30"
+      gap: 10
+  Booking:
+    fields:
+      bench: Bench!
+      startsAt: datetime!
+      minutes: { type: int!, default: 30 }
+      status: { type: booked | cancelled, default: booked }
+    occupies:
+      resource: bench
+      starts: startsAt
+      duration: minutes
+      while: { status: [booked] }
+      cancelUntil: 12h
 pages:
   sessions:
     crud: Session
@@ -101,5 +122,21 @@ describe("spec combinations that validated but did not type-check (T2727)", () =
     const takeOut = review.slice(review.indexOf("takeOut:"), review.indexOf("usedElsewhere:"));
     expect(takeOut).toContain(".filter((v) => v.file !== file)");
     expect(takeOut).not.toContain(".find((v) => v.file === file)");
+  });
+
+  test("a number counted per owner finds the highest of records with no owner by isNull", () => {
+    const repairs = file("src/generated/repair.server.ts");
+    expect(repairs).toContain(
+      ".where(((o) => (o == null ? isNull(schema.repairs.memberEmail) : eq(schema.repairs.memberEmail, o)))(ownerFor(viewer, values.memberEmail)))",
+    );
+    expect(repairs).toMatch(/^import \{[^}]*\bisNull\b[^}]*\} from "drizzle-orm";/m);
+  });
+
+  test("a schedule without days off imports no gt, which only the days off read", () => {
+    const bookings = file("src/generated/booking.server.ts");
+    const drizzle = bookings.match(/^import \{([^}]*)\} from "drizzle-orm";/m)?.[1] ?? "";
+    expect(drizzle).not.toMatch(/\bgt\b/);
+    expect(bookings).not.toMatch(/\bgt\(/);
+    expect(bookings).toContain("fitsTime(SCHEDULE,");
   });
 });

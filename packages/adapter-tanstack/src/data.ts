@@ -44,7 +44,7 @@ import {
   cancelMembers,
   freeTimesMember,
   movingKeys,
-  OCCUPIES_DRIZZLE,
+  occupiesDrizzle,
   occupiesHelpers,
   occupiesImports,
   occupying,
@@ -80,6 +80,7 @@ import {
   relatedTitle,
   SCHEMA_IMPORT,
   sequenceEntries,
+  sequencePerOwner,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -1085,7 +1086,7 @@ export function dataModule(
     ...(capacity ? ["ne"] : []),
     ...(nameSearch.some((c) => c.includes("isNull(")) ? ["isNull"] : []),
     ...(wordCode.includes("or(") ? ["or"] : []),
-    ...(occ ? OCCUPIES_DRIZZLE : []),
+    ...(occ ? occupiesDrizzle(Boolean(occ.resource.schedule?.away)) : []),
     ...(occ &&
     (model.trash ||
       (occ.resource.schedule?.away && modelNamed(ir, occ.resource.schedule.away.model).trash))
@@ -1755,6 +1756,7 @@ ${indent}}`
     : "";
   if (usesOr) drizzle.push("or");
   if (model.fields.some((f) => f.sequence)) drizzle.push("max");
+  if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
