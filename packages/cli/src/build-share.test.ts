@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -18,56 +26,55 @@ function project(bits: number): string {
   return dir;
 }
 
-/** What this process makes with a common umask: no group write. */
-function aside(dir: string): string {
-  const at = join(dir, ".smithable-build");
-  mkdirSync(join(at, "src"), { recursive: true, mode: 0o755 });
-  chmodSync(at, 0o755);
-  chmodSync(join(at, "src"), 0o755);
-  writeFileSync(join(at, "src", "a.ts"), "");
-  chmodSync(join(at, "src", "a.ts"), 0o644);
-  writeFileSync(join(at, "run.sh"), "");
-  chmodSync(join(at, "run.sh"), 0o755);
-  mkdirSync(join(at, "node_modules"));
-  chmodSync(join(at, "node_modules"), 0o755);
-  return at;
-}
-
-test("the build folder and its copies take the group rights of a group-writable project (T2668)", () => {
+test("the build folder takes the group rights of a group-writable project (T2668)", () => {
   const dir = project(0o2775);
-  const at = aside(dir);
+  const at = join(dir, ".smithable-build");
+  mkdirSync(at);
+  chmodSync(at, 0o755);
   shareLike(dir, at);
   expect(mode(at)).toBe(0o2775);
-  expect(mode(join(at, "src"))).toBe(0o2775);
-  expect(mode(join(at, "src", "a.ts"))).toBe(0o664);
-  expect(mode(join(at, "run.sh"))).toBe(0o775);
-  // The prepared dependencies were moved in as the project had them: left alone.
-  expect(mode(join(at, "node_modules"))).toBe(0o755);
-  expect(statSync(join(at, "src", "a.ts")).gid).toBe(statSync(dir).gid);
+  expect(statSync(at).gid).toBe(statSync(dir).gid);
 });
 
 test("a project its group may not write keeps the build folder as it was made", () => {
   const dir = project(0o755);
-  const at = aside(dir);
+  const at = join(dir, ".smithable-build");
+  mkdirSync(at);
+  chmodSync(at, 0o755);
   shareLike(dir, at);
   expect(mode(at)).toBe(0o755);
-  expect(mode(join(at, "src", "a.ts"))).toBe(0o644);
 });
 
-test("the build runs in a folder the project's group may write (T2668)", async () => {
+test("a link in the build folder's place is refused and what it points to is left alone", () => {
+  const dir = project(0o2775);
+  const elsewhere = project(0o700);
+  symlinkSync(elsewhere, join(dir, ".smithable-build"));
+  expect(() => shareLike(dir, join(dir, ".smithable-build"))).toThrow();
+  expect(mode(elsewhere)).toBe(0o700);
+});
+
+test("the build runs in a folder the project's group may write, its copies as the project had them (T2668)", async () => {
   const dir = project(0o2775);
   writeFileSync(join(dir, "smithable.yml"), "");
-  chmodSync(join(dir, "smithable.yml"), 0o644);
-  let seen = { folder: 0, file: 0 };
+  chmodSync(join(dir, "smithable.yml"), 0o664);
+  // Studio's own file, read only by Studio: its copy gives the group nothing more.
+  writeFileSync(join(dir, "own.txt"), "");
+  chmodSync(join(dir, "own.txt"), 0o600);
+  let seen = { folder: 0, file: 0, own: 0 };
   const code = await buildAside(
     dir,
     () => {},
     async (at) => {
-      seen = { folder: mode(at), file: mode(join(at, "smithable.yml")) };
+      seen = {
+        folder: mode(at),
+        file: mode(join(at, "smithable.yml")),
+        own: mode(join(at, "own.txt")),
+      };
       return 1;
     },
   );
   expect(code).toBe(1);
   expect(seen.folder & 0o2070).toBe(0o2070);
-  expect(seen.file & 0o060).toBe(0o060);
+  expect(seen.file).toBe(0o664);
+  expect(seen.own).toBe(0o600);
 });

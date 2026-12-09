@@ -1,13 +1,16 @@
 import { spawnSync } from "node:child_process";
 import {
   accessSync,
-  chmodSync,
-  chownSync,
+  closeSync,
   constants,
   cpSync,
   existsSync,
+  fchmodSync,
+  fchownSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readlinkSync,
   renameSync,
@@ -985,28 +988,24 @@ function foundAside(at: string): string {
 }
 
 /**
- * Gives the build folder and what was copied into it the project folder's group, and its group
- * rights when the group may write there (T2668). A host may run the build's commands as another
- * user of that group (the hosted workspace: Studio as one user, the project's commands as node), and
- * what this process made carries its own umask and group, which that user could not write.
+ * Gives the build folder the project folder's group, and its group rights when the group may write
+ * there (T2668). A host may run the build's commands as another user of that group (the hosted
+ * workspace: Studio as one user, the project's commands as node), and the folder this process made
+ * carries its own umask and group. Only the folder itself: what is copied in keeps the mode the
+ * project gave it. It is changed through a descriptor that refuses a link, so nothing swapped in
+ * meanwhile is changed instead.
  */
 export function shareLike(dir: string, at: string): void {
   const parent = lstatSync(dir);
   if (!(parent.mode & 0o020)) return;
-  const walk = (path: string) => {
-    const s = lstatSync(path);
-    if (s.isSymbolicLink()) return;
-    if (s.gid !== parent.gid) chownSync(path, -1, parent.gid);
-    const bits = s.isDirectory()
-      ? 0o070 | (parent.mode & 0o2000)
-      : 0o060 | (s.mode & 0o100 ? 0o010 : 0);
-    if ((s.mode & bits) !== bits) chmodSync(path, (s.mode & 0o7777) | bits);
-    if (s.isDirectory())
-      // The prepared dependencies were moved in, not copied: they are as the project had them.
-      for (const name of readdirSync(path))
-        if (path !== at || !PREPARED.includes(name)) walk(join(path, name));
-  };
-  walk(at);
+  const fd = openSync(at, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const s = fstatSync(fd);
+    if (s.gid !== parent.gid) fchownSync(fd, -1, parent.gid);
+    fchmodSync(fd, (s.mode & 0o7777) | 0o070 | (parent.mode & 0o2000));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** What a copied entry was, to tell later whether the build changed it (never its contents). */
@@ -1040,6 +1039,7 @@ export async function buildAside(
     return 1;
   }
   mkdirSync(at);
+  shareLike(dir, at);
   // Each copied entry: what its copy was, and what the project's own was (never its contents).
   const copied = new Map<string, { copy: string; was: string }>();
   // Only the prepared entries this build moved go back, and never over something there now.
@@ -1095,7 +1095,6 @@ export async function buildAside(
             filter: (path) => copyable(path),
           });
       }
-      shareLike(dir, at);
       for (const path of entriesIn(at, "", PREPARED))
         copied.set(path, { copy: stamp(join(at, path)), was: stamp(join(dir, path)) });
       code = await run(at);
