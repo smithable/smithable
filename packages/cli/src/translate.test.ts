@@ -35,6 +35,7 @@ test("a draft leaves edited source and filled target texts alone", async () => {
       name: "test",
       tier: "local",
       location: "local",
+      price: { input: 0, output: 0 },
       async complete() {
         throw new Error("The draft is supplied by the test.");
       },
