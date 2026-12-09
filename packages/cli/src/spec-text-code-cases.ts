@@ -248,7 +248,7 @@ function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
     set = next;
   }
   const kept: Leaf[] = [];
-  const tryAdd = (part: Leaf[]) => {
+  const tryAdd = (part: Leaf[], byLine = true) => {
     if (!part.length) return;
     const texts = withPayload(docs, [...kept, ...part], payload);
     const { errors } = read(texts);
@@ -257,18 +257,27 @@ function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
       return;
     }
     if (part.length === 1) return;
-    // The values on a line with an error are left out first, as in the rounds above.
-    const bad = new Set(errors.map((e) => `${e.file}:${e.line}`));
-    const rest = part.filter(
-      (l) => !bad.has(`${l.file}:${lineOf(texts[l.file] as string, l.path)}`),
-    );
-    if (rest.length < part.length) {
-      tryAdd(rest);
-      return;
+    if (byLine) {
+      // A value alone on a line with an error is left out at once, as in the rounds above.
+      // Values that share such a line are tried again by halving, so a valid one is kept.
+      const bad = new Set(errors.map((e) => `${e.file}:${e.line}`));
+      const lineKey = (l: Leaf) => `${l.file}:${lineOf(texts[l.file] as string, l.path)}`;
+      const onBad = new Map<string, Leaf[]>();
+      const rest: Leaf[] = [];
+      for (const l of part) {
+        const key = lineKey(l);
+        if (bad.has(key)) onBad.set(key, [...(onBad.get(key) ?? []), l]);
+        else rest.push(l);
+      }
+      if (rest.length < part.length) {
+        tryAdd(rest);
+        for (const shared of onBad.values()) if (shared.length > 1) tryAdd(shared, false);
+        return;
+      }
     }
     const half = Math.ceil(part.length / 2);
-    tryAdd(part.slice(0, half));
-    tryAdd(part.slice(half));
+    tryAdd(part.slice(0, half), byLine);
+    tryAdd(part.slice(half), byLine);
   };
   tryAdd(set);
   return kept;
