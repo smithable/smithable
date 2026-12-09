@@ -80,6 +80,7 @@ printf '%s\t%s\n' "${SESSION:-?}" "$PWD" > "$note" 2>/dev/null && trap 'rm -f "$
 all=
 args=()
 for a in "$@"; do [ "$a" = --all ] && all=1 || args+=("$a"); done
+asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclude are added
 filters=() skip_units=
 if [ -z "$all" ]; then
   if files=$(changed_files); then
@@ -114,8 +115,8 @@ if ! { gently pnpm lint && { ! current || scripts/mark-verified.sh --lint "$befo
   exit 1
 fi
 # A name filter or a file filter runs part of what the marker claims.
-for a in "${args[@]}"; do
-  if [[ $a == -t || $a == --testNamePattern* || $a != -* && $a != [0-9]* ]]; then
+for a in "${asked[@]}"; do
+  if [[ $a == -t || $a == --testNamePattern* || $a == --shard* || $a == --changed* || $a == --exclude* || $a == --project* || $a != -* && $a != [0-9]* ]]; then
     echo "verify: the unit run was filtered by the arguments ($a): no test marker written." >&2
     exit 0
   fi

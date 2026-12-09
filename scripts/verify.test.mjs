@@ -44,7 +44,7 @@ function run(
       0o755,
     );
     write("scripts/embed.mjs", "");
-    write("scripts/slow-tests.txt", "");
+    write("scripts/slow-tests.txt", "packages/cli/src/slow.test.ts  a slow one\n");
     // The gate's own folder, so that what runs on this machine does not reach the test.
     write("gate-home/.gate-lock", "");
     if (step) write("gate-home/.gate-lock.step", `${step}\n`);
@@ -77,7 +77,12 @@ function run(
     return {
       status: r.status,
       priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
-      calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [],
+      calls: existsSync(calls)
+        ? readFileSync(calls, "utf8")
+            .trim()
+            .split("\n")
+            .map((c) => c.split(" --exclude packages/cli/src/slow.test.ts").join(""))
+        : [],
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -189,6 +194,11 @@ test("without --all the unit tests are those of the touched packages, and --all 
     ["exec vitest run"],
   );
   assert.ok(!run("packages/cli/src/a.ts", { args: ["-t", "x"] }).calls.includes("marked-tests"));
+  assert.ok(
+    !run("packages/cli/src/a.ts", { args: ["--all", "--shard=1/2"] }).calls.includes(
+      "marked-tests",
+    ),
+  );
   assert.ok(
     !run("packages/cli/src/a.ts", { args: ["packages/cli/src/a.test.ts"] }).calls.includes(
       "marked-tests",
