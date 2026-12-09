@@ -6446,6 +6446,12 @@ async function askPanelFlow(dir, base) {
     if (!(await askSheet.isVisible())) throw new Error("Escape on the notice's overlay closed Ask");
     await page.keyboard.press("Escape");
     await hint.waitFor({ state: "detached" });
+    // Opened from the hint, which is gone, Ask gives the focus to its launcher when it closes (T2788).
+    await askSheet.waitFor({ state: "hidden" });
+    if (
+      !(await page.locator('[data-kit="ask-launch"]').evaluate((b) => b === document.activeElement))
+    )
+      throw new Error("after Ask opened from the hint closed, the focus is not on Ask's launcher");
     await page.reload();
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').waitFor();
