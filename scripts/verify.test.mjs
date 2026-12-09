@@ -203,7 +203,7 @@ test("without --all the unit tests are those of the touched packages, and --all 
     !run("packages/cli/src/a.ts", { args: ["--dir=packages/cli"] }).calls.includes("marked-tests"),
   );
   assert.ok(
-    run("packages/cli/src/a.ts", { args: ["--maxWorkers", "4"] }).calls.includes("marked-tests"),
+    !run("packages/cli/src/a.ts", { args: ["--maxWorkers", "4"] }).calls.includes("marked-tests"),
   );
   assert.ok(
     !run("packages/cli/src/a.ts", { args: ["--all", "--shard=1/2"] }).calls.includes(
