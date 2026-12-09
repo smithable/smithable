@@ -1,6 +1,6 @@
 // Describe a change in your own words: a model proposes operations, and every proposal is shown
 // first, in the summary's words, and waits for Apply (Johan, 2026-10-11: one click more is the
-// design); Discard, Change it in the forms, or Refine it in a few more words (ARCHITECTURE §9.4).
+// design); Discard, or Refine it in a few more words (ARCHITECTURE §9.4).
 
 import type { Diagnostic } from "@smithable/core";
 import type { Part, SummarySection } from "@smithable/index";
@@ -14,7 +14,6 @@ import { type Speech, useSpeech } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx, Input } from "../ui";
 import { useVerified, Verified } from "../Verified";
-import { PREFILLED, type Prefill } from "./ChangeForms";
 import { CHIP, CHIP_MAIN, MINE, SMITHS } from "./chat-style";
 import { CustomCode, customFile } from "./custom-code";
 import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
@@ -25,9 +24,7 @@ import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
 
 /**
- * Smith's box and thread (docs/design/studio-v3.md §2). `onEdit`, where given, opens a proposed
- * operation in a form with its values filled in. While the
- * app is being made (`making`), a request is kept for later instead (`waiting`, in Studio's
+ * Smith's box and thread (docs/design/studio-v3.md §2). While the app is being made (`making`), a request is kept for later instead (`waiting`, in Studio's
  * server); once the app is in place each is taken in turn, as if typed then.
  */
 /** Where the words box keeps a request not yet sent. */
@@ -64,7 +61,6 @@ export function Ask({
   onBeginChange,
   studioQuestion,
   questionVisible = true,
-  onEdit,
   words,
   showMe,
   making = false,
@@ -125,7 +121,6 @@ export function Ask({
   /** A change was made. */
   onDone?: () => void;
   onChangeApplied?: () => void;
-  onEdit?: (prefill: Prefill) => void;
   words?: Words;
   /** Opens the page where a change shows, when it shows on one (the receipt's Show me). */
   showMe?: ShowMe;
@@ -806,7 +801,6 @@ export function Ask({
                 } else if (trace) say(request.trim(), "Discarded.");
                 setProposal(undefined);
               }}
-              onEdit={onEdit}
               onOption={answerQuestion}
               onRefine={(more) => {
                 const detailed = `${request.trim()} (${more})`;
@@ -1771,7 +1765,6 @@ export function ProposalView({
   busy,
   onApply,
   onCancel,
-  onEdit,
   onOption,
   onRefine,
 }: {
@@ -1780,16 +1773,11 @@ export function ProposalView({
   busy: boolean;
   onApply: () => void;
   onCancel: () => void;
-  onEdit?: (prefill: Prefill) => void;
   onOption?: (option: string) => void;
   /** The proposal asked again with a few more words, as the model's question does. */
   onRefine?: (more: string) => void;
 }) {
   const [more, setMore] = useState("");
-  const editable =
-    proposal.kind === "change"
-      ? proposal.operations.find((o) => PREFILLED.includes(o.op) && o.args.route === undefined)
-      : undefined;
   const custom =
     proposal.kind === "change" ? proposal.operations.flatMap((o) => customFile(o.op, o.args)) : [];
   return (
@@ -1832,15 +1820,6 @@ export function ProposalView({
               <li key={o.description}>
                 {words?.(o.op, o.args) ?? o.description}
                 {o.destructive && <span className="text-red-700"> (loses data)</span>}
-                {onEdit && PREFILLED.includes(o.op) && o.args.route === undefined && (
-                  <button
-                    type="button"
-                    className="ml-2 text-xs text-accent underline"
-                    onClick={() => onEdit({ op: o.op, args: o.args })}
-                  >
-                    Edit in a form
-                  </button>
-                )}
               </li>
             ))}
           </ol>
@@ -1866,15 +1845,6 @@ export function ProposalView({
             <Button variant="ghost" onClick={onCancel} disabled={busy}>
               Discard
             </Button>
-            {onEdit && editable && (
-              <Button
-                variant="ghost"
-                onClick={() => onEdit({ op: editable.op, args: editable.args })}
-                disabled={busy}
-              >
-                Change it
-              </Button>
-            )}
           </div>
           {onRefine && (
             <form
