@@ -6369,6 +6369,13 @@ async function askPanelFlow(dir, base) {
             found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
         }
         launcher.style.visibility = "";
+        // A form's Save row stands on Ask's row.
+        const row = window.innerHeight - launcher.getBoundingClientRect().height - 24;
+        for (const bar of document.querySelectorAll('[data-part="actions"]')) {
+          const at = bar.getBoundingClientRect();
+          if (at.height && at.bottom > row + 1 && at.top < window.innerHeight)
+            found.push(`the bar "${bar.textContent?.trim().slice(0, 40)}" in Ask's row`);
+        }
         return found;
       });
     for (const size of [

@@ -145,11 +145,11 @@
   /* A hero's height (its look's height): the window's under the header (the whole window when the
      header stands over it), or only its content's. */
   [data-hero][data-height="full"] {
-    min-height: calc(100svh - 4.5rem) !important;
+    min-height: calc(100svh - 4.5rem - var(--ask-lane, 0px)) !important;
     align-content: center;
   }
   [data-header="over"] [data-hero][data-height="full"] {
-    min-height: 100svh !important;
+    min-height: calc(100svh - var(--ask-lane, 0px)) !important;
   }
   [data-hero][data-height="auto"] {
     min-height: 0 !important;
@@ -233,7 +233,7 @@
   /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
      scrolling stops above it, not behind it. */
   html:has([data-kit="model-form"] [data-part="actions"]) {
-    scroll-padding-bottom: 6rem;
+    scroll-padding-bottom: calc(6rem + var(--ask-lane, 0px));
   }
 
   /* A landing section's band (its own, or a banded theme's): the section on a
@@ -474,23 +474,43 @@
 /* Ask's button has a row of its own at the window's foot (T2755): the page ends above it, and what
    scrolls past goes under the row, never under the button, so no control is ever behind it. The
    row is the button's 3rem and 0.75rem on each side, with the phone's safe area. What else stands
-   at the foot (a form's Save row, an order's total) stands on the row; the sidebar ends above it. */
-body:has([data-kit="ask-launch"]) {
-  --ask-lane: calc(4.5rem + env(safe-area-inset-bottom));
-  padding-bottom: var(--ask-lane);
+   at the foot (a form's Save row, an order's total) stands on the row; the sidebar ends above it,
+   and so does a full-height hero. A control reached by Tab stops above the row. A dialog stands
+   over Ask and keeps its own foot; a printed page has neither the row nor the button. */
+@media screen {
+  html:has([data-kit="ask-launch"]) {
+    --ask-lane: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+  /* A form with its Save row has its own allowance, which counts the row in. */
+  html:has([data-kit="ask-launch"]):not(:has([data-kit="model-form"] [data-part="actions"])) {
+    scroll-padding-bottom: var(--ask-lane);
+  }
+  dialog {
+    --ask-lane: 0px;
+  }
+  body:has([data-kit="ask-launch"]) {
+    padding-bottom: var(--ask-lane);
+  }
 }
-body:has([data-kit="ask-launch"])::after {
-  content: "";
-  position: fixed;
-  inset-inline: 0;
-  bottom: 0;
-  height: var(--ask-lane);
-  z-index: 19;
-  border-top: 1px solid var(--border);
-  background-color: var(--background);
+@media print {
+  [data-kit="ask-launch"] {
+    display: none !important;
+  }
 }
-body:has([data-kit="ask-launch"]) [data-kit="app-shell"] > aside {
-  height: calc(100vh - var(--ask-lane));
+@media screen {
+  body:has([data-kit="ask-launch"])::after {
+    content: "";
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    height: var(--ask-lane);
+    z-index: 19;
+    border-top: 1px solid var(--border);
+    background-color: var(--background);
+  }
+  body:has([data-kit="ask-launch"]) [data-kit="app-shell"] > aside {
+    height: calc(100vh - var(--ask-lane));
+  }
 }
 
 /* A record as a document (record-documents.md §4.2): printed alone, on the printer's paper (A4
