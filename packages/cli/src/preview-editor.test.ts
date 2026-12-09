@@ -5,6 +5,7 @@ import {
   guardUpgrades,
   holdFullReloads,
   type Middleware,
+  picturesSandboxed,
   previewConfig,
   RUNTIME,
   smithableEditor,
@@ -780,11 +781,11 @@ test("on a host the preview takes Studio's token on every request, requests and 
   try {
     process.env.SMITHABLE_PREVIEW_TOKEN_SHA256 = digest;
     smithableEditor({ token: true }).configureServer(dev);
-    expect(registered.length).toBe(3);
+    expect(registered.length).toBe(4);
     expect(typeof registered[0]).toBe("function");
     registered.length = 0;
     smithableEditor().configureServer(dev);
-    expect(registered).toEqual([framedLocally, "/__smithable/settled"]);
+    expect(registered).toEqual([framedLocally, picturesSandboxed, "/__smithable/settled"]);
     registered.length = 0;
     delete process.env.SMITHABLE_PREVIEW_TOKEN_SHA256;
     smithableEditor({ token: true }).configureServer(dev);
@@ -1119,4 +1120,27 @@ test("a compiled file written without the watcher's word is taken in again at se
     cwd.mockRestore();
     rmSync(app, { recursive: true, force: true });
   }
+});
+
+test("a picture from the preview runs nothing and is read only as its type", () => {
+  const headers = (url: string) => {
+    const set: Record<string, string> = {};
+    picturesSandboxed(
+      { url, headers: {} },
+      {
+        statusCode: 200,
+        setHeader: (name, value) => {
+          set[name] = value;
+        },
+        end: () => {},
+      },
+      () => {},
+    );
+    return set;
+  };
+  for (const url of ["/images/logo.svg", "/media/m_1/w400.webp", "/uploads/a.png", "/x.svg?v=1"]) {
+    expect(headers(url)["Content-Security-Policy"]).toMatch(/^sandbox;/);
+    expect(headers(url)["X-Content-Type-Options"]).toBe("nosniff");
+  }
+  expect(headers("/")).toEqual({});
 });

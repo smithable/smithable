@@ -120,7 +120,14 @@ import { restore } from "./restore.js";
 import { projectIndex } from "./rules.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { sampleRunner } from "./sample-run.js";
-import { childOptions, readOwn, readTreeOrNone, readTreeText, studioToken } from "./secrets.js";
+import {
+  childOptions,
+  loadsNoProjectCode,
+  readOwn,
+  readTreeOrNone,
+  readTreeText,
+  studioToken,
+} from "./secrets.js";
 import { catalogPictureUrl, publicCatalog } from "./studio-image-catalog.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import {
@@ -603,9 +610,46 @@ export function projectPhotos(dir: string): string[] {
   return found.sort();
 }
 
-/** A declared plugin's code as Studio serves it to the tab: the project's own file, or none. */
+/**
+ * An SVG without obvious scripts, objects, handlers or script links. Each pass may bring a new one
+ * together from the pieces around what it took out, so it runs until nothing changes; one still
+ * changing after ten passes is refused (undefined). Full defence is the sandbox every server sends
+ * with a picture.
+ */
+export function cleanSvg(text: string): string | undefined {
+  for (let pass = 0; pass < 10; pass++) {
+    const next = text
+      .replace(
+        /<(script|foreignObject|iframe|object|embed|animate|set|handler)[\s\S]*?(<\/\1>|\/>|>)/gi,
+        "",
+      )
+      .replace(/\bon[a-z]+\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+)/gi, "")
+      .replace(
+        /(?:href|xlink:href)\s*=\s*['"]?(?:&#[xX]?[0-9a-fA-F]+;|javascript:|data:text\/html)[^'">\s]*/gi,
+        "",
+      );
+    if (next === text) return text;
+    text = next;
+  }
+  return undefined;
+}
+
+/**
+ * A declared plugin's code as Studio serves it to the tab: the project's own file, or none, and
+ * none where Studio loads no project code (hosted, beside a secret): the tab is Studio's origin.
+ */
 export const projectPlugin = (dir: string, name: string): Buffer | undefined =>
-  declaredPlugins(dir).includes(name) ? readTreeOrNone(pluginPath(dir, name)) : undefined;
+  !loadsNoProjectCode() && declaredPlugins(dir).includes(name)
+    ? readTreeOrNone(pluginPath(dir, name))
+    : undefined;
+
+/** The plugins the tab imports, with a version for its module cache; none where projectPlugin serves none. */
+export const tabPlugins = (dir: string): { name: string; version: number }[] =>
+  loadsNoProjectCode()
+    ? []
+    : declaredPlugins(dir)
+        .filter((name) => existsSync(pluginPath(dir, name)))
+        .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
 
 export async function readJson(
   chunks: AsyncIterable<Buffer | string>,
@@ -1162,9 +1206,7 @@ export async function studio(
       ),
       // For the engine in the tab, which imports them from /api/plugins/; the version is for
       // its module cache.
-      plugins: declaredPlugins(dir)
-        .filter((name) => existsSync(pluginPath(dir, name)))
-        .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs })),
+      plugins: tabPlugins(dir),
       concepts: ir && auth ? projectIndex(dir, ir, auth).concepts : [],
       trace: trace(dir),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
@@ -1824,19 +1866,15 @@ export async function studio(
         if (refused) return json({ ok: false, output: refused }, 400);
 
         if (given?.path && typeof given.path === "string" && given.path.endsWith(".svg") && bytes) {
-          let text = bytes.toString("utf8");
-          // Remove obvious script tags and objects, but XML is complex to sanitize via regex.
-          // Note: Full defense relies on the production server applying CSP headers or serving as an attachment.
-          text = text
-            .replace(
-              /<(script|foreignObject|iframe|object|embed|animate|set|handler)[\s\S]*?(<\/\1>|\/>|>)/gi,
-              "",
-            )
-            .replace(/\bon[a-z]+\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+)/gi, "") // Remove on* handlers
-            .replace(
-              /(?:href|xlink:href)\s*=\s*['"]?(?:&#[xX]?[0-9a-fA-F]+;|javascript:|data:text\/html)[^'">\s]*/gi,
-              "",
-            ); // strip javascript and XML entity obfuscated javascript
+          const text = cleanSvg(bytes.toString("utf8"));
+          if (text === undefined)
+            return json(
+              {
+                ok: false,
+                output: "This SVG could not be cleaned of scripts and links: save it without them.",
+              },
+              400,
+            );
           bytes = Buffer.from(text, "utf8");
         }
 
