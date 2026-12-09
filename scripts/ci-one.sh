@@ -35,9 +35,10 @@ esac
 # another selection or an unrelated label's run on the same head is never taken for this one.
 title="one $label ${pr:+#$pr}${ref:-}"
 for _ in $(seq 1 30); do
-  id=$(gh run list -R "$repo" --workflow one.yml --event "$event" --commit "$head" --created ">=$since" \
-    --limit 20 --json databaseId,displayTitle \
-    -q "[.[] | select(.displayTitle == \"$title\")][0].databaseId // empty")
+  # The title is passed through the environment, never spliced into the filter (a branch name may hold a quote).
+  id=$(TITLE=$title gh run list -R "$repo" --workflow one.yml --event "$event" --commit "$head" --created ">=$since" \
+    --limit 50 --json databaseId,displayTitle \
+    -q '[.[] | select(.displayTitle == env.TITLE)][0].databaseId // empty')
   if [ -n "$id" ]; then
     echo "$id"
     echo "ci-one: $sel at ${head:0:9}: https://github.com/$repo/actions/runs/$id; wait with gh-wait.sh run $id --repo $repo" >&2
