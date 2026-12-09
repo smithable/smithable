@@ -82,13 +82,13 @@ models:
       interests: text
 
   Repair:
+    review: [attachments]
     namedBy: [number, item]
-    ownedBy: member
+    ownedBy: memberEmail
     fields:
-      number: { type: int!, sequence: true, unique: app }
+      number: { type: int!, sequence: true, unique: owner }
       item: { type: string!, min: 3, max: 120 }
-      member: User
-      memberEmail: email
+      memberEmail: email!
       condition: { type: text!, locked: { status: collected } }
       status: { type: received | working | ready | collected, default: received, by: app }
       estimate: { type: money, min: 0, required: { status: ready } }
@@ -275,7 +275,7 @@ pages:
   sessions:
     crud: Session
     search: [title, mentor]
-    filters: [topic, listed, startsAt, mentor]
+    filters: [topic, listed, startsAt]
     defaultFilter: { startsAt: upcoming }
     sortable: [startsAt, durationMinutes, seats]
     favorites: true
@@ -340,7 +340,7 @@ pages:
         - input: { parts: 10, minutes: 45, hourlyRate: 24 }
           expected: { estimate: 28 }
   uploadReview:
-    review: [Guide]
+    review: [Guide, Repair]
   workshopData:
     data: all
 

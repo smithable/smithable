@@ -166,7 +166,7 @@ pages:
       minutes: { label: Bench time in minutes }
       hourlyRate: { label: Hourly rate }
   uploadReview:
-    title: Review guide covers
+    title: Review workshop uploads
 
   benches:
     title: Shared workbenches

@@ -13,7 +13,7 @@ roles:
     create: all
     write: all
     delete: [Session, Guide, Message]
-    review: [Guide]
+    review: [Guide, Repair]
     actions: [answered, beginRepair, markReady, recordCollection, packOrder, collectOrder]
   mentor:
     description: Plans classes and reads their booking lists.
