@@ -523,9 +523,12 @@ test("typed reference forms write complete operations and protect unfinished dra
     console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
-    await browser?.close();
-    await new Promise((resolve) => fake.close(resolve));
-    await stop(studio);
-    if (passed) rmSync(root, { recursive: true, force: true });
+    try {
+      await browser?.close();
+    } finally {
+      await new Promise((resolve) => fake.close(resolve));
+      await stop(studio);
+      if (passed) rmSync(root, { recursive: true, force: true });
+    }
   }
 });
