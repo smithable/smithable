@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const verify = readFileSync(fileURLToPath(new URL("./verify.sh", import.meta.url)), "utf8");
+const biomeBin = fileURLToPath(new URL("../node_modules/.bin/biome", import.meta.url));
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 
 // verify.sh in a repository of its own, with pnpm, the gate and the marker standing in.
@@ -23,6 +24,8 @@ function run(
     args = ["--lint"],
     base,
     text = "x\n",
+    biome = false,
+    extra = [],
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
@@ -58,6 +61,16 @@ function run(
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
     write(".gitignore", "calls\npriority\ngate-home\n");
+    // biome: the real Biome answers `pnpm exec biome` and `pnpm lint`, over files of the test's own (T2821).
+    if (biome) {
+      write("biome.json", '{"vcs":{"enabled":true,"clientKind":"git","useIgnoreFile":true}}');
+      write(
+        "bin/pnpm",
+        `#!/bin/sh\necho "$*" >> calls\nif [ "$1" = exec ] && [ "$2" = biome ]; then shift 2; exec "${biomeBin}" "$@"; fi\n[ "$1" != lint ] || exec "${biomeBin}" check .\n`,
+        0o755,
+      );
+    }
+    for (const [file, content] of extra) write(file, content);
     if (base) write("package.json", base);
     git("init", "-q");
     git("add", "-A");
@@ -79,6 +92,7 @@ function run(
     const calls = join(dir, "calls");
     return {
       status: r.status,
+      out: r.stdout,
       priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
       calls: existsSync(calls)
         ? readFileSync(calls, "utf8")
@@ -224,4 +238,33 @@ test("the unit tests are those of the touched packages, and a shared file runs t
   );
   // A name Git would quote is still read.
   assert.deepEqual(units("packages/cli/src/café.ts"), ["exec vitest run packages/cli/src/"]);
+});
+
+// A fault Biome finds: a debugger statement.
+const bad = "debugger;\n";
+const lintBase = JSON.stringify({ scripts: { lint: "biome check . && true" } });
+
+test("--lint's Biome reads only the files changed against origin/main (T2821)", () => {
+  const extra = [["old.js", bad]];
+  const opts = { biome: true, extra, base: lintBase, commit: true };
+  const clean = run("new.js", { ...opts, text: "export const a = 1;\n" });
+  assert.equal(clean.status, 0, "a fault in an unchanged file does not stop it");
+  assert.ok(clean.calls.includes("exec biome check --changed --since=origin/main"), clean.calls.join("|"));
+  assert.ok(!clean.calls.includes("lint"));
+  const faulty = run("new.js", { ...opts, text: bad });
+  assert.notEqual(faulty.status, 0, "a fault in a changed file stops it");
+});
+
+test("--lint runs the whole of pnpm lint, and says so, when origin/main is not there (T2821)", () => {
+  const r = run("new.js", {
+    biome: true,
+    main: false,
+    extra: [["old.js", bad]],
+    base: lintBase,
+    commit: true,
+    text: "export const a = 1;\n",
+  });
+  assert.notEqual(r.status, 0, "the whole tree is read: old.js fails");
+  assert.match(r.out, /verify: lint on the whole tree/);
+  assert.ok(r.calls.includes("lint"));
 });

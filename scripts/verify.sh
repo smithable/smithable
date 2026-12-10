@@ -70,7 +70,20 @@ changed_checks() {
   echo "verify: examples changed: the tests that create from starters."
   pnpm exec vitest run "${tests[@]}"
 }
-if [ "${1:-}" = --lint ]; then gently pnpm lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
+# T2821: the lint of a local run. Biome (about six cores over the whole tree) reads only the files changed against
+# origin/main; the rest of package.json's lint line runs as it is. CI and `pnpm lint` itself keep the whole tree. When
+# origin/main, its merge base or the lint line's shape cannot be read, the whole of `pnpm lint` runs, and one line says so.
+lint() {
+  local rest
+  rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
+  if [ -z "$rest" ] || ! git rev-parse -q --verify origin/main > /dev/null 2>&1 || ! git merge-base origin/main HEAD > /dev/null 2>&1; then
+    echo "verify: lint on the whole tree (origin/main, its merge base or the lint script could not be read)."
+    gently pnpm lint
+    return
+  fi
+  gently pnpm exec biome check --changed --since=origin/main && gently sh -c "$rest"
+}
+if [ "${1:-}" = --lint ]; then lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
 # The unit run says so for as long as it goes, so that a heavy job's turn and gate.sh --idle see it (T2417).
 home=${GATE_HOME:-/var/lib/smithable-gate}
 [ -n "${GATE_HOME:-}" ] || [ -w "$home" ] || home=$HOME/repos
@@ -120,7 +133,7 @@ while IFS= read -r line; do
   echo "verify: left out (slow; CI runs it): ${line%%  *} - ${line#*  }"
 done < scripts/slow-tests.txt
 units() { [ -n "$skip_units" ] || pnpm exec vitest run "${args[@]}" "${filters[@]}"; }
-if ! { gently pnpm lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } && gently pnpm build && units; }; then
+if ! { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } && gently pnpm build && units; }; then
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi
