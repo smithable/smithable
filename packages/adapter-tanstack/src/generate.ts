@@ -68,7 +68,7 @@ import { activityModule, hasInspector } from "./pages/data.js";
 import { documentReader, viewRoute } from "./pages/document.js";
 import { PAGE_GENERATORS, pageRoutes } from "./pages/index.js";
 import { siteModule } from "./pages/landing.js";
-import { privacyFacts, privacyFingerprint } from "./pages/legal.js";
+import "./pages/legal.js";
 import { indexRoute, pagesModule, robotsRoute, rootRoute, sitemapRoute } from "./pages/root.js";
 import {
   payLinkRoute,
@@ -103,6 +103,8 @@ import { themeCss, themeOf } from "./themes.js";
 import { timersModule, timersTestModule } from "./timers.js";
 import { rolesModule, usersReadme, usersServerModule, usersTestSource } from "./users.js";
 
+export { privacyReviews } from "./generate/privacy.js";
+
 const SCAFFOLD = new Set([
   "pnpm-workspace.yaml",
   ".gitignore",
@@ -126,43 +128,6 @@ function wordsIfUsed(content: string): string {
   return /\bw\./.test(content.replace(WORDS_IMPORT, ""))
     ? content
     : content.replace(WORDS_IMPORT, "");
-}
-
-/**
- * Each privacy page's review (legal-page.md §6.4): the fingerprint of its facts now, the review
- * the content file records, and whether that review is of these facts. For validate, Studio and
- * the hosted service's publish card.
- */
-export function privacyReviews(
-  spec: SpecIR,
-  options: GenerateOptions,
-): {
-  page: string;
-  facts: string;
-  reviewed?: { facts: string; on: string };
-  state: "reviewed" | "changed" | "never";
-  /** What the page describes now, as the files give it: what is compared with the reviewed. */
-  described: Record<string, unknown>;
-}[] {
-  const ctx: GenContext = {
-    ir: spec,
-    t: texts(options.content ?? emptyContent()),
-    auth: options.auth,
-    ux: options.ux ?? emptyUx(),
-    options,
-  };
-  return spec.pages.flatMap((page) => {
-    if (page.pattern.kind !== "legal") return [];
-    const legal = page as Parameters<typeof privacyFingerprint>[0];
-    const facts = privacyFingerprint(legal, ctx);
-    const described = JSON.parse(JSON.stringify(privacyFacts(legal, ctx))) as Record<
-      string,
-      unknown
-    >;
-    const reviewed = ctx.t.privacy(page.id).reviewed;
-    const state = !reviewed ? "never" : reviewed.facts === facts ? "reviewed" : "changed";
-    return [{ page: page.id, facts, ...(reviewed ? { reviewed } : {}), state, described }];
-  });
 }
 
 /** Generates a complete TanStack Start app from the IR. Pure and deterministic. */
