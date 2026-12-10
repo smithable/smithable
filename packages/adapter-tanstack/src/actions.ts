@@ -38,6 +38,7 @@ import {
   SCHEMA_IMPORT,
   sequenceEntries,
   shownTitleKey,
+  storedLiteral,
   type Texts,
   templateText,
 } from "./shared.js";
@@ -650,13 +651,9 @@ export function standardActionServer(
     }
     // ME(): the signed-in person who pressed the button (an action is never a visitor's).
     if ("me" in v) return `${field.name}Id: personOf(viewer),`;
-    const code =
-      "formula" in v
-        ? stored(field, compile(v.formula, model, "row"))
-        : scalar === "money"
-          ? String(Math.round(Number(v.value) * 100))
-          : JSON.stringify(v.value);
-    // A date and time is stored as a Date; formulas and literals give its ISO text.
+    if (!("formula" in v)) return `${field.name}: ${storedLiteral(field, v.value)},`;
+    const code = stored(field, compile(v.formula, model, "row"));
+    // A date and time is stored as a Date; a formula gives its ISO text.
     return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
   };
   if (action.copy)
