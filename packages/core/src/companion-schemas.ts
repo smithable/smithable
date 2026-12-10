@@ -1045,7 +1045,7 @@ export const CONTENT_SCHEMA: JsonSchema = {
             description:
               "A privacy page: other services you use that the app's files do not show, e.g. a mail service. Elsewhere, a section named services.",
             oneOf: [
-              { type: "object" },
+              section,
               {
                 type: "array",
                 items: {
@@ -1064,7 +1064,7 @@ export const CONTENT_SCHEMA: JsonSchema = {
           custom: {
             description:
               "A privacy page: what your own functions (custom code and custom actions) do with people's details, in your words. Elsewhere, a section named custom.",
-            oneOf: [{ type: "string" }, { type: "object" }],
+            oneOf: [{ type: "string" }, section],
           },
           form: {
             type: "object",
