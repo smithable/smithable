@@ -7,18 +7,17 @@ import { SECTION_KINDS } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { isOwnSection, LANDING_SECTIONS, pageModel, partSections } from "../patterns.js";
 
-/** Where a page's sections are written: a landing page's under "landing", any other's under "sections". */
-function sectionsPath(page: PageIR): string[] {
-  return ["pages", page.id, page.pattern.kind === "landing" ? "landing" : "sections"];
-}
-
 import { DOCUMENT_BLOCKS, documentSchema } from "./document.js";
 import { filterThrough, filterValueProblem } from "./list-keys.js";
 import { checkFieldArg, FIELD_ARG, type FieldArg } from "./model-operations.js";
-import { COMPONENT_PATTERN, FIELD_NAME_PATTERN, NAME_PATTERN, nameRule } from "./names.js";
+import { FIELD_NAME_PATTERN, NAME_PATTERN, nameRule } from "./names.js";
 import { hoursArg } from "./schedule-operations.js";
 
 export { navigationOperations, pageOperations } from "./page-operations/pages.js";
+
+// The parts load after the modules above, which load in the order they always have: core's
+// modules import one another, and a part loaded first would reach them in another order.
+import { addToMainMenu, componentName, sectionsPath } from "./page-operations/shared.js";
 
 const addPage: Operation<{ page: string; model: string; route?: string }> = {
   name: "addPage",
@@ -434,16 +433,6 @@ const addPrivacyPage: Operation<{ page?: string; route?: string }> = {
 };
 
 export const legalOperations: AnyOperation[] = [addPrivacyPage];
-
-/** Puts a new page at the end of the main menu. */
-function addToMainMenu(spec: YamlEditor, page: string): void {
-  // Without a "navigation" key every page is in the main menu already.
-  const navigation = spec.get(["navigation"]);
-  if (Array.isArray(navigation)) spec.set(["navigation"], [...navigation, page]);
-  else if (spec.has(["navigation", "main"])) {
-    spec.set(["navigation", "main"], [...(spec.get(["navigation", "main"]) as string[]), page]);
-  }
-}
 
 const setPeriod: Operation<{
   page: string;
@@ -1012,13 +1001,6 @@ const setDocument: Operation<DocumentArgs> = {
 const KINDS = SECTION_KINDS.filter(
   (k) => k !== "records" && k !== "calculator" && k !== "custom" && k !== "text",
 );
-
-const componentName = (component: string) => {
-  if (!COMPONENT_PATTERN.test(component))
-    throw new OperationError(
-      `A component is named like Planner: a capital letter, then letters and digits; not "${component}".`,
-    );
-};
 
 const addSection: Operation<{
   page: string;
