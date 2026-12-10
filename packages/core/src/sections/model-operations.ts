@@ -2,16 +2,7 @@ import { defaultColumns } from "../columns.js";
 import { conditionArgs, conditionText } from "../condition.js";
 import type { YamlEditor, YamlValue } from "../edit.js";
 import { renameInFormula, renameTextInFormula } from "../formula.js";
-import {
-  type FieldIR,
-  type FieldValue,
-  isUpload,
-  type ModelIR,
-  type SpecIR,
-  storageOf,
-  typeKey,
-  USER_MODEL,
-} from "../ir.js";
+import { type FieldValue, isUpload, type SpecIR, storageOf, typeKey, USER_MODEL } from "../ir.js";
 import { humanize, plural } from "../naming.js";
 import {
   type AnyOperation,
@@ -28,42 +19,19 @@ import { nameCircle, partText, readNamePart } from "./name-parts.js";
 import { FIELD_NAME_PATTERN, MODEL_NAME_PATTERN, nameRule } from "./names.js";
 import { scheduleOperations } from "./schedule-operations.js";
 
-const name = { type: "string", minLength: 1 };
+export { fieldPath } from "./model-operations/shared.js";
 
-/**
- * The model named, or a calculator page's fields as a model (docs/design/calculator.md): the
- * field operations work on a calculator as on a model, at its own place in the spec.
- */
-function model(ir: SpecIR, name: string): ModelIR {
-  const found = ir.models.find((m) => m.name === name);
-  if (found) return found;
-  const page = ir.pages.find((p) => p.id === name && p.pattern.kind === "calculator");
-  if (page && page.pattern.kind === "calculator")
-    return { name, fields: page.pattern.calculator.fields };
-  throw new OperationError(`There is no model named "${name}".`);
-}
-
-/** Whether a name is a calculator page's, whose fields live under the page. */
-function isCalculator(ir: SpecIR, name: string): boolean {
-  return ir.pages.some((p) => p.id === name && p.pattern.kind === "calculator");
-}
-
-function field(ir: SpecIR, modelName: string, name: string): FieldIR {
-  const found = model(ir, modelName).fields.find((f) => f.name === name);
-  if (!found) throw new OperationError(`Model "${modelName}" has no field named "${name}".`);
-  return found;
-}
-
-function checkFieldName(name: string): void {
-  if (!FIELD_NAME_PATTERN.test(name)) {
-    throw new OperationError(nameRule("field", name));
-  }
-}
-
-function checkType(type: string): void {
-  const parsed = parseFieldShorthand(type);
-  if (!parsed.ok) throw new OperationError(parsed.message + (parsed.hint ? ` ${parsed.hint}` : ""));
-}
+// The parts load after the modules above, which load in the order they always have: core's
+// modules import one another, and a part loaded first would reach them in another order.
+import {
+  checkFieldName,
+  checkType,
+  field,
+  fieldPath,
+  isCalculator,
+  model,
+  name,
+} from "./model-operations/shared.js";
 
 /** A field as an operation is given it: the shorthand, or the long form of a computed field. */
 /** A field as the operations take it: the shorthand, or the long form for what it cannot say (a
@@ -141,13 +109,6 @@ export function checkFieldArg(name: string, value: FieldArg): void {
 function baseType(type: string): string {
   const parsed = parseFieldShorthand(type);
   return parsed.ok ? typeKey(parsed.value.type) : type;
-}
-
-/** Where a field lives (a calculator's under its page); smithable.content.yml keys texts the same way. */
-export function fieldPath(m: string, f: string, ir?: SpecIR) {
-  return ir && isCalculator(ir, m)
-    ? ["pages", m, "calculator", "fields", f]
-    : ["models", m, "fields", f];
 }
 
 const addModel: Operation<{ model: string; fields: Record<string, FieldArg> }> = {
