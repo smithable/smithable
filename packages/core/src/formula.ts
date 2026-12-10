@@ -303,6 +303,10 @@ export function valueTypeOf(field: FieldIR): ValueType | undefined {
   }
 }
 
+/** Whether a formula of type `actual` fits a field of type `expected`: a date fits a date and time. */
+export const fitsType = (actual: ValueType, expected: ValueType | undefined): boolean =>
+  actual === expected || (actual === "date" && expected === "datetime");
+
 /** Checks a formula against a model; returns its type. Throws FormulaError. */
 export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): ValueType {
   const fieldNamed = (m: ModelIR, name: string) => m.fields.find((f) => f.name === name);

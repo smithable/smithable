@@ -7,6 +7,7 @@ import {
   modelNamed,
   names,
   SCHEMA_IMPORT,
+  storedLiteral,
   type Texts,
   tableNames,
   tableRef,
@@ -33,15 +34,11 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     const set = (p.paid?.set ?? []).flatMap((v) => {
       const field = model.fields.find((f) => f.name === v.field) as FieldIR | undefined;
       if (!field || "asked" in v || "me" in v) return [];
-      const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
-      let code: string;
-      if ("formula" in v) {
-        usesF = true;
-        code = stored(field, compile(v.formula, model, "before"));
-      } else
-        code =
-          scalar === "money" ? String(Math.round(Number(v.value) * 100)) : JSON.stringify(v.value);
-      return [`${dataKey(field)}: ${scalar === "datetime" ? `new Date(${code})` : code}`];
+      if (!("formula" in v)) return [`${dataKey(field)}: ${storedLiteral(field, v.value)}`];
+      usesF = true;
+      const code = stored(field, compile(v.formula, model, "before"));
+      const datetime = field.type.kind === "scalar" && field.type.name === "datetime";
+      return [`${dataKey(field)}: ${datetime ? `new Date(${code})` : code}`];
     });
     for (const m of imports) formulas.add(m);
     const tells = toldAbout(ir, model.name);

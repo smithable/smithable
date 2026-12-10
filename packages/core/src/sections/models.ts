@@ -16,6 +16,7 @@ import {
   type Expr,
   FormulaError,
   fieldsUsed,
+  fitsType,
   parseFormula,
   valueTypeOf,
 } from "../formula.js";
@@ -1482,8 +1483,7 @@ export function checkModelFormulas(ctx: ParseContext, model: ModelIR, models: Mo
         if (!expr) continue;
         try {
           const actual = checkFormula(expr, model, models);
-          const fits = actual === expected || (actual === "date" && expected === "datetime");
-          if (!fits)
+          if (!fitsType(actual, expected))
             throw new FormulaError(
               `The ${kind === "formula" ? "formula" : "default"} gives a ${actual}, but the field is a ${expected ?? "relation"}.`,
               0,

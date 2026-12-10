@@ -563,10 +563,7 @@ const setAction: Operation<{
       );
     const put = (key: string, value: Parameters<typeof spec.set>[1] | undefined) => {
       const at = ["actions", action, key];
-      if (value === undefined) {
-        if (spec.has(at)) spec.remove(at);
-      } else if (spec.has(at)) spec.set(at, value);
-      else spec.add(["actions", action], key, value);
+      spec.put(at, value);
     };
     if (intent !== undefined) put("intent", intent.trim() || undefined);
     if (contract && found.custom) {

@@ -9,15 +9,7 @@ import {
   readNameList,
   readString,
 } from "../context.js";
-import {
-  checkFormula,
-  FormulaError,
-  fieldsUsed,
-  parseFormula,
-  renameInFormula,
-  renameTextInFormula,
-  valueTypeOf,
-} from "../formula.js";
+import { fieldsUsed, renameInFormula, renameTextInFormula } from "../formula.js";
 import {
   type ActionAddIR,
   type ActionExampleIR,
@@ -40,7 +32,7 @@ import { capitalize } from "../naming.js";
 import type { JsonSchema, SpecSection } from "../section.js";
 import { didYouMean } from "../suggest.js";
 import { actionOperations } from "./action-operations.js";
-import { parseDefault, parseFieldShorthand } from "./field-type.js";
+import { parseFieldShorthand, readSetValue } from "./field-type.js";
 import { FIELD_NAME_PATTERN, nameRule, RESERVED_WORDS } from "./names.js";
 import { readSemanticText, TEXT_KEYS } from "./text.js";
 import { textSchema } from "./text-schema.js";
@@ -1615,27 +1607,8 @@ export function readValues(
       );
       continue;
     }
-    // As a default: a value with parentheses is a formula, anything else a literal.
-    if (typeof raw === "string" && raw.includes("(")) {
-      try {
-        const formula = parseFormula(raw);
-        const actual = checkFormula(formula, record, models);
-        const expected = valueTypeOf(field);
-        if (!(actual === expected || (actual === "date" && expected === "datetime")))
-          throw new FormulaError(`The formula gives a ${actual}, but ${key} is a ${expected}.`, 0);
-        values.push({ field: key, formula, text: raw });
-      } catch (error) {
-        if (!(error instanceof FormulaError)) throw error;
-        ctx.error(value, "invalid-formula", `${what}, ${key}: ${error.message}`, error.hint);
-      }
-      continue;
-    }
-    const converted = parseDefault(field.type, raw);
-    if (!converted.ok) {
-      ctx.error(value, converted.code, `${what}, ${key}: ${converted.message}`, converted.hint);
-      continue;
-    }
-    values.push({ field: key, value: converted.value });
+    const set = readSetValue(ctx, value, what, field, raw, record, models);
+    if (set) values.push(set);
   }
   return values;
 }

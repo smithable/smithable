@@ -6,7 +6,6 @@ import type { LookReset } from "./look.js";
 import { OperationError } from "./operation.js";
 import type { ThemeIR } from "./theme.js";
 import { validateUx } from "./ux.js";
-import { put } from "./ux-edit.js";
 
 export interface ThemeSettingsEdit {
   page?: string;
@@ -39,13 +38,18 @@ export function writeThemeSettings(
   // On a page, "none" returns a key to the app's theme; for the app it removes a brand key.
   // For motion alone, "none" is a value: no motion.
   if (args.preset !== undefined)
-    put(ux, [...at, "preset"], page && args.preset === "none" ? undefined : args.preset);
+    ux.put([...at, "preset"], page && args.preset === "none" ? undefined : args.preset, {
+      prune: 0,
+    });
   if (args.density !== undefined)
-    put(ux, [...at, "density"], page && args.density === "none" ? undefined : args.density);
-  if (args.motion !== undefined) put(ux, [...at, "motion"], args.motion);
+    ux.put([...at, "density"], page && args.density === "none" ? undefined : args.density, {
+      prune: 0,
+    });
+  if (args.motion !== undefined) ux.put([...at, "motion"], args.motion, { prune: 0 });
   for (const key of ["primary", "background", "font"] as const) {
     const value = args[key];
-    if (value !== undefined) put(ux, [...at, "brand", key], value === "none" ? undefined : value);
+    if (value !== undefined)
+      ux.put([...at, "brand", key], value === "none" ? undefined : value, { prune: 0 });
   }
 }
 
@@ -55,10 +59,10 @@ export function resetThemeSetting(ux: YamlEditor, { key, page }: LookReset, ir: 
       `Only a landing page has a theme of its own; there is no landing page "${page}".`,
     );
   const at = page === undefined ? [] : ["pages", page];
-  put(
-    ux,
+  ux.put(
     [...at, "theme", ...(["primary", "background", "font"].includes(key) ? ["brand", key] : [key])],
     undefined,
+    { prune: 0 },
   );
 }
 

@@ -47,15 +47,6 @@ export function themeOf(ux: UxIR, themes: readonly ThemeIR[] = []): ThemeIR {
   return resolveLook(ux, themes).theme;
 }
 
-/** The font the app uses: the brand's, or the theme's. */
-export function themeFont(ux: UxIR, themes: readonly ThemeIR[] = []): string {
-  return resolveLook(ux, themes).font;
-}
-
-/**
- * The theme's color tokens in one mode: the owner's background first (the colors on it derived
- * again), then a brand color on top, when there are any.
- */
 /**
  * Hover and focus: an element in its own hue, a step darker in light mode and lighter in dark,
  * never another hue (Johan, 2026-10-08: the accent made editorial dark hover green). A plain

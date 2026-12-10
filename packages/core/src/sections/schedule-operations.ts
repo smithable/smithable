@@ -106,8 +106,7 @@ const setSchedule: Operation<{
       value.gap = minutes;
     }
     if (away) value.away = away;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "schedule", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -189,8 +188,7 @@ const setOccupies: Operation<{
     if (Object.keys(conditions).length) value.while = conditions;
     if (cancelUntil) value.cancelUntil = cancelUntil;
     if (cancelTo) value.cancelTo = cancelTo;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "occupies", value);
+    spec.put(path, value);
     return [];
   },
 };
