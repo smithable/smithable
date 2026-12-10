@@ -84,6 +84,9 @@ lint() {
   gently pnpm exec biome check --changed --since=origin/main && gently sh -c "$rest"
 }
 if [ "${1:-}" = --lint ]; then lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
+# T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
+. "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
+wait_for_load verify "${VERIFY_LOAD_WAIT:-600}" VERIFY_LOAD_WAIT
 # The unit run says so for as long as it goes, so that a heavy job's turn and gate.sh --idle see it (T2417).
 home=${GATE_HOME:-/var/lib/smithable-gate}
 [ -n "${GATE_HOME:-}" ] || [ -w "$home" ] || home=$HOME/repos

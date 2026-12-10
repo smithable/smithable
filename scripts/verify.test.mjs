@@ -25,6 +25,7 @@ function run(
     base,
     text = "x\n",
     biome = false,
+    envx = {},
     extra = [],
   } = {},
 ) {
@@ -47,6 +48,10 @@ function run(
       "scripts/mark-verified.sh",
       '#!/bin/sh\nif [ "$1" = --lint ]; then echo marked >> calls; elif [ "$1" != --tree ]; then echo marked-tests >> calls; fi\necho tree\n',
       0o755,
+    );
+    write(
+      "scripts/load-wait.sh",
+      readFileSync(fileURLToPath(new URL("./load-wait.sh", import.meta.url)), "utf8"),
     );
     write("scripts/embed.mjs", "");
     write("scripts/slow-tests.txt", "packages/cli/src/slow.test.ts  a slow one\n");
@@ -85,7 +90,12 @@ function run(
     if (step && held) command.unshift("flock", "gate-home/.gate-lock");
     const r = spawnSync(command[0], command.slice(1), {
       cwd: dir,
-      env: { ...env, PATH: `${join(dir, "bin")}:${env.PATH}`, GATE_HOME: join(dir, "gate-home") },
+      env: {
+        ...env,
+        PATH: `${join(dir, "bin")}:${env.PATH}`,
+        GATE_HOME: join(dir, "gate-home"),
+        ...envx,
+      },
       encoding: "utf8",
     });
     const priority = join(dir, "priority");
@@ -249,7 +259,10 @@ test("--lint's Biome reads only the files changed against origin/main (T2821)", 
   const opts = { biome: true, extra, base: lintBase, commit: true };
   const clean = run("new.js", { ...opts, text: "export const a = 1;\n" });
   assert.equal(clean.status, 0, "a fault in an unchanged file does not stop it");
-  assert.ok(clean.calls.includes("exec biome check --changed --since=origin/main"), clean.calls.join("|"));
+  assert.ok(
+    clean.calls.includes("exec biome check --changed --since=origin/main"),
+    clean.calls.join("|"),
+  );
   assert.ok(!clean.calls.includes("lint"));
   const faulty = run("new.js", { ...opts, text: bad });
   assert.notEqual(faulty.status, 0, "a fault in a changed file stops it");
@@ -267,4 +280,25 @@ test("--lint runs the whole of pnpm lint, and says so, when origin/main is not t
   assert.notEqual(r.status, 0, "the whole tree is read: old.js fails");
   assert.match(r.out, /verify: lint on the whole tree/);
   assert.ok(r.calls.includes("lint"));
+});
+
+test("a full run waits for the load to fall below the cores, no longer than VERIFY_LOAD_WAIT, and not at 0 (T2821)", () => {
+  const loadavg = join(tmpdir(), `smithable-verify-load-${process.pid}`);
+  writeFileSync(loadavg, "999.00 1.00 1.00 1/100 1\n");
+  try {
+    const envx = { GATE_LOADAVG: loadavg, GATE_LOAD_POLL: "1" };
+    const wait = run("docs/a.md", { args: [], envx: { ...envx, VERIFY_LOAD_WAIT: "2" } });
+    assert.match(
+      wait.out,
+      /verify: load 999.00 on \d+ cores: waiting for it to fall below the cores, 2 seconds at most/,
+    );
+    assert.match(wait.out, /verify: went on after \d+ seconds, load 999.00\./);
+    assert.equal(wait.status, 0);
+    const off = run("docs/a.md", { args: [], envx: { ...envx, VERIFY_LOAD_WAIT: "0" } });
+    assert.doesNotMatch(off.out, /waiting for it to fall/);
+    const lint = run("docs/a.md", { envx });
+    assert.doesNotMatch(lint.out, /waiting for it to fall/, "--lint does not wait");
+  } finally {
+    rmSync(loadavg, { force: true });
+  }
 });
