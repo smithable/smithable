@@ -653,6 +653,12 @@ function defaultOrder(fields: FieldIR[]): FieldIR[] {
   return placed;
 }
 
+/** One `where` entry as SQL: equality, or `inArray` for a list of choice values. */
+const fits = (table: string, [k, v]: [string, string | boolean | string[]]) =>
+  Array.isArray(v)
+    ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
+    : `eq(${table}.${k}, ${JSON.stringify(v)})`;
+
 const withClause = (entries: string[], indent: string) =>
   entries.length ? `\n${indent}with: { ${entries.join(", ")} },` : "";
 
@@ -992,11 +998,6 @@ export function dataModule(
       per?.type.kind === "relation" && per.type.model === model.name && typeof c.max === "string"
     );
   });
-  /** One `where` entry as SQL: equality, or `inArray` for a list of choice values. */
-  const fits = (table: string, [k, v]: [string, string | boolean | string[]]) =>
-    Array.isArray(v)
-      ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
-      : `eq(${table}.${k}, ${JSON.stringify(v)})`;
   const listed = [
     ...Object.values(access.read.where ?? {}),
     ...Object.values(capacity?.where ?? {}),
@@ -1043,21 +1044,6 @@ export function dataModule(
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
   ];
-  // Visitors (and anyone reading only because it is public) read the records the public
-  // condition fits; an owner reads their own too.
-  const publicWhere = access.read.where
-    ? `and(${Object.entries(access.read.where)
-        .map((entry) => fits(n.table, entry))
-        .join(", ")})`
-    : undefined;
-  // What the viewer reads as their own: through the record one step away for a through owner
-  // (support-portal-path.md §2); "mine", a capacity's own and the rest stay the creator's.
-  const readOwn = model.ownerKind === "through" ? `${n.data}.own(viewer)` : ownCondition(model, n);
-  const ownOrPublic = !signedIn
-    ? "sql`false`"
-    : publicWhere && access.read.owner
-      ? `scope === "own" && viewer ? or(${readOwn}, ${publicWhere}) : sql\`false\``
-      : `scope === "own" && viewer ? ${readOwn} : sql\`false\``;
   const capacityCounted = capacity
     ? [
         `eq(${n.table}.${capacity.per}Id, values.${capacity.per}Id)`,
@@ -1847,47 +1833,7 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
       ? `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`
       : ""
   }${writeChecks}
-  /** A condition for the ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
-  readable(viewer: Viewer | null) {${
-    model.trash || held.length || model.heldByPayment
-      ? `
-${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer));
-  },${
-    held.length
-      ? `
-
-  /** Records whose required file waits for review (or was rejected) are left out, except for their owner and the reviewers. */
-  unheld(viewer: Viewer | null) {
-    if (viewer && REVIEWERS.includes(viewer.role)) return undefined;
-    const waiting = notExists(
-      db
-        .select({ id: schema.fileReviews.id })
-        .from(schema.fileReviews)
-        .where(
-          and(
-            eq(schema.fileReviews.model, ${JSON.stringify(model.name)}),
-            eq(schema.fileReviews.recordId, ${n.table}.id),
-            inArray(schema.fileReviews.state, ["pending", "rejected"]),
-            inArray(schema.fileReviews.field, ${JSON.stringify(held)}),
-          ),
-        ),
-    );
-    return viewer ? or(waiting, ${ownCondition(model, n)}) : waiting;
-  },`
-      : ""
-  }
-
-  /** The records the viewer may read by the read rule, the trashed ones too. */
-  scoped(viewer: Viewer | null) {`
-      : ""
-  }
-    const scope = readScope(${n.access}.read, viewer);
-    if (scope === "all") return undefined;
-    // Nothing to read (a key whose role does not read this kind, where nothing is public): no row.
-    if (scope === "none") return sql\`0\`;
-${publicWhere ? `    if (scope === "public") return ${publicWhere};\n` : ""}    return ${ownOrPublic};
-  },
-${ownerMethods}
+${readFunctions({ model, n, signedIn, access, held })}${ownerMethods}
 ${
   model.review
     ? `  /** The record's files waiting for review, or rejected with a reason: for its owner and the reviewers only. */
@@ -3188,6 +3134,74 @@ ${
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
   },`;
+}
+
+/** What a model's read rule reads of it. */
+interface ReadBlock extends DataBlock {
+  access: ReturnType<typeof modelAccess>;
+  held: string[];
+}
+
+/** readable, and the unheld and scoped it is made of: the condition for the records the viewer may read. */
+function readFunctions(c: ReadBlock): string {
+  const { model, n, signedIn, access, held } = c;
+  const self = n.data;
+  // Visitors (and anyone reading only because it is public) read the records the public
+  // condition fits; an owner reads their own too.
+  const publicWhere = access.read.where
+    ? `and(${Object.entries(access.read.where)
+        .map((entry) => fits(n.table, entry))
+        .join(", ")})`
+    : undefined;
+  // What the viewer reads as their own: through the record one step away for a through owner
+  // (support-portal-path.md §2); "mine", a capacity's own and the rest stay the creator's.
+  const readOwn = model.ownerKind === "through" ? `${n.data}.own(viewer)` : ownCondition(model, n);
+  const ownOrPublic = !signedIn
+    ? "sql`false`"
+    : publicWhere && access.read.owner
+      ? `scope === "own" && viewer ? or(${readOwn}, ${publicWhere}) : sql\`false\``
+      : `scope === "own" && viewer ? ${readOwn} : sql\`false\``;
+  return `  /** A condition for the ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
+  readable(viewer: Viewer | null) {${
+    model.trash || held.length || model.heldByPayment
+      ? `
+${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer));
+  },${
+    held.length
+      ? `
+
+  /** Records whose required file waits for review (or was rejected) are left out, except for their owner and the reviewers. */
+  unheld(viewer: Viewer | null) {
+    if (viewer && REVIEWERS.includes(viewer.role)) return undefined;
+    const waiting = notExists(
+      db
+        .select({ id: schema.fileReviews.id })
+        .from(schema.fileReviews)
+        .where(
+          and(
+            eq(schema.fileReviews.model, ${JSON.stringify(model.name)}),
+            eq(schema.fileReviews.recordId, ${n.table}.id),
+            inArray(schema.fileReviews.state, ["pending", "rejected"]),
+            inArray(schema.fileReviews.field, ${JSON.stringify(held)}),
+          ),
+        ),
+    );
+    return viewer ? or(waiting, ${ownCondition(model, n)}) : waiting;
+  },`
+      : ""
+  }
+
+  /** The records the viewer may read by the read rule, the trashed ones too. */
+  scoped(viewer: Viewer | null) {`
+      : ""
+  }
+    const scope = readScope(${n.access}.read, viewer);
+    if (scope === "all") return undefined;
+    // Nothing to read (a key whose role does not read this kind, where nothing is public): no row.
+    if (scope === "none") return sql\`0\`;
+${publicWhere ? `    if (scope === "public") return ${publicWhere};\n` : ""}    return ${ownOrPublic};
+  },
+`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
