@@ -342,13 +342,31 @@ while [ "$(timeout 10 systemctl is-active systemd-tmpfiles-setup.service 2>/dev/
   sleep "${GATE_SWEEP_EVERY:-10}"
 done
 
+# T2817: the checks start on a machine that is not busier than its cores. Three gates on 2026-12-10 failed only on
+# app and Studio start-up timeouts at a load near 14 on 8 cores. The gate reads the first figure of /proc/loadavg
+# (GATE_LOADAVG names another file, for the tests) every GATE_LOAD_POLL seconds (30) while it is at or above the
+# cores, for GATE_LOAD_WAIT seconds at most (900; 0 turns the wait off), then goes on as before:
+# TEST_PATIENCE below is set from the load at that moment.
+load_wait=${GATE_LOAD_WAIT:-900}
+if [ "$load_wait" -gt 0 ] 2>/dev/null; then
+  loadfile=${GATE_LOADAVG:-/proc/loadavg}; cores=$(nproc 2>/dev/null || echo 8)
+  loadnow() { cut -d' ' -f1 "$loadfile" 2>/dev/null || echo 0; }
+  loadover() { awk -v l="$1" -v c="$cores" 'BEGIN { exit !(l >= c) }'; }
+  if loadover "$(loadnow)"; then
+    echo "gate.sh: load $(loadnow) on $cores cores: waiting for it to fall below the cores, $load_wait seconds at most (GATE_LOAD_WAIT)."
+    load_from=$SECONDS
+    while loadover "$(loadnow)" && [ $((SECONDS - load_from)) -lt "$load_wait" ]; do sleep "${GATE_LOAD_POLL:-30}"; done
+    echo "gate.sh: went on after $((SECONDS - load_from)) seconds, load $(loadnow)."
+  fi
+fi
+
 # How patient the checks are: their waits (a minute for a page in Studio's check, the apps'
 # health) are multiplied by TEST_PATIENCE, set here unless given: 2 as a rule, since the gate's
 # own checks load the machine whatever it was doing at the start (CI's run with patience 1 ran
 # out of a thirty-second wait on a quiet start), 3 when the load is already above the cores. A
 # slow answer under load is then not read as a failure (Johan, 2026-10-18).
 if [ -z "${TEST_PATIENCE:-}" ]; then
-  load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0); cores=$(nproc 2>/dev/null || echo 8)
+  load=$(cut -d' ' -f1 "${GATE_LOADAVG:-/proc/loadavg}" 2>/dev/null || echo 0); cores=$(nproc 2>/dev/null || echo 8)
   TEST_PATIENCE=$(awk -v l="$load" -v c="$cores" -v n="${GATE_NIGHT_CAPPED:-}" 'BEGIN { p = (l < c) ? 2 : 3; print p }')
   export TEST_PATIENCE
   echo "gate.sh: load $load on $cores cores: the checks wait ${TEST_PATIENCE} times as long (TEST_PATIENCE=$TEST_PATIENCE)."
