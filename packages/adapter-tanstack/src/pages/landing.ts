@@ -244,7 +244,7 @@ export function landingRoute(
           kind: tileKind(item, ir),
         },
       );
-      chartCode.set(s.name, chart.code(`data[${JSON.stringify(s.name)}]`));
+      chartCode.set(s.name, chart.code(`data.charts[${JSON.stringify(s.name)}]`));
       return `    ${JSON.stringify(s.name)}: ${rowsOf(item.model)} === null ? null : ${chart.value},`;
     });
     chartsFn = `
@@ -267,7 +267,8 @@ ${values.join("\n")}
 });
 `;
     lists.push(`    const charts = await ${fn}();`);
-    shown.push("...charts");
+    // Under a key of their own, so no chart's name meets another section's rows.
+    shown.push("charts");
   }
   const loaded = records.length > 0 || facts.length > 0 || Boolean(staged) || charted.length > 0;
   const loader = loaded
@@ -677,7 +678,7 @@ ${values.join("\n")}
         if (!code) return [];
         imports.add("#/kit/Landing", "Section").add("#/generated/app", "app");
         return [
-          `{data[${JSON.stringify(section.name)}] && (
+          `{data.charts[${JSON.stringify(section.name)}] && (
         ${open("Section")}
           id=${attr(section.name)}${own.text ? `\n          text=${attr(own.text)}` : ""}
         >

@@ -14,6 +14,8 @@ const color = (i: number) => `var(--chart-${(i % 5) + 1})`;
 const W = 320;
 const H = 160;
 const PAD = 12;
+/** Room under a line for its periods' names. */
+const LABELS = 18;
 
 /** Where a value falls on a span of the drawing, 0 at its start. */
 const scale = (value: number, max: number, span: number) => (max > 0 ? (value / max) * span : 0);
@@ -110,8 +112,8 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
   return (
     <div className="mt-6">
       <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="h-48 w-full"
+        viewBox={`0 0 ${W} ${H + LABELS}`}
+        className="w-full"
         role="img"
         aria-label={rows.map((r) => `${r.name}: ${shown(r.value)}`).join(", ")}
       >
@@ -124,14 +126,26 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
             </circle>
           ),
         )}
-      </svg>
-      <ol aria-hidden className="mt-1 flex justify-between gap-1 text-xs text-muted-foreground">
-        {rows.map((r) => (
-          <li key={r.key} className="min-w-0 truncate">
+        {/* Each period's name under its own point, at the same x, whatever the card's width. */}
+        {rows.map((r, i) => (
+          <text
+            key={r.key}
+            aria-hidden
+            x={x(i)}
+            y={H + LABELS - 4}
+            textAnchor={
+              rows.length > 1 && i === 0
+                ? "start"
+                : rows.length > 1 && i === rows.length - 1
+                  ? "end"
+                  : "middle"
+            }
+            className="fill-muted-foreground text-[10px]"
+          >
             {r.name}
-          </li>
+          </text>
         ))}
-      </ol>
+      </svg>
     </div>
   );
 }

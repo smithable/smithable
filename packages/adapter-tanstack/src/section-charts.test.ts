@@ -46,11 +46,14 @@ test("a page of sections draws its chart from numbers the server works out", () 
     '"methods": samplesCharted === null ? null : aggregate(samplesCharted, "sum", (row) => row.volume, { by: "choice", choice: (row) => row.method, values: ["spin", "drip", "soak"] }),',
   );
   expect(route).toContain("const charts = await getReportCharts();");
+  // Under a key of their own: a chart's name never meets another section's rows.
+  expect(route).not.toContain("...charts");
+  expect(route).toContain('{data.charts["intake"] && (');
   expect(route).toContain(
-    '<Chart view="line" label="Intake" kind="int" app={app} buckets={data["intake"].buckets} period="month" />',
+    '<Chart view="line" label="Intake" kind="int" app={app} buckets={data.charts["intake"].buckets} period="month" />',
   );
   expect(route).toContain(
-    '<Chart view="donut" label="Methods" kind="decimal" app={app} buckets={data["methods"].buckets}',
+    '<Chart view="donut" label="Methods" kind="decimal" app={app} buckets={data.charts["methods"].buckets}',
   );
   expect(route).not.toContain("listSamples");
   // The chart kit comes with the app that draws one.
@@ -72,7 +75,7 @@ test("a landing page's chart is left out for a visitor who may not read its mode
   );
   const route = file("src/routes/index.tsx") ?? "";
   expect(route).toContain("if (error instanceof AccessDenied) return null;");
-  expect(route).toContain('{data["shares"] && (');
+  expect(route).toContain('{data.charts["shares"] && (');
   expect(route).toContain('<Chart view="pie" label="Shares" kind="int"');
 });
 
@@ -83,7 +86,7 @@ test("bars stay the dashboard's own, and an app with no line, pie or donut gets 
 `);
   const route = file("src/routes/report/index.tsx") ?? "";
   expect(route).toContain(
-    '<BarChart label="Intake" kind="int" app={app} bars={data["intake"].buckets} period="month" />',
+    '<BarChart label="Intake" kind="int" app={app} bars={data.charts["intake"].buckets} period="month" />',
   );
   expect(file("src/kit/Dashboard.tsx")).toBeDefined();
   expect(file("src/kit/Chart.tsx")).toBeUndefined();
