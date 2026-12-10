@@ -1056,7 +1056,7 @@ models:
   Load:
     fields: { cutOn: date!, stone: slate | granite, truck: small | large, tons: decimal, site: Site }
   Site:
-    fields: { name: string!, region: east | west }
+    fields: { name: string!, region: east | west, openedOn: date }
 pages:
   loads: { crud: Load }
   yard:
@@ -1083,6 +1083,14 @@ pages:
   expect(
     valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, broken),
   ).toEqual(["bar"]);
+  // A date one reference away, or a path further than one: no line, no pie.
+  for (const by of ["site.openedOn", "site.region.extra"]) {
+    const far = parse(spec.replace("by: site.region", `by: ${by}`));
+    expect(
+      valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, far),
+      by,
+    ).toEqual(["bar"]);
+  }
   expect(offered("mean")).toEqual(["bar"]);
   expect(offered("meanSplit")).toEqual(["groupedBar"]);
   // Every view offered, sent as the form sends it, is one core takes.

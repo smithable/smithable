@@ -1050,13 +1050,13 @@ export function valuesFor(
         : (field ?? ""),
     );
   };
-  // One reference away: the field of the model the reference points to.
-  const [first = "", second] = by.split(".");
+  // One reference away, and no further: a choice of the model the reference points to.
+  const [first = "", second, further] = by.split(".");
   const type = second
     ? typeOf(typeOf(model, first).replace(/[!?]$/, ""), second)
     : typeOf(model, first);
-  const choice = type.includes("|");
-  const date = /^date(time)?!?$/.test(type);
+  const choice = further === undefined && type.includes("|");
+  const date = second === undefined && /^date(time)?!?$/.test(type);
   const fits = (view: string) =>
     by !== "" &&
     (split(view)
