@@ -1064,32 +1064,6 @@ export function dataModule(
     ruled && namesComputed
       ? `    const loaded: Record<string, unknown> = (await ${n.data}.get(viewer, id)) ?? {};\n`
       : "";
-  // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
-  // lock alone never reads `next` (a required field's rule does).
-  const readsWas =
-    needs("next").length > 0 || model.fields.some((f) => f.locked && f.locked !== true);
-  const updateRules = ruled
-    ? `
-        if (before) {
-          const given: Record<string, unknown> = updated;${readsWas ? `\n          const was: Record<string, unknown> = ${loadComputed ? "{ ...before, ...loaded }" : "before"};` : ""}${locks.length ? `\n${locks.join("\n")}` : ""}${
-            needs("next").length
-              ? `\n          const next: Record<string, unknown> = { ...was, ...given };${needs(
-                  "next",
-                )
-                  .map((l) => `\n          ${l}`)
-                  .join("")}`
-              : ""
-          }
-        }`
-    : "";
-  // On a create the record is not stored yet: its formulas are worked out on the values given.
-  const createRules = needs("next").length
-    ? `    const next: Record<string, unknown> = ${namesComputed ? `${withFormulasName(model)}({ ${choiceDefaults}...values })` : `{ ${choiceDefaults}...values }`};\n${needs(
-        "next",
-      )
-        .map((l) => `    ${l}\n`)
-        .join("")}`
-    : "";
   const self = n.data;
   // A message model's side (conversation.md §2, support-portal-path.md §4): ours for a viewer whose
   // role is granted read or write on everyone's records, or an administrator; the other side for
@@ -1290,7 +1264,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, createRules, holdChecks, updateRules, closedCheck, capacityCheck, deadlineOf, sideRule })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holdChecks, closedCheck, capacityCheck, deadlineOf, sideRule })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -3098,9 +3072,10 @@ interface WriteChecksBlock {
   loadComputed: string;
   locks: string[];
   choiceDefaults: string;
-  createRules: string;
+  needs: (record: string) => string[];
+  namesComputed: boolean;
+  ruled: boolean;
   holdChecks: string[];
-  updateRules: string;
   closedCheck: string;
   capacityCheck: (except?: string) => string;
   deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
@@ -3111,8 +3086,34 @@ interface WriteChecksBlock {
 function writeChecksFunction(c: WriteChecksBlock): string {
   const { model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks } =
     c;
-  const { choiceDefaults, createRules, holdChecks, updateRules, closedCheck } = c;
+  const { choiceDefaults, needs, namesComputed, ruled, holdChecks, closedCheck } = c;
   const { capacityCheck, deadlineOf, sideRule } = c;
+  // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
+  // lock alone never reads `next` (a required field's rule does).
+  const readsWas =
+    needs("next").length > 0 || model.fields.some((f) => f.locked && f.locked !== true);
+  const updateRules = ruled
+    ? `
+        if (before) {
+          const given: Record<string, unknown> = updated;${readsWas ? `\n          const was: Record<string, unknown> = ${loadComputed ? "{ ...before, ...loaded }" : "before"};` : ""}${locks.length ? `\n${locks.join("\n")}` : ""}${
+            needs("next").length
+              ? `\n          const next: Record<string, unknown> = { ...was, ...given };${needs(
+                  "next",
+                )
+                  .map((l) => `\n          ${l}`)
+                  .join("")}`
+              : ""
+          }
+        }`
+    : "";
+  // On a create the record is not stored yet: its formulas are worked out on the values given.
+  const createRules = needs("next").length
+    ? `    const next: Record<string, unknown> = ${namesComputed ? `${withFormulasName(model)}({ ${choiceDefaults}...values })` : `{ ${choiceDefaults}...values }`};\n${needs(
+        "next",
+      )
+        .map((l) => `    ${l}\n`)
+        .join("")}`
+    : "";
   /** Whether a row is counted by the capacity's `where`, as code over a row object. */
   const countedJs = capacity?.where
     ? Object.entries(capacity.where)
