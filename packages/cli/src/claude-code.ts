@@ -33,8 +33,9 @@ export function claudeCode(model?: string): Provider {
           "--no-session-persistence",
           ...(model ? ["--model", model] : []),
         ];
-        const { code, stdout, stderr } = await new Promise<{
+        const { code, signal, stdout, stderr } = await new Promise<{
           code: number | null;
+          signal: NodeJS.Signals | null;
           stdout: string;
           stderr: string;
         }>((resolve, reject) => {
@@ -48,9 +49,9 @@ export function claudeCode(model?: string): Provider {
           child.stdout.on("data", (d) => (stdout += d));
           child.stderr.on("data", (d) => (stderr += d));
           child.on("error", reject);
-          child.on("close", (code) => resolve({ code, stdout, stderr }));
+          child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr }));
         });
-        return answerOf(code, stdout, stderr, model);
+        return answerOf(code, stdout, stderr, model, signal);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -81,6 +82,7 @@ export function answerOf(
   stdout: string,
   stderr: string,
   model?: string,
+  signal?: NodeJS.Signals | null,
 ): Completion {
   let result: Envelope | undefined;
   try {
@@ -91,11 +93,13 @@ export function answerOf(
     // Not an envelope: said below.
   }
   if (!result) {
-    const said = stderr.trim().split("\n").at(-1)?.slice(0, 300);
+    // The exit alone: stderr may echo the prompt or more, and it does not leave this process.
     throw new Error(
       code === 0
         ? "Claude Code's answer could not be read."
-        : `claude exited with ${code}${said ? `: ${said}` : ""}`,
+        : signal && code === null
+          ? `claude was stopped by ${signal}`
+          : `claude exited with ${code}`,
     );
   }
   const u = result.usage ?? {};

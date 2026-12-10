@@ -48,8 +48,14 @@ test("another error subtype is a failure that is not asked again", () => {
   );
 });
 
-test("a non-zero exit with no envelope says the exit and stderr's last line", () => {
-  expect(() => answerOf(2, "", noisy)).toThrow("claude exited with 2: warning: another");
+test("a non-zero exit with no envelope says the exit, and no stderr", () => {
+  expect(() => answerOf(2, "", noisy)).toThrow(/^claude exited with 2$/);
+});
+
+test("a run stopped by a signal says the signal", () => {
+  expect(() => answerOf(null, "", noisy, undefined, "SIGTERM")).toThrow(
+    /^claude was stopped by SIGTERM$/,
+  );
 });
 
 test("an error flag with a success subtype fails, and keeps no answer text", () => {
