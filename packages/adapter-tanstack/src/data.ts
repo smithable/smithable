@@ -1532,28 +1532,6 @@ ${pointers
   if (group.length) drizzle.push("count");
   if ((group.length && [...members, ...loose].some((m) => m.trash)) || roots.length)
     drizzle.push("isNull");
-  const rootInTrash = roots.length
-    ? `
-/** The record one went to the trash with, while it is still there: its label and title, by the mark ("Customer:12"). */
-function rootInTrash(tag: string): string | undefined {
-  const [model, id] = tag.split(":");
-  switch (model) {
-${roots
-  .map((r) => {
-    const tr = tableRef(r);
-    const rt = titleField(r);
-    return `    case "${r.name}": {
-      const root = db.select({ deletedAt: ${tr}.deletedAt${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(eq(${tr}.id, Number(id))).get();
-      return root?.deletedAt ? \`${templateText(names(r, t).label)}:\${${rt === "id" ? "`#${id}`" : "String(root.title ?? id)"}}\` : undefined;
-    }`;
-  })
-  .join("\n")}
-    default:
-      return undefined;
-  }
-}
-`
-    : "";
   // A merged record's Restore puts back what the merge moved (docs/design/intents.md §3).
   const unmerge = unmergeCode(ir, model, auth, t, sending);
   const singles = model.fields.filter(isPicture).map(dataKey);
@@ -1664,7 +1642,7 @@ ${formulaDefaults.join("\n")}
 }
 `
     : ""
-}${usedBy}${missingReference}${rootInTrash}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
+}${usedBy}${missingReference}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
 ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
 export const ${n.access}: ModelAccess = ${literal(access)};${
     sided
@@ -3302,6 +3280,37 @@ ${
   },
 `;
   return `${member(false)}${read ? member(true) : ""}`;
+}
+
+/** What rootInTrash reads: the roots whose group the model is in (docs/design/delete-together.md). */
+interface RootsBlock {
+  roots: ModelIR[];
+  t: Texts;
+}
+
+/** rootInTrash: the record one went to the trash with, while it is still there. */
+function rootInTrashFunction(c: RootsBlock): string {
+  const { roots, t } = c;
+  return `
+/** The record one went to the trash with, while it is still there: its label and title, by the mark ("Customer:12"). */
+function rootInTrash(tag: string): string | undefined {
+  const [model, id] = tag.split(":");
+  switch (model) {
+${roots
+  .map((r) => {
+    const tr = tableRef(r);
+    const rt = titleField(r);
+    return `    case "${r.name}": {
+      const root = db.select({ deletedAt: ${tr}.deletedAt${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(eq(${tr}.id, Number(id))).get();
+      return root?.deletedAt ? \`${templateText(names(r, t).label)}:\${${rt === "id" ? "`#${id}`" : "String(root.title ?? id)"}}\` : undefined;
+    }`;
+  })
+  .join("\n")}
+    default:
+      return undefined;
+  }
+}
+`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
