@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const gate = here("./gate.sh");
+// The machine's own load must not hold the gate up (T2817).
+process.env.GATE_LOAD_WAIT = "0";
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_") && k !== "SMITHABLE_BUSY_PIDS"),
 );
