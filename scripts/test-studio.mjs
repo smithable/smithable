@@ -2169,7 +2169,7 @@ try {
       // Every proposal is shown first and waits for Apply, losing data or not.
       const shown = page.getByRole("region", { name: "Proposal" });
       await shown
-        .getByText("Customers: added a mobile (a phone number)")
+        .getByText("Customers: add a mobile (a phone number)")
         .waitFor({ timeout: 60000 * P });
       await shown.getByRole("button", { name: "Discard" }).waitFor();
       await shown.getByLabel("Refine the proposal").waitFor();
