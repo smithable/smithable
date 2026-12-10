@@ -3,7 +3,6 @@
 // one operation: editSpec with the key's path (the specific operations come per key next), so
 // it is checked as a whole, refused in the validator's words, and taken back by undo.
 import {
-  buildJsonSchema,
   COMPANION_SCHEMAS,
   type EditableFile,
   humanize,
@@ -15,13 +14,12 @@ import {
   createContext,
   useContext,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { parse } from "yaml";
+import "yaml";
 import type { Project } from "../api";
 import { HelpMark, type HelpTopic } from "../help";
 import { cx } from "../ui";
@@ -42,7 +40,10 @@ import { type CreateReference, ReferenceCreation } from "./reference-creation";
 export type { CreateReference } from "./reference-creation";
 
 import { useCodeModeOn } from "../code-jump";
-import type { ReferenceOption } from "./reference-options";
+import { AddEntry } from "./AddEntry";
+import { Chips } from "./Chips";
+import { ReferenceKeyAdd } from "./ReferenceKeyAdd";
+import { Rename } from "./Rename";
 import {
   referenceAt,
   referenceControl,
@@ -51,10 +52,10 @@ import {
   referenceReady,
   referenceWith,
 } from "./reference-paths";
+import { referenceVariant } from "./reference-variant";
 import {
   alternativeFor,
   CREATE_WORDS,
-  choicesFor,
   controlOf,
   entryHeading,
   finiteAlternatives,
@@ -62,12 +63,13 @@ import {
   kindLabel,
   labelOf,
   numberLimits,
-  operationFor,
   PAGE_KINDS,
-  renameFor,
   semanticDraftReady,
   wordOrList,
 } from "./spec-form";
+import { choicesOf, type Path, read, renamerOf, writeKey } from "./spec-keys";
+import { schemaAt, specSchema } from "./spec-schema";
+import { box, TextBox } from "./TextBox";
 import { TimerForm } from "./TimerForm";
 
 const FILES: [Exclude<keyof Project["files"], "translations">, EditableFile, string][] = [
@@ -78,15 +80,6 @@ const FILES: [Exclude<keyof Project["files"], "translations">, EditableFile, str
   ["context", "smithable.context.yml", "How it is built"],
 ];
 
-const read = (text: string | undefined): unknown => {
-  try {
-    return text ? parse(text) : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-type Path = (string | number)[];
 const References = createContext<
   | {
       document: unknown;
@@ -97,13 +90,6 @@ const References = createContext<
   | undefined
 >(undefined);
 
-/** Writes one key: through its own operation when it has one, else editSpec with its path. */
-const writeKey = (run: Run, file: EditableFile, path: Path, value: unknown, whole?: unknown) => {
-  const own = operationFor(file, path, value, whole);
-  return own
-    ? run(own[0], own[1])
-    : run("editSpec", { file, path, value: value === undefined ? null : value });
-};
 /** Writes a part of the file being shown: its path and the new value (undefined takes it away). */
 const Writer = createContext<(path: Path, value: unknown) => Promise<boolean>>(async () => false);
 const InDraft = createContext(false);
@@ -271,18 +257,8 @@ const shapeOf =
 const Renamer = createContext<(path: Path) => ((to: string) => Promise<boolean>) | undefined>(
   () => undefined,
 );
-const renamerOf = (run: Run, file: EditableFile) => (path: Path) => {
-  const op = (to: string) => renameFor(file, path, to);
-  return op(" ")
-    ? (to: string) => run(...(op(to) as [string, Record<string, unknown>]))
-    : undefined;
-};
 /** The names a list at a path offers (a role's pages, kinds of record, actions); none for most. */
 const Choices = createContext<(path: Path) => string[]>(() => []);
-const choicesOf = (files: Project["files"], file: EditableFile) => {
-  const spec = read(files.spec);
-  return (path: Path) => choicesFor(file, path, spec);
-};
 
 /** An area's own way of adding (the creation wizard), by its path; the plain name box for most. */
 const Adder = createContext<(path: Path) => React.ReactNode>(() => undefined);
@@ -406,8 +382,6 @@ export function SpecForm({
     </div>
   );
 }
-
-const box = "block h-7 w-full rounded-md border border-line bg-panel px-2 text-sm text-fg";
 
 /** The spec's areas by a short name and an icon (A 167); the description stays the tooltip. */
 export const AREAS: Record<string, { label: string; icon: string }> = {
@@ -902,18 +876,6 @@ function Value({
   }
 }
 
-function referenceVariant(path: Path) {
-  return (
-    (path[0] === "models" &&
-      ((path.length === 4 && path[2] === "capacity" && path[3] === "max") ||
-        (path.length === 4 && path[2] === "schedule" && path[3] === "away"))) ||
-    (path[0] === "pages" &&
-      path.length === 3 &&
-      ["calendar", "articles", "period"].includes(String(path[2]))) ||
-    (path[0] === "outgoing" && path.length === 3 && path[2] === "to")
-  );
-}
-
 /** The grammar's scalar/object and literal/reference alternatives remain explicit local choices. */
 function ReferenceVariant({
   schema,
@@ -1072,82 +1034,6 @@ function ReferenceVariant({
   );
 }
 
-/** Mapping keys refer to existing fields; the value remains the call's template or plain value. */
-function ReferenceKeyAdd({
-  label,
-  options,
-  onAdd,
-  valueOptions,
-}: {
-  label: string;
-  options: ReferenceOption[];
-  onAdd: (name: string, value: unknown) => Promise<boolean>;
-  valueOptions?: (name: string) => ReferenceOption[];
-}) {
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  usePendingEdit(Boolean(name || value) || busy);
-  return (
-    <fieldset disabled={busy} className="space-y-2">
-      <ReferencePicker
-        label={`Field in ${label}`}
-        options={options}
-        value={name || undefined}
-        onChange={async (value) => {
-          setName(String(value ?? ""));
-          setValue("");
-          return true;
-        }}
-      />
-      {valueOptions ? (
-        <ReferencePicker
-          label={`Date for ${name || label}`}
-          options={valueOptions(name)}
-          value={value || undefined}
-          onChange={async (value) => {
-            setValue(String(value ?? ""));
-            return true;
-          }}
-        />
-      ) : (
-        <input
-          aria-label={`Value in ${label}`}
-          className={box}
-          value={value}
-          placeholder="Value or {path}"
-          onChange={(event) => setValue(event.target.value)}
-        />
-      )}
-      <button
-        type="button"
-        disabled={busy || !options.some((option) => option.value === name) || !value.trim()}
-        className="text-xs underline"
-        onClick={async () => {
-          if (busy) return;
-          setBusy(true);
-          let next: unknown = value;
-          try {
-            next = JSON.parse(value);
-          } catch {
-            /* A template or ordinary string stays text. */
-          }
-          try {
-            if (await onAdd(name, next)) {
-              setName("");
-              setValue("");
-            }
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        Add {label}
-      </button>
-    </fieldset>
-  );
-}
-
 /** Local dependent choices are submitted as a complete value through the original Writer. */
 function ReferenceDraft({
   schema,
@@ -1258,193 +1144,6 @@ function ReferenceDraft({
   );
 }
 
-/** A text or number, written when the box is left or Enter is pressed; empty takes it away. */
-function TextBox({
-  label,
-  value,
-  numeric,
-  placeholder,
-  suggestions,
-  onCommit,
-}: {
-  label: string;
-  value: unknown;
-  numeric: boolean;
-  /** Values offered as it is typed in (the browser filters them). */
-  suggestions?: string[];
-  /** An example from the schema, else "Not set". */
-  placeholder?: string;
-  onCommit: (value: unknown) => Promise<boolean>;
-}) {
-  const shown =
-    value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
-  const [text, setText] = useState(shown);
-  usePendingEdit(
-    text !== shown &&
-      JSON.stringify(
-        text.trim() === ""
-          ? undefined
-          : numeric && !Number.isNaN(Number(text.trim()))
-            ? Number(text.trim())
-            : text.trim(),
-      ) !== JSON.stringify(value),
-  );
-  const commit = () => {
-    if (text === shown) return;
-    const trimmed = text.trim();
-    const next =
-      trimmed === ""
-        ? undefined
-        : numeric && !Number.isNaN(Number(trimmed))
-          ? Number(trimmed)
-          : trimmed;
-    void onCommit(next).then((ok) => {
-      if (!ok) setText(shown);
-    });
-  };
-  const listId = useId();
-  return (
-    <>
-      <input
-        aria-label={label}
-        className={box}
-        value={text}
-        placeholder={placeholder ?? "Not set"}
-        inputMode={numeric ? "numeric" : undefined}
-        list={suggestions ? listId : undefined}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-        }}
-      />
-      {suggestions && (
-        <datalist id={listId}>
-          {suggestions.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-      )}
-    </>
-  );
-}
-
-/** A list of plain values as chips: × takes one away, the box adds one (offering `choices`). */
-function Chips({
-  label,
-  items,
-  choices,
-  onChange,
-}: {
-  label: string;
-  items: unknown[];
-  choices: string[];
-  onChange: (items: unknown[]) => Promise<boolean>;
-}) {
-  const [adding, setAdding] = useState("");
-  usePendingEdit(Boolean(adding));
-  const listId = useId();
-  const offered = choices.filter((c) => !items.includes(c));
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      {items.map((item, i) => (
-        <span
-          // biome-ignore lint/suspicious/noArrayIndexKey: a list may hold one value twice
-          key={`${i}:${String(item)}`}
-          className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-xs"
-        >
-          {typeof item === "string" ? item : JSON.stringify(item)}
-          <button
-            type="button"
-            aria-label={`Remove ${String(item)}`}
-            className="text-quiet hover:text-red-700"
-            onClick={() => void onChange(items.filter((_, j) => j !== i))}
-          >
-            ×
-          </button>
-        </span>
-      ))}
-      <input
-        aria-label={`Add to ${label}`}
-        className="h-6 w-28 rounded-md border border-line bg-panel px-1.5 text-xs"
-        placeholder="Add…"
-        list={offered.length ? listId : undefined}
-        value={adding}
-        onChange={(e) => setAdding(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || !adding.trim()) return;
-          void onChange([...items, adding.trim()]).then((ok) => ok && setAdding(""));
-        }}
-      />
-      {offered.length > 0 && (
-        <datalist id={listId}>
-          {offered.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-      )}
-    </div>
-  );
-}
-
-/** An entry's new name, renamed through its operation (a field keeps its data). */
-type RenameProps = { name: string; onRename: (to: string) => Promise<boolean> };
-
-// The name the files use is for developers alone (T2055 item 6, T2072): without Code mode the
-// field is not there, and nor is a half-typed name's pending edit.
-function Rename(props: RenameProps) {
-  return useCodeModeOn() ? <RenameField {...props} /> : null;
-}
-
-function RenameField({ name, onRename }: RenameProps) {
-  const [to, setTo] = useState(name);
-  usePendingEdit(to !== name);
-  return (
-    <div className="flex items-center gap-1">
-      <span className="text-xs text-quiet">Its name in the files:</span>
-      <input
-        aria-label={`New name for ${name}`}
-        className="h-6 w-40 rounded-md border border-line bg-panel px-1.5 text-xs"
-        value={to}
-        onChange={(e) => setTo(e.target.value)}
-      />
-      <button
-        type="button"
-        className="h-6 rounded-md border border-line px-2 text-xs disabled:opacity-50"
-        disabled={!to.trim() || to.trim() === name}
-        onClick={() => void onRename(to.trim())}
-      >
-        Rename
-      </button>
-    </div>
-  );
-}
-
-/** A new entry of a named map (a kind of record, a page): its name, then its own keys. */
-function AddEntry({ label, onAdd }: { label: string; onAdd: (name: string) => Promise<boolean> }) {
-  const [name, setName] = useState("");
-  usePendingEdit(Boolean(name));
-  return (
-    <div className="flex items-center gap-1">
-      <input
-        aria-label={`New entry in ${label}`}
-        className="h-6 w-36 rounded-md border border-line bg-panel px-1.5 text-xs"
-        placeholder="Name…"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-      />
-      <button
-        type="button"
-        disabled={!name.trim()}
-        className="text-xs font-medium text-accent disabled:opacity-50"
-        onClick={() => void onAdd(name.trim()).then((ok) => ok && setName(""))}
-      >
-        Add
-      </button>
-    </div>
-  );
-}
-
 /** One key: its label (the key's own name on hover), and its control. */
 function Key({
   name,
@@ -1525,37 +1224,6 @@ const HARD: Record<string, HelpTopic> = {
   merge: "merge",
   touches: "contract",
   ai: "aiPolicy",
-};
-
-/** The schema of the part at `path`, walking groups, entries, lists and the value's alternative. */
-function schemaAt(root: JsonSchema, value: unknown, path: Path): JsonSchema | undefined {
-  let schema: JsonSchema | undefined = root;
-  let here = value;
-  for (const step of path) {
-    if (!schema) return undefined;
-    let control = controlOf(schema);
-    if (control?.kind === "alternatives") {
-      schema = alternativeFor(control.options, here);
-      control = schema && controlOf(schema);
-    }
-    schema =
-      control?.kind === "group"
-        ? (control.keys.find(([key]) => key === step)?.[1] ?? control.entry)
-        : control?.kind === "entries"
-          ? control.entry
-          : control?.kind === "list"
-            ? control.items
-            : undefined;
-    here = (here as Record<string | number, unknown> | undefined)?.[step];
-  }
-  return schema;
-}
-
-/** The spec's JSON Schema: the same for every part, so made once. */
-let builtSchema: JsonSchema | undefined;
-const specSchema = () => {
-  builtSchema ??= buildJsonSchema() as JsonSchema;
-  return builtSchema;
 };
 
 /**
