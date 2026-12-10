@@ -65,7 +65,7 @@ for (const [at, content] of Object.entries(files)) {
         label(m[1] ?? ""),
         m[2],
       ]),
-      ...[...html.matchAll(/<select\b([^>]*)>(.*?)<\/select>/g)].flatMap((m) =>
+      ...[...html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)].flatMap((m) =>
         [...(m[2] ?? "").matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)]
           .filter((o) => /\sselected(=""|\s|$)/.test(names(o[1] ?? "")))
           .map((o) => [label(m[1] ?? ""), o[2]]),
