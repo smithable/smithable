@@ -661,7 +661,7 @@ export function Ask({
   useEffect(() => {
     if (proposal?.kind === "change")
       speech.speak(
-        `I propose: ${proposal.operations.map((o) => words?.(o.op, o.args) ?? o.description).join(". ")}.`,
+        `I propose: ${proposal.operations.map((o) => words?.(o.op, o.args, true) ?? o.description).join(". ")}.`,
       );
     else if (proposal?.kind === "question")
       speech.speak([proposal.question, ...proposal.options].join(". "));
@@ -1716,7 +1716,11 @@ export function PublishState({ data, aup }: { data: "test" | "live"; aup?: strin
 }
 
 /** Words an operation the Builder's way, where it can. */
-export type Words = (op: string, args: Record<string, unknown>) => string | undefined;
+export type Words = (
+  op: string,
+  args: Record<string, unknown>,
+  proposed?: boolean,
+) => string | undefined;
 export type ShowMe = (operation: TraceEntry["operation"]) => (() => void) | undefined;
 
 export function ProposalView({
@@ -1740,6 +1744,22 @@ export function ProposalView({
   const [more, setMore] = useState("");
   const custom =
     proposal.kind === "change" ? proposal.operations.flatMap((o) => customFile(o.op, o.args)) : [];
+  const all = proposal.kind === "change" ? (proposal.verification?.consequences ?? []) : [];
+  const codes = all.filter((c) => c.about === "custom-code");
+  const code = codes.length > 0;
+  const consequences = [
+    ...all.filter((c) => c.about !== "custom-code"),
+    ...(code
+      ? [
+          {
+            about: "custom-code",
+            says: "Code written for this app uses what changes; check it still works afterwards.",
+            // The strictest undo of the grouped entries, so "cannot be undone" is never lost.
+            undo: codes.some((c) => c.undo === "none") ? "none" : codes[0]?.undo,
+          },
+        ]
+      : []),
+  ];
   return (
     <section
       aria-label="Proposal"
@@ -1769,27 +1789,34 @@ export function ProposalView({
       </p>
       {proposal.kind === "change" && (
         <>
-          <p className="text-sm font-medium">Proposed change</p>
+          <h3 className="text-sm font-semibold">Proposed change</h3>
           {proposal.note && (
             <p data-proposal-note className="text-sm text-muted">
               {proposal.note}
             </p>
           )}
-          <ol className="list-decimal space-y-1 pl-5 text-sm">
+          <ol
+            data-proposed
+            className="list-decimal space-y-1 rounded-md bg-accent/5 py-2 pr-3 pl-8 text-sm ring-1 ring-accent/15"
+          >
             {proposal.operations.map((o) => (
               <li key={o.description}>
-                {words?.(o.op, o.args) ?? o.description}
+                {words?.(o.op, o.args, true) ?? o.description}
                 {o.destructive && <span className="text-red-700"> (loses data)</span>}
               </li>
             ))}
           </ol>
           {custom.length > 0 && <CustomCode files={custom} />}
-          {(proposal.verification?.consequences.length ?? 0) > 0 && (
-            // What it will do to what is there now (change-verified.md §5.2), above Apply.
-            <section aria-label="What it will do" className="space-y-1 text-sm">
-              <p className="font-medium">What it will do</p>
+          {consequences.length > 0 && (
+            // What else it touches (change-verified.md §5.2), above Apply, in the owner's words:
+            // the app's own code is one line, never its file names.
+            <section
+              aria-label="What else it touches"
+              className="space-y-1 rounded-md bg-subtle px-3 py-2 text-sm"
+            >
+              <h4 className="font-medium">What else it touches</h4>
               <ul className="list-disc space-y-0.5 pl-5">
-                {proposal.verification?.consequences.map((c) => (
+                {consequences.map((c) => (
                   <li key={`${c.about}:${c.says}`}>
                     {c.says}
                     {c.undo === "none" && <span className="text-red-700"> (cannot be undone)</span>}
@@ -1816,7 +1843,7 @@ export function ProposalView({
             >
               <Input
                 aria-label="Refine the proposal"
-                placeholder="Say more, e.g. only for enterprise customers"
+                placeholder="Add to or correct this change"
                 value={more}
                 onChange={(e) => setMore(e.target.value)}
                 className="flex-1"

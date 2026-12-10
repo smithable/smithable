@@ -2137,7 +2137,7 @@ try {
       await proposal.getByText("(loses data)").waitFor({ timeout: 30000 * P });
       // What it will do to the records there now, above Apply (change-verified.md §5.2, A 236).
       await proposal
-        .getByRole("region", { name: "What it will do" })
+        .getByRole("region", { name: "What else it touches" })
         .getByText(/notes/)
         .first()
         .waitFor({ timeout: 30000 * P });
@@ -2169,7 +2169,7 @@ try {
       // Every proposal is shown first and waits for Apply, losing data or not.
       const shown = page.getByRole("region", { name: "Proposal" });
       await shown
-        .getByText("Customers: added a mobile (a phone number)")
+        .getByText("Customers: add a mobile (a phone number)")
         .waitFor({ timeout: 60000 * P });
       await shown.getByRole("button", { name: "Discard" }).waitFor();
       await shown.getByLabel("Refine the proposal").waitFor();

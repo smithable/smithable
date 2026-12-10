@@ -637,11 +637,11 @@ function ThemeColor({
         value={shown}
         onChange={(e) => setPicked(e.target.value)}
         onBlur={apply}
-        className="h-9 w-14 cursor-pointer rounded border border-line p-1"
+        className="size-9 cursor-pointer appearance-none rounded-full border border-line bg-transparent p-0 [&::-moz-color-swatch]:rounded-full [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0"
       />
       <span className="text-xs text-muted">{label}</span>
-      <span data-override-origin className="text-xs">
-        {source.present ? `App-wide override: ${String(source.value)}` : source.inherited}
+      <span data-override-origin className="font-mono text-xs">
+        {shown.toUpperCase()}
       </span>
       {picked && picked !== value && (
         <button type="button" className="text-xs font-medium text-accent" onClick={apply}>

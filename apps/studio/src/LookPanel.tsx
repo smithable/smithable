@@ -607,11 +607,12 @@ function BrandColor({
             Theme's own
           </button>
         )}
+        <span className="font-mono text-xs text-muted">{shown.toUpperCase()}</span>
         <input
           id={id}
           type="color"
           value={shown}
-          className="h-8 w-12 cursor-pointer rounded border border-line bg-panel"
+          className="size-8 cursor-pointer appearance-none rounded-full border border-line bg-transparent p-0 [&::-moz-color-swatch]:rounded-full [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0"
           onChange={(event) => {
             const color = event.target.value;
             setShown(color);
