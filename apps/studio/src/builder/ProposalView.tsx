@@ -1,0 +1,216 @@
+import { useState } from "react";
+import type { Proposal, TraceEntry } from "../api";
+import { usageReceipt } from "../receipt";
+import { Button, Input } from "../ui";
+import { CustomCode, customFile } from "./custom-code";
+
+/** Words an operation the Builder's way, where it can. */
+export type Words = (
+  op: string,
+  args: Record<string, unknown>,
+  proposed?: boolean,
+) => string | undefined;
+export type ShowMe = (operation: TraceEntry["operation"]) => (() => void) | undefined;
+
+export function ProposalView({
+  proposal,
+  words,
+  busy,
+  onApply,
+  onCancel,
+  onOption,
+  onRefine,
+}: {
+  proposal: Proposal;
+  words?: Words;
+  busy: boolean;
+  onApply: () => void;
+  onCancel: () => void;
+  onOption?: (option: string) => void;
+  /** The proposal asked again with a few more words, as the model's question does. */
+  onRefine?: (more: string) => void;
+}) {
+  const [more, setMore] = useState("");
+  const custom =
+    proposal.kind === "change" ? proposal.operations.flatMap((o) => customFile(o.op, o.args)) : [];
+  const all = proposal.kind === "change" ? (proposal.verification?.consequences ?? []) : [];
+  const codes = all.filter((c) => c.about === "custom-code");
+  const code = codes.length > 0;
+  const consequences = [
+    ...all.filter((c) => c.about !== "custom-code"),
+    ...(code
+      ? [
+          {
+            about: "custom-code",
+            says: "Code written for this app uses what changes; check it still works afterwards.",
+            // The strictest undo of the grouped entries, so "cannot be undone" is never lost.
+            undo: codes.some((c) => c.undo === "none") ? "none" : codes[0]?.undo,
+          },
+        ]
+      : []),
+  ];
+  return (
+    <section
+      aria-label="Proposal"
+      aria-live="polite"
+      className="relative space-y-3 rounded-md border border-line p-3"
+    >
+      {proposal.kind === "question" && (
+        <button
+          type="button"
+          aria-label="Cancel this change"
+          disabled={busy}
+          onClick={onCancel}
+          className="absolute top-2 right-2 rounded p-1 text-quiet hover:bg-subtle focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
+      <p data-receipt className="text-xs text-quiet">
+        {usageReceipt(
+          proposal.usage,
+          proposal.kind === "change"
+            ? "proposed"
+            : proposal.kind === "answer"
+              ? "answered"
+              : "nothing",
+        )}
+      </p>
+      {proposal.kind === "change" && (
+        <>
+          <h3 className="text-sm font-semibold">Proposed change</h3>
+          {proposal.note && (
+            <p data-proposal-note className="text-sm text-muted">
+              {proposal.note}
+            </p>
+          )}
+          <ol
+            data-proposed
+            className="list-decimal space-y-1 rounded-md bg-accent/5 py-2 pr-3 pl-8 text-sm ring-1 ring-accent/15"
+          >
+            {proposal.operations.map((o) => (
+              <li key={o.description}>
+                {words?.(o.op, o.args, true) ?? o.description}
+                {o.destructive && <span className="text-red-700"> (loses data)</span>}
+              </li>
+            ))}
+          </ol>
+          {custom.length > 0 && <CustomCode files={custom} />}
+          {consequences.length > 0 && (
+            // What else it touches (change-verified.md §5.2), above Apply, in the owner's words:
+            // the app's own code is one line, never its file names.
+            <section
+              aria-label="What else it touches"
+              className="space-y-1 rounded-md bg-subtle px-3 py-2 text-sm"
+            >
+              <h4 className="font-medium">What else it touches</h4>
+              <ul className="list-disc space-y-0.5 pl-5">
+                {consequences.map((c) => (
+                  <li key={`${c.about}:${c.says}`}>
+                    {c.says}
+                    {c.undo === "none" && <span className="text-red-700"> (cannot be undone)</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={onApply} disabled={busy}>
+              Apply
+            </Button>
+            <Button variant="ghost" onClick={onCancel} disabled={busy}>
+              Discard
+            </Button>
+          </div>
+          {onRefine && (
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (more.trim()) onRefine(more.trim());
+              }}
+            >
+              <Input
+                aria-label="Refine the proposal"
+                placeholder="Add to or correct this change"
+                value={more}
+                onChange={(e) => setMore(e.target.value)}
+                className="flex-1"
+              />
+              <Button type="submit" variant="ghost" disabled={busy || !more.trim()}>
+                Refine
+              </Button>
+            </form>
+          )}
+        </>
+      )}
+      {proposal.kind === "question" && (
+        <>
+          <p className="pr-6 text-sm">{proposal.question}</p>
+          <div className="grid gap-2">
+            {proposal.options.map((option) => (
+              <Button
+                key={option}
+                variant="ghost"
+                className="h-auto min-h-12 w-full justify-start border border-line px-4 py-3 text-left whitespace-normal"
+                disabled={busy || !onOption}
+                onClick={() => onOption?.(option)}
+              >
+                {option}
+              </Button>
+            ))}
+          </div>
+        </>
+      )}
+      {proposal.kind === "answer" && (
+        <p className="text-sm" role="status">
+          {proposal.text}
+        </p>
+      )}
+      {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
+      {proposal.kind === "failed" && <p className="text-sm text-red-700">{proposal.message}</p>}
+      {proposal.kind === "paused" && (
+        <p className="text-sm" role="status" data-paused={proposal.paused.reason}>
+          {pausedWords({ ...proposal.paused, invite: undefined })}
+          {proposal.paused.invite && (
+            <>
+              {" "}
+              <a
+                href={proposal.paused.invite}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                Invite someone
+              </a>
+            </>
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Free building paused (T746), said in Smith's place, not as an error: what happened, when it
+ * continues in the person's own time, and that changes made by rule still work.
+ */
+export function pausedWords(paused: {
+  reason: "day" | "month" | "shared";
+  until: string;
+  invite?: string;
+}): string {
+  // The date in full: a month's pause may lift weeks away.
+  const until = new Date(paused.until).toLocaleString([], {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const why =
+    paused.reason === "shared"
+      ? "Free building with a model is paused for everyone for a while"
+      : `You have used this ${paused.reason}'s free building with a model`;
+  return `${why}. It continues ${until}. Changes I can make by rule, without a model, still work: try a plain one, like adding a field.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
+}
