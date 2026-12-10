@@ -26,6 +26,10 @@ import {
 import { UX_CAPABILITIES } from "../ux-capabilities.js";
 import { partText, readNamePart } from "./name-parts.js";
 
+// The parts load after the modules above, which load in the order they always have: core's
+// modules import one another, and a part loaded first would reach them in another order.
+import { pageNamed } from "./ux-operations/shared.js";
+
 const setTheme: Operation<{
   preset?: string;
   primary?: string;
@@ -1030,11 +1034,6 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       editors.ux.put(["pages", page, "sections", section, "field"], undefined, { prune: 0 });
     return [];
   },
-};
-
-const pageNamed = (ir: SpecIR, page: string) => {
-  if (!ir.pages.some((p) => p.id === page))
-    throw new OperationError(`There is no page named "${page}".`);
 };
 
 const setControl: Operation<{ page: string; field: string; control: string }> = {
