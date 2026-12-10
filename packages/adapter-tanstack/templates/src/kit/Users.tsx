@@ -106,8 +106,8 @@ export function Users({
   // What names the person being removed, and whom it goes to ("" is nobody).
   const [uses, setUses] = useState<UserUse[] | "failed">();
   const [heir, setHeir] = useState("");
-  // The person whose records are being checked: a late answer for someone else is dropped.
-  const checking = useRef<string>(undefined);
+  // Each opening of the dialog checks anew: a late answer from an earlier opening is dropped.
+  const checking = useRef(0);
   const needsHeir = Array.isArray(uses) && uses.some((u) => u.required);
   // Only an administrator gives what names a person to someone else (the server holds to it too).
   const choosesHeir = may("admin");
@@ -195,10 +195,10 @@ export function Users({
           setRemoving(u);
           setHeir("");
           setUses(usesOf ? undefined : []);
-          checking.current = u.id;
+          const check = ++checking.current;
           usesOf?.(u.id).then(
-            (found) => checking.current === u.id && setUses(found),
-            () => checking.current === u.id && setUses("failed"),
+            (found) => checking.current === check && setUses(found),
+            () => checking.current === check && setUses("failed"),
           );
           confirmRemove.current?.showModal();
         }}
