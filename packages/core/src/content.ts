@@ -7,7 +7,7 @@ import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import { initialsForm } from "./initials.js";
 import "./ir.js";
 import type { SpecIR } from "./ir.js";
-import { capitalize, humanize, plural } from "./naming.js";
+import { humanize, plural } from "./naming.js";
 import "./patterns.js";
 import "./samples.js";
 import "./sections/document.js";
@@ -17,6 +17,7 @@ import "./suggest.js";
 import "./template.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
+export { RESERVE_TEXTS } from "./content/models.js";
 export { sectionItemTexts, sectionTakesPicture, sectionTextKeys } from "./content/pages.js";
 export {
   AI_BADGE_OFF_REFUSAL,
@@ -48,6 +49,7 @@ export {
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
+import { readModels } from "./content/models.js";
 import { readPage } from "./content/pages.js";
 import { LOGO_SRC, type PictureKind, readPicture } from "./content/pictures.js";
 import { checkConfirmText, checkOutgoingTexts } from "./content/placeholders.js";
@@ -56,7 +58,8 @@ import { notText, textPaths, textsToTranslate, translationMap } from "./content/
 
 /**
  * Visible text from smithable.content.yml (ARCHITECTURE §3.3). Everything is optional:
- * texts not listed here are derived from names.
+ * texts not listed here are derived from names. This file holds the content IR and reads the
+ * file; its parts are in content/, one file per kind.
  */
 /** The languages the app kit has words for (docs/design/language.md §3); the first is the default. */
 export const LANGUAGES = ["en", "sv"] as const;
@@ -229,9 +232,6 @@ export interface ModelContent {
   /** The reservation block's words, for a model with a capacity. */
   reserve?: Record<string, string>;
 }
-
-/** The reservation block's texts: the buttons, and what it says when full or booked. */
-export const RESERVE_TEXTS = ["book", "cancel", "full", "booked"];
 
 export interface FieldContent {
   label?: string;
@@ -498,91 +498,4 @@ export function validateContent(
         `The privacy page "${page.id}" does not say who runs the app: give the operator's name under pages.${page.id}.operator (name, address, email, country, hosting).`,
       );
   return done();
-}
-
-function readModels(
-  ctx: ParseContext,
-  node: ParsedNode | null,
-  ir: SpecIR,
-  content: ContentIR,
-  modelKeys: Map<string, ParsedNode>,
-): void {
-  for (const model of named(
-    ctx,
-    node,
-    `"models"`,
-    ir.models.map((m) => m.name),
-    "model",
-  )) {
-    modelKeys.set(model.key, model.keyNode);
-    const spec = ir.models.find((m) => m.name === model.key);
-    const where = `model "${model.key}"`;
-    const entries = mapEntries(ctx, model.value, where) ?? [];
-    const known = checkKeys(ctx, entries, where, {
-      allowed: ["label", "pluralLabel", "fields", "reserve"],
-    });
-    const result: ModelContent = { fields: {} };
-    for (const { key, value, keyNode } of known) {
-      if (key === "label" || key === "pluralLabel") {
-        const text = readString(ctx, value, `"${key}" of ${where}`);
-        if (text !== undefined) result[key] = text;
-      }
-      if (key === "reserve") {
-        if (spec && !spec.capacity)
-          ctx.error(
-            keyNode,
-            "invalid-key",
-            `${capitalize(where)} has no capacity, so nothing is reserved on it.`,
-          );
-        else result.reserve = readTexts(ctx, value, `"reserve" of ${where}`, RESERVE_TEXTS);
-      }
-      if (key !== "fields" || !spec) continue;
-      for (const field of named(
-        ctx,
-        value,
-        `the fields of ${where}`,
-        spec.fields.map((f) => f.name),
-        "field",
-      )) {
-        const fieldWhere = `field "${model.key}.${field.key}"`;
-        const specField = spec.fields.find((f) => f.name === field.key);
-        const fieldEntries = mapEntries(ctx, field.value, fieldWhere) ?? [];
-        const fieldKnown = checkKeys(ctx, fieldEntries, fieldWhere, {
-          allowed: ["label", "help", "values"],
-        });
-        const texts: FieldContent = readTexts(
-          ctx,
-          null,
-          fieldWhere,
-          [],
-          fieldKnown.filter((e) => e.key !== "values"),
-        );
-        const values = fieldKnown.find((e) => e.key === "values");
-        if (values) {
-          const choices = specField?.type.kind === "choice" ? specField.type.values : [];
-          if (choices.length === 0) {
-            ctx.error(
-              values.keyNode,
-              "invalid-key",
-              `${capitalize(fieldWhere)} is not a choice field, so it has no values.`,
-            );
-          } else {
-            texts.values = {};
-            for (const choice of named(
-              ctx,
-              values.value,
-              `the values of ${fieldWhere}`,
-              choices,
-              "value",
-            )) {
-              const text = readString(ctx, choice.value, `The text for "${choice.key}"`);
-              if (text !== undefined) texts.values[choice.key] = text;
-            }
-          }
-        }
-        result.fields[field.key] = texts;
-      }
-    }
-    content.models[model.key] = result;
-  }
 }
