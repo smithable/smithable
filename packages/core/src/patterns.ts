@@ -254,7 +254,7 @@ const crud: PagePattern<"crud"> = {
   },
 };
 
-/** A dashboard tile's schema, and a chart section's (`trend: { chart: { count: Order, by: placedOn } }`). */
+/** A dashboard tile's schema; a chart section takes its chart keys only (CHART_SCHEMA) (`trend: { chart: { count: Order, by: placedOn } }`). */
 const TILE_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -302,6 +302,20 @@ const TILE_SCHEMA: JsonSchema = {
     },
     limit: { type: "integer", minimum: 1, description: "A list: how many records it shows." },
   },
+};
+
+/** A chart section's: one count, sum or average, by a field, as readSections asks. */
+const CHART_SCHEMA: JsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: Object.fromEntries(
+    ["count", "sum", "average", "by", "period", "where", "view"].map((k) => [
+      k,
+      (TILE_SCHEMA.properties as Record<string, JsonSchema>)[k],
+    ]),
+  ),
+  required: ["by"],
+  oneOf: [{ required: ["count"] }, { required: ["sum"] }, { required: ["average"] }],
 };
 
 /** A calculator's schema: a page's, and a landing section's (`estimate: { calculator: … }`). */
@@ -353,7 +367,7 @@ const SECTIONS_SCHEMA = (of: string): JsonSchema => ({
         description: "A text section: a heading and paragraphs from smithable.content.yml.",
       },
       chart: {
-        ...TILE_SCHEMA,
+        ...CHART_SCHEMA,
         description:
           "A chart section: a count, sum or average with by (and period, where, view), as a dashboard's chart.",
       },
