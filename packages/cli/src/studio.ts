@@ -2235,22 +2235,22 @@ export async function studio(
       }
       if (req.method === "POST" && url.pathname === "/api/customize") {
         const { page } = await body();
-        return changeBy((io) => customize(dir, io, `page:${String(page)}`));
+        return await changeBy((io) => customize(dir, io, `page:${String(page)}`));
       }
       // A language's empty texts drafted by the configured model, as one change.
       if (req.method === "POST" && url.pathname === "/api/translate") {
         const { language } = await body();
-        return changeBy((io) => translate(dir, io, String(language)));
+        return await changeBy((io) => translate(dir, io, String(language)));
       }
       // The content view (T2344): what the proposal placed, and a slot's next picture.
       if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
       if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
         const { file } = await body();
-        return changeBy((io) => reloadPicture(dir, io, String(file)));
+        return await changeBy((io) => reloadPicture(dir, io, String(file)));
       }
       if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
         const { model } = await body();
-        return changeBy((io) => reloadSamples(dir, io, String(model)));
+        return await changeBy((io) => reloadSamples(dir, io, String(model)));
       }
       // The content lab (T2471): administrators only, its endpoints refuse anyone else.
       if (url.pathname.startsWith("/api/lab")) {
@@ -2259,7 +2259,7 @@ export async function studio(
         if (req.method === "GET" && url.pathname === "/api/lab") return json(labOf(dir));
         if (req.method === "POST" && url.pathname === "/api/lab/texts") {
           const { page, section } = await body();
-          return changeBy((io) =>
+          return await changeBy((io) =>
             reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section)),
           );
         }
