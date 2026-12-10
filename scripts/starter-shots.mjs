@@ -9,16 +9,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { validateSpec } from "../packages/core/dist/index.js";
-import {
-  appDb,
-  newApp,
-  open,
-  repo,
-  serveDev,
-  signIn,
-  tallViewport,
-  webp,
-} from "./dev-app.mjs";
+import { appDb, newApp, open, repo, serveDev, signIn, tallViewport, webp } from "./dev-app.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).

@@ -52,7 +52,7 @@ async function save(browser, name, page, target = page) {
   const file = join(repo, "docs/site", `${name}.webp`);
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file, await webp(browser, png));
-  if (opts.copy) copyFileSync(file, join(opts.copy, name.replace("/", "-") + ".webp"));
+  if (opts.copy) copyFileSync(file, join(opts.copy, `${name.replace("/", "-")}.webp`));
   console.log(file);
 }
 
@@ -272,12 +272,19 @@ try {
     if (!how) throw new Error(`no pictures for ${name}; one of ${Object.keys(PAGES).join(", ")}`);
     const dir = how.starter ? newApp(how.starter, `howto-${name}`) : undefined;
     for (const args of how.ops ?? []) op(dir, ...args);
-    const env = how.model ? { ASSISTANT_URL: await standInModel(), ASSISTANT_MODEL: "stand-in" } : {};
+    const env = how.model
+      ? { ASSISTANT_URL: await standInModel(), ASSISTANT_MODEL: "stand-in" }
+      : {};
     let stop = dir ? await serveDev(dir, port, env) : () => {};
     // The server again, once the old one has let the port go.
     const restart = async () => {
       stop();
-      while (await fetch(`${base}/health`).then(() => true, () => false))
+      while (
+        await fetch(`${base}/health`).then(
+          () => true,
+          () => false,
+        )
+      )
         await new Promise((r) => setTimeout(r, 250));
       stop = await serveDev(dir, port, env);
     };
