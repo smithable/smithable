@@ -32,6 +32,8 @@ export interface UserRow {
   role: string;
   /** One of the sample users the development door acts as (development and demo builds). */
   sample?: boolean;
+  /** An address the sign-in provider never confirmed: anyone may have typed it. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -234,7 +236,13 @@ export function Users({
     );
   // A sample user is a person of the sample data the development door acts as, not someone who signs in.
   const status = (u: UserRow) =>
-    u.sample ? <Badge>{w.sampleUser}</Badge> : <Badge variant="success">{w.active}</Badge>;
+    u.sample ? (
+      <Badge>{w.sampleUser}</Badge>
+    ) : u.unproven ? (
+      <Badge variant="warning">{w.addressUnconfirmed}</Badge>
+    ) : (
+      <Badge variant="success">{w.active}</Badge>
+    );
   const you = (u: UserRow) =>
     u.id === viewerId && <span className="text-muted-foreground"> {w.you}</span>;
 

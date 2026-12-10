@@ -61,6 +61,7 @@ export const w = {
   actions: "Åtgärder",
   active: "Aktiv",
   sampleUser: "Exempelanvändare",
+  addressUnconfirmed: "Adressen ej bekräftad",
   activeFilters: "Aktiva filter",
   activity: "Aktivitet",
   overdue: "Försenad",

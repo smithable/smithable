@@ -415,3 +415,29 @@ incoming:
   expect(refused).toBeGreaterThan(route.indexOf("if (acted) {"));
   expect(route).toContain('import * as schema from "#/db/schema";');
 });
+
+test("a mail's sender is its address, never text in the name before it, and a From of two gives none", () => {
+  const route = file("src/routes/incoming/support.ts")?.content ?? "";
+  const code = route.slice(
+    route.indexOf("const address = "),
+    route.indexOf("\n};", route.indexOf("const address = ")) + 3,
+  );
+  const address = new Function("text", `${code.replace(/\(v: unknown\)/, "(v)")}\nreturn address;`)(
+    (v: unknown) => (typeof v === "string" ? v : ""),
+  ) as (v: unknown) => string;
+  expect(address("Ada <ada@example.com>")).toBe("ada@example.com");
+  expect(address("ada@example.com")).toBe("ada@example.com");
+  expect(address('"<boss@example.com>" <someone@example.org>')).toBe("someone@example.org");
+  expect(address("<boss@example.com> (x) <someone@example.org>")).toBe("");
+  expect(address("Ada <ada@example.com>, Bo <bo@example.com>")).toBe("");
+  expect(address("(<boss@example.com>) someone@example.org")).toBe("someone@example.org");
+  expect(address("Ada <ada@example.com")).toBe("");
+});
+
+test("a signed call is known for as long as its record of calls is kept, an unsigned one for a day", () => {
+  const signed = file("src/routes/incoming/paymentReceived.ts")?.content ?? "";
+  expect(signed).toContain("lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)), and(");
+  expect(file("src/routes/incoming/support.ts")?.content ?? "").toContain(
+    "lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(",
+  );
+});

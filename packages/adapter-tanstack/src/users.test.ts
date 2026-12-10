@@ -149,3 +149,13 @@ test("a role's description holds only what the role may use, and a key sees its 
   );
   expect(Object.keys(one)).toContain("get");
 });
+
+test("an unconfirmed address is shown so, gets no role above the first, and makes no key", () => {
+  const app = files(authOf(OPEN));
+  const server = file(app, "src/generated/users.server.ts");
+  expect(server).toContain(
+    ".map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true }))",
+  );
+  expect(server).toMatch(/if \(!target\.verified && role !== "\w+"\)/);
+  expect(file(app, "src/kit/Users.tsx")).toContain("{w.addressUnconfirmed}");
+});

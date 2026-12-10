@@ -275,8 +275,15 @@ const mailKey = (mail: Mail) =>
   text(mail.messageId) || \`sha256:\${createHash("sha256").update(JSON.stringify([mail.from, mail.date, mail.subject, mail.text, mail.html].map(text))).digest("hex")}\`;${
     mailFields.from || replyMail.from
       ? `
-/** "Ada <ada@example.com>" → ada@example.com. */
-const address = (v: unknown) => (/<([^<>]+)>/.exec(text(v))?.[1] ?? text(v)).trim();`
+/**
+ * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none.
+ */
+const address = (v: unknown) => {
+  const plain = text(v).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
+  return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
+};`
       : ""
   }${
     mailFields.body || replyMail.body
@@ -432,7 +439,7 @@ ${
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
           // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - ${incoming.signed ? "30 * DAY" : "DAY"})), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
           if (taken.changes === 0) {
             // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
             const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();

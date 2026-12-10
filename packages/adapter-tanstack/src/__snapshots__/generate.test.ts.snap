@@ -6710,7 +6710,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { db } from "#/db";
-import { apiKey } from "#/db/schema";
+import { apiKey, user } from "#/db/schema";
 import { AccessDenied, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 
@@ -6751,6 +6751,9 @@ export function makeKey(
   until?: Date,
 ): string {
   const by = admin(viewer);
+  // A key outlives its maker's sign-in: none from an address its owner has not confirmed.
+  if (db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, by.id)).get()?.verified === false)
+    throw new Error("Confirm your address first: sign in with a code sent to it.");
   // Its own check, not only the route's: a key stands for a role the app has.
   if (!(KEY_ROLES as readonly string[]).includes(role)) throw new Error("No such role.");
   if (until && until.getTime() < Date.now()) throw new Error("The end date is in the past.");
@@ -6817,7 +6820,7 @@ import { AccessDenied } from "#/kit/access";
 import { keyViewer, listKeys, makeKey, revokeKey } from "./keys.server";
 import { removeUser, setRole } from "./users.server";
 
-const admin = { id: "keys-test-admin", name: "Keys test admin", email: "keys-test-admin@example.com", role: "admin" };
+const admin = { id: "keys-test-admin", name: "Keys test admin", email: "keys-test-admin@example.com", role: "admin", emailVerified: true };
 
 test("an administrator makes a key; it stands for its role until revoked or past its end", async ({ onTestFinished }) => {
   db.insert(user).values(admin).run();
@@ -6846,13 +6849,17 @@ test("an administrator makes a key; it stands for its role until revoked or past
   expect(() => makeKey(keyViewer(\`Bearer \${adminKey}\`), "Minted", "admin")).toThrow(AccessDenied);
   revokeKey(admin, listKeys(admin).find((k) => k.name === "Admin key")?.id ?? 0);
   // A key goes with the person who made it.
-  const maker = { id: "keys-test-maker", name: "Maker", email: "keys-test-maker@example.com", role: "admin" };
+  const maker = { id: "keys-test-maker", name: "Maker", email: "keys-test-maker@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(maker).run();
   const theirs = makeKey(maker, "Theirs", "member");
   await removeUser(admin, maker.id);
   expect(keyViewer(\`Bearer \${theirs}\`)).toBeNull();
+  // No key from an administrator whose address is not yet confirmed.
+  const unsure = { id: "keys-test-unsure", name: "Unsure", email: "keys-test-unsure@example.com", role: "admin" };
+  db.insert(user).values(unsure).run();
+  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow("Confirm your address");
   // And with the role they had: a new role ends the keys they made.
-  const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin" };
+  const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(demoted).run();
   const before = makeKey(demoted, "Before", "admin");
   await setRole(admin, demoted.id, "member");
@@ -10401,6 +10408,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -10456,10 +10465,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -10546,8 +10557,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "member")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -10719,6 +10733,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "member" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@example.com", "member", ORIGIN);
@@ -10778,7 +10804,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", role: "member" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "member" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -14246,7 +14272,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "ebbd34a1 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -14270,8 +14296,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "4ab97120 generated",
   "src/generated/hooks.ts": "1435f858 generated",
-  "src/generated/keys.server.ts": "0fa3cf33 generated",
-  "src/generated/keys.test.ts": "2a71c746 generated",
+  "src/generated/keys.server.ts": "7482852c generated",
+  "src/generated/keys.test.ts": "7ca89ff5 generated",
   "src/generated/mcp.server.ts": "96926378 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/note.import.server.ts": "7b3f75d9 generated",
@@ -14293,8 +14319,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.ts": "eb8e7957 generated",
   "src/generated/uploads.ts": "4c667ab4 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "69df2677 generated",
-  "src/generated/users.test.ts": "8ad7ab74 generated",
+  "src/generated/users.server.ts": "c6bcee07 generated",
+  "src/generated/users.test.ts": "9be1e28e generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -14323,7 +14349,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/api.server.ts": "3dcef74d kit",
@@ -14371,7 +14397,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -22242,7 +22268,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "3806c8e2 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -22364,7 +22390,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "86f8f526 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -37993,7 +38019,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "d6f525dd generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -38150,7 +38176,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -42682,6 +42708,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -42733,10 +42761,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -42823,8 +42853,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "crew")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -42974,6 +43007,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "crew" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@example.com", "crew", ORIGIN);
@@ -43033,7 +43078,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", role: "crew" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "crew" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -46200,7 +46245,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "8a054009 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -46249,8 +46294,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.ts": "9a7c74b4 generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "d2883bc8 generated",
-  "src/generated/users.server.ts": "502caa5a generated",
-  "src/generated/users.test.ts": "76509344 generated",
+  "src/generated/users.server.ts": "c65279b5 generated",
+  "src/generated/users.test.ts": "fa1c772f generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -46280,7 +46325,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "531e264f kit",
@@ -46320,7 +46365,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "b498b974 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -48957,6 +49002,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -49008,10 +49055,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -49098,8 +49147,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "staff")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -49244,6 +49296,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "staff" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@example.com", "staff", ORIGIN);
@@ -49303,7 +49367,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", role: "staff" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "staff" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -51832,7 +51896,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "bdc9ad9a generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -51867,8 +51931,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
   "src/generated/uploads.ts": "996d781c generated",
-  "src/generated/users.server.ts": "6b4d75cf generated",
-  "src/generated/users.test.ts": "19deb20b generated",
+  "src/generated/users.server.ts": "e784725f generated",
+  "src/generated/users.test.ts": "032b98e3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -51896,7 +51960,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -51935,7 +51999,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -58186,6 +58250,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -58237,10 +58303,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -58327,8 +58395,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "sales")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -58478,6 +58549,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@acme.example")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@acme.example", name: "unconfirmed", emailVerified: false, role: "sales" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@acme.example", "sales", ORIGIN);
@@ -58537,7 +58620,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@acme.example", role: "sales" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@acme.example", emailVerified: true, role: "sales" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -61895,7 +61978,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "a04fad4d generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -61943,8 +62026,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "aedee060 generated",
-  "src/generated/users.test.ts": "18f42451 generated",
+  "src/generated/users.server.ts": "4a1c9112 generated",
+  "src/generated/users.test.ts": "19d0e1fa generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -61977,7 +62060,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/Trash.tsx": "23a35263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "531e264f kit",
@@ -62023,7 +62106,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -72477,7 +72560,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "07f97e21 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -72620,7 +72703,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eacbd913 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -80103,6 +80186,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -80154,10 +80239,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -80244,8 +80331,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "staff")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -80405,6 +80495,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "staff" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@example.com", "staff", ORIGIN);
@@ -80464,7 +80566,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", role: "staff" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "staff" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -84317,7 +84419,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "public/favicon.svg": "70fe2e53 generated",
   "public/manifest.webmanifest": "5ed0ee91 generated",
   "public/sw.js": "107e85e9 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -84387,8 +84489,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.server.ts": "7e968ad0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "3e6715e1 generated",
-  "src/generated/users.server.ts": "fe8c1c63 generated",
-  "src/generated/users.test.ts": "7acaec15 generated",
+  "src/generated/users.server.ts": "3ae0d1f3 generated",
+  "src/generated/users.test.ts": "4f0fc205 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -84418,7 +84520,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -84466,7 +84568,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "d20208f8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -89893,7 +89995,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "1c3b511c generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -90003,7 +90105,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -93775,6 +93877,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -93826,10 +93930,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -93916,8 +94022,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "crew")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -94062,6 +94171,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "crew" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@example.com", "crew", ORIGIN);
@@ -94121,7 +94242,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", role: "crew" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "crew" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -96938,7 +97059,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "bb99542b generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -96982,8 +97103,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
   "src/generated/uploads.ts": "3af32af5 generated",
-  "src/generated/users.server.ts": "f548b85c generated",
-  "src/generated/users.test.ts": "ec49197c generated",
+  "src/generated/users.server.ts": "5e372b59 generated",
+  "src/generated/users.test.ts": "8a303207 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -97013,7 +97134,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "531e264f kit",
@@ -97053,7 +97174,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -98148,7 +98269,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "608c5bc6 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -98218,7 +98339,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -102291,7 +102412,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "d370f823 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -102392,7 +102513,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -106088,6 +106209,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -106139,10 +106262,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -106229,8 +106354,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "staff")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -106385,6 +106513,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "staff" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@example.com", "staff", ORIGIN);
@@ -106444,7 +106584,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", role: "staff" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "staff" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -109751,7 +109891,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "ebbede8f generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -109792,8 +109932,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.server.ts": "37717c8c generated",
   "src/generated/service-hour.ts": "ecd24c18 generated",
   "src/generated/site.ts": "997347ac generated",
-  "src/generated/users.server.ts": "f378fedd generated",
-  "src/generated/users.test.ts": "5b234f2d generated",
+  "src/generated/users.server.ts": "5950ad6d generated",
+  "src/generated/users.test.ts": "880f378d generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "8367f448 generated",
   "src/generated/venue.ts": "e846e54f generated",
@@ -109821,7 +109961,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -109858,7 +109998,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -117928,7 +118068,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { db } from "#/db";
-import { apiKey } from "#/db/schema";
+import { apiKey, user } from "#/db/schema";
 import { AccessDenied, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 
@@ -117969,6 +118109,9 @@ export function makeKey(
   until?: Date,
 ): string {
   const by = admin(viewer);
+  // A key outlives its maker's sign-in: none from an address its owner has not confirmed.
+  if (db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, by.id)).get()?.verified === false)
+    throw new Error("Confirm your address first: sign in with a code sent to it.");
   // Its own check, not only the route's: a key stands for a role the app has.
   if (!(KEY_ROLES as readonly string[]).includes(role)) throw new Error("No such role.");
   if (until && until.getTime() < Date.now()) throw new Error("The end date is in the past.");
@@ -118035,7 +118178,7 @@ import { AccessDenied } from "#/kit/access";
 import { keyViewer, listKeys, makeKey, revokeKey } from "./keys.server";
 import { removeUser, setRole } from "./users.server";
 
-const admin = { id: "keys-test-admin", name: "Keys test admin", email: "keys-test-admin@example.com", role: "admin" };
+const admin = { id: "keys-test-admin", name: "Keys test admin", email: "keys-test-admin@example.com", role: "admin", emailVerified: true };
 
 test("an administrator makes a key; it stands for its role until revoked or past its end", async ({ onTestFinished }) => {
   db.insert(user).values(admin).run();
@@ -118064,13 +118207,17 @@ test("an administrator makes a key; it stands for its role until revoked or past
   expect(() => makeKey(keyViewer(\`Bearer \${adminKey}\`), "Minted", "admin")).toThrow(AccessDenied);
   revokeKey(admin, listKeys(admin).find((k) => k.name === "Admin key")?.id ?? 0);
   // A key goes with the person who made it.
-  const maker = { id: "keys-test-maker", name: "Maker", email: "keys-test-maker@example.com", role: "admin" };
+  const maker = { id: "keys-test-maker", name: "Maker", email: "keys-test-maker@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(maker).run();
   const theirs = makeKey(maker, "Theirs", "staff");
   await removeUser(admin, maker.id);
   expect(keyViewer(\`Bearer \${theirs}\`)).toBeNull();
+  // No key from an administrator whose address is not yet confirmed.
+  const unsure = { id: "keys-test-unsure", name: "Unsure", email: "keys-test-unsure@example.com", role: "admin" };
+  db.insert(user).values(unsure).run();
+  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow("Confirm your address");
   // And with the role they had: a new role ends the keys they made.
-  const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin" };
+  const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(demoted).run();
   const before = makeKey(demoted, "Before", "admin");
   await setRole(admin, demoted.id, "staff");
@@ -119858,6 +120005,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -119909,10 +120058,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -119999,8 +120150,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "staff")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -120172,6 +120326,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "staff" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@example.com", "staff", ORIGIN);
@@ -120231,7 +120397,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", role: "staff" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "staff" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -122735,7 +122901,7 @@ export const Route = createFileRoute("/incoming/chatCommand")({
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
           // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
           if (taken.changes === 0) {
             // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
             const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
@@ -124510,7 +124676,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "44f7ef50 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -124552,8 +124718,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/incident.schema.ts": "45d7d984 generated",
   "src/generated/incident.server.ts": "eb7ce203 generated",
   "src/generated/incident.ts": "6092aa90 generated",
-  "src/generated/keys.server.ts": "50bbd5b3 generated",
-  "src/generated/keys.test.ts": "4cef6c7c generated",
+  "src/generated/keys.server.ts": "1ace9914 generated",
+  "src/generated/keys.test.ts": "238ec175 generated",
   "src/generated/maintenance.import.server.ts": "7f9a3b5d generated",
   "src/generated/maintenance.import.ts": "d0b5690b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
@@ -124564,8 +124730,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "39b04dfb generated",
-  "src/generated/users.server.ts": "82848c13 generated",
-  "src/generated/users.test.ts": "253c266e generated",
+  "src/generated/users.server.ts": "21aca8d5 generated",
+  "src/generated/users.test.ts": "f9d849d4 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -124599,7 +124765,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "531e264f kit",
@@ -124647,7 +124813,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -124682,7 +124848,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/incidents/$id.tsx": "3f2d6373 generated",
   "src/routes/incidents/index.tsx": "428184e0 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
-  "src/routes/incoming/chatCommand.ts": "b83d4238 generated",
+  "src/routes/incoming/chatCommand.ts": "07df9545 generated",
   "src/routes/index.tsx": "d3ea4725 generated",
   "src/routes/maintenance/$id.tsx": "3efcda28 generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
@@ -129769,6 +129935,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -129820,10 +129988,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all(),
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
     invitations: db
       .select()
       .from(invitation)
@@ -129910,8 +130080,11 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "agent")
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
@@ -130066,6 +130239,18 @@ test("with sign-up closed, an address nobody invited is refused", async () => {
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "agent" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
 test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess["team"];
   const pending = await invite(admin, "users-test-target@example.com", "agent", ORIGIN);
@@ -130125,7 +130310,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
 
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", role: "agent" })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "agent" })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
@@ -131700,8 +131885,15 @@ const text = (v: unknown) => (typeof v === "string" ? v : "");
 /** A mail's id: its Message-ID, or without one a digest of what it is (sender, date, subject, text), so a mail delivered twice is still one. */
 const mailKey = (mail: Mail) =>
   text(mail.messageId) || \`sha256:\${createHash("sha256").update(JSON.stringify([mail.from, mail.date, mail.subject, mail.text, mail.html].map(text))).digest("hex")}\`;
-/** "Ada <ada@example.com>" → ada@example.com. */
-const address = (v: unknown) => (/<([^<>]+)>/.exec(text(v))?.[1] ?? text(v)).trim();
+/**
+ * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none.
+ */
+const address = (v: unknown) => {
+  const plain = text(v).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
+  return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
+};
 /** The mail's text, or its HTML without the tags when it has no text. */
 const bodyOf = (mail: Mail) =>
   text(mail.text) || text(mail.html).replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ").replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
@@ -132878,7 +133070,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "1da1537f scaffold",
   "public/favicon.svg": "21a3a3f2 generated",
-  "server.mjs": "88fa4dc7 kit",
+  "server.mjs": "d769c273 kit",
   "smithable.lock": "5cab2758 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "43356a7c kit",
@@ -132921,8 +133113,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.ts": "5907cc67 generated",
   "src/generated/uploads.ts": "8e5fb9e5 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "a6b70aa0 generated",
-  "src/generated/users.test.ts": "5cb4d084 generated",
+  "src/generated/users.server.ts": "f85d350f generated",
+  "src/generated/users.test.ts": "5aa5edb7 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -132954,7 +133146,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "ce0bde9c kit",
+  "src/kit/Users.tsx": "666f7004 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -133006,7 +133198,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "38d83127 kit",
+  "src/kit/words/en.ts": "5a577dc9 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -133030,7 +133222,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
   "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "e2f3c189 generated",
+  "src/routes/incoming/support.ts": "27809ccc generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
