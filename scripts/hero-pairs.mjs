@@ -38,7 +38,13 @@ const PAIRS = [
   },
   {
     starter: "invoicing",
-    words: [["model:Invoice", /^Rule: Invoice numbers/]],
+    // At most ten lines: the VAT fields and totals and the numbering rule are left out.
+    words: [
+      [
+        "model:Invoice",
+        /^(Rule: Invoice numbers|- a delivery date|- sent at|- a VAT note|The total excluding VAT|The VAT total)/,
+      ],
+    ],
     shot: ["invoices", "list", "admin"],
     caption: "Invoicely: a freelancer's invoices",
   },
