@@ -281,9 +281,13 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   db.transaction((tx) => {
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
-    audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });${
-      hasKeys(ir, auth)
-        ? `
+    audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });${
+          hasKeys(ir, auth)
+            ? `
     // The keys they made were made at the role they had: a new role ends them.
     if (role !== target.role)
       for (const key of tx
@@ -293,8 +297,8 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
         .returning()
         .all())
         audit(tx, by, { action: "key revoked", details: { name: key.name, role: key.role, why: "its maker's role changed" } });`
-        : ""
-    }
+            : ""
+        }
   });
 }
 
@@ -370,6 +374,9 @@ ${uses
       }`,
   )
   .join("")}
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });

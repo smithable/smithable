@@ -268,6 +268,11 @@ outgoing:
   expect(route).toContain('direction: "in",');
   expect(route).toContain("fromMail({ messageId: mailId || undefined, quiet: automatic }");
   expect(route).toContain('status: "open",');
+  // A reply found by a Message-ID alone joins its thread, but changes the record only from an
+  // address the record knows.
+  expect(route).toContain(
+    "if (row && known(address(mail.from), row as Record<string, unknown>, to))",
+  );
   expect(at("src/db/schema.ts")).toContain('"mail_threads"');
   const outgoing = at("src/generated/outgoing.server.ts");
   expect(outgoing).toContain("tag: `[${app.name} #${record}]`,");

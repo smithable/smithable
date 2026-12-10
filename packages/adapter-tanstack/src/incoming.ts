@@ -584,9 +584,11 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
               acted = true;${
                 update.length
                   ? `
-              // What a reply changes on its record (then), unless it is an automatic one.
+              // What a reply changes on its record (then), unless it is an automatic one or from an
+              // address the record does not know: a matching Message-ID may have been passed on, so it
+              // joins the thread but changes nothing.
               const row = automatic ? null : await ${on.data}.get(caller, to);
-              if (row)
+              if (row && known(address(mail.from), row as Record<string, unknown>, to))
                 await ${on.data}.update(caller, to, ${on.schema}.parse({
                   ...row,
 ${update.map((l) => `                  ${l}`).join("\n")}
