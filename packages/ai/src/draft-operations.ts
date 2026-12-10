@@ -463,7 +463,7 @@ function applyAll(
         if (again.ok) {
           result = again;
           applied = mended;
-        }
+        } else result = again; // What is still wrong once the slips are mended is the reason.
       }
     }
     if (!result.ok) {

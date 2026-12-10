@@ -1387,3 +1387,38 @@ test("an operation listed by name only, refused for what it names and not its ar
   expect(draft.kind).toBe("draft");
   expect(prompts).toHaveLength(1);
 });
+
+test("a refused step goes back with what is still wrong once its slips are mended (T2499)", async () => {
+  const prompts: string[] = [];
+  await draftProjectByOperations({
+    description: "invoicing",
+    repairs: 1,
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = {
+            operations: [
+              { op: "setApp", args: { name: "Invoices" } },
+              {
+                op: "addModel",
+                args: {
+                  model: "Invoice",
+                  fields: {
+                    method: "card | bank transfer",
+                    total: { type: "money", formula: "netTotal * 2" },
+                  },
+                },
+              },
+            ],
+          };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(prompts[1]).toContain("These operations were refused");
+  expect(prompts[1]).toContain("netTotal");
+  expect(prompts[1]).not.toContain("must start with a lowercase letter");
+});
