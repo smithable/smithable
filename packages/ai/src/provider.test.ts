@@ -4,6 +4,7 @@ import {
   cached,
   completeJson,
   listPrice,
+  ModelTimeoutError,
   openAICompatible,
   type Provider,
   type Usage,
@@ -334,4 +335,145 @@ test.each([
   ).rejects.toBe(busy);
   expect(beforeRetry).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+/** A server-sent events response, as Ollama streams a chat completion. */
+const streamed = (chunks: object[]) =>
+  new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n", {
+    headers: { "content-type": "text/event-stream" },
+  });
+
+test("a local model's answer is streamed, with progress, and read as one (T2453)", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return streamed([
+      { model: "qwen2.5:7b", choices: [{ delta: { content: '{"n":' } }] },
+      { model: "qwen2.5:7b", choices: [{ delta: { content: "1}" }, finish_reason: "stop" }] },
+      { model: "qwen2.5:7b", choices: [], usage: { prompt_tokens: 12, completion_tokens: 4 } },
+    ]);
+  });
+  const progress: number[] = [];
+  const answer = await openAICompatible({
+    name: "local",
+    baseUrl: "http://local.invalid/v1",
+    model: "qwen2.5:7b",
+    tier: "local",
+    location: "local",
+  }).complete({ system: "s", user: "u", schema: {}, onProgress: (n) => progress.push(n) });
+  expect(bodies[0]).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+  expect(answer).toEqual({
+    text: '{"n":1}',
+    model: "qwen2.5:7b",
+    inputTokens: 12,
+    outputTokens: 4,
+  });
+  expect(progress).toEqual([5, 7]);
+});
+
+test("a hosted model is asked for its answer in one piece", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ model: "m", choices: [{ message: { content: "{}" } }], usage: {} });
+  });
+  await openAICompatible({
+    name: "smithable",
+    baseUrl: "https://example.eu/v1",
+    model: "m",
+    tier: "smithable",
+    location: "eu",
+  }).complete({ system: "s", user: "u", schema: {} });
+  expect(bodies[0]).not.toHaveProperty("stream");
+});
+
+test("a streamed answer cut at the length limit is still a cut-off answer", async () => {
+  vi.stubGlobal("fetch", async () =>
+    streamed([{ choices: [{ delta: { content: "{" }, finish_reason: "length" }] }]),
+  );
+  await expect(
+    openAICompatible({
+      name: "local",
+      baseUrl: "http://local.invalid/v1",
+      model: "m",
+      tier: "local",
+      location: "local",
+    }).complete({ system: "s", user: "u", schema: {} }),
+  ).rejects.toBeInstanceOf(CutOffAnswerError);
+});
+
+test("a local model silent for five minutes is stopped with a timeout that says so (T2453)", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        ),
+    );
+    const call = openAICompatible({
+      name: "local",
+      baseUrl: "http://local.invalid/v1",
+      model: "qwen2.5:7b",
+      tier: "local",
+      location: "local",
+    }).complete({ system: "s", user: "u", schema: {} });
+    const failed = expect(call).rejects.toThrow(
+      "The local model (qwen2.5:7b) sent nothing for 5 minutes and was stopped.",
+    );
+    await vi.advanceTimersByTimeAsync(300_000);
+    await failed;
+    await expect(call).rejects.toBeInstanceOf(ModelTimeoutError);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Node's fetch giving up on a silent server is named a timeout, not 'fetch failed'", async () => {
+  vi.stubGlobal("fetch", async () => {
+    throw new TypeError("fetch failed", {
+      cause: Object.assign(new Error("Headers Timeout Error"), { code: "UND_ERR_HEADERS_TIMEOUT" }),
+    });
+  });
+  await expect(
+    openAICompatible({
+      name: "local",
+      baseUrl: "http://local.invalid/v1",
+      model: "qwen2.5:7b",
+      tier: "local",
+      location: "local",
+    }).complete({ system: "s", user: "u", schema: {} }),
+  ).rejects.toThrow("The local model (qwen2.5:7b) sent nothing for 5 minutes and was stopped.");
+});
+
+test("a hosted model past its three minutes is stopped with a timeout that says so", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        ),
+    );
+    const call = openAICompatible({
+      name: "smithable",
+      baseUrl: "https://example.eu/v1",
+      model: "m",
+      tier: "smithable",
+      location: "eu",
+    }).complete({ system: "s", user: "u", schema: {} });
+    const failed = expect(call).rejects.toThrow(
+      "The Smithable model (m) did not finish its answer within 3 minutes and was stopped.",
+    );
+    await vi.advanceTimersByTimeAsync(180_000);
+    await failed;
+  } finally {
+    vi.useRealTimers();
+  }
 });
