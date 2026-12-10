@@ -76,11 +76,25 @@ Who the rule applies to is decided by one existing right, with no new role and n
   lists, searches, counts or the calendar, not found by its address, not a title on another record,
   not offered in a picker, not in the sitemap, not given by the API or to the assistant's tools.
 
-The condition sits where the read scope is decided (`data.ts`, beside `publicWhere` and the trash's
-condition), so a page cannot forget it. It is an `and` with whatever the reader's scope already is,
-so it only ever takes records away. Time is the server's clock, compared in the database. Pages are
-already sent with `no-store` (`templates/server.mjs`), so a film appears on the next request after
-its time, with no cache to wait out.
+The right is weighed **per record**, never per model: where the update rule depends on the row (an
+owner changes their own films and reads everyone's), that person reads their own films at any time
+and everyone else's only while on show. So the read of a windowed model is always
+
+    the reader's ordinary read scope  and  (may change this row  or  on show at T)
+
+The ordinary read scope stays mandatory: the right to change a record never widens what its holder
+may read. The condition sits where the read scope is decided (`data.ts`, beside `publicWhere` and
+the trash's condition), so a page cannot forget it, and it only ever takes records away. T is the
+server's clock, taken once per request and used for every read in it, related records included, and
+compared in the database.
+
+**Files and caching.** Pages are sent with `no-store` (`templates/server.mjs`), but that default
+holds only for a response with no cache policy of its own, and the uploads kit lets an eligible
+picture, its resized copies included, be cached publicly for a day (`templates/src/kit/uploads.ts`).
+Every file that belongs to a record of a windowed model (the original, the preview, each width) is
+therefore answered `private, no-store` and checked against the rule on each request, so a request
+after "until" is refused and a crew member's look ahead cannot fill a shared cache. The promise is
+about requests from then on: bytes a browser already holds cannot be taken back.
 
 Consequences, each following from "as a trashed record" for those who may not change it:
 
@@ -110,6 +124,11 @@ Consequences, each following from "as a trashed record" for those who may not ch
   owner than to a guest. The mark and the banner are how the crew find what is waiting; the look
   ahead is how they see it in place.
 
+So there are two reads, and each page uses one. The **keeping read** (the crud page, the data page,
+the record's own page, pickers in the crew's forms) is the rule of §4 as written. The **reading-page
+read** is stricter: the ordinary read scope and on show at T for every record, the crew's too, where
+T is now unless the person is looking at another time (§6).
+
 ## 6. Looking at another time
 
 - In the app's own menu, for a person who may change at least one windowed model: **See another
@@ -117,10 +136,18 @@ Consequences, each following from "as a trashed record" for those who may not ch
 - While it is set, a bar across the top says "Showing Friday 12 December 18:00" with Change and
   **Back to now**, and every reading page is drawn with that time as T. It lasts for that browser
   tab's session and is never saved to the app.
-- It is a way to read, not a way to see more: the time is honoured only for models the person may
-  change (records they could open anyway), and for every other model the real clock holds. A
-  visitor who sends the same request gets the real clock. Writing is not affected by it: a form
-  saved while looking at Friday saves now.
+- It is a way to read, not a way to see more. The menu entry is offered by model, but the time is
+  honoured **per record**: on a reading page a record is weighed at the chosen time only when this
+  person may change that record (one they could open anyway), and at the real clock otherwise. A
+  person who changes their own films and reads everyone's sees their own at Friday and the others'
+  as now. A visitor who sends the same request gets the real clock. Writing is not affected by it:
+  a form saved while looking at Friday saves now.
+- **Whose view it is.** A public page is previewed as its visitors get it: the public audience's
+  read scope and field rules (`public.where`, hidden fields), narrowed further by the person's own
+  rights, and then the per-record time. So a draft the crew may read but `public.where` leaves out
+  stays out of the preview even inside its window, and a related record the public may not read
+  stays a dash. A page for signed-in people only is the person's own view at the chosen time, and
+  the bar says so ("as you see it"); choosing another audience to look as is not in this design.
 - It moves the windows only. Dashboards' "today", a list of what is due, timers and mail keep the
   real clock, and the bar says so in a line: "Only what is on show changes."
 - Studio's preview is the app, so the same control is there for the owner; Studio adds nothing of
@@ -164,15 +191,22 @@ Consequences, each following from "as a trashed record" for those who may not ch
 2. **The generated app, reading:** the two columns and their migration, the condition in the read
    scope for those who may not change the record, every reader the trash already covers (lists,
    record by address, search, counts and dashboards, calendar, reference titles, pickers, sitemap,
-   API, tools). Tests per reader with a record before, inside and after its window, for a visitor, a
-   reader and a person who may change it; a forged id; "from" after "until" refused. This step
+   API, tools), the per-record weighing where the update rule depends on the row, one time per
+   request, and `private, no-store` for a windowed model's files. Tests per reader with a record
+   before, inside and after its window, for a visitor, a reader and a person who may change it; one
+   model where a person changes their own records and reads everyone's; a file asked for again after
+   "until" refused, original and each width, with no public cache header; a forged id; "from" after
+   "until" refused. This step
    changes generated apps' access rules and migrations, so it is reviewed before merge and runs the
    local gate.
 3. **The generated app, keeping:** the form's group, the list's mark and filter, the banner, the
    time zone. Tests: set, clear, each line of words, the filter.
-4. **Looking at another time:** the control, the bar, the time honoured only for models the person
+4. **Looking at another time:** the control, the bar, the time honoured only for records the person
    may change, never for a visitor, never for a write. Tests: a visitor sending the time gets now;
-   a person who may change films but not offers sees films at Friday and offers at now.
+   a person who may change films but not offers sees films at Friday and offers at now; within one
+   model, their own film at Friday and another's at now; on a public page a private draft inside its
+   window stays out and an unreadable related record stays a dash; a file fetched while looking
+   ahead carries no public cache header.
 5. **Studio and words:** the switch on a model's settings, Smith's and Ask's phrases ("show films
    from a date", "let dishes have a day"), and the model in the internal best-of app.
 
