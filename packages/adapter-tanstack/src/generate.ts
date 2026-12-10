@@ -45,6 +45,7 @@ import { doorModule, doorRoutes, peopleModule, samplePeople } from "./dev-door.j
 import { examplesTest } from "./examples.js";
 import { formulasModuleSource, formulasTestSource, hasFormulas } from "./formulas.js";
 import { hooksModule, hooksStub } from "./hooks.js";
+import { ICON_SIZES, iconRoute, iconsModule } from "./icons.js";
 import { importFunctions, importModels, importModule } from "./import-module.js";
 import { incomingRoute, incomingStub } from "./incoming.js";
 import { hasKeys, keysModule, keysTestSource } from "./keys.js";
@@ -699,6 +700,16 @@ export function favicon(
 `;
 }
 
+/** The tile as PNGs for a home screen, in the favicon's colours and initials. */
+function appIcons(ir: SpecIR, options: Pick<GenerateOptions, "ux" | "themes" | "content">): string {
+  const { light } = resolveLook(options.ux ?? emptyUx(), options.themes).tokens;
+  return iconsModule(
+    hexOf(light.primary),
+    hexOf(light["primary-foreground"]),
+    appInitials(ir.app.name, options.content?.initials),
+  );
+}
+
 // ── README ───────────────────────────────────────────────────────────────────
 
 /**
@@ -867,6 +878,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             generated("public/sw.js", SERVICE_WORKER),
             generated("public/manifest.webmanifest", manifest(ir, options.content)),
             generated("src/generated/push.ts", pushModule(ir, auth)),
+            generated("src/generated/icons.ts", appIcons(ir, options)),
+            ...Object.keys(ICON_SIZES).map((path) =>
+              generated(`src/routes${path.replace(".png", "[.]png")}.ts`, iconRoute(path)),
+            ),
           ]
         : []),
       // Texts (notifications.md §5): the server functions of the person's number and choices.
