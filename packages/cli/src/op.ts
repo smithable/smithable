@@ -9,7 +9,6 @@ import {
   BATCH_STEPS,
   broughtMedia,
   checkOf,
-  type Effect,
   editAsRename,
   findOperation,
   formatDiagnostic,
@@ -32,7 +31,6 @@ import {
   validateSpec,
   validateUx,
   verificationBefore,
-  YamlEditor,
 } from "@smithable/core";
 import { pruneSnapshots, restoreDatabase, snapshotDatabase } from "./database.js";
 import { generate, type MigrationPlan } from "./generate.js";
@@ -64,7 +62,7 @@ import { afterFailure, recordFailure } from "./report.js";
 import { recordRule } from "./rules.js";
 import { treeText } from "./secrets.js";
 import { themeTransaction } from "./theme-transaction.js";
-import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
+import { changeTree, type TreeChange } from "./tree-files.js";
 import { projectThemeFiles, projectThemes, projectTranslations } from "./validate.js";
 import {
   browserNotRun,
@@ -91,6 +89,7 @@ import {
 } from "./op-data.js";
 import type { OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
+import { followInSamples } from "./op-samples.js";
 
 const SPEC = "smithable.yml";
 const CONTENT = "smithable.content.yml";
@@ -1031,51 +1030,6 @@ export function actionNote(action: string): string {
   import { sendMail } from "#/kit/mail";
   await sendMail({ to: "orders@example.com", subject: "New order", text: JSON.stringify(input) });
 `;
-}
-
-/**
- * A renamed or removed field follows into the project's sample records (samples/<Model>.yml),
- * as it does into the companions: the key is renamed or dropped in every record, comments kept.
- */
-function followInSamples(dir: string, effects: Effect[]): void {
-  for (const effect of effects) {
-    // A sample file is named after its model.
-    if (effect.kind === "rename-model") {
-      const file = join(dir, "samples", `${effect.from}.yml`);
-      if (existsSync(file))
-        changeTree([{ path: join(dir, "samples", `${effect.to}.yml`), from: file }]);
-      continue;
-    }
-    // A choice value that goes: each sample holding it gets the new one, or loses it.
-    if (effect.kind === "change-field" && effect.renamed) {
-      const file = join(dir, "samples", `${effect.model}.yml`);
-      if (!existsSync(file)) continue;
-      const editor = new YamlEditor(treeText(file));
-      const rows = editor.get([]);
-      for (let i = 0; Array.isArray(rows) && i < rows.length; i++) {
-        const path = [String(i), effect.field];
-        const value = editor.has(path) ? String(editor.get(path)) : undefined;
-        if (value === undefined || !(value in effect.renamed)) continue;
-        const to = effect.renamed[value];
-        if (to) editor.set(path, to);
-        else editor.remove(path);
-      }
-      writeTreeFile(file, editor.text);
-      continue;
-    }
-    if (effect.kind !== "rename-field" && effect.kind !== "remove-field") continue;
-    const file = join(dir, "samples", `${effect.model}.yml`);
-    if (!existsSync(file)) continue;
-    const editor = new YamlEditor(treeText(file));
-    const rows = editor.get([]);
-    const key = effect.kind === "rename-field" ? effect.from : effect.field;
-    for (let i = 0; Array.isArray(rows) && i < rows.length; i++) {
-      if (!editor.has([String(i), key])) continue;
-      if (effect.kind === "rename-field") editor.renameKey([String(i), key], effect.to);
-      else editor.remove([String(i), key]);
-    }
-    writeTreeFile(file, editor.text);
-  }
 }
 
 /** "Add field phone (phone) to Customer" → "add_field_phone_phone_to_customer". */
