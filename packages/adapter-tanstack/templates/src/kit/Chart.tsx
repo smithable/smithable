@@ -70,7 +70,10 @@ export function Chart({
     return (
       <Card data-kit="tile" data-chart={view} className="p-card">
         <h2 className="font-semibold">{label}</h2>
-        {bars.length === 0 || parts.length === 0 ? (
+        {bars.length === 0 ||
+        parts.length === 0 ||
+        // An average with no number anywhere has nothing to draw; a real 0 does.
+        bars.every((b) => parts.every((p) => (b.parts[p.key] ?? null) === null)) ? (
           <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
         ) : (
           <>

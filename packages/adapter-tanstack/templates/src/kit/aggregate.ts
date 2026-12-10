@@ -114,20 +114,21 @@ export function aggregate<R>(
   const tallies = new Map<string, Tally>();
   /** Each bucket's tallies by series value. */
   const split = new Map<string, Map<string, Tally>>();
-  const seen = new Set<string>();
   let records = 0;
   for (const row of rows) {
     const key =
       group.by === "period"
         ? bucketOfDay(dayOf(group.date(row), group.timeZone), group.period)
         : textOf(group.choice(row));
+    // A series value the choice no longer has counts nowhere, as a missing one: the bar's total
+    // stays the sum of its parts.
     const part = series ? textOf(series.of(row)) : undefined;
-    if (key === undefined || (series && part === undefined)) continue;
+    if (key === undefined || (series && (part === undefined || !series.values.includes(part))))
+      continue;
     records++;
     const raw = measure === "count" ? 1 : value(row);
     tallies.set(key, add(tallies.get(key), raw));
     if (part !== undefined) {
-      seen.add(part);
       const parts = split.get(key) ?? new Map<string, Tally>();
       parts.set(part, add(parts.get(part), raw));
       split.set(key, parts);
@@ -136,10 +137,12 @@ export function aggregate<R>(
   const figureOf = (tally: Tally | undefined): number | null =>
     measure === "average" ? (tally?.count ? tally.total / tally.count : null) : (tally?.total ?? 0);
   const figure = (key: string) => figureOf(tallies.get(key));
-  const shown = series?.values.filter((v) => seen.has(v));
+  const keys = keysOf(group, [...tallies.keys()]);
+  // The series some record in a shown bucket has: one seen only outside the window is not named.
+  const shown = series?.values.filter((v) => keys.some((key) => split.get(key)?.has(v)));
   return {
     measure,
-    buckets: keysOf(group, [...tallies.keys()]).map((key) => ({
+    buckets: keys.map((key) => ({
       key,
       value: figure(key),
       ...(shown

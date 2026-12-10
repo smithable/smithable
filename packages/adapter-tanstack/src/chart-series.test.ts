@@ -90,6 +90,32 @@ test("a series splits each bucket: missing cells are 0 for a count or sum and em
   });
 });
 
+test("a series value outside the window, or one the choice no longer has, is not named or counted", () => {
+  const more: Row[] = [
+    ...rows,
+    // A year before the window: soak is seen only there.
+    { day: "2025-03-01", kind: "east", how: "soak", n: 1 },
+    // A value the choice no longer has.
+    { day: "2026-03-05", kind: "east", how: "swirl", n: 1 },
+  ];
+  const monthly = aggregate(
+    more,
+    "count",
+    () => 1,
+    { by: "period", date: (r) => r.day, period: "month", timeZone: "UTC" },
+    how,
+  );
+  expect(monthly.series).toEqual(["spin", "drip"]);
+  // March's total is the sum of its parts: the retired value counts in neither.
+  expect(monthly.buckets.at(-1)).toEqual({ key: "2026-03", value: 3, parts: { spin: 2, drip: 1 } });
+  const byChoice = aggregate(more, "count", () => 1, byKind, how);
+  expect(byChoice.buckets[1]).toEqual({
+    key: "east",
+    value: 3,
+    parts: { spin: 1, drip: 1, soak: 1 },
+  });
+});
+
 test("a row whose related record the viewer may not read counts nowhere", () => {
   // The route's map holds only the benches the viewer may read: bench 2 is denied.
   const readable = new Map([[1, "north"]]);
