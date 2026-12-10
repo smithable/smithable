@@ -107,6 +107,8 @@ export function Users({
   const [uses, setUses] = useState<UserUse[]>();
   const [heir, setHeir] = useState("");
   const needsHeir = uses?.some((u) => u.required) ?? false;
+  // Only an administrator gives what names a person to someone else (the server holds to it too).
+  const choosesHeir = may("admin");
   const confirmRemove = useRef<HTMLDialogElement>(null);
   const label = (value: string) => roles.find((r) => r.value === value)?.label ?? value;
   const chosen = roles.find((r) => r.value === role);
@@ -408,19 +410,25 @@ export function Users({
                 );
               })}
             </ul>
-            <div className="space-y-1.5">
-              <Label htmlFor="remove-heir">{w.giveThemTo}</Label>
-              <NativeSelect id="remove-heir" value={heir} onChange={(e) => setHeir(e.target.value)}>
-                <option value="">{needsHeir ? w.chooseSomeone : w.nobodyLeaveEmpty}</option>
-                {users
-                  .filter((other) => other.id !== removing.id)
-                  .map((other) => (
-                    <option key={other.id} value={other.id}>
-                      {other.name || other.email}
-                    </option>
-                  ))}
-              </NativeSelect>
-            </div>
+            {choosesHeir && (
+              <div className="space-y-1.5">
+                <Label htmlFor="remove-heir">{w.giveThemTo}</Label>
+                <NativeSelect
+                  id="remove-heir"
+                  value={heir}
+                  onChange={(e) => setHeir(e.target.value)}
+                >
+                  <option value="">{needsHeir ? w.chooseSomeone : w.nobodyLeaveEmpty}</option>
+                  {users
+                    .filter((other) => other.id !== removing.id)
+                    .map((other) => (
+                      <option key={other.id} value={other.id}>
+                        {other.name || other.email}
+                      </option>
+                    ))}
+                </NativeSelect>
+              </div>
+            )}
           </div>
         )}
         <div className="mt-6 flex flex-wrap justify-end gap-3">

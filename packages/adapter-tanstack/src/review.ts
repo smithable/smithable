@@ -68,10 +68,6 @@ export function reviewServerModule(ir: SpecIR, t: Texts, auth: AuthIR): string {
     const title = titleField(m);
     const route = recordRoute(ir, m);
     const fields = fieldsOf(m);
-    const keys = fields.map((f) => dataKey(f));
-    const like = keys
-      .map((k) => `\${${n.table}.${k}} like \${\`%"file":"\${file}"%\`}`)
-      .join(" or ");
     return `  ${JSON.stringify(m.name)}: {
     label: ${JSON.stringify(n.label)},
     reviewers: ${camel(m.name)}Reviewers,
@@ -114,23 +110,35 @@ ${fields
   .join("\n")}
       return undefined;
     },
-    // Another record still shows the same file (files are named by their content).
-    usedElsewhere: (file, id) =>
-      !!db
-        .select({ id: ${n.table}.id })
-        .from(${n.table})
-        .where(and(ne(${n.table}.id, id), sql\`${like}\`))
-        .get(),
+    // Anything else still holds the same file (files are named by their content): any upload field
+    // of another record, the trash too, another field of this one, or an upload not yet attached.
+    usedElsewhere: (file, id, field) => {
+      const has = (fields: [string, AnyColumn][]) => fields.map(([, c]) => sql\`\${c} like \${\`%"file":"\${file}"%\`}\`);
+      const all = Object.entries({ ${m.fields
+        .filter(isUpload)
+        .map((f) => `${JSON.stringify(f.name)}: ${n.table}.${dataKey(f)}`)
+        .join(", ")} });
+      const others = has(all.filter(([k]) => k !== field));
+      return (
+        keepsUpload(file) ||
+        !!db
+          .select({ id: ${n.table}.id })
+          .from(${n.table})
+          .where(or(and(ne(${n.table}.id, id), or(...has(all))), others.length ? and(eq(${n.table}.id, id), or(...others)) : undefined))
+          .get()
+      );
+    },
   },`;
   };
   return `${HEADER}// Files reviewed before others see them (docs/design/file-review.md): the review page's list
 // and decisions, the menu's count, and the waiting file itself for a reviewer.
-import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { type AnyColumn, and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import type { ReviewItem } from "#/kit/Review";
+import { keepsUpload } from "#/kit/receipts.server";
 import { deleteFile, deletePicture, uploadResponse } from "#/kit/uploads";
 ${models.map((m) => `import { REVIEWERS as ${camel(m.name)}Reviewers } from "./${kebab(m.name)}.server";`).join("\n")}
 
@@ -140,7 +148,7 @@ interface Reviewed {
   titles(ids: number[]): Map<number, string>;
   href(id: number): string | undefined;
   fields: Record<string, { label: string; kind: "picture" | "file" }>;
-  usedElsewhere(file: string, id: number): boolean;
+  usedElsewhere(file: string, id: number, field: string): boolean;
   takeOut(id: number, field: string, file: string): { smaller?: { file: string }[] } | undefined;
 }
 
@@ -263,12 +271,12 @@ export function decide(viewer: Viewer | null, id: number, approve: boolean, reas
   if (approve || !model) return;
   const out = model.takeOut(row.recordId, row.field, row.file);
   const stored = { file: row.file, alt: "", width: 0, height: 0, name: "", type: "", size: 0 };
-  const used = model.usedElsewhere(row.file, row.recordId);
+  const used = model.usedElsewhere(row.file, row.recordId, row.field);
   if (model.fields[row.field]?.kind === "picture")
     deletePicture(
       { ...stored, smaller: out?.smaller?.map((s) => ({ file: s.file, width: 0, height: 0 })) },
       used,
-      (file) => model.usedElsewhere(file, row.recordId),
+      (file) => model.usedElsewhere(file, row.recordId, row.field),
     );
   else deleteFile(stored, used);
 }

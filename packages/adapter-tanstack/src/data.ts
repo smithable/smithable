@@ -1469,7 +1469,16 @@ ${createBody}
 ${updateBody}
     return updated;
   },
-`;
+${
+  model.review
+    ? `
+  /** A change written outside update() (a merge) puts its new files in the review queue, as update() does. */
+  queueReviews(tx: Tx, viewer: Viewer | null, id: number, before: Record<string, unknown>, after: Record<string, unknown>): void {
+    queueReviews(tx, viewer, id, before, after);
+  },
+`
+    : ""
+}`;
   // The record's title as the audit log keeps it, and a create with its line.
   const titleKey = titleField(model);
   // Worked out, never entered: not a change of their own in the audit log.
