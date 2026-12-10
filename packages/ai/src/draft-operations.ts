@@ -460,15 +460,9 @@ function applyAll(
     if (!result.ok) {
       const mended = repaired(step);
       if (mended) {
-        const again = applyOperation(files, mended.op, mended.args);
-        if (again.ok) {
-          result = again;
-          applied = mended;
-        } else {
-          // What is still wrong once the slips are mended goes back, with the mended step.
-          result = again;
-          applied = mended;
-        }
+        // Applied as mended, or refused with what is still wrong once the slips are mended.
+        result = applyOperation(files, mended.op, mended.args);
+        applied = mended;
       }
     }
     if (!result.ok) {
