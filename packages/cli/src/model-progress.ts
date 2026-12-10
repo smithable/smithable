@@ -12,12 +12,30 @@ const elapsed = (ms: number) => {
     : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
 };
 
+/** Where a local model's call is, for a screen that shows it (Studio's making, T2913). */
+export interface ModelProgress {
+  model: string;
+  /** Since the call began. */
+  seconds: number;
+  /** Of the answer so far: 0 while the model still reads the request. */
+  characters: number;
+}
+
 /**
  * The providers, with a local model's progress said every half minute while it works (T2453):
  * a 7B model on a laptop takes minutes, and a first build that says nothing for ten of them looks
- * stuck. Hosted models answer within three minutes and say nothing extra.
+ * stuck. Hosted models answer within three minutes and say nothing extra. `tell` is told the
+ * same every `tellEvery` (five seconds), and once with nothing when the call ends (T2913).
  */
-export function withProgress(providers: Provider[], io: Io, every = EVERY): Provider[] {
+export function withProgress(
+  providers: Provider[],
+  io: Io,
+  {
+    every = EVERY,
+    tell,
+    tellEvery = 5_000,
+  }: { every?: number; tell?: (progress?: ModelProgress) => void; tellEvery?: number } = {},
+): Provider[] {
   return providers.map((provider) =>
     provider.tier !== "local"
       ? provider
@@ -26,7 +44,15 @@ export function withProgress(providers: Provider[], io: Io, every = EVERY): Prov
           async complete(request) {
             const started = Date.now();
             let characters = 0;
-            const name = `The local model (${provider.model ?? provider.name})`;
+            const model = provider.model ?? provider.name;
+            const name = `The local model (${model})`;
+            const now = (): ModelProgress => ({
+              model,
+              seconds: Math.round((Date.now() - started) / 1000),
+              characters,
+            });
+            tell?.(now());
+            const told = tell ? setInterval(() => tell(now()), tellEvery) : undefined;
             const timer = setInterval(() => {
               const time = elapsed(Date.now() - started);
               io.out(
@@ -45,6 +71,8 @@ export function withProgress(providers: Provider[], io: Io, every = EVERY): Prov
               });
             } finally {
               clearInterval(timer);
+              clearInterval(told);
+              tell?.();
             }
           },
         },

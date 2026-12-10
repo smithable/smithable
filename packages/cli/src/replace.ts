@@ -24,6 +24,7 @@ import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
 import { SPEC_FILES } from "./managed.js";
+import type { ModelProgress } from "./model-progress.js";
 import {
   administered,
   create,
@@ -232,6 +233,8 @@ export async function replaceProject(
     }) => void;
     arrive: (write: Arrival) => Promise<number>;
   },
+  /** Where a local model's call is, while one runs; nothing once it ends. Never a stage (T2913). */
+  watchModel?: (model?: ModelProgress) => void,
 ): Promise<number> {
   if (to.timezone && !knownZone(to.timezone)) {
     io.err(`Unknown time zone "${to.timezone}". Use a name like Europe/Mariehamn.\n`);
@@ -345,6 +348,7 @@ export async function replaceProject(
     fresh();
     progress("drafting");
     let made = await create(beside, kept, to.starter, {
+      onModelProgress: watchModel,
       ...options,
       describe: to.describe,
       answers: to.answers,

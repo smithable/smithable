@@ -54,7 +54,7 @@ import {
 import { ensureRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { exec, type Io, tool } from "./io.js";
-import { nextModelHint, withProgress } from "./model-progress.js";
+import { type ModelProgress, nextModelHint, withProgress } from "./model-progress.js";
 import {
   type AccessChoice,
   accessChoice,
@@ -233,6 +233,8 @@ export async function create(
     starterOnly?: string;
     unattended?: boolean;
     onStage?: (stage: "preparing" | "drafting" | "building") => void;
+    /** Where a local model's call is, while one runs; nothing once it ends (T2913). */
+    onModelProgress?: (progress?: ModelProgress) => void;
     onAssumptions?: (assumptions: Assumption[]) => void;
     onBudget?: (bound: GenerationBound) => void;
     onDiagnostic?: (message: string) => void;
@@ -411,7 +413,9 @@ export async function create(
     return 2;
   }
   let description = options.describe;
-  const rawAvailable = description ? withProgress(providersFor(), io) : [];
+  const rawAvailable = description
+    ? withProgress(providersFor(), io, { tell: options.onModelProgress })
+    : [];
   const available = privacy
     ? websitePrivateProviders(
         rawAvailable,
@@ -1362,7 +1366,11 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
  * signs in and what visitors see, where the description does not say. Otherwise the model
  * picks the starter and asks, as `clarify` does.
  */
-export async function openQuestions(description: string): Promise<{
+export async function openQuestions(
+  description: string,
+  /** Where a local model's call is, while it reads the description (T2913). */
+  tell?: (progress?: ModelProgress) => void,
+): Promise<{
   starter?: string;
   /** Said with the starter when anyone can read its records without signing in (T767). */
   note?: string;
@@ -1388,7 +1396,7 @@ export async function openQuestions(description: string): Promise<{
   const answer = await clarifyProject({
     description,
     starters: starterSummaries(),
-    providers: providersFor(),
+    providers: withProgress(providersFor(), { out: () => {}, err: () => {} }, { tell }),
     askIn: askIn(description),
   }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
   const chosen = answer.starter ? starterFor(description, answer.starter) : undefined;
