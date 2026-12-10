@@ -1104,6 +1104,8 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/kit/push.server.ts",
           "src/kit/push-crypto.server.ts",
           "src/kit/PushChoices.tsx",
+          "src/kit/push-browser.ts",
+          "src/kit/push-browser.test.ts",
         ],
         used: ({ ir, auth }) => pushEntries(ir, auth).length > 0,
       },
