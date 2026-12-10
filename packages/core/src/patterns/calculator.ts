@@ -44,7 +44,6 @@ export const CALCULATOR_SCHEMA: JsonSchema = {
   description: "Inputs and results computed as you type, stored nowhere.",
 };
 
-/** An admin view of every model (or some): each one's records, found, opened, changed. */
 /**
  * A calculator's fields, written as a model's, and its examples. No references, lists or
  * pictures (nothing to point at), nothing required or unique (nothing is stored). The formulas
