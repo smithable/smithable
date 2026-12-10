@@ -42,7 +42,7 @@ export function traceWhoNow(): string | undefined {
 }
 
 /** The current request's id, who and the client; outside a request, nothing (the app's own work). */
-export function traceDetails(): Omit<Trace, "spanId"> | undefined {
+export function traceDetails(): Omit<Trace, "spanId" | "at"> | undefined {
   const trace = store.getStore();
   if (!trace) return undefined;
   const { spanId: _, at: __, ...details } = trace;
