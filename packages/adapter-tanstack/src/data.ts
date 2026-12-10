@@ -10,6 +10,7 @@ import {
   FILES_MAX,
   type FieldIR,
   fieldsUsed,
+  type GroupEdge,
   humanize,
   isFile,
   isFiles,
@@ -652,6 +653,9 @@ function defaultOrder(fields: FieldIR[]): FieldIR[] {
   return placed;
 }
 
+const withClause = (entries: string[], indent: string) =>
+  entries.length ? `\n${indent}with: { ${entries.join(", ")} },` : "";
+
 export function dataModule(
   model: ModelIR,
   t: Texts,
@@ -994,8 +998,6 @@ export function dataModule(
   for (const ref of refs)
     if (ref.type.model !== model.name) others.add(modelNamed(ir, ref.type.model));
   for (const m of searchModels) others.add(m);
-  const withClause = (entries: string[], indent: string) =>
-    entries.length ? `\n${indent}with: { ${entries.join(", ")} },` : "";
   const compute = (expr: string) => (formulas ? `${withFormulasName(model)}(${expr})` : expr);
   // A list's rows as the viewer gets them: formulas worked out, related records kept for the
   // totals left out. No local of its own: a model's table may have any name (items, for Item).
@@ -1772,34 +1774,6 @@ ${indent}}`
   if (group.length) drizzle.push("count");
   if ((group.length && [...members, ...loose].some((m) => m.trash)) || roots.length)
     drizzle.push("isNull");
-  // In the trash view: the record a member went with, by name, and how many went with a root.
-  const groupShown = `${
-    roots.length
-      ? `
-    const withTitle = new Map<string, string>();
-${roots
-  .map((r) => {
-    const tr = tableRef(r);
-    const rt = titleField(r);
-    return `    for (const r of db.select({ id: ${tr}.id${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(inArray(${tr}.id, rows.flatMap((row) => (row.deletedWith?.startsWith("${r.name}:") ? [Number(row.deletedWith.slice(${r.name.length + 1}))] : [])))).all())
-      withTitle.set(\`${r.name}:\${r.id}\`, ${rt === "id" ? "`#${r.id}`" : "String(r.title ?? r.id)"});`;
-  })
-  .join("\n")}`
-      : ""
-  }${
-    together && group.length
-      ? `
-    const withCount = new Map<string, number>();
-    const tags = rows.map((row) => \`${model.name}:\${row.id}\`);
-${members
-  .map((m) => {
-    const tm = tableRef(m);
-    return `    for (const r of db.select({ tag: ${tm}.deletedWith, n: count() }).from(${tm}).where(inArray(${tm}.deletedWith, tags)).groupBy(${tm}.deletedWith).all())
-      withCount.set(r.tag as string, (withCount.get(r.tag as string) ?? 0) + r.n);`;
-  })
-  .join("\n")}`
-      : ""
-  }`;
   const rootInTrash = roots.length
     ? `
 /** The record one went to the trash with, while it is still there: its label and title, by the mark ("Customer:12"). */
@@ -1824,199 +1798,6 @@ ${roots
     : "";
   // A merged record's Restore puts back what the merge moved (docs/design/intents.md §3).
   const unmerge = unmergeCode(ir, model, auth, t, sending);
-  const trashedRows = `and(isNotNull(${n.table}.deletedAt), ${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer))`;
-  const allowed = `.filter((row) => allows(${n.access}.delete, viewer, ${rowOwner}))`;
-  const named = signedIn
-    ? `
-    const ids = [...new Set(rows.map((row) => row.deletedBy).filter((id): id is string => Boolean(id)))];
-    const people = new Map(
-      db.select({ id: schema.user.id, name: schema.user.name }).from(schema.user).where(inArray(schema.user.id, ids)).all().map((p) => [p.id, p.name]),
-    );`
-    : "";
-  const byName = signedIn ? "(row.deletedBy && people.get(row.deletedBy)) ?? null" : "null";
-  const trashFunctions = () => `
-
-  /**
-   * The viewer's trash (docs/design/trash.md): the ${inert(n.pluralLabel.toLowerCase())} in it they may delete, the
-   * latest first, with when and by whom, kept for thirty days.
-   */
-  async trash(viewer: Viewer | null) {
-    const rows = ${self}.shownRefs(
-      viewer,
-      await db.query.${n.tableKey}.findMany({
-        where: ${trashedRows},${withClause(listWith, "        ")}
-        orderBy: (t) => [desc(t.deletedAt)],
-        limit: ${TRASH_SHOWN},
-      }),
-    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}
-    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""} }))`, "return ")}
-  },
-
-  /** A ${inert(n.label.toLowerCase())} in the trash, as its page shows it read-only, with when and by whom; else nothing. */
-  async trashed(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.${n.tableKey}.findFirst({
-      where: and(eq(${n.table}.id, id), ${trashedRows}),${withClause(getWith, "      ")}
-    });
-    const row = fetched && ${shownOne("fetched")};
-    if (!row || !allows(${n.access}.delete, viewer, ${rowOwner})) return null;
-    const rows = [row];${named.replace(/\n {4}/g, "\n    ")}
-    const shown = ${ownedAuto ? "shownTo(viewer, row)" : "row"};
-    return {
-      row: ${compute(veils.length ? "veiled(viewer, [shown])[0]" : "shown")},
-      deletedAt: row.deletedAt as Date,
-      by: ${byName},
-      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
-    };
-  },
-
-  /** Takes the chosen ${inert(n.pluralLabel.toLowerCase())} out of the trash, those the viewer may delete. */
-  restore(viewer: Viewer | null, ids: number[]): { restored: number; skipped: number${unmerge ? "; stayed: number" : ""} } {
-    const rows = db
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, ${roots.length ? `deletedWith: ${n.table}.deletedWith, ` : ""}${unmerge || sends ? `deletedAt: ${n.table}.deletedAt, ` : ""}`)})
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
-      .all()${allowed};${
-        roots.length
-          ? `
-    // One that went to the trash with another record comes back with it, not alone (delete-together.md).
-    for (const row of rows) {
-      const root = row.deletedWith && rootInTrash(row.deletedWith);
-      if (root) throw new Conflict(\`restore-root-first:\${root}\`);
-    }`
-          : ""
-      }
-    // A unique value a live record has taken since refuses it, as it refuses a new record.${unmerge ? "\n    let stayed = 0;" : ""}
-    try {
-      db.transaction((tx) => {
-        for (const row of rows) {${unmerge ? "\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt);" : ""}${
-          sends
-            ? `
-          // A link made before it went to the trash ends now, as its trash ends one today.
-          if (row.deletedAt) endLinks(tx, viewer, "${model.name}", row.id, "trashed", row.deletedAt);`
-            : ""
-        }
-          const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.id, row.id)).returning().get();
-          audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: back.${titleKey} });${
-            together && group.length
-              ? `
-          // What went to the trash with it comes back with it.
-${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.name}:\${row.id}\`);`).join("\n")}`
-              : ""
-          }
-        }
-      });
-    } catch (error) {
-      throw refusal(error);
-    }
-    return { restored: rows.length, skipped: new Set(ids).size - rows.length${unmerge ? ", stayed" : ""} };
-  },
-
-  /** Removes the chosen ${inert(n.pluralLabel.toLowerCase())} in the trash for good, with their pictures and documents. */
-  removeForGood(viewer: Viewer | null, ids: number[]): { deleted: number; skipped: number } {
-    const rows = db
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
-      .all()${allowed};
-    ${self}.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
-  },
-
-  /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
-  erase(viewer: Viewer | null, ids: number[], app = false): void {
-    let after: (() => void)[] = [];
-    try {
-      db.transaction((tx) => {
-        after = ${self}.eraseIn(tx, viewer, app, ids);
-      });
-    } catch (error) {
-      throw refusal(error);
-    }
-    // The files only once the rows are gone for good: a refused erase keeps them.
-    for (const done of after) done();
-  },
-
-  /**
-   * The erase, in a transaction of the caller's: what is in the trash pointing to the records
-   * first, deepest first (docs/design/delete-together.md), all of it refused unless the viewer may
-   * delete every record (only the app itself, the daily job, need not); returns what to do once it
-   * commits.
-   */
-  eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
-    const after: (() => void)[] = [];
-    if (ids.length === 0) return after;${
-      eraseMembers
-        ? `
-${eraseMembers}`
-        : ""
-    }
-    const rows = tx
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), isNotNull(${n.table}.deletedAt)))
-      .all();
-    if (!app && rows.some((row) => !allows(${n.access}.delete, viewer, ${rowOwner}))) throw new AccessDenied(viewer !== null);
-    for (const row of rows) {
-      const gone = tx.delete(${n.table}).where(eq(${n.table}.id, row.id)).returning().get();
-      if (gone) audit(tx, viewer, { action: "removed", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${sends ? `\n      if (gone) removeCopies(tx, "${model.name}", row.id);` : ""}
-    }${
-      pictures.length
-        ? `
-    after.push(() => {
-      for (const row of rows) {
-${dropPictures(
-  () => "undefined",
-  () => "([] as string[])",
-).replace(/^ {4}/gm, "        ")}      }
-    });`
-        : ""
-    }
-    return after;
-  },
-
-  /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
-  purge(now = Date.now()): number {
-    const old = db
-      .select({ id: ${n.table}.id })
-      .from(${n.table})
-      .where(lt(${n.table}.deletedAt, new Date(now - TRASH_DAYS * DAY)))
-      .all()
-      .map((row) => row.id);
-    ${self}.erase(null, old, true);
-    return old.length;
-  },${
-    roots.length
-      ? `
-
-  /**
-   * Moves the live ${inert(n.pluralLabel.toLowerCase())} the condition fits to the trash with another record
-   * (docs/design/delete-together.md), marked as its group; the viewer must be allowed to delete each.
-   */
-  trashWith(tx: Tx, viewer: Viewer | null, fits: SQL, tag: string, when: Date): void {
-    const rows = tx.select().from(${n.table}).where(and(fits, isNull(${n.table}.deletedAt))).all();
-    for (const row of rows)
-      if (!allows(${n.access}.delete, viewer, ${rowOwner})) throw new Conflict(${JSON.stringify(`no-right:${names(model, t).label}`)});
-    if (rows.length === 0) return;
-    tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer), deletedWith: tag }).where(and(fits, isNull(${n.table}.deletedAt))).run();
-    for (const row of rows) {
-      audit(tx, viewer, { action: "trashed", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });${tell('"deleted"', "row").replace("\n        ", "\n      ")}${sends ? `\n      endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : ""}
-    }
-  },
-
-  /** Takes the ${inert(n.pluralLabel.toLowerCase())} that went to the trash with a record out of it again. */
-  restoreWith(tx: Tx, viewer: Viewer | null, tag: string): void {${
-    sends
-      ? `
-    for (const row of tx.select({ id: ${n.table}.id, deletedAt: ${n.table}.deletedAt }).from(${n.table}).where(eq(${n.table}.deletedWith, tag)).all())
-      if (row.deletedAt) endLinks(tx, viewer, "${model.name}", row.id, "trashed", row.deletedAt);`
-      : ""
-  }
-    const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.deletedWith, tag)).returning().all();
-    for (const row of back)
-      audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });
-  },`
-      : ""
-  }`;
   const referenceChecks = refs.map(
     (ref) =>
       `  if (values.${ref.name}Id != null && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
@@ -3160,7 +2941,37 @@ ${
 }      await afterDelete("${model.name}", row.id, viewer);
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
-  },${trashing ? trashFunctions() : ""}
+  },${
+    trashing
+      ? trashFunctions({
+          model,
+          n,
+          signedIn,
+          ownedAuto,
+          sends,
+          held,
+          veils,
+          rowOwner,
+          selectOwner,
+          titleKey,
+          listWith,
+          getWith,
+          unmerge,
+          roots,
+          together,
+          group,
+          members,
+          eraseMembers,
+          pictures,
+          asListed,
+          shownOne,
+          compute,
+          dataOf,
+          tell,
+          dropPictures,
+        })
+      : ""
+  }
 ${
   referenced
     ? `${
@@ -3217,6 +3028,264 @@ ${
     : ""
 }};
 `;
+}
+
+/** What a model's trash functions read of it (docs/design/trash.md). */
+interface TrashBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  signedIn: boolean;
+  ownedAuto: boolean;
+  sends: boolean;
+  held: string[];
+  veils: string[];
+  rowOwner: string;
+  selectOwner: string;
+  titleKey: string;
+  listWith: string[];
+  getWith: string[];
+  unmerge: string;
+  roots: ModelIR[];
+  together: boolean;
+  group: GroupEdge[];
+  members: ModelIR[];
+  eraseMembers: string;
+  pictures: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+  shownOne: (v: string) => string;
+  compute: (expr: string) => string;
+  dataOf: (m: ModelIR) => string;
+  tell: (what: string, record: string, before?: string) => string;
+  dropPictures: (after: (key: string) => string, afterList: (key: string) => string) => string;
+}
+
+/** The trash's functions on a model's data object: its trash, restore and erase, and its group's. */
+function trashFunctions(c: TrashBlock): string {
+  const { model, n, signedIn, ownedAuto, sends, held, veils, rowOwner, selectOwner, titleKey } = c;
+  const { listWith, getWith, unmerge, roots, together, group, members, eraseMembers, pictures } = c;
+  const { asListed, shownOne, compute, dataOf, tell, dropPictures } = c;
+  const self = n.data;
+  // In the trash view: the record a member went with, by name, and how many went with a root.
+  const groupShown = `${
+    roots.length
+      ? `
+    const withTitle = new Map<string, string>();
+${roots
+  .map((r) => {
+    const tr = tableRef(r);
+    const rt = titleField(r);
+    return `    for (const r of db.select({ id: ${tr}.id${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(inArray(${tr}.id, rows.flatMap((row) => (row.deletedWith?.startsWith("${r.name}:") ? [Number(row.deletedWith.slice(${r.name.length + 1}))] : [])))).all())
+      withTitle.set(\`${r.name}:\${r.id}\`, ${rt === "id" ? "`#${r.id}`" : "String(r.title ?? r.id)"});`;
+  })
+  .join("\n")}`
+      : ""
+  }${
+    together && group.length
+      ? `
+    const withCount = new Map<string, number>();
+    const tags = rows.map((row) => \`${model.name}:\${row.id}\`);
+${members
+  .map((m) => {
+    const tm = tableRef(m);
+    return `    for (const r of db.select({ tag: ${tm}.deletedWith, n: count() }).from(${tm}).where(inArray(${tm}.deletedWith, tags)).groupBy(${tm}.deletedWith).all())
+      withCount.set(r.tag as string, (withCount.get(r.tag as string) ?? 0) + r.n);`;
+  })
+  .join("\n")}`
+      : ""
+  }`;
+  const trashedRows = `and(isNotNull(${n.table}.deletedAt), ${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer))`;
+  const allowed = `.filter((row) => allows(${n.access}.delete, viewer, ${rowOwner}))`;
+  const named = signedIn
+    ? `
+    const ids = [...new Set(rows.map((row) => row.deletedBy).filter((id): id is string => Boolean(id)))];
+    const people = new Map(
+      db.select({ id: schema.user.id, name: schema.user.name }).from(schema.user).where(inArray(schema.user.id, ids)).all().map((p) => [p.id, p.name]),
+    );`
+    : "";
+  const byName = signedIn ? "(row.deletedBy && people.get(row.deletedBy)) ?? null" : "null";
+  return `
+
+  /**
+   * The viewer's trash (docs/design/trash.md): the ${inert(n.pluralLabel.toLowerCase())} in it they may delete, the
+   * latest first, with when and by whom, kept for thirty days.
+   */
+  async trash(viewer: Viewer | null) {
+    const rows = ${self}.shownRefs(
+      viewer,
+      await db.query.${n.tableKey}.findMany({
+        where: ${trashedRows},${withClause(listWith, "        ")}
+        orderBy: (t) => [desc(t.deletedAt)],
+        limit: ${TRASH_SHOWN},
+      }),
+    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}
+    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""} }))`, "return ")}
+  },
+
+  /** A ${inert(n.label.toLowerCase())} in the trash, as its page shows it read-only, with when and by whom; else nothing. */
+  async trashed(viewer: Viewer | null, id: number) {
+    const fetched = await db.query.${n.tableKey}.findFirst({
+      where: and(eq(${n.table}.id, id), ${trashedRows}),${withClause(getWith, "      ")}
+    });
+    const row = fetched && ${shownOne("fetched")};
+    if (!row || !allows(${n.access}.delete, viewer, ${rowOwner})) return null;
+    const rows = [row];${named.replace(/\n {4}/g, "\n    ")}
+    const shown = ${ownedAuto ? "shownTo(viewer, row)" : "row"};
+    return {
+      row: ${compute(veils.length ? "veiled(viewer, [shown])[0]" : "shown")},
+      deletedAt: row.deletedAt as Date,
+      by: ${byName},
+      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+    };
+  },
+
+  /** Takes the chosen ${inert(n.pluralLabel.toLowerCase())} out of the trash, those the viewer may delete. */
+  restore(viewer: Viewer | null, ids: number[]): { restored: number; skipped: number${unmerge ? "; stayed: number" : ""} } {
+    const rows = db
+      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, ${roots.length ? `deletedWith: ${n.table}.deletedWith, ` : ""}${unmerge || sends ? `deletedAt: ${n.table}.deletedAt, ` : ""}`)})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
+      .all()${allowed};${
+        roots.length
+          ? `
+    // One that went to the trash with another record comes back with it, not alone (delete-together.md).
+    for (const row of rows) {
+      const root = row.deletedWith && rootInTrash(row.deletedWith);
+      if (root) throw new Conflict(\`restore-root-first:\${root}\`);
+    }`
+          : ""
+      }
+    // A unique value a live record has taken since refuses it, as it refuses a new record.${unmerge ? "\n    let stayed = 0;" : ""}
+    try {
+      db.transaction((tx) => {
+        for (const row of rows) {${unmerge ? "\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt);" : ""}${
+          sends
+            ? `
+          // A link made before it went to the trash ends now, as its trash ends one today.
+          if (row.deletedAt) endLinks(tx, viewer, "${model.name}", row.id, "trashed", row.deletedAt);`
+            : ""
+        }
+          const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.id, row.id)).returning().get();
+          audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: back.${titleKey} });${
+            together && group.length
+              ? `
+          // What went to the trash with it comes back with it.
+${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.name}:\${row.id}\`);`).join("\n")}`
+              : ""
+          }
+        }
+      });
+    } catch (error) {
+      throw refusal(error);
+    }
+    return { restored: rows.length, skipped: new Set(ids).size - rows.length${unmerge ? ", stayed" : ""} };
+  },
+
+  /** Removes the chosen ${inert(n.pluralLabel.toLowerCase())} in the trash for good, with their pictures and documents. */
+  removeForGood(viewer: Viewer | null, ids: number[]): { deleted: number; skipped: number } {
+    const rows = db
+      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
+      .all()${allowed};
+    ${self}.erase(viewer, rows.map((row) => row.id));
+    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+  },
+
+  /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
+  erase(viewer: Viewer | null, ids: number[], app = false): void {
+    let after: (() => void)[] = [];
+    try {
+      db.transaction((tx) => {
+        after = ${self}.eraseIn(tx, viewer, app, ids);
+      });
+    } catch (error) {
+      throw refusal(error);
+    }
+    // The files only once the rows are gone for good: a refused erase keeps them.
+    for (const done of after) done();
+  },
+
+  /**
+   * The erase, in a transaction of the caller's: what is in the trash pointing to the records
+   * first, deepest first (docs/design/delete-together.md), all of it refused unless the viewer may
+   * delete every record (only the app itself, the daily job, need not); returns what to do once it
+   * commits.
+   */
+  eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
+    const after: (() => void)[] = [];
+    if (ids.length === 0) return after;${
+      eraseMembers
+        ? `
+${eraseMembers}`
+        : ""
+    }
+    const rows = tx
+      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), isNotNull(${n.table}.deletedAt)))
+      .all();
+    if (!app && rows.some((row) => !allows(${n.access}.delete, viewer, ${rowOwner}))) throw new AccessDenied(viewer !== null);
+    for (const row of rows) {
+      const gone = tx.delete(${n.table}).where(eq(${n.table}.id, row.id)).returning().get();
+      if (gone) audit(tx, viewer, { action: "removed", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${sends ? `\n      if (gone) removeCopies(tx, "${model.name}", row.id);` : ""}
+    }${
+      pictures.length
+        ? `
+    after.push(() => {
+      for (const row of rows) {
+${dropPictures(
+  () => "undefined",
+  () => "([] as string[])",
+).replace(/^ {4}/gm, "        ")}      }
+    });`
+        : ""
+    }
+    return after;
+  },
+
+  /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
+  purge(now = Date.now()): number {
+    const old = db
+      .select({ id: ${n.table}.id })
+      .from(${n.table})
+      .where(lt(${n.table}.deletedAt, new Date(now - TRASH_DAYS * DAY)))
+      .all()
+      .map((row) => row.id);
+    ${self}.erase(null, old, true);
+    return old.length;
+  },${
+    roots.length
+      ? `
+
+  /**
+   * Moves the live ${inert(n.pluralLabel.toLowerCase())} the condition fits to the trash with another record
+   * (docs/design/delete-together.md), marked as its group; the viewer must be allowed to delete each.
+   */
+  trashWith(tx: Tx, viewer: Viewer | null, fits: SQL, tag: string, when: Date): void {
+    const rows = tx.select().from(${n.table}).where(and(fits, isNull(${n.table}.deletedAt))).all();
+    for (const row of rows)
+      if (!allows(${n.access}.delete, viewer, ${rowOwner})) throw new Conflict(${JSON.stringify(`no-right:${n.label}`)});
+    if (rows.length === 0) return;
+    tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer), deletedWith: tag }).where(and(fits, isNull(${n.table}.deletedAt))).run();
+    for (const row of rows) {
+      audit(tx, viewer, { action: "trashed", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });${tell('"deleted"', "row").replace("\n        ", "\n      ")}${sends ? `\n      endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : ""}
+    }
+  },
+
+  /** Takes the ${inert(n.pluralLabel.toLowerCase())} that went to the trash with a record out of it again. */
+  restoreWith(tx: Tx, viewer: Viewer | null, tag: string): void {${
+    sends
+      ? `
+    for (const row of tx.select({ id: ${n.table}.id, deletedAt: ${n.table}.deletedAt }).from(${n.table}).where(eq(${n.table}.deletedWith, tag)).all())
+      if (row.deletedAt) endLinks(tx, viewer, "${model.name}", row.id, "trashed", row.deletedAt);`
+      : ""
+  }
+    const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.deletedWith, tag)).returning().all();
+    for (const row of back)
+      audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });
+  },`
+      : ""
+  }`;
 }
 
 /**
