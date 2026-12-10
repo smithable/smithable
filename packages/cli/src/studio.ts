@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -56,8 +56,6 @@ import {
 import { asMade, git, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { type Io, lapFrom, tool } from "./io.js";
-import { lookContext } from "./look-context.js";
-import { mintLookTicket } from "./look-ticket.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, hostRecord, mediaSyncer } from "./media-cache.js";
 import { milestones, nameMilestone } from "./milestones.js";
@@ -73,13 +71,7 @@ import {
 } from "./old-version.js";
 import { BATCH_STEPS, type Outcome, projectFiles, runOperation } from "./op.js";
 import { readOutbox } from "./outbox.js";
-import {
-  type LibraryVersion,
-  librarySlots,
-  libraryVersion,
-  linkedRecordPath,
-  placedRealistic,
-} from "./picture-style.js";
+import { libraryVersion, linkedRecordPath } from "./picture-style.js";
 import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -128,15 +120,11 @@ import {
   readTreeText,
   studioToken,
 } from "./secrets.js";
-import { catalogPictureUrl, publicCatalog } from "./studio-image-catalog.js";
+import type { StudioContext } from "./studio-context.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
-import {
-  pictureHashes,
-  pictureStyleCards,
-  pinnedPictureVersion,
-  stylePreview,
-  verifiedLibraryPreview,
-} from "./studio-picture-styles.js";
+import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-checks.js";
+import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
+import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { translate } from "./translate.js";
 import { changeTree } from "./tree-files.js";
 import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
@@ -561,55 +549,6 @@ export class TooLarge extends Error {
   }
 }
 
-/** A request's JSON body, refused past `max` bytes: by its stated length before anything is read, and while it is read. */
-/** A picture of the project's as Studio serves it: the project's own file, or none. */
-export const projectImage = (dir: string, path: string): Buffer | undefined =>
-  readTreeOrNone(join(dir, "public", "images", path), 32 << 20);
-
-/**
- * A stored file's copy as Studio serves it (media-storage.md): `<id>/w<width>.webp` under
- * public/media/, where the workspace fetched it; none before the fetch.
- */
-export const projectMedia = (dir: string, path: string): Buffer | undefined =>
-  /^m_[0-9a-hjkmnp-tv-z]{26}\/w[1-9]\d{1,3}\.webp$/.test(path)
-    ? readTreeOrNone(join(dir, "public", "media", path), 32 << 20)
-    : undefined;
-
-/**
- * The project's own pictures for the Photos panel (media-storage.md §6): plain files of a picture
- * type under public/images/, in up to two folders below it too (a starter's gallery, T1818),
- * through no link; sorted.
- */
-export function projectPhotos(dir: string): string[] {
-  const images = join(dir, "public", "images");
-  // A folder or file removed while it is read is left out, never a failed list.
-  const is = (path: string, kind: "isFile" | "isDirectory") => {
-    try {
-      return lstatSync(path)[kind]();
-    } catch {
-      return false;
-    }
-  };
-  if (!is(join(dir, "public"), "isDirectory") || !is(images, "isDirectory")) return [];
-  const found: string[] = [];
-  const visit = (folder: string, at: string, depth: number) => {
-    let names: string[];
-    try {
-      names = readdirSync(folder);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (!/^[\w-][\w.-]*$/.test(name)) continue;
-      const path = join(folder, name);
-      if (/\.(webp|avif|jpe?g|png)$/i.test(name) && is(path, "isFile")) found.push(`${at}${name}`);
-      else if (depth < 3 && is(path, "isDirectory")) visit(path, `${at}${name}/`, depth + 1);
-    }
-  };
-  visit(images, "images/", 1);
-  return found.sort();
-}
-
 /**
  * An SVG without obvious scripts, objects, handlers or script links. Each pass may bring a new one
  * together from the pieces around what it took out, so it runs until nothing changes; one still
@@ -668,6 +607,7 @@ export const tabPlugins = (dir: string): { name: string; version: number }[] =>
         .filter((name) => existsSync(pluginPath(dir, name)))
         .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
 
+/** A request's JSON body, refused past `max` bytes: by its stated length before anything is read, and while it is read. */
 export async function readJson(
   chunks: AsyncIterable<Buffer | string>,
   length: string | undefined,
@@ -757,13 +697,6 @@ export async function studio(
   // preview's config, so a change never touches that file: a running dev server restarts when it
   // changes.
   const previewId = randomUUID();
-  let lookProject = randomUUID();
-  const inkWash = new StudioInkWash();
-  let catalogPreviews = new Set<string>();
-  const pictureOffers = new Map<
-    string,
-    { project: string; version: LibraryVersion; hashes: string; expires: number }
-  >();
   const configuredParent = process.env.STUDIO_ORIGIN;
   const parentUrl = configuredParent ? URL.parse(configuredParent) : undefined;
   const lookOrigins = options.host
@@ -785,6 +718,20 @@ export async function studio(
   const previewHeaders: Record<string, string> = previewToken
     ? { [PREVIEW_TOKEN_HEADER]: previewToken }
     : {};
+  // What the route groups in their own files share (studio-context.ts).
+  const ctx: StudioContext = {
+    dir,
+    localPreview,
+    preview,
+    previewHeaders,
+    previewId,
+    lookProject: randomUUID(),
+    lookKey,
+    lookOrigins,
+    inkWash: new StudioInkWash(),
+    catalogPreviews: new Set(),
+    pictureOffers: new Map(),
+  };
   // Neither Studio's token nor the model key: the app's code runs in this process (secrets.ts).
   const previewEnv = childOptions().env;
   if (previewToken) previewEnv[PREVIEW_TOKEN_DIGEST] = tokenDigest(previewToken);
@@ -1233,7 +1180,7 @@ export async function studio(
       canRedo: Boolean(redoTarget(dir)),
       // The Look entry shows only where its tickets can be minted: on a host, that needs a valid
       // STUDIO_ORIGIN for the parent origin.
-      ...(lookOrigins.length ? { lookProject } : {}),
+      ...(lookOrigins.length ? { lookProject: ctx.lookProject } : {}),
       preview,
       ...(options.home ? { home: options.home } : {}),
       // On the person's own machine, where their editor can open the project's files.
@@ -1302,7 +1249,7 @@ export async function studio(
     ).finally(() => {
       replacing = false;
     });
-    if (result.ok) lookProject = randomUUID();
+    if (result.ok) ctx.lookProject = randomUUID();
     // Refused (nothing was touched) or failed: it can be asked again.
     if (!result.ok) replaceable = true;
     writePreviewConfig();
@@ -1395,18 +1342,7 @@ export async function studio(
     const json = (data: unknown, status = 200) => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
-    };
-    const picturePreview = (preview: Awaited<ReturnType<typeof verifiedLibraryPreview>>) => {
-      if ("error" in preview) return json({ error: preview.error }, preview.status);
-      res.writeHead(200, {
-        "Content-Type": "image/webp",
-        "Content-Length": preview.bytes.length,
-        // The address names the picture's hash, so it never changes under it.
-        "Cache-Control": "private, max-age=31536000, immutable",
-        ETag: `"${preview.sha256}"`,
-        "X-Content-Type-Options": "nosniff",
-      });
-      res.end(preview.bytes);
+      return true as const;
     };
     const body = () => readJson(req, req.headers["content-length"]);
     try {
@@ -1414,6 +1350,7 @@ export async function studio(
       if (!url) return;
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
+      const exchange = { req, res, url, json, body };
       // Someone is using Studio: running sample users keep going.
       if (req.method === "POST") people.touch();
       // MCP over HTTP: an agent's changes show up in Studio right away.
@@ -1430,54 +1367,8 @@ export async function studio(
         await mcp.connect(transport);
         return await transport.handleRequest(req, res);
       }
-      if (url.pathname === "/api/look-generation" && req.method === "GET") {
-        try {
-          const response = await fetch(`${localPreview}/__smithable/look/generation`, {
-            headers: previewHeaders,
-            signal: AbortSignal.timeout(5000),
-          });
-          if (!response.ok) return json({ error: "Preview generation unavailable." }, 409);
-          return json(await response.json());
-        } catch {
-          return json({ error: "Preview generation unavailable." }, 409);
-        }
-      }
-      if (url.pathname === "/api/look-ticket" && req.method === "POST") {
-        const value = await body();
-        const parentOrigin = req.headers.origin;
-        if (
-          typeof parentOrigin !== "string" ||
-          !lookOrigins.includes(parentOrigin) ||
-          value.project !== previewId ||
-          // The dialog's project too: one left open from a replaced project mints no ticket.
-          value.lookProject !== lookProject ||
-          typeof value.document !== "string" ||
-          !/^[\w-]{8,100}$/.test(value.document) ||
-          typeof value.generation !== "string" ||
-          !/^[\w-]{8,100}:[a-f0-9]{64}$/.test(value.generation)
-        )
-          return json({ error: "Preview binding refused." }, 403);
-        return json(
-          mintLookTicket(lookKey, {
-            project: previewId,
-            document: value.document,
-            generation: value.generation,
-            parentOrigin,
-          }),
-        );
-      }
-      if (url.pathname === "/api/look" && req.method === "GET") {
-        try {
-          // projectId is the preview's identity (the frames answer to it); lookProject the
-          // project's, which the dialog compares with the one it opened.
-          return json({
-            ...lookContext(dir, preview, previewId, url.searchParams.get("path") ?? "/"),
-            lookProject,
-          });
-        } catch (error) {
-          return json({ error: error instanceof Error ? error.message : String(error) }, 409);
-        }
-      }
+      // The look editor's (studio-routes-look.ts).
+      if (await lookRoutes(ctx, exchange)) return;
       if (url.pathname === "/api/model-usage" && req.method === "GET") {
         res.setHeader("Cache-Control", "no-store");
         return json((await modelUsage()) ?? {});
@@ -1593,114 +1484,8 @@ export async function studio(
         people.touch();
         return json(people.state());
       }
-      if (req.method === "GET" && url.pathname === "/api/ink-wash") {
-        const revision = projectRevision(dir);
-        if (
-          url.searchParams.get("project") !== lookProject ||
-          url.searchParams.get("revision") !== revision
-        )
-          return json({}, 409);
-        return json(inkWash.get(dir, lookProject, revision));
-      }
-      if (req.method === "GET" && url.pathname === "/api/ink-wash/preview") {
-        const held = inkWash.read(dir, lookProject, url.searchParams.get("id") ?? "");
-        const index = url.searchParams.get("index");
-        const file =
-          index && /^(0|[1-9]\d*)$/.test(index) ? held?.placement.files[Number(index)] : undefined;
-        if (!file) return json({}, 404);
-        res.writeHead(200, {
-          "Content-Type": "image/webp",
-          "Content-Length": file.bytes.length,
-          "Cache-Control": "private, no-store",
-          "X-Content-Type-Options": "nosniff",
-        });
-        return res.end(file.bytes);
-      }
-      if (req.method === "GET" && url.pathname === "/api/image-catalog") {
-        const version = await libraryVersion(fetch);
-        if (typeof version === "string")
-          return json({ error: "The image catalog is unavailable." }, 502);
-        const catalog = publicCatalog(version);
-        catalogPreviews = new Set(catalog.images.map((image) => image.thumbnail));
-        return json(catalog);
-      }
-      const catalogHash = /^\/api\/image-catalog\/preview\/([a-f0-9]{64})\.webp$/.exec(
-        url.pathname,
-      )?.[1];
-      if (req.method === "GET" && catalogHash) {
-        if (!catalogPreviews.has(url.pathname))
-          return json({ error: "No such catalog image." }, 404);
-        const preview = await verifiedLibraryPreview(catalogPictureUrl(catalogHash), catalogHash);
-        return picturePreview(preview);
-      }
-      if (req.method === "GET" && url.pathname === "/api/picture-styles") {
-        const project = lookProject;
-        if (url.searchParams.get("project") !== project)
-          return json({ styles: [], error: "The app changed. Reopen Look." }, 409);
-        const version = await libraryVersion(fetch);
-        if (project !== lookProject)
-          return json({ styles: [], error: "The app changed. Reopen Look." }, 409);
-        if (typeof version === "string")
-          return json({
-            styles: [],
-            error: "Picture styles could not be reached. You can still choose a theme.",
-            realistic: placedRealistic(dir),
-          });
-        const hashes = pictureHashes(dir);
-        const offer = randomUUID();
-        const language = url.searchParams.get("language") ?? "en";
-        const cards = pictureStyleCards(dir, version, language, offer);
-        if (hashes !== pictureHashes(dir))
-          return json({ styles: [], error: "The app's pictures changed. Reopen Look." }, 409);
-        for (const [key, value] of pictureOffers)
-          if (value.expires < Date.now()) pictureOffers.delete(key);
-        while (pictureOffers.size >= 20)
-          pictureOffers.delete(pictureOffers.keys().next().value as string);
-        pictureOffers.set(offer, { project, version, hashes, expires: Date.now() + 10 * 60_000 });
-        // The section pictures a licensed style would replace, each with its subject (T1877).
-        const content = readTreeText(join(dir, "smithable.content.yml"));
-        const slots = content ? librarySlots(dir, version, content) : [];
-        // Whether switching the AI badge off asks first (picture-kinds.md §3).
-        return json({ ...cards, offer, project, slots, realistic: placedRealistic(dir) });
-      }
-      // A style card's preview, served by Studio from its offer's pinned version (T951).
-      if (req.method === "GET" && url.pathname === "/api/picture-styles/preview") {
-        const held = pictureOffers.get(url.searchParams.get("offer") ?? "");
-        if (!held || held.expires < Date.now() || held.project !== lookProject)
-          return json({ error: "This offer has ended. Reopen Look." }, 404);
-        const preview = await stylePreview(held.version, url.searchParams.get("entry") ?? "");
-        return picturePreview(preview);
-      }
-      // A picture of the project's (the Look tab shows its logo); an SVG may not run anything.
-      const image =
-        /^\/api\/images\/((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(webp|avif|jpe?g|png|svg))$/.exec(
-          url.pathname,
-        );
-      if (image) {
-        const bytes = projectImage(dir, image[1] as string);
-        if (!bytes) return json({ ok: false }, 404);
-        res.writeHead(200, {
-          "Content-Type":
-            image[2] === "svg"
-              ? "image/svg+xml"
-              : `image/${image[2] === "jpg" ? "jpeg" : image[2]}`,
-          "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-          "Cache-Control": "no-cache",
-        });
-        return res.end(bytes);
-      }
-      if (url.pathname === "/api/photos" && req.method === "GET")
-        return json({ photos: projectPhotos(dir) });
-      if (url.pathname.startsWith("/api/media/")) {
-        const bytes = projectMedia(dir, url.pathname.slice("/api/media/".length));
-        if (!bytes) return json({ ok: false }, 404);
-        res.writeHead(200, {
-          "Content-Type": "image/webp",
-          "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-          "Cache-Control": "public, max-age=31536000, immutable",
-        });
-        return res.end(bytes);
-      }
+      // Ink wash, the image catalog, the picture styles and the project's pictures (studio-routes-look.ts).
+      if (await pictureRoutes(ctx, exchange)) return;
       const plugin = /^\/api\/plugins\/([\w-]+)\.mjs$/.exec(url.pathname)?.[1];
       const code = plugin && projectPlugin(dir, plugin);
       if (code) {
@@ -1773,17 +1558,18 @@ export async function studio(
           pictureOffer,
           inkWashOffer,
         } = await body();
-        const openedProject = lookProject;
+        const openedProject = ctx.lookProject;
         const timing = timeChange(String(name));
-        if (expectedLookProject !== undefined && expectedLookProject !== lookProject)
-          return json(
-            {
-              ok: false,
-              output:
-                "The project changed. Keep this draft or reopen the current project before Apply.",
-            },
-            409,
-          );
+        const op = {
+          name,
+          args,
+          lookProject: expectedLookProject,
+          expectedRevision,
+          pictureOffer,
+          inkWashOffer,
+        };
+        const early = projectRefusal(op, ctx.lookProject);
+        if (early) return json({ ok: false, output: early.output }, early.status);
         // A stored file's sizes or film record are the service's, never the caller's
         // (media-storage.md §2, §7): read here, and given as the host's.
         let filled = false;
@@ -1805,67 +1591,27 @@ export async function studio(
           );
         }
         const offeredPictures =
-          typeof pictureOffer === "string" ? pictureOffers.get(pictureOffer) : undefined;
+          typeof pictureOffer === "string" ? ctx.pictureOffers.get(pictureOffer) : undefined;
         const preparedInkWash =
           typeof inkWashOffer === "string"
-            ? inkWash.read(dir, lookProject, inkWashOffer)
+            ? ctx.inkWash.read(dir, ctx.lookProject, inkWashOffer)
             : undefined;
-        if (inkWashOffer !== undefined) {
-          const choice = (args ?? {}) as Record<string, unknown>;
-          if (
-            name !== "setPictureStyle" ||
-            choice.style !== "ink-wash" ||
-            choice.recolour !== true ||
-            pictureOffer !== undefined
-          )
-            return json({ ok: false, output: "This request cannot apply an Ink wash offer." }, 400);
-          if (
-            !preparedInkWash ||
-            expectedLookProject !== lookProject ||
-            expectedRevision !== preparedInkWash.revision
-          ) {
-            return json(
-              { ok: false, output: "These pictures are no longer ready. Reopen the offer." },
-              409,
-            );
-          }
+        const offerRefused = opRefusal(op, {
+          lookProject: ctx.lookProject,
+          offeredPictures,
+          preparedInkWash,
+          now: Date.now(),
+        });
+        if (offerRefused)
+          return json({ ok: false, output: offerRefused.output }, offerRefused.status);
+        // An Ink wash offer holds only for the library version it was prepared on.
+        if (preparedInkWash) {
+          // The project as it is once the library answered: it may have been replaced meanwhile.
           const version = await libraryVersion(fetch);
-          if (typeof version === "string")
-            return json(
-              { ok: false, output: "The picture library could not be checked. Try again." },
-              503,
-            );
-          if (
-            expectedLookProject !== lookProject ||
-            version.version !== preparedInkWash.version.version
-          ) {
-            if (typeof inkWashOffer === "string") inkWash.clear(inkWashOffer);
-            return json(
-              { ok: false, output: "These pictures are no longer ready. Reopen the offer." },
-              409,
-            );
-          }
+          const late = inkWashVersionRefusal(op, ctx.lookProject, preparedInkWash, version);
+          if (late?.clearOffer && typeof inkWashOffer === "string") ctx.inkWash.clear(inkWashOffer);
+          if (late) return json({ ok: false, output: late.output }, late.status);
         }
-        if (
-          pictureOffer !== undefined &&
-          (name !== "setPictureStyle" ||
-            !offeredPictures ||
-            offeredPictures.expires < Date.now() ||
-            offeredPictures.project !== lookProject ||
-            expectedLookProject !== lookProject ||
-            typeof expectedRevision !== "string")
-        )
-          return json(
-            { ok: false, output: "These picture choices expired or the app changed. Reopen Look." },
-            409,
-          );
-        // A theme Apply from a host carries the revision its draft was opened on, always: without
-        // it, the check against the current source could not be made.
-        if (name === "applyTheme" && typeof expectedRevision !== "string")
-          return json(
-            { ok: false, output: "Apply needs the source revision its draft was opened on." },
-            400,
-          );
         const given = file as { path?: unknown; data?: unknown } | undefined;
         let bytes = typeof given?.data === "string" ? Buffer.from(given.data, "base64") : undefined;
         const refused =
@@ -1936,7 +1682,7 @@ export async function studio(
                   };
               },
               projectCheck: () =>
-                openedProject === lookProject &&
+                openedProject === ctx.lookProject &&
                 (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
               ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
               ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
@@ -1965,7 +1711,7 @@ export async function studio(
         const change =
           result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
         if (result.ok) {
-          inkWash.clear();
+          ctx.inkWash.clear();
           changed({ description: result.output }, timing);
         }
         // A change that failed halfway was rolled back, its database included: the preview
@@ -2468,7 +2214,7 @@ export async function studio(
             !/^[a-f0-9]{40}$/.test(expectedChange) ||
             typeof expectedRevision !== "string" ||
             !/^[a-f0-9]{64}$/.test(expectedRevision) ||
-            expectedProject !== lookProject
+            expectedProject !== ctx.lookProject
           )
             return json(
               { ok: false, output: "The look picker no longer matches this app. Reopen Look." },
@@ -2581,7 +2327,7 @@ export async function studio(
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => resolve());
   });
   previewServer.close();
-  inkWash.clear();
+  ctx.inkWash.clear();
   await closeStudioServer(server, clients);
   return 0;
 }
