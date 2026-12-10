@@ -4019,6 +4019,25 @@ async function productionFormFlow(dir, port) {
   }
 }
 
+/** A production build with no mail settings: a code nobody could be sent is never made (T2964). */
+async function codeWithoutMailFlow(dir, port) {
+  const codes = () => query(dir, "select count(*) as n from verification")[0].n;
+  const before = codes();
+  // Held mail: no SMTP setting from the surroundings can make it reach anyone.
+  const stop = await serve(dir, port, "production", { MAIL_MODE: "outbox" });
+  try {
+    const sent = await fetch(`http://localhost:${port}/api/auth/email-otp/send-verification-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
+      body: JSON.stringify({ email: "nobody@example.com", type: "sign-in" }),
+    });
+    if (!sent.ok) throw new Error(`asking for a code gave ${sent.status}`);
+    if (codes() !== before) throw new Error("a code was stored that no mail could carry");
+  } finally {
+    stop();
+  }
+}
+
 /** A page the role may not open, in the production build: the refusal, answered 403 (A 214). */
 async function productionRefusalFlow(dir, port) {
   const stop = await serve(dir, port, "production", { DEMO_SIGN_IN: "1" });
@@ -9951,6 +9970,11 @@ for (const [index, example] of examples.entries()) {
       await asyncStep(
         "in the production build an administrator opens a new customer from its address and gets the form, with whom to give it to",
         () => productionFormFlow(dir, port + APP_PORT.demoFlows),
+      );
+    if (example === "crm")
+      await asyncStep(
+        "a production build without mail settings answers a request for a sign-in code as any other and stores no code",
+        () => codeWithoutMailFlow(dir, port + APP_PORT.demoFlows),
       );
     if (example === "booking")
       await asyncStep(
