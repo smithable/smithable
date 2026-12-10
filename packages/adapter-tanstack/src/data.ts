@@ -1436,43 +1436,7 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
-import { db } from "#/db";
-${SCHEMA_IMPORT}
-import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
-import { audit, changedFields } from "#/kit/audit.server";
-import { refusal } from "#/kit/log.server";
-${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
-  ...new Set([
-    ...(composedName(model) || lined ? [model] : []),
-    // A referenced record is named by its own model's shownRefs; its name function is called
-    // here only for the picker's order, when the name's first part is that reference.
-    ...composedRefs
-      .map((f) => modelNamed(ir, f.type.model))
-      .filter(
-        (m) =>
-          composedName(model) && referenced && firstPart(model, ir).includes(`${nameFunction(m)}(`),
-      ),
-  ]),
-]
-  .map(
-    (m) =>
-      `import { ${[...(composedName(m) ? [nameFunction(m)] : []), ...(m === model && lined ? [linesFunction(m)] : [])].join(", ")} } from "./${kebab(m.name)}.name";\n`,
-  )
-  .join(
-    "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
-${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
-${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
-${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[...others]
-  .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`)
-  .join("\n")}${others.size ? "\n" : ""}${[...labelledKinds]
-  .filter((m) => m !== model)
-  .map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";\n`)
-  .join(
-    "",
-  )}import { ${[...(labelledKinds.has(model) ? [n.ui] : []), ...(sided ? [n.ours] : [])].map((x) => `${x}, `).join("")}type ${n.settableValues} } from "./${kebab(model.name)}";
-${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}
+  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
@@ -3582,6 +3546,100 @@ function insertFunction(c: InsertBlock): string {
             : tell('"created"', "made")
         }
         return made;`;
+}
+
+/** What the data module's imports read of the model: what the rest of the module uses. */
+interface ImportsBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  sending: string[];
+  paged: boolean;
+  drizzle: string[];
+  lined: boolean;
+  referenced: boolean;
+  composedRefs: ReturnType<typeof references>;
+  mails: boolean;
+  filteredBy: boolean;
+  titleColumn: string;
+  searched: FieldIR[];
+  nameSearch: string[];
+  ruled: boolean;
+  pictures: string[];
+  singles: string[];
+  pictureLists: string[];
+  docSingles: string[];
+  docLists: string[];
+  capacity: ModelIR["capacity"];
+  payEntry: ReturnType<typeof payToCreate>;
+  sends: boolean;
+  trashing: boolean;
+  occ: ReturnType<typeof occupying>;
+  unmerge: string;
+  others: Set<ModelIR>;
+  labelledKinds: Set<ModelIR>;
+  sided: boolean;
+  formulas: boolean;
+  formulaDefaults: string[];
+  counted: string[];
+}
+
+/** The data module's imports: drizzle's functions, the kit's and the other modules' it calls. */
+function importsFunction(c: ImportsBlock): string {
+  const {
+    model,
+    n,
+    signedIn,
+    ir,
+    t,
+    sending,
+    paged,
+    drizzle,
+    lined,
+    referenced,
+    composedRefs,
+    mails,
+  } = c;
+  const { filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists } =
+    c;
+  const { docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others } = c;
+  const { labelledKinds, sided, formulas, formulaDefaults, counted } = c;
+  return `import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
+import { db } from "#/db";
+${SCHEMA_IMPORT}
+import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
+import { audit, changedFields } from "#/kit/audit.server";
+import { refusal } from "#/kit/log.server";
+${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+  ...new Set([
+    ...(composedName(model) || lined ? [model] : []),
+    // A referenced record is named by its own model's shownRefs; its name function is called
+    // here only for the picker's order, when the name's first part is that reference.
+    ...composedRefs
+      .map((f) => modelNamed(ir, f.type.model))
+      .filter(
+        (m) =>
+          composedName(model) && referenced && firstPart(model, ir).includes(`${nameFunction(m)}(`),
+      ),
+  ]),
+]
+  .map(
+    (m) =>
+      `import { ${[...(composedName(m) ? [nameFunction(m)] : []), ...(m === model && lined ? [linesFunction(m)] : [])].join(", ")} } from "./${kebab(m.name)}.name";\n`,
+  )
+  .join(
+    "",
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
+${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
+${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[...others]
+  .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`)
+  .join("\n")}${others.size ? "\n" : ""}${[...labelledKinds]
+  .filter((m) => m !== model)
+  .map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";\n`)
+  .join(
+    "",
+  )}import { ${[...(labelledKinds.has(model) ? [n.ui] : []), ...(sided ? [n.ours] : [])].map((x) => `${x}, `).join("")}type ${n.settableValues} } from "./${kebab(model.name)}";
+${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
