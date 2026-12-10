@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { loadPlugins, NO_PLUGINS_HERE } from "./plugins.js";
-import { shaped, stepsFor, stopWorkers } from "./project-worker.js";
+import { shaped, stepsFor, stopWorkers, warmTools } from "./project-worker.js";
 import {
   holdSecrets,
   holdSecretsFromJson,
@@ -184,6 +184,28 @@ test("holding a secret, the app's tools run in the worker, which sees neither se
         `refused by this host's Yama ptrace_scope ${ptraceScope()}, not by Smithable`,
       ).toMatch(/^refused/);
   }
+});
+
+test("Studio warms the tools in its own process only; the worker starts on its first step", async () => {
+  const dir = project();
+  const marker = join(dir, "loaded.txt");
+  write(
+    dir,
+    "node_modules/drizzle-kit/package.json",
+    '{"name":"drizzle-kit","exports":{"./api":"./api.js"}}',
+  );
+  write(
+    dir,
+    "node_modules/drizzle-kit/api.js",
+    `require("node:fs").appendFileSync(${JSON.stringify(marker)}, process.pid + "\\n");`,
+  );
+  const loads = () => readFileSync(marker, "utf8").trim().split("\n").map(Number);
+  await warmTools(dir);
+  expect(loads()).toEqual([process.pid]);
+  rmSync(marker);
+  holdSecretsFromJson(JSON.stringify({ studioToken: TOKEN, modelKey: KEY }));
+  await warmTools(dir);
+  expect(readdirSync(dir)).not.toContain("loaded.txt");
 });
 
 test("a worker answering out of shape is started again once, then the tools run as processes", async () => {
