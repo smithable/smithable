@@ -33,13 +33,14 @@ runs:
     # when no active source carries universe; an image that has one is left as it is.
     - if: inputs.browser == 'true'
       run: |
-        # apt's own list of active sources: a commented or disabled one does not count.
-        if ! apt-get indextargets --format '$(COMPONENT)' | grep -qx universe; then
+        # apt's own list of active binary sources: a commented, disabled or deb-src one does not count.
+        if ! apt-get indextargets 'Created-By: Packages' --format '$(COMPONENT)' | grep -qx universe; then
           . /etc/os-release
           echo "::warning::The runner image lists no Ubuntu archive; adding it (T2815)."
           printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
-            "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu-archive.sources >/dev/null
+            "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/smithable-ubuntu-archive.sources >/dev/null
         fi
+        # A file of its own: the image's sources are never overwritten, at worst listed twice.
       shell: bash
     - if: inputs.browser == 'true' && steps.browsers.outputs.cache-hit != 'true'
       run: pnpm exec playwright install --with-deps chromium
