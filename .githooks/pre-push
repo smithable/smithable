@@ -117,9 +117,10 @@ while read -r _ lsha rref rsha; do
     refuse "lint has not passed on this tree ($(git rev-parse "$lsha^{tree}"))." \
       "scripts/verify.sh --lint (commit everything first, or run it on the files as they will be committed)"
   reviewed_branch "$rref" || continue
-  heavy=$(node --input-type=module -e 'const {fullRunRunning} = await import(process.argv[1]); const why = fullRunRunning({ proc: process.env.PRE_PUSH_PROC || "/proc" }); if (why) console.log(why);' \
-    "$(git rev-parse --show-toplevel)/scripts/walk-guard.mjs" 2>/dev/null) || heavy=
-  if [ -n "$heavy" ]; then
+  # Exit 3 alone says a heavy job is there (its reason on stdout); anything else asks for the units.
+  heavy=$(node --input-type=module -e 'const {fullRunRunning} = await import(process.argv[1]); const why = fullRunRunning(); if (why) { console.log(why); process.exit(3); }' \
+    "$(git rev-parse --show-toplevel)/scripts/walk-guard.mjs" 2>/dev/null)
+  if [ $? -eq 3 ] && [ -n "$heavy" ]; then
     echo "pre-push: the unit tests are left to CI's units job for ${rref#refs/heads/}: ${heavy%% Never a second*}" >&2
     continue
   fi

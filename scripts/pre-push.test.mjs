@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -76,14 +76,10 @@ echo "$*" >> "$GH_LOG"
     GH_DRAFTS: "false",
     GH_LOG: join(dir, "gh.log"),
     GH_REPO: "",
-    // No gate and no process of this machine's: a heavy job here would let the units' refusal go.
+    // A gate home without the gate's lock file: the heavy-job check is off unless a test makes one.
     GATE_HOME: join(dir, "gate"),
-    PRE_PUSH_PROC: join(dir, "proc"),
   };
   mkdirSync(join(dir, "gate"));
-  // The gate's lock file is always there on the machine; nobody holds this one.
-  writeFileSync(join(dir, "gate", ".gate-lock"), "");
-  mkdirSync(join(dir, "proc"));
   delete env.GIT_DIR;
   delete env.GIT_INDEX_FILE;
   const run = (script, extra = {}) =>
@@ -101,7 +97,7 @@ echo "$*" >> "$GH_LOG"
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
     git push -q origin main 2>&1 && git config core.hooksPath .githooks && git switch -q -c c/x`);
   assert.equal(r.status, 0, r.stderr);
-  return { work, run, dir };
+  return { work, run, dir, env };
 }
 
 test("a code change is refused until lint and the units are marked on its tree", () => {
@@ -120,12 +116,18 @@ test("a code change is refused until lint and the units are marked on its tree",
   assert.equal(run("git push -q origin c/x").status, 0);
 });
 
-test("beside a heavy job the units are left to CI, and lint is still asked for (T2837)", () => {
-  const { run, dir } = scratch();
-  // Another session's browser walk, as /proc shows it.
-  mkdirSync(join(dir, "proc", "41"));
-  writeFileSync(join(dir, "proc", "41", "cmdline"), "node\0scripts/test-apps.mjs\0api\0");
-  writeFileSync(join(dir, "proc", "41", "stat"), "41 (node) S 1");
+test("beside a heavy job the units are left to CI, and lint is still asked for (T2837)", (t) => {
+  const { run, dir, env } = scratch();
+  // The gate's lock file, held by nobody, and a real walk process, seen in /proc.
+  writeFileSync(join(dir, "gate", ".gate-lock"), "");
+  mkdirSync(join(dir, "w", "scripts"), { recursive: true });
+  writeFileSync(join(dir, "w", "scripts", "test-apps.mjs"), "setTimeout(() => {}, 60000);\n");
+  const walk = spawn("node", ["scripts/test-apps.mjs"], {
+    cwd: join(dir, "w"),
+    env,
+    stdio: "ignore",
+  });
+  t.after(() => walk.kill());
   run("echo 'export const a = 3;' > code.ts && git commit -qam change");
   let r = run("git push -q origin c/x");
   assert.notEqual(r.status, 0);
@@ -135,7 +137,7 @@ test("beside a heavy job the units are left to CI, and lint is still asked for (
   assert.equal(r.status, 0, r.stderr);
   assert.match(
     r.stderr,
-    /the unit tests are left to CI's units job for c\/x: .*test-apps\.mjs runs outside the queue \(pid 41\)/,
+    /the unit tests are left to CI's units job for c\/x: .*test-apps\.mjs runs outside the queue \(pid \d+\)/,
   );
 });
 
