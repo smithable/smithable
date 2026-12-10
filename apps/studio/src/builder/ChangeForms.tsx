@@ -4,6 +4,7 @@
 import {
   defaultColumns,
   type FieldIR,
+  formatFormula,
   humanize,
   identifier,
   pageModel,
@@ -55,7 +56,15 @@ const KINDS: [string, string][] = [
 export function shorthandOf(field: FieldIR): string {
   const type = field.type.kind === "choice" ? field.type.values.join(" | ") : typeKey(field.type);
   const required = field.required && field.type.kind !== "choice" ? "!" : "";
-  return `${type}${required}${field.unique ? " unique" : ""}${field.default !== undefined && field.type.kind !== "choice" ? ` = ${field.default}` : ""}`;
+  const fallback = defaultOf(field);
+  return `${type}${required}${field.unique ? " unique" : ""}${fallback && field.type.kind !== "choice" ? ` = ${fallback}` : ""}`;
+}
+
+/** A field's default as the spec writes it: a value, ME() or a formula such as TODAY(); "" for none. */
+export function defaultOf(field: FieldIR): string {
+  if (field.defaultMe) return "ME()";
+  if (field.defaultFormula) return formatFormula(field.defaultFormula);
+  return field.default === undefined ? "" : String(field.default);
 }
 
 /** What a field form edits: the kind of value and its modifiers. */
