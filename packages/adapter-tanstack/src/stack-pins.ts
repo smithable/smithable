@@ -1,4 +1,4 @@
-import { sha256Hex } from "./sha256.js";
+import { sha256Hex } from "@smithable/core";
 import { STACK_INSTALL_INPUTS } from "./stack.js";
 
 type InstallInput = string | Readonly<Record<string, string>> | readonly string[];
