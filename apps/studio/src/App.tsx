@@ -53,6 +53,7 @@ import { type LookSession, lookSeenKey, seenLook } from "./first-look";
 import { doneKey, guideOff, presentedKey, TOURS } from "./guide";
 import { grouped, line } from "./history";
 import { InkWashNotice } from "./InkWashNotice";
+import { keepWaiting } from "./keep-waiting";
 import { LookPanel } from "./LookPanel";
 import { logStore } from "./logs";
 import { Making } from "./Making";
@@ -73,7 +74,8 @@ import {
   touched,
   touchesPage,
 } from "./preview";
-import { PublishConfirmation, ReleaseReview, useReleaseReview } from "./ReleaseReview";
+import { usePublishCheck } from "./publish-check";
+import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { needsLook, releaseProgress, trustedRelease } from "./release-review";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
@@ -111,98 +113,20 @@ const Guide = lazy(() => import("./GuideTour").then((m) => ({ default: m.Guide }
 
 import type { GuideLine, ShownChange } from "./GuideTour";
 
-/**
- * A project fetched again, with the waiting requests as the page has them: those follow the
- * "waiting" events, and a fetch answered just before a request was taken would put it back.
- * What has not changed keeps its object, and a project that has not changed at all is the one
- * shown: the spec is not read again and nothing re-renders for a fetch that brought nothing new
- * (a change is fetched when it is made and again when the app has it, A 121).
- */
-function keepWaiting(shown: Project | undefined, next: Project): Project {
-  if (!shown) return next;
-  const merged = { ...next, waiting: shown.waiting } as Record<string, unknown>;
-  const before = shown as unknown as Record<string, unknown>;
-  // Over both projects' keys: one missing on a side is undefined there (the first project has no
-  // waiting key yet), which compares like any value.
-  let same = true;
-  for (const key of new Set([...Object.keys(merged), ...Object.keys(before)])) {
-    if (JSON.stringify(merged[key]) === JSON.stringify(before[key])) merged[key] = before[key];
-    else same = false;
-  }
-  return same ? shown : (merged as unknown as Project);
-}
-
 export function App() {
   const [project, setProject] = useState<Project>();
   const hint = useStudioHint();
   const { reveal } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
-  const [releaseView, setReleaseView] = useState<
-    "review" | { revision: string; projectId?: string }
-  >();
-  const [releaseNotice, setReleaseNotice] = useState<string>();
-  const [checkingPublish, setCheckingPublish] = useState(false);
-  const publishCheck = useRef(0);
-  const release = useReleaseReview(project, Boolean(project && !project.making));
-  const closeRelease = () => {
-    hint.dismiss("publish-opened");
-    publishCheck.current++;
-    setCheckingPublish(false);
-    setReleaseView(undefined);
-    setReleaseNotice(undefined);
-  };
-  const checkPublish = async (confirmed?: { revision: string; projectId?: string }) => {
-    if (checkingPublish) return;
-    const mine = ++publishCheck.current;
-    setCheckingPublish(true);
-    const backToReview = (notice: string) => {
-      setReleaseNotice(notice);
-      setReleaseView("review");
-      if (!confirmed) reveal("publish-opened");
-    };
-    try {
-      const before = await api.project();
-      if (mine !== publishCheck.current) return;
-      if (!before.revision)
-        return backToReview("The current revision could not be checked. Retry before publishing.");
-      if (
-        confirmed &&
-        (before.revision !== confirmed.revision || before.lookProject !== confirmed.projectId)
-      ) {
-        setProject((shown) => keepWaiting(shown, before));
-        void release.reload(true);
-        return backToReview(
-          "The app changed since this review. Check the current version before publishing.",
-        );
-      }
-      const evidence = await release.reload(true);
-      const after = await api.project();
-      if (mine !== publishCheck.current) return;
-      setProject((shown) => keepWaiting(shown, after));
-      if (!evidence) return backToReview("Check the review items before continuing to publishing.");
-      if (before.revision !== after.revision || before.lookProject !== after.lookProject)
-        return backToReview(
-          "The app changed during review. Check the current version before publishing.",
-        );
-      if (needsLook(evidence, { hosted: Boolean(after.home) }) > 0)
-        return backToReview("Look at the open items before publishing.");
-      if (!confirmed) {
-        setReleaseNotice(undefined);
-        setReleaseView({ revision: before.revision, projectId: before.lookProject });
-        reveal("publish-opened");
-        return;
-      }
-      const saved = trustedRelease(after.beta?.release, after.home);
-      const destination = saved?.url ?? after.home;
-      if (destination) window.location.assign(destination);
-      else backToReview("Review complete. Open the self-hosting guide to continue.");
-    } catch {
-      if (mine === publishCheck.current)
-        backToReview("The current version could not be checked. Retry before publishing.");
-    } finally {
-      if (mine === publishCheck.current) setCheckingPublish(false);
-    }
-  };
+  const {
+    releaseView,
+    setReleaseView,
+    releaseNotice,
+    checkingPublish,
+    release,
+    closeRelease,
+    checkPublish,
+  } = usePublishCheck({ project, hint, reveal, setProject });
   const [codeMode, setCodeMode] = useCodeMode();
   const [chosenManual, setManual] = useManualView();
   const manual = codeMode ? chosenManual : "nocode";
