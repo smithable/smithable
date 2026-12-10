@@ -1518,23 +1518,7 @@ const TRASH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 `
     : ""
-}${
-  refs.length
-    ? `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
-function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
-  const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
-  const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
-  if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
-  return rows.map((row) => {
-    const id = idOf(row);
-    return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
-  });
-}
-
-`
-    : ""
-}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${
+}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${
     pictures.length
       ? `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`
       : ""
@@ -1587,6 +1571,21 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
 ${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}};
 `;
 }
+
+/** hideRefs, for a model with references: it reads nothing of the model. */
+const HIDE_REFS = `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
+function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
+  const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
+  const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
+  if (!ids.length) return rows;
+  const shown = new Set(readable(ids));
+  return rows.map((row) => {
+    const id = idOf(row);
+    return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
+  });
+}
+
+`;
 
 /** What every block of a model's data module reads: the model, its names, and whether people sign in. */
 interface DataBlock {
