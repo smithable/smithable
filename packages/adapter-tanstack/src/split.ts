@@ -115,9 +115,14 @@ export function splitActionServer(
   const cn = names(child, t);
   // A child moves through its own change checks, as any change does (A 153): its locks, its rules;
   // the reference it is moved on is the split's to change, freed as an action's set is.
+  // A child's rule that reads a formula reads it as the page loads the record (update does the same).
+  const load = (ids: string) =>
+    checksLoaded(child)
+      ? `  const loaded = new Map(await Promise.all(${ids}.map(async (c) => [c, ((await ${cn.data}.get(viewer, c)) ?? {}) as Record<string, unknown>] as const)));\n`
+      : "";
   const move = (to: string, from: string, ids: string) =>
     `for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
-        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", c as Record<string, unknown>" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""})).where(eq(${cn.table}.id, c.id)).run();`;
+        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id) ?? {}" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""})).where(eq(${cn.table}.id, c.id)).run();`;
   const signedIn = hasSignIn(auth);
   const copied = (action.split?.copy ?? []).map((name) =>
     dataKey(model.fields.find((f) => f.name === name) as FieldIR),
@@ -160,7 +165,7 @@ export async function ${a.undo}(viewer: Viewer | null, id: number) {
   const back = childrenOf(viewer, id)
     .filter((c) => split.moved.includes(c.id) && allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""}))
     .map((c) => c.id);
-  try {
+${load("back")}  try {
     db.transaction((tx) => {
       ${move("split.from", "id", "back")}
       tx.update(${n.table}).set({ deletedAt: new Date()${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, id)).run();${links ? `\n      endLinks(tx, viewer, ${JSON.stringify(model.name)}, id, "trashed");` : ""}
@@ -210,7 +215,7 @@ export async function ${a.run}(viewer: Viewer | null, id: number, picked: number
   // Each record that moves is the viewer's to change.
   for (const c of on.filter((o) => chosen.includes(o.id)))
     if (!allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""})) throw new Conflict(w.splitMayNotChange(${cn.ui}.pluralLabel));
-  let created: typeof ${n.table}.$inferSelect;
+${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
   try {
     // The copied fields as the viewer sees them, as a new record takes them (its defaults fill the rest).
     const shown = row as unknown as Record<string, unknown>;

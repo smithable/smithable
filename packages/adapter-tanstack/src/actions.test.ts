@@ -387,3 +387,30 @@ pages:
   expect(server.match(/lineData\.checkUpdate\(tx, viewer, c\.id, \{ orderId: /g)).toHaveLength(2);
   expect(server).not.toMatch(/\.set\(\{ orderId: /);
 });
+
+test("a split loads each record first when a check of it reads a formula", () => {
+  const files = app(`smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    trash: true
+    fields:
+      customer: string!
+      lines: Line[]
+  Line:
+    fields:
+      quantity: int!
+      price: money!
+      big: { type: bool, formula: quantity > 10 }
+      item: { type: string!, locked: { big: true } }
+      order: Order
+actions:
+  splitOrder: { split: Order, move: lines, copy: [customer] }
+pages:
+  orders: { crud: Order, actions: [splitOrder] }
+`);
+  const server = files("src/generated/actions/split-order.server.ts");
+  expect(server.match(/await lineData\.get\(viewer, c\)/g)).toHaveLength(2);
+  expect(server.match(/loaded\.get\(c\.id\) \?\? \{\}/g)).toHaveLength(2);
+  expect(server).not.toContain("c as Record<string, unknown>");
+});
