@@ -1697,29 +1697,7 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
       : ""
   }${writeChecks}
 ${readFunctions({ model, n, signedIn, access, held })}${ownerMethods}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}  canRead(viewer: Viewer | null, id: number): boolean {
-    const found = db
-      .select({ id: ${n.table}.id })
-      .from(${n.table})
-      .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
-      .get();
-    return found !== undefined;
-  },
-${
-  ir.actions.some((a) => a.custom && a.rows?.model === model.name)
-    ? `
-  /** Whether the viewer may read every one of these ids, in one read: the rows a custom action runs on. */
-  canReadAll(viewer: Viewer | null, ids: number[]): boolean {
-    const found = db
-      .select({ id: ${n.table}.id })
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), ${self}.readable(viewer)))
-      .all();
-    return found.length === new Set(ids).size;
-  },
-`
-    : ""
-}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}
   /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search${capped ? "; `limit` keeps the newest (a data page)" : ""}${ordered ? "; `order` sorts them before the newest-first rest" : ""}. */
   async list(viewer: Viewer | null, where?: SQL${capped ? ", limit?: number" : ""}${ordered ? ", order?: SQL" : ""}) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
@@ -3384,6 +3362,42 @@ ${dropPictures(
     return changed;
   },
 `;
+}
+
+/** What the checks that the viewer may read records read of the model. */
+interface CanReadBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+}
+
+/** canRead, and canReadAll for a model a custom action runs on: whether the viewer may read records. */
+function canReadFunctions(c: CanReadBlock): string {
+  const { model, n, ir } = c;
+  const self = n.data;
+  return `  canRead(viewer: Viewer | null, id: number): boolean {
+    const found = db
+      .select({ id: ${n.table}.id })
+      .from(${n.table})
+      .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
+      .get();
+    return found !== undefined;
+  },
+${
+  ir.actions.some((a) => a.custom && a.rows?.model === model.name)
+    ? `
+  /** Whether the viewer may read every one of these ids, in one read: the rows a custom action runs on. */
+  canReadAll(viewer: Viewer | null, ids: number[]): boolean {
+    const found = db
+      .select({ id: ${n.table}.id })
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), ${self}.readable(viewer)))
+      .all();
+    return found.length === new Set(ids).size;
+  },
+`
+    : ""
+}`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
