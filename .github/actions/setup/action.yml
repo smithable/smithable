@@ -36,18 +36,19 @@ runs:
         # apt's own list of active binary sources: a commented, disabled or deb-src one does not count.
         # Read whole before grep (T2845): under pipefail, grep -q ending early could fail the pipe.
         components=$(apt-get indextargets 'Created-By: Packages' --format '$(COMPONENT)')
-        uris=$(apt-get indextargets 'Created-By: Packages' --format '$(URI)')
         if ! grep -qx universe <<<"$components"; then
           . /etc/os-release
-          if grep -q '//azure\.archive\.ubuntu\.com/ubuntu/' <<<"$uris"; then
-            # The image has this archive without universe; a second entry with its own Signed-By
-            # would make apt reject both (T2845), so it is left as it is and apt says what is missing.
-            echo "::warning::The runner image lists Ubuntu's archive without universe; not adding a second entry (T2845)."
-          else
-            echo "::warning::The runner image lists no Ubuntu archive; adding it (T2815)."
-            printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
-              "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/smithable-ubuntu-archive.sources >/dev/null
+          # An entry of the image for the same archive (deb or deb-src) with another Signed-By would
+          # make apt reject both (T2845): the one added takes the image's own key when it names one.
+          key=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          files=$(grep -rlE 'azure\.archive\.ubuntu\.com/ubuntu' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true)
+          if [ -n "$files" ]; then
+            keys=$(grep -hoiE '(Signed-By: *|signed-by=)[^] ]+' $files || true)
+            [ -n "$keys" ] && key=$(sed -E 's/^(Signed-By: *|signed-by=)//I' <<<"${keys%%$'\n'*}")
           fi
+          echo "::warning::The runner image's apt sources carry no universe; adding Ubuntu's archive with it (T2815)."
+          printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe\nSigned-By: %s\n' \
+            "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" "$key" | sudo tee /etc/apt/sources.list.d/smithable-ubuntu-archive.sources >/dev/null
         fi
         # A file of its own: the image's sources are never overwritten, at worst listed twice.
       shell: bash
