@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Guide, guideFirst } from "./Guide";
 import { Notes } from "./Notes";
 import { openProjectLook, previewProjectLook } from "./project-look";
+import { ThemeFile } from "./ThemeFile";
 import {
   changeModes,
   draftHistory,
@@ -1389,40 +1390,19 @@ export function LookEditor({
             wrongSide={wrongSide}
             shown={shown}
           />
-          {/* The theme as its file: the lab is for designers and developers and shows it; in
-              Studio it is folded away, for the few who want it. */}
-          {STUDIO ? (
-            <details className="file">
-              <summary>Show the look as a file</summary>
-              <label className="file">
-                themes/{name}.yml
-                <textarea
-                  spellCheck={false}
-                  disabled={!start || openingLook || applyBusy || saving || switchBusy}
-                  value={text}
-                  onChange={(e) => {
-                    setText(e.target.value, true);
-                    setPendingModes(undefined);
-                    setSaved(undefined);
-                  }}
-                />
-              </label>
-            </details>
-          ) : (
-            <label className="file">
-              themes/{name}.yml
-              <textarea
-                spellCheck={false}
-                disabled={!start || openingLook || applyBusy || saving || switchBusy}
-                value={text}
-                onChange={(e) => {
-                  setText(e.target.value, true);
-                  setPendingModes(undefined);
-                  setSaved(undefined);
-                }}
-              />
-            </label>
-          )}
+          <ThemeFile
+            STUDIO={STUDIO}
+            name={name}
+            start={start}
+            openingLook={openingLook}
+            applyBusy={applyBusy}
+            saving={saving}
+            switchBusy={switchBusy}
+            text={text}
+            setText={setText}
+            setPendingModes={setPendingModes}
+            setSaved={setSaved}
+          />
         </main>
       </div>
     </div>
