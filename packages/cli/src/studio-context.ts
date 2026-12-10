@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Proposal } from "@smithable/ai";
+import type { OperationArgs, Verification } from "@smithable/core";
 import type { ChangeTiming } from "./change-timing.js";
 import type { Io } from "./io.js";
 import type { MediaSource } from "./media-cache.js";
@@ -55,6 +57,18 @@ export interface StudioContext {
   offerReport: (since?: string) => "offer" | undefined;
   /** The preview's last 500 log lines, for a failure's report. */
   logs: string[];
+  /** Each surface's one pending proposal (the wizard's, and asking for help's). */
+  pending: Partial<
+    Record<
+      "standard" | "referenceHelp",
+      { id: string; request: string; proposal: Proposal; base?: string }
+    >
+  >;
+  /** What a proposal will do before Apply, and the revision it was worked out on. */
+  proposalVerification: (steps: { op: string; args: OperationArgs }[]) => {
+    base: string;
+    verification?: Verification;
+  };
 }
 
 /** One request as a route group answers it. */
