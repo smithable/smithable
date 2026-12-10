@@ -23,10 +23,10 @@ import {
   STYLE_VALUES,
   type ThemeIR,
   TOKEN_NAMES,
-  themeThumbnail,
 } from "@smithable/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Guide, guideFirst } from "./Guide";
+import { LookGallery } from "./LookGallery";
 import { Notes } from "./Notes";
 import { PreviewUnavailable } from "./PreviewUnavailable";
 import { openProjectLook, previewProjectLook } from "./project-look";
@@ -1132,70 +1132,12 @@ export function LookEditor({
             </p>
           )}
           {showGallery && gallery && (
-            <section className="look-gallery" aria-label="Look gallery">
-              <p>
-                {PUBLIC
-                  ? "Each card is a sample of a look's colors and type. The page below is a saved picture of a starter app."
-                  : "Choose a look for this app. The settings you made yourself stay; Apply saves it as one change you can undo."}
-              </p>
-              <ul
-                onKeyDown={(event) => {
-                  if (
-                    !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(
-                      event.key,
-                    )
-                  )
-                    return;
-                  const choices = [
-                    ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                      "button[data-look-choice]",
-                    ),
-                  ];
-                  const index = choices.indexOf(document.activeElement as HTMLButtonElement);
-                  if (index < 0) return;
-                  event.preventDefault();
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? choices.length - 1
-                        : (index +
-                            (["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1) +
-                            choices.length) %
-                          choices.length;
-                  choices[next]?.focus();
-                }}
-              >
-                {galleryThemes.map(({ value, theme: candidate }, index) => (
-                  <li key={value}>
-                    <button
-                      type="button"
-                      data-look-choice=""
-                      aria-label={`Choose ${candidate.name}`}
-                      aria-pressed={theme?.name === candidate.name}
-                      tabIndex={
-                        theme?.name === candidate.name ||
-                        (!galleryThemes.some((item) => item.theme.name === theme?.name) &&
-                          index === 0)
-                          ? 0
-                          : -1
-                      }
-                      onClick={() => startFrom(value)}
-                    >
-                      <img
-                        src={`data:image/svg+xml;utf8,${encodeURIComponent(themeThumbnail(candidate))}`}
-                        alt=""
-                        width={320}
-                        height={100}
-                        loading="lazy"
-                      />
-                      <span>{candidate.name}</span>
-                      <small>A sample of its colors and type</small>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <LookGallery
+              PUBLIC={PUBLIC}
+              galleryThemes={galleryThemes}
+              theme={theme}
+              startFrom={startFrom}
+            />
           )}
           <div className="bar">
             <fieldset aria-label="Page" data-guide="page">
