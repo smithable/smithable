@@ -76,6 +76,9 @@ test("a failed local model is followed by the next model the AI policy allows, o
     }),
   ).toMatch(/^The AI policy \(eu-only\) allows none of the other models set up/);
   expect(nextModelHint([local], base)).toMatch(/^Only a local model is set up\./);
+  expect(nextModelHint([local], { ...base, SMITHABLE_AI_POLICY: "eu-only" })).toMatch(
+    /^Only a local model is set up, and the AI policy \(eu-only\) allows EU-hosted models only/,
+  );
   // A hosted model was asked too, or one is allowed: nothing to add.
   expect(nextModelHint([local, model("smithable", local.complete)], base)).toBeUndefined();
   expect(nextModelHint([local], { ...base, SMITHABLE_FRONTIER: "claude-code" })).toBeUndefined();

@@ -477,3 +477,97 @@ test("a hosted model past its three minutes is stopped with a timeout that says 
     vi.useRealTimers();
   }
 });
+
+const localModel = () =>
+  openAICompatible({
+    name: "local",
+    baseUrl: "http://local.invalid/v1",
+    model: "m",
+    tier: "local",
+    location: "local",
+  });
+
+/** A stream of the given text pieces, left open after them unless `close`. */
+const sse = (pieces: string[], close = true) =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const piece of pieces) controller.enqueue(new TextEncoder().encode(piece));
+        if (close) controller.close();
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+
+test("a stream ends at [DONE], even when the server keeps it open", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse(
+      [
+        'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\n',
+        "data: [DONE]\n\n",
+      ],
+      false,
+    ),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
+test("an event's data may span lines, and pieces may split anywhere", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":\r\ndata: {"content":"{\\"a\\"',
+      ':1}"},"finish_reason":"stop"}]}\r\n\r\n',
+    ]),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe(
+    '{"a":1}',
+  );
+});
+
+test("an error event is an error, never a shorter answer", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":{"content":"{\\"a\\""}}]}\n\n',
+      'data: {"error":{"message":"model runner has unexpectedly stopped"}}\n\n',
+    ]),
+  );
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "local answered with an error: model runner has unexpectedly stopped",
+  );
+});
+
+test("a stream that ends before its answer is finished is an error", async () => {
+  vi.stubGlobal("fetch", async () => sse(['data: {"choices":[{"delta":{"content":"{"}}]}\n\n']));
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "local stopped sending before its answer was finished.",
+  );
+});
+
+test("a local server that ignores stream answers in one body, heard as it comes", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(
+          new ReadableStream({
+            async start(controller) {
+              const body = JSON.stringify({ choices: [{ message: { content: "{}" } }] });
+              // Bytes for six minutes, never five minutes apart: not silence.
+              for (const piece of [body.slice(0, 10), body.slice(10, 20), body.slice(20)]) {
+                controller.enqueue(new TextEncoder().encode(piece));
+                await new Promise((r) => setTimeout(r, 180_000));
+              }
+              controller.close();
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+    );
+    const call = localModel().complete({ system: "s", user: "u", schema: {} });
+    await vi.advanceTimersByTimeAsync(540_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});

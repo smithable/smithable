@@ -150,47 +150,88 @@ interface ChatAnswer {
 
 /**
  * The answer from a response: read as server-sent events when the server streamed it, telling
- * `heard` and `onProgress` at each piece; as one JSON body when it did not.
+ * `heard` and `onProgress` at each piece; as one JSON body when it did not (telling `heard` as
+ * its bytes come in too). A stream is done at `[DONE]`; an error event, or a stream that ends with
+ * neither `[DONE]` nor a finish reason, is an error, never a shorter answer.
  */
 async function readAnswer(
+  name: string,
   response: Response,
   heard: () => void,
   onProgress?: (characters: number) => void,
 ): Promise<ChatAnswer> {
-  if (!response.headers.get("content-type")?.includes("text/event-stream") || !response.body)
-    return (await response.json()) as ChatAnswer;
+  if (!response.body) return (await response.json()) as ChatAnswer;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
+  if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+    let whole = "";
+    for (let piece = await reader.read(); !piece.done; piece = await reader.read()) {
+      heard();
+      whole += decoder.decode(piece.value, { stream: true });
+    }
+    return JSON.parse(whole + decoder.decode()) as ChatAnswer;
+  }
   let pending = "";
+  let data: string[] = [];
   let content = "";
   let model: string | undefined;
   let finish: string | undefined;
   let usage: ChatAnswer["usage"];
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    heard();
-    pending += decoder.decode(value, { stream: true });
-    const lines = pending.split("\n");
-    pending = lines.pop() ?? "";
-    for (const line of lines) {
-      const data = line.startsWith("data:") ? line.slice(5).trim() : "";
-      if (!data || data === "[DONE]") continue;
-      const chunk = JSON.parse(data) as {
-        model?: string;
-        choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
-        usage?: ChatAnswer["usage"] | null;
-      };
-      model ??= chunk.model;
-      if (chunk.usage) usage = chunk.usage;
-      const choice = chunk.choices?.[0];
-      if (choice?.finish_reason) finish = choice.finish_reason;
-      if (choice?.delta?.content) {
-        content += choice.delta.content;
-        onProgress?.(content.length);
-      }
+  let ended = false;
+  // One event: its data lines joined, as server-sent events define it.
+  const event = () => {
+    const payload = data.join("\n").trim();
+    data = [];
+    if (!payload) return;
+    if (payload === "[DONE]") {
+      ended = true;
+      return;
     }
+    const chunk = JSON.parse(payload) as {
+      model?: string;
+      choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+      usage?: ChatAnswer["usage"] | null;
+      error?: { message?: string } | string;
+    };
+    if (chunk.error)
+      throw new Error(
+        `${name} answered with an error: ${typeof chunk.error === "string" ? chunk.error : (chunk.error.message ?? JSON.stringify(chunk.error))}`,
+      );
+    model ??= chunk.model;
+    if (chunk.usage) usage = chunk.usage;
+    const choice = chunk.choices?.[0];
+    if (choice?.finish_reason) finish = choice.finish_reason;
+    if (choice?.delta?.content) {
+      content += choice.delta.content;
+      onProgress?.(content.length);
+    }
+  };
+  const feed = (lines: string[]) => {
+    for (const line of lines) {
+      if (ended) return;
+      if (line === "") event();
+      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+    }
+  };
+  try {
+    while (!ended) {
+      const { done, value } = await reader.read();
+      if (done) {
+        // What is left ends the last event, as a closed stream does.
+        feed([...`${pending}${decoder.decode()}`.split(/\r?\n/), ""]);
+        break;
+      }
+      heard();
+      pending += decoder.decode(value, { stream: true });
+      const lines = pending.split(/\r?\n/);
+      pending = lines.pop() ?? "";
+      feed(lines);
+    }
+  } finally {
+    // A server that keeps the stream open after [DONE], or one left on an error: let it go.
+    await reader.cancel().catch(() => {});
   }
+  if (!ended && !finish) throw new Error(`${name} stopped sending before its answer was finished.`);
   return {
     ...(model ? { model } : {}),
     choices: [{ message: { content }, ...(finish ? { finish_reason: finish } : {}) }],
@@ -370,7 +411,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     }
     if (!response.ok)
       throw new Error(`${options.name} answered ${response.status}: ${await response.text()}`);
-    const body = await readAnswer(response, () => attempt.clock?.heard(), onProgress);
+    const body = await readAnswer(options.name, response, () => attempt.clock?.heard(), onProgress);
     const completion = {
       text: body.choices?.[0]?.message?.content ?? "",
       model: body.model ?? options.model,
