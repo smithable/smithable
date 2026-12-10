@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { inkWashVersionRefusal, type OpRequest, opRefusal } from "./studio-op-checks.js";
+import {
+  inkWashVersionRefusal,
+  type OpRequest,
+  opRefusal,
+  projectRefusal,
+} from "./studio-op-checks.js";
 
 const request = (over: Partial<OpRequest> = {}): OpRequest => ({
   name: "setText",
@@ -27,17 +32,16 @@ const styled = request({
 const offered = { project: "p1", expires: 2000 };
 
 test("an operation with no look envelope goes on", () => {
+  expect(projectRefusal(request(), "p1")).toBeUndefined();
   expect(opRefusal(request(), at)).toBeUndefined();
 });
 
-test("an Apply for another project than the one open is refused first", () => {
-  expect(opRefusal(request({ lookProject: "p0" }), at)).toEqual({
+test("an Apply for another project than the one open is refused", () => {
+  expect(projectRefusal(request({ lookProject: "p0" }), "p1")).toEqual({
     status: 409,
     output: "The project changed. Keep this draft or reopen the current project before Apply.",
   });
-  // Before its offer is looked at.
-  expect(opRefusal({ ...inkWash, lookProject: "p0", name: "setText" }, at)?.status).toBe(409);
-  expect(opRefusal(request({ lookProject: "p1" }), at)).toBeUndefined();
+  expect(projectRefusal(request({ lookProject: "p1" }), "p1")).toBeUndefined();
 });
 
 test("an Ink wash offer goes only with its own choice, and only while prepared for this revision", () => {

@@ -29,17 +29,22 @@ export interface OpState {
 
 const NOT_READY = "These pictures are no longer ready. Reopen the offer.";
 
-/**
- * The checks /api/op makes from the request and Studio's state alone, in order: the project the
- * editor opened, an Ink wash offer's request and readiness, a picture style offer, a theme's
- * revision. None when the request may go on.
- */
-export function opRefusal(op: OpRequest, at: OpState): Refusal | undefined {
-  if (op.lookProject !== undefined && op.lookProject !== at.lookProject)
+/** The first check: an Apply for the project the editor opened, when it names one. */
+export function projectRefusal(op: OpRequest, lookProject: string): Refusal | undefined {
+  if (op.lookProject !== undefined && op.lookProject !== lookProject)
     return {
       status: 409,
       output: "The project changed. Keep this draft or reopen the current project before Apply.",
     };
+  return undefined;
+}
+
+/**
+ * The checks /api/op makes from the request and Studio's state alone once a stored file's
+ * record is in, in order: an Ink wash offer's request and readiness, a picture style offer, a
+ * theme's revision. None when the request may go on.
+ */
+export function opRefusal(op: OpRequest, at: OpState): Refusal | undefined {
   if (op.inkWashOffer !== undefined) {
     const choice = (op.args ?? {}) as Record<string, unknown>;
     if (

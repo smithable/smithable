@@ -122,7 +122,7 @@ import {
 } from "./secrets.js";
 import type { StudioContext } from "./studio-context.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
-import { inkWashVersionRefusal, opRefusal } from "./studio-op-checks.js";
+import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-checks.js";
 import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { translate } from "./translate.js";
@@ -1568,19 +1568,7 @@ export async function studio(
           pictureOffer,
           inkWashOffer,
         };
-        const offeredPictures =
-          typeof pictureOffer === "string" ? ctx.pictureOffers.get(pictureOffer) : undefined;
-        const preparedInkWash =
-          typeof inkWashOffer === "string"
-            ? ctx.inkWash.read(dir, ctx.lookProject, inkWashOffer)
-            : undefined;
-        // Refused from what the request and Studio hold, before anything is asked of a service.
-        const early = opRefusal(op, {
-          lookProject: ctx.lookProject,
-          offeredPictures,
-          preparedInkWash,
-          now: Date.now(),
-        });
+        const early = projectRefusal(op, ctx.lookProject);
         if (early) return json({ ok: false, output: early.output }, early.status);
         // A stored file's sizes or film record are the service's, never the caller's
         // (media-storage.md §2, §7): read here, and given as the host's.
@@ -1602,14 +1590,25 @@ export async function studio(
             503,
           );
         }
+        const offeredPictures =
+          typeof pictureOffer === "string" ? ctx.pictureOffers.get(pictureOffer) : undefined;
+        const preparedInkWash =
+          typeof inkWashOffer === "string"
+            ? ctx.inkWash.read(dir, ctx.lookProject, inkWashOffer)
+            : undefined;
+        const offerRefused = opRefusal(op, {
+          lookProject: ctx.lookProject,
+          offeredPictures,
+          preparedInkWash,
+          now: Date.now(),
+        });
+        if (offerRefused)
+          return json({ ok: false, output: offerRefused.output }, offerRefused.status);
         // An Ink wash offer holds only for the library version it was prepared on.
         if (preparedInkWash) {
-          const late = inkWashVersionRefusal(
-            op,
-            ctx.lookProject,
-            preparedInkWash,
-            await libraryVersion(fetch),
-          );
+          // The project as it is once the library answered: it may have been replaced meanwhile.
+          const version = await libraryVersion(fetch);
+          const late = inkWashVersionRefusal(op, ctx.lookProject, preparedInkWash, version);
           if (late?.clearOffer && typeof inkWashOffer === "string") ctx.inkWash.clear(inkWashOffer);
           if (late) return json({ ok: false, output: late.output }, late.status);
         }
