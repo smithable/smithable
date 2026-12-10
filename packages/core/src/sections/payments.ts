@@ -554,15 +554,8 @@ const setPayment: Operation<PaymentArgs> = {
     const at = ["payments", name];
     const model = ir.models.find((m) => m.name === (args.on ?? payment.on));
     if (!model) throw new OperationError(`There is no model named "${args.on}".`);
-    const put = (path: string[], value: YamlValue | undefined) => {
-      const full = [...at, ...path];
-      if (value === undefined) {
-        if (spec.has(full)) spec.removeAndPrune(full, at.length);
-      } else if (spec.has(full)) spec.set(full, value);
-      else if (path.length === 1 || spec.has([...at, ...path.slice(0, -1)]))
-        spec.add([...at, ...path.slice(0, -1)], path.at(-1) as string, value);
-      else spec.add(at, path[0] as string, { [path[1] as string]: value });
-    };
+    const put = (path: string[], value: YamlValue | undefined) =>
+      spec.put([...at, ...path], value, { prune: at.length });
     if (args.on) put(["on"], model.name);
     if (args.amount) put(["amount"], args.amount);
     if (args.when !== undefined) put(["when"], whenValue(args.when));

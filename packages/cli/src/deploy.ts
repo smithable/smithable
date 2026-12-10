@@ -8,8 +8,8 @@ import type { Io } from "./io.js";
 import {
   beginDeployment,
   deploymentSnapshot,
-  projectRevision,
   recordDeployment,
+  releaseRevision,
 } from "./release-review.js";
 import { childOptions } from "./secrets.js";
 import { security } from "./security.js";
@@ -105,7 +105,7 @@ export async function deploy(
     io.err(`${built.stderr}\nThe image did not build.\n`);
     return 1;
   }
-  if (snapshot.revision && snapshot.revision !== projectRevision(dir)) {
+  if (snapshot.revision && snapshot.revision !== releaseRevision(dir)) {
     io.err(
       "Not deployed: project files changed during the release checks or image build. Run Release checks again.\n",
     );

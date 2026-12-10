@@ -31,15 +31,15 @@ export function newApp(starter, label = starter) {
   return dir;
 }
 
-/** Kills a process and everything it started (pnpm, node, Vite), children first. */
-function killTree(pid) {
+/** Kills a process and everything it started (pnpm, then node, then Vite), children first. */
+export function killTree(pid, signal = "SIGTERM") {
   const children = spawnSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" })
     .stdout.split("\n")
     .map((s) => Number(s.trim()))
     .filter(Boolean);
-  for (const child of children) killTree(child);
+  for (const child of children) killTree(child, signal);
   try {
-    process.kill(pid);
+    process.kill(pid, signal);
   } catch {}
 }
 

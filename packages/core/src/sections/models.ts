@@ -16,6 +16,7 @@ import {
   type Expr,
   FormulaError,
   fieldsUsed,
+  fitsType,
   parseFormula,
   valueTypeOf,
 } from "../formula.js";
@@ -41,6 +42,7 @@ import {
 import { capitalize } from "../naming.js";
 import type { JsonSchema, SpecSection } from "../section.js";
 import { sensitiveKind, sensitiveMessage } from "../sensitive.js";
+import { WINDOW_KEY } from "../show-window.js";
 import { didYouMean } from "../suggest.js";
 import { type FieldShorthand, parseDefault, parseFieldShorthand } from "./field-type.js";
 import { modelOperations, renameInFormulas, renameValuesInFormulas } from "./model-operations.js";
@@ -316,6 +318,11 @@ export const modelsSection: SpecSection<"models"> = {
           description:
             "Pictures and files that wait for a reviewer before others see them: all (every picture and file field) or a list of them. A required one holds the whole record until it is approved; an optional one only the file.",
         },
+        [WINDOW_KEY]: {
+          type: "boolean",
+          description:
+            "Each record may have a time to appear and a time to go; outside them only the people who may change it see it.",
+        },
         trash: {
           type: "boolean",
           description:
@@ -483,6 +490,7 @@ function readModel(
       "schedule",
       "occupies",
       "trash",
+      WINDOW_KEY,
       "review",
       "unique",
       "thread",
@@ -499,6 +507,11 @@ function readModel(
   if (trash) {
     const on = readBoolean(ctx, trash.value, `"trash" of "${name}"`);
     if (on) model.trash = true;
+  }
+  const window = known.find((e) => e.key === WINDOW_KEY);
+  if (window) {
+    const on = readBoolean(ctx, window.value, `"${WINDOW_KEY}" of "${name}"`);
+    if (on) model.window = true;
   }
   const ownedBy = known.find((e) => e.key === "ownedBy");
   if (ownedBy) {
@@ -1482,8 +1495,7 @@ export function checkModelFormulas(ctx: ParseContext, model: ModelIR, models: Mo
         if (!expr) continue;
         try {
           const actual = checkFormula(expr, model, models);
-          const fits = actual === expected || (actual === "date" && expected === "datetime");
-          if (!fits)
+          if (!fitsType(actual, expected))
             throw new FormulaError(
               `The ${kind === "formula" ? "formula" : "default"} gives a ${actual}, but the field is a ${expected ?? "relation"}.`,
               0,

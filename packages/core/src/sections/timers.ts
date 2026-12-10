@@ -686,8 +686,7 @@ const setTimer: Operation<TimerArgs> = {
         key === "where"
           ? conditionArgs(value as Record<string, string | boolean | string[]>)
           : value;
-      if (spec.has([...path, key])) spec.set([...path, key], written as YamlValue);
-      else spec.add(path, key, written as YamlValue);
+      spec.put([...path, key], written as YamlValue);
     }
     for (const key of removeKeys) if (spec.has([...path, key])) spec.remove([...path, key]);
     return [];

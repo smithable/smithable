@@ -54,6 +54,7 @@ export {
   completeJson,
   FailedAnswerError,
   listPrice,
+  ModelTimeoutError,
   openAICompatible,
   type Paused,
   PausedError,

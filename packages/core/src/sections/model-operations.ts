@@ -21,12 +21,12 @@ import {
   refTo,
 } from "../operation.js";
 import { pageModel } from "../patterns.js";
+import { WINDOW_KEY } from "../show-window.js";
 import { parseFieldShorthand } from "./field-type.js";
 import { readDeadline } from "./models.js";
 import { nameCircle, partText, readNamePart } from "./name-parts.js";
 import { FIELD_NAME_PATTERN, MODEL_NAME_PATTERN, nameRule } from "./names.js";
 import { scheduleOperations } from "./schedule-operations.js";
-import { put } from "./ux-operations.js";
 
 const name = { type: "string", minLength: 1 };
 
@@ -248,14 +248,14 @@ const addField: Operation<{
     if (!page) throw new OperationError(`${m} has no list page to show it in.`);
     const path = ["pages", page.id, "table", "columns"];
     const named = ux.get(path);
-    if (Array.isArray(named)) put(ux, path, [...named.map(String), f]);
+    if (Array.isArray(named)) ux.put(path, [...named.map(String), f], { prune: 0 });
     else {
       const parsed = parseFieldShorthand(type);
       const before = model(ir, m);
       const added = parsed.ok
         ? defaultColumns({ ...before, fields: [...before.fields, { name: f, ...parsed.value }] })
         : [];
-      if (!added.includes(f)) put(ux, path, [...defaultColumns(before), f]);
+      if (!added.includes(f)) ux.put(path, [...defaultColumns(before), f], { prune: 0 });
     }
     return [];
   },
@@ -553,8 +553,7 @@ const setCapacity: Operation<{
         );
       value[key] = given.trim();
     }
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "capacity", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -646,6 +645,53 @@ const setTrash: Operation<{ model: string; trash: boolean }> = {
 };
 
 /**
+ * Each record of a model may have a time to appear and a time to go (docs/design/show-window.md).
+ * Turning it off removes the times, so records outside theirs appear at once: that asks first.
+ */
+const setWindow: Operation<{ model: string; window: boolean }> = {
+  name: "setWindow",
+  sets: [`smithable.yml:models.*.${WINDOW_KEY}`],
+  summary:
+    "Let each record of a model have a time to appear and a time to go, outside which only the people who may change it see it (true), or show every record always (false, the default).",
+  schema: {
+    type: "object",
+    required: ["model", "window"],
+    additionalProperties: false,
+    properties: {
+      model: refTo({ ref: "model", label: "Kind of record" }),
+      window: {
+        type: "boolean",
+        description: "true: a time to appear and a time to go; false: always shown.",
+      },
+    },
+  },
+  positional: ["model", "window"],
+  describe: ({ model, window }) =>
+    window
+      ? `Let each ${model} record have a time to appear and a time to go`
+      : `Show every ${model} record always`,
+  destructive: ({ model, window }, ir) =>
+    !window && ir.models.find((m) => m.name === model)?.window === true,
+  apply({ spec }, { model, window }, ir) {
+    if (model === USER_MODEL)
+      throw new OperationError(
+        `${USER_MODEL} is the people who sign in: they have no time to appear and go.`,
+      );
+    const found = ir.models.find((m) => m.name === model);
+    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (Boolean(found.window) === window)
+      throw new OperationError(
+        window
+          ? `${model} records have a time to appear and go already.`
+          : `${model} records have no time to appear and go.`,
+      );
+    if (window) spec.add(["models", model], WINDOW_KEY, true);
+    else spec.remove(["models", model, WINDOW_KEY]);
+    return [];
+  },
+};
+
+/**
  * Pictures and files that wait for a reviewer before others see them (docs/design/file-review.md):
  * a list of a model's picture and file fields, all of them, or none. A required one holds the
  * record until it is approved, an optional one only the file. Who reviews is the auth file's
@@ -696,8 +742,7 @@ const setReview: Operation<{ model: string; fields: string[] }> = {
           throw new OperationError(
             `${f} is not a picture or file field of ${model}: ${uploads.join(", ")}.`,
           );
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "review", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -1138,8 +1183,7 @@ const setUnique: Operation<{
     else entries[at] = { fields: names, scope };
     const value = entries.map((e) => (e.scope ? { fields: e.fields, scope: e.scope } : e.fields));
     if (value.length === 0) spec.remove(path);
-    else if (spec.has(path)) spec.set(path, value as YamlValue);
-    else spec.add(["models", model], "unique", value as YamlValue);
+    else spec.put(path, value as YamlValue);
     return [];
   },
 };
@@ -1255,8 +1299,7 @@ const setThread: Operation<{
         );
       next.side = { field: side, ours };
     }
-    if (spec.has(path)) spec.set(path, next);
-    else spec.add(["models", model], "thread", next);
+    spec.put(path, next);
     return [];
   },
 };
@@ -1324,8 +1367,7 @@ const setNamedBy: Operation<{ model: string; parts?: string[]; field?: string; n
         `${model}'s name would come back to itself: ${circle.join(" → ")}. One of them must be named by its own fields.`,
       );
     const value = read.length === 1 ? (read[0] as string) : read;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "namedBy", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -1454,11 +1496,7 @@ const setMeaning: Operation<{ concept: string; description?: string; intent?: st
       ["intent", intent],
     ] as const) {
       if (value === undefined) continue;
-      const at = [...path, key];
-      if (!value.trim()) {
-        if (spec.has(at)) spec.remove(at);
-      } else if (spec.has(at)) spec.set(at, value.trim());
-      else spec.add(path, key, value.trim());
+      spec.put([...path, key], value.trim() || undefined);
     }
     return [];
   },
@@ -1481,6 +1519,7 @@ export const modelOperations: AnyOperation[] = [
   setCapacity,
   ...scheduleOperations,
   setTrash,
+  setWindow,
   setReview,
   importRecords,
 ];

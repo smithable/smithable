@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { stop } from "./studio-fixture.mjs";
 
 test("Review and Publish use current evidence and preserve the release destination", {
   timeout: 240000,
@@ -464,18 +465,11 @@ test("Review and Publish use current evidence and preserve the release destinati
       "PASS current review, stale and unreadable refusal, self-host guide and hosted destination",
     );
   } finally {
-    await browser?.close();
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
+    try {
+      await browser?.close();
+    } finally {
+      await stop({ server });
+      rmSync(root, { recursive: true, force: true });
     }
-    rmSync(root, { recursive: true, force: true });
   }
 });

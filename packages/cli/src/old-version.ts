@@ -2,7 +2,7 @@
 // change, run as a copy with its own folder, its own data, its own port and an environment that
 // holds nothing with which it could reach outside. Closing it removes all of it. The project's
 // own folder, branch, packages and data are never touched.
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   appendFileSync,
@@ -21,6 +21,7 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { git, gitRead } from "./git.js";
 import { tool } from "./io.js";
 import { childOptions } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
@@ -66,16 +67,12 @@ const recordPath = (dir: string) => join(dir, "data", ".smithable", "old-version
  */
 const running = new Map<string, { abort: AbortController; children: Set<ChildProcess> }>();
 
-/** Git in the project, with its hooks switched off for the command. */
-const git = (dir: string, args: string[]): string =>
-  execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-    ...childOptions(),
-    cwd: dir,
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 16 * 1024 * 1024,
-  })
-    .toString("utf8")
-    .trim();
+/** A Git read in the project, trimmed; an error with Git's own words when it fails. */
+const read = (dir: string, args: string[]): string => {
+  const r = gitRead(dir, args, 16 * 1024 * 1024);
+  if (!r.ok) throw new Error(`git ${args[0]} failed: ${r.err.trim()}`);
+  return r.out.trim();
+};
 
 /** Studio's own folder for old versions, outside the project: under the user's cache. */
 function base(): string {
@@ -85,11 +82,16 @@ function base(): string {
 /** The snapshot holding the data as it was while `commit` was the newest change, if it is kept. */
 export function snapshotAfter(dir: string, commit: string): string | undefined {
   // The change after it: its snapshot was taken just before it was made.
-  const next = git(dir, ["rev-list", "--reverse", "--ancestry-path", `${commit}..HEAD`]).split(
+  const next = read(dir, ["rev-list", "--reverse", "--ancestry-path", `${commit}..HEAD`]).split(
     "\n",
   )[0];
   if (!next) return undefined;
-  const id = git(dir, ["log", "-1", "--format=%(trailers:key=Smithable-Snapshot,valueonly)", next]);
+  const id = read(dir, [
+    "log",
+    "-1",
+    "--format=%(trailers:key=Smithable-Snapshot,valueonly)",
+    next,
+  ]);
   if (!id || id === "none" || !/^[\w-]+$/.test(id)) return undefined;
   const file = join(dir, "data", ".smithable", "snapshots", `${id}.db`);
   return existsSync(file) ? file : undefined;
@@ -230,7 +232,7 @@ export async function openOldVersion(
   const { signal } = abort;
   // Everything from here is undone by closing when it fails, the worktree's making included.
   try {
-    const sha = git(dir, ["rev-parse", "--verify", `${commit}^{commit}`]);
+    const sha = read(dir, ["rev-parse", "--verify", `${commit}^{commit}`]);
     const project = createHash("sha256").update(realpathSync(dir)).digest("hex").slice(0, 12);
     const folder = join(base(), `${project}-${sha.slice(0, 12)}`);
     const home = `${folder}.home`;
@@ -249,7 +251,8 @@ export async function openOldVersion(
     rmSync(folder, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
     mkdirSync(base(), { recursive: true });
-    git(dir, ["worktree", "add", "--detach", folder, sha]);
+    const added = git(dir, ["worktree", "add", "--detach", folder, sha]);
+    if (!added.ok) throw new Error(`git worktree failed: ${added.out}`);
     mkdirSync(home, { recursive: true });
     const url = `http://${OLD_HOST}:${port}`;
     const dataDir = join(folder, "data");
@@ -392,15 +395,11 @@ export function closeOldVersion(dir: string): { unstopped?: { pid: number; port:
     else unstopped = { pid: open.pid, port: open.port };
   }
   if (inside(open.folder)) {
-    try {
-      git(dir, ["worktree", "remove", "--force", open.folder]);
-    } catch {}
+    git(dir, ["worktree", "remove", "--force", open.folder]);
     rmSync(open.folder, { recursive: true, force: true });
   }
   if (inside(open.home)) rmSync(open.home, { recursive: true, force: true });
-  try {
-    git(dir, ["worktree", "prune"]);
-  } catch {}
+  git(dir, ["worktree", "prune"]);
   changeTree([{ path: recordPath(dir), data: null }]);
   return unstopped ? { unstopped } : {};
 }

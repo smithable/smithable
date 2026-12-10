@@ -14,10 +14,10 @@ import {
   beginChecks,
   beginDeployment,
   deploymentSnapshot,
-  projectRevision,
   recordChecks,
   recordDeployment,
   releaseReview,
+  releaseRevision,
   writerLock,
 } from "./release-review.js";
 import { tempDir } from "./test-dir.js";
@@ -51,7 +51,7 @@ test("unknown baseline and copies never become verified recovery or passed check
 });
 test("check evidence is tied to source, preserves incomplete outcomes and excludes secret findings", () => {
   const dir = fixture(),
-    revision = projectRevision(dir);
+    revision = releaseRevision(dir);
   expect(revision).toMatch(/^[a-f0-9]{64}$/);
   recordChecks(
     dir,
@@ -79,7 +79,7 @@ test("check evidence is tied to source, preserves incomplete outcomes and exclud
     dir,
     "release",
     [{ what: "Not finished", by: "fixture", ok: true, checked: false, findings: [] }],
-    projectRevision(dir),
+    releaseRevision(dir),
   );
   expect(releaseReview(dir).checks?.results[0]?.checked).toBe(false);
 });
@@ -100,7 +100,7 @@ test("core access comparison exposes public widening and removed stored values",
 });
 test("an old or unknown source revision cannot be relabelled as a checked current revision", () => {
   const dir = fixture(),
-    revision = projectRevision(dir);
+    revision = releaseRevision(dir);
   writeFileSync(join(dir, "custom.ts"), "different while checks run");
   const results = [{ what: "Tests", by: "fixture", ok: true, findings: [] }];
   recordChecks(dir, "release", results, revision);
@@ -112,19 +112,19 @@ test("an old or unknown source revision cannot be relabelled as a checked curren
 test("binary file boundaries and unsupported source links cannot forge a checked revision", () => {
   const dir = fixture();
   writeFileSync(join(dir, "a"), Buffer.from("x\0b\0y"));
-  const before = projectRevision(dir);
+  const before = releaseRevision(dir);
   writeFileSync(join(dir, "a"), "x");
   writeFileSync(join(dir, "b"), "y");
-  expect(projectRevision(dir)).not.toBe(before);
+  expect(releaseRevision(dir)).not.toBe(before);
   const target = join(tempDir("release-link-"), "target.ts");
   writeFileSync(target, "synthetic");
   symlinkSync(target, join(dir, "link.ts"));
-  expect(projectRevision(dir)).toBeUndefined();
+  expect(releaseRevision(dir)).toBeUndefined();
 });
 
 test("an older check run and deployment metadata cannot revive a pending green result", () => {
   const dir = fixture(),
-    revision = projectRevision(dir),
+    revision = releaseRevision(dir),
     old = beginChecks(dir, "release", revision);
   const current = beginChecks(dir, "release", revision);
   recordDeployment(dir);
@@ -161,7 +161,7 @@ test("the baseline keeps the captured build inputs despite edits before health s
 });
 test("malformed evidence is unknown and a tracked parent symlink cannot become source proof", () => {
   const dir = fixture();
-  recordChecks(dir, "release", [], projectRevision(dir));
+  recordChecks(dir, "release", [], releaseRevision(dir));
   writeFileSync(
     join(dir, "data/.smithable/release-review/checks.json"),
     JSON.stringify({ version: 1, results: "bad" }),
@@ -173,7 +173,7 @@ test("malformed evidence is unknown and a tracked parent symlink cannot become s
   const moved = join(tempDir("release-parent-"), "src");
   renameSync(join(dir, "src"), moved);
   symlinkSync(moved, join(dir, "src"));
-  expect(projectRevision(dir)).toBeUndefined();
+  expect(releaseRevision(dir)).toBeUndefined();
 });
 
 test("pending or superseded deployment evidence cannot retain an old comparison", () => {
@@ -191,10 +191,10 @@ test("pending or superseded deployment evidence cannot retain an old comparison"
 test("runtime data stays outside revision even without a data ignore rule", () => {
   const dir = fixture();
   writeFileSync(join(dir, ".gitignore"), "");
-  const before = projectRevision(dir);
+  const before = releaseRevision(dir);
   mkdirSync(join(dir, "data"));
   writeFileSync(join(dir, "data/live.db"), "live state");
-  expect(projectRevision(dir)).toBe(before);
+  expect(releaseRevision(dir)).toBe(before);
 });
 
 test("an interrupted metadata writer cannot leave a green current result", () => {
@@ -204,13 +204,13 @@ test("an interrupted metadata writer cannot leave a green current result", () =>
     dir,
     "release",
     [{ what: "Fixture", by: "fixture", ok: true, findings: [] }],
-    projectRevision(dir),
+    releaseRevision(dir),
   );
   const lock = writerLock(dir);
   writeFileSync(lock, "interrupted fixture");
   expect(releaseReview(dir).checks?.current).toBe(false);
   expect(releaseReview(dir).comparison).toBe("unavailable");
-  expect(() => beginChecks(dir, "release", projectRevision(dir))).toThrow("locked");
+  expect(() => beginChecks(dir, "release", releaseRevision(dir))).toThrow("locked");
   unlinkSync(lock);
   expect(releaseReview(dir).checks?.current).toBe(true);
 });

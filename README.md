@@ -14,9 +14,11 @@
   <img src="https://img.shields.io/badge/node-24-339933" alt="Node 24">
 </p>
 
-Smithable is an app builder for people who have never written code and for developers who want to move faster. You describe a web application in plain language or through a visual editor. Smithable turns it into a compact, technology-neutral specification, `smithable.yml`, and generates an ordinary full-stack web application from it.
+Smithable makes web apps from what you tell it. Describe the app to **Smith**, its assistant, in your own words or by voice, or give it a website to start from, and a working app with sample records comes back. Then tell Smith what to change: he says the change in plain words and makes it when you confirm. In the finished app, **Ask** answers the people who use it about their records, in their own words, and does only what their role allows. And an app can offer its records to AI assistants such as Claude Code through **MCP**, at `/mcp`, with a key whose role decides what the assistant may do.
 
-The difference from prompt-to-code builders: **Smithable understands the application.** Routine changes are made by deterministic generators, not by an AI rewriting code. Adding a phone number to customers is one operation, in milliseconds, for no tokens; a request that needs interpretation goes to the cheapest capable model with a small slice of the spec. A supported change is checked, migrated with the records kept, tested and can be undone; most cost nothing (in the [M7 benchmark](docs/benchmarks/m7-report.md), one CRM, one run per setup), and the generated code stays clean enough for a developer to take over. Why this matters and who it is for: [docs/VISION.md](docs/VISION.md).
+Routine changes use no model and cost nothing, because **Smithable understands the application.** It keeps the app as a compact, technology-neutral specification, `smithable.yml`, and changes it with deterministic operations, not by an AI rewriting code. Adding a phone number to customers is one operation, in milliseconds, for no tokens; a request that needs interpretation goes to the cheapest capable model with a small slice of the spec. A supported change is checked, migrated with the records kept, tested and can be undone; most cost nothing (in the [M7 benchmark](docs/benchmarks/m7-report.md), one CRM, one run per setup).
+
+The code is ordinary and yours: a full-stack web application generated from the spec, the way a developer who knows its stack would write it, clean enough for a developer to take over and with no dependency on Smithable. Why this matters and who it is for: [docs/VISION.md](docs/VISION.md).
 
 **Status:** beta. The engine, CLI, Studio and MCP server in this repository work on their own, on your machine, with no account. The hosted service (smithable.ai, a private beta) lives in a separate repository and builds on them: we can run it, but it's all yours.
 
@@ -32,7 +34,7 @@ npx smithable@latest studio
 
 Built by Åland IT AB, in the Åland Islands, Finland.
 
-**Documentation:** [docs.smithable.ai](https://docs.smithable.ai): [getting started](https://docs.smithable.ai/start.html), [the fourteen starters](https://docs.smithable.ai/starters.html) (seven of them shown on smithable.ai), [changing an app without code](https://docs.smithable.ai/change.html), [running an app on your own machine](https://docs.smithable.ai/self-host.html) and the [spec reference](https://docs.smithable.ai/spec.html).
+**Documentation:** [docs.smithable.ai](https://docs.smithable.ai): [getting started](https://docs.smithable.ai/start.html), [the fifteen starters](https://docs.smithable.ai/starters.html) (seven of them shown on smithable.ai), [changing an app without code](https://docs.smithable.ai/change.html), [running an app on your own machine](https://docs.smithable.ai/self-host.html) and the [spec reference](https://docs.smithable.ai/spec.html).
 
 ![The marketplace starter, Torget: a catalog with search, filters and photos](docs/site/starters/marketplace-1.webp)
 
@@ -66,7 +68,7 @@ smithable deploy --target docker                # release checks, then the conta
 
 To work on Smithable itself, from a clone: `pnpm install`, `pnpm build`, then `node packages/cli/dist/bin.js` in place of `smithable` ([CONTRIBUTING.md](.github/CONTRIBUTING.md)).
 
-The fourteen starters, with pictures: [docs.smithable.ai/starters](https://docs.smithable.ai/starters.html). `smithable --help` lists everything. Models for `ask`, `code` and `teach` are set up with environment variables: [docs/ai.md](docs/ai.md). `deploy`, `security --level release` and the container tests need Docker; [running an app on your own machine](https://docs.smithable.ai/self-host.html) covers deploying, backups and updates.
+The fifteen starters, with pictures: [docs.smithable.ai/starters](https://docs.smithable.ai/starters.html). `smithable --help` lists everything. Models for `ask`, `code`, `teach` and `translate` are set up with environment variables: [docs/ai.md](docs/ai.md). `deploy`, `security --level release` and the container tests need Docker; [running an app on your own machine](https://docs.smithable.ai/self-host.html) covers deploying, backups and updates.
 
 ## The repository
 

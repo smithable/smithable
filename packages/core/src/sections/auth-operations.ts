@@ -30,13 +30,7 @@ const setSignUp: Operation<{ who: "anyone" | "invited" }> = {
     if (auth.get(["signIn"]) === "none")
       throw new OperationError("This app has no sign-in, so nobody signs up.");
     const path = ["signIn", "selfSignUp"];
-    if (who === "anyone") {
-      if (auth.has(path)) auth.removeAndPrune(path, 1);
-    } else if (auth.has(path)) {
-      auth.set(path, false);
-    } else {
-      auth.add(["signIn"], "selfSignUp", false);
-    }
+    auth.put(path, who === "anyone" ? undefined : false, { prune: 1 });
     return [];
   },
 };
@@ -70,9 +64,7 @@ const setProviders: Operation<{ providers: string[] }> = {
     const list = [...new Set(providers)];
     if (list.length === 0)
       throw new OperationError("An app with sign-in needs at least one way to sign in.");
-    if (auth.has(["signIn", "providers"])) auth.set(["signIn", "providers"], list);
-    else if (auth.has(["signIn"])) auth.add(["signIn"], "providers", list);
-    else auth.add([], "signIn", { providers: list });
+    auth.put(["signIn", "providers"], list);
     return [];
   },
 };
@@ -120,11 +112,7 @@ const setDomains: Operation<{ domains: string[] }> = {
             : `"${domain}" is not a domain like "acme.com".`,
         );
     const path = ["signIn", "allowedDomains"];
-    if (!list.length) {
-      if (auth.has(path)) auth.removeAndPrune(path, 1);
-    } else if (auth.has(path)) auth.set(path, list);
-    else if (auth.has(["signIn"])) auth.add(["signIn"], "allowedDomains", list);
-    else auth.add([], "signIn", { allowedDomains: list });
+    auth.put(path, list.length ? list : undefined, { prune: 1 });
     return [];
   },
 };
@@ -156,8 +144,7 @@ const setDefaultAccess: Operation<{ access: "shared" | "private" }> = {
     if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
     if (auth.get(["signIn"]) === "none")
       throw new OperationError("This app has no sign-in, so there is nobody to share with.");
-    if (auth.has(["defaultAccess"])) auth.set(["defaultAccess"], access);
-    else auth.add([], "defaultAccess", access);
+    auth.put(["defaultAccess"], access);
     return [];
   },
 };
@@ -194,8 +181,7 @@ const setAdmins: Operation<{ admins: string[] }> = {
     if (wrong !== undefined) throw new OperationError(`"${wrong}" is not an email address.`);
     if (list.length === 0)
       throw new OperationError("An app with sign-in needs at least one administrator.");
-    if (auth.has(["admins"])) auth.set(["admins"], list);
-    else auth.add([], "admins", list);
+    auth.put(["admins"], list);
     return [];
   },
 };
@@ -254,8 +240,7 @@ const setRoles: Operation<{ roles: Record<string, string>; defaultRole?: string 
           return [name, was === "all" ? "all" : { ...description, ...grants }];
         }),
     );
-    if (auth.has(["roles"])) auth.set(["roles"], value);
-    else auth.add([], "roles", value);
+    auth.put(["roles"], value);
     const others = ["admin", ...names].filter((r, i, all) => r !== "admin" && all.indexOf(r) === i);
     // "admin" is never what new users get: that would make everyone an administrator. Asked for,
     // it means "no other role named": the only other role, or member when there is none.
@@ -267,8 +252,7 @@ const setRoles: Operation<{ roles: Record<string, string>; defaultRole?: string 
     const chosen = wanted ?? (others.length === 1 ? others[0] : undefined);
     if (chosen !== undefined) {
       if (!names.includes(chosen)) throw new OperationError(`There is no role named "${chosen}".`);
-      if (auth.has(["defaultRole"])) auth.set(["defaultRole"], chosen);
-      else auth.add([], "defaultRole", chosen);
+      auth.put(["defaultRole"], chosen);
     } else if (auth.has(["defaultRole"])) auth.removeAndPrune(["defaultRole"], 0);
     return [];
   },
@@ -344,11 +328,7 @@ const setPublic: Operation<{ pages?: string[]; read?: string[]; create?: string[
           before.find((item) => item && typeof item === "object" && name in (item as object)) ??
           name,
       ) as YamlValue[];
-      if (list.length === 0) {
-        if (auth.has(path)) auth.removeAndPrune(path, 0);
-      } else if (auth.has(path)) auth.set(path, list);
-      else if (auth.has(["public"])) auth.add(["public"], key, list);
-      else auth.add([], "public", { [key]: list });
+      auth.put(path, list.length ? list : undefined, { prune: 0 });
     }
     return closed.length ? [{ note: `visitors can no longer ${closed.join(" or ")}` }] : [];
   },
@@ -510,8 +490,7 @@ const setApi: Operation<{
       ...(actions.length ? { actions: allActions ? "all" : [...new Set(actions)] } : {}),
       ...(assistants ? { assistants: assistantsDelete ? { delete: true } : true } : {}),
     };
-    if (auth.has(path)) auth.set(path, value);
-    else auth.add([], "api", value);
+    auth.put(path, value);
     return [];
   },
 };
@@ -576,8 +555,7 @@ const setAssistant: Operation<{ for?: string[]; may?: "read" | "change" }> = {
       for: word ?? [...new Set(who)],
       ...(may === "change" ? { may: "change" } : {}),
     };
-    if (auth.has(path)) auth.set(path, value);
-    else auth.add([], "assistant", value);
+    auth.put(path, value);
     return [];
   },
 };

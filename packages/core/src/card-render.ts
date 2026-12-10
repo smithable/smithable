@@ -3,6 +3,7 @@
 // the same facts with the kit's words files instead (app-card.md §4).
 import type { CardCell, CardFacts, CardProject } from "./card.js";
 import type { SensitiveKind } from "./sensitive.js";
+import { windowWords } from "./show-window.js";
 
 type Block =
   | { h1: string }
@@ -145,6 +146,7 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
           ...together.map((t) => `${t}.`),
           m.ownedBy ? `Each belongs to its ${lower(m.ownedBy)}.` : "",
           m.trash ? "Deleted ones go to a trash first." : "",
+          m.window ? windowWords(m.label, m.plural) : "",
           m.rules ? `Rules, in the maker's words: ${m.rules.map(quoted).join(" ")}` : "",
         ]
           .filter(Boolean)

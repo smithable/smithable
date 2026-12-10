@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,20 +9,28 @@ import {
   type SnapshotRows,
   snapshotRows,
 } from "./database.js";
-import { git, nextChangeNumber, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import {
+  git,
+  gitRead,
+  nextChangeNumber,
+  ownRepository,
+  trailer,
+  uncommittedRefusal,
+} from "./git.js";
 import { exec, type Io } from "./io.js";
 import { isManaged, showAt, validateManaged } from "./managed.js";
 import {
   type FilesPlan,
   type LockedOperation,
   lostFields,
+  type Outcome,
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
-import { childOptions, scratchDir, treeText } from "./secrets.js";
+import { scratchDir, treeText } from "./secrets.js";
 import { projectThemes } from "./validate.js";
 import { installing } from "./vite-cache.js";
 
@@ -55,6 +62,7 @@ interface UndoFlags {
   confirmation?: string;
   onPreview?: (preview: UndoPreview) => void;
   onRestored?: () => void;
+  outcome?: Outcome;
 }
 
 /** The changes that are a person's own and not undone, newest first. */
@@ -274,7 +282,7 @@ async function undoChangeLocked(
       description: `Undid: ${target.subject}`,
       recorded: { op: "undo", args: { change: target.sha } },
     },
-    { yes: flags.yes === true },
+    { yes: flags.yes === true, ...(flags.outcome ? { outcome: flags.outcome } : {}) },
     run,
   );
 }
@@ -311,13 +319,9 @@ export function revertedFiles(
       writeFileSync(names[0] as string, ours, { flag: "wx" });
       writeFileSync(names[1] as string, base, { flag: "wx" });
       writeFileSync(names[2] as string, other, { flag: "wx" });
-      const merged = spawnSync("git", ["merge-file", "-p", ...names], {
-        ...childOptions(),
-        cwd: dir,
-        encoding: "utf8",
-      });
-      if (merged.status !== 0) return { conflict: path };
-      files[path] = merged.stdout;
+      const merged = gitRead(dir, ["merge-file", "-p", ...names]);
+      if (!merged.ok) return { conflict: path };
+      files[path] = merged.out;
     } finally {
       if (scratch) rmSync(scratch, { recursive: true, force: true });
     }
@@ -466,6 +470,8 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
     (!flags.yes || flags.requirePreview) &&
     flags.confirmation !== preview.confirmation
   ) {
+    if (flags.outcome)
+      Object.assign(flags.outcome, { needsConfirm: true, summary: preview.warning });
     io.err(`${preview.warning}\nRun again with --yes to undo anyway.\n`);
     return 1;
   }
@@ -490,6 +496,7 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
   }
   const restored = target.snapshot ? restoreDatabase(dir, target.snapshot) : false;
   if (restored) flags.onRestored?.();
+  if (flags.outcome) flags.outcome.summary = `Undid: ${target.subject}.`;
   io.out(
     `Undid: ${target.subject}.${restored ? " The dev database is back as it was before." : ""}\n` +
       (restored ? "Restart the dev server if it is running.\n" : ""),

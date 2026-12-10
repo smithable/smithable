@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import {
   accessSync,
   constants,
@@ -19,7 +18,6 @@ import { createInterface } from "node:readline/promises";
 import {
   type Assumption,
   clarifyProject,
-  closeShared,
   closestStarter,
   type DraftedSamples,
   describedWith,
@@ -32,28 +30,18 @@ import {
   type Question,
   readDescription,
   readEdit,
-  readSharing,
   STARTER_TEXTS,
-  starterScore,
   websiteDraftProblem,
 } from "@smithable/ai";
 import {
   applyOperations,
   fitSamples,
-  pageModel,
-  partSections,
-  patternInfo,
-  reservedDomain,
-  type SpecIR,
-  sampleFileText,
-  stagePage,
   validateAuth,
   validateContent,
   validateSpec,
-  validateUx,
   YamlEditor,
 } from "@smithable/core";
-import { noSignIn, summarize } from "@smithable/index";
+import { summarize } from "@smithable/index";
 import { confirm, providersFor, usageLine } from "./ask.js";
 import { type ContentDraft, readDraft, stashDraft, writeDraft } from "./content-draft.js";
 import { askIn, languageAsked, PageError, siteNameOf } from "./from-page.js";
@@ -66,9 +54,30 @@ import {
 import { ensureRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { exec, type Io, tool } from "./io.js";
+import { type ModelProgress, nextModelHint, withProgress } from "./model-progress.js";
+import {
+  type AccessChoice,
+  accessChoice,
+  accessQuestion,
+  keptOwn,
+  keptPrivate,
+  noSignInAssumption,
+  publicNote,
+  starterFor,
+} from "./new-access.js";
+import {
+  administered,
+  defaultAssumptions,
+  gitEmail,
+  knownZone,
+  named,
+  sampleFiles,
+  sampleModel,
+  withoutSampleDomains,
+  withTimeZone,
+} from "./new-files.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, dropMissingPictures, placePictures } from "./pictures.js";
-import { childOptions } from "./secrets.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
@@ -90,6 +99,27 @@ import {
   type WebsiteGenerationInput,
 } from "./website-input.js";
 import { sourceFontTheme, sourceLayout, sourceSectionLooks } from "./website-layout.js";
+
+export {
+  type AccessChoice,
+  accessChoice,
+  accessQuestion,
+  keptOwn,
+  keptPrivate,
+  noSignInAssumption,
+  publicNote,
+  publicRecords,
+  starterFor,
+} from "./new-access.js";
+export {
+  administered,
+  defaultAssumptions,
+  knownZone,
+  named,
+  sampleFiles,
+  withoutSampleDomains,
+  withTimeZone,
+} from "./new-files.js";
 
 /**
  * The starter a description is, or is a small edit of, where that can be read without a model
@@ -203,6 +233,8 @@ export async function create(
     starterOnly?: string;
     unattended?: boolean;
     onStage?: (stage: "preparing" | "drafting" | "building") => void;
+    /** Where a local model's call is, while one runs; nothing once it ends (T2913). */
+    onModelProgress?: (progress?: ModelProgress) => void;
     onAssumptions?: (assumptions: Assumption[]) => void;
     onBudget?: (bound: GenerationBound) => void;
     onDiagnostic?: (message: string) => void;
@@ -381,7 +413,9 @@ export async function create(
     return 2;
   }
   let description = options.describe;
-  const rawAvailable = description ? providersFor() : [];
+  const rawAvailable = description
+    ? withProgress(providersFor(), io, { tell: options.onModelProgress })
+    : [];
   const available = privacy
     ? websitePrivateProviders(
         rawAvailable,
@@ -447,6 +481,8 @@ export async function create(
       askIn: askIn(description),
     });
     if (budgetFailed()) return 1;
+    // A model that failed is said, so a slow local model is not mistaken for no questions.
+    if (asked.failure) io.err(`No questions were asked: ${asked.failure}\n`);
     if (asked.starter && starter === undefined) name = asked.starter;
     // Who it is for weighed against a public starter, whoever picked it (T767).
     if (starter === undefined)
@@ -567,11 +603,13 @@ export async function create(
               ? { harness: process.env.SMITHABLE_HARNESS }
               : {}),
           });
-    io.out(`${usageLine(draft.usage)}\n`);
+    // A draft no model answered says why below, not "No model was used".
+    if (draft.usage.length || draft.kind !== "failed") io.out(`${usageLine(draft.usage)}\n`);
     if (budgetFailed()) return 1;
     if (draft.kind === "failed") {
+      const next = nextModelHint(providers);
       io.err(
-        `${draft.message}\nWithout a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
+        `${draft.message}\n${next ? `${next}\n` : ""}Without a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
       );
       return 1;
     }
@@ -1313,466 +1351,13 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
                 `${i + 1}. ${q.question}${q.options.length ? ` (${q.options.join(" / ")})` : ""}\n`,
             )
             .join("")
-        : "No questions: the description says enough.\n",
+        : asked.failure
+          ? `No questions: ${asked.failure}\n`
+          : "No questions: the description says enough.\n",
     );
   }
   return 0;
 }
-
-/** What a starter lets anyone use without signing in: the kinds of record and the pages. */
-function publicOf(name: string): {
-  read: string[];
-  pages: { id: string; model?: string }[];
-  signIn?: false;
-  /** For a starter with no sign-in: what anyone can use, and that nothing else works (T769). */
-  closed?: string;
-} {
-  const files = STARTERS[name] as Record<string, string> | undefined;
-  if (!files?.["smithable.yml"] || !files["smithable.auth.yml"]) return { read: [], pages: [] };
-  const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] }).ir;
-  if (!ir) return { read: [], pages: [] };
-  const auth = validateAuth(
-    { path: "smithable.auth.yml", text: files["smithable.auth.yml"] },
-    ir,
-  ).auth;
-  if (!auth) return { read: [], pages: [] };
-  // Without sign-in too, only what public names is open (core's access; T769).
-  const pages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
-  const closed = noSignIn(ir, auth);
-  return {
-    ...(closed ? { signIn: false as const, closed } : {}),
-    read: auth.public.read,
-    pages: pages.map((p) => ({
-      id: p.id,
-      ...("model" in p.pattern ? { model: String(p.pattern.model) } : {}),
-    })),
-  };
-}
-
-/** The kinds of record a starter lets anyone read without signing in (its `public: read`). */
-export function publicRecords(name: string): string[] {
-  return publicOf(name).read;
-}
-
-/**
- * What a starter that lets anyone read records says with its suggestion: which, and the operation
- * that keeps them private (nothing read without signing in; the pages that list them closed too).
- */
-export function publicNote(name: string, description?: string): string | undefined {
-  const { read, pages, signIn, closed } = publicOf(name);
-  // No sign-in: said whether or not anything is public, since nothing else works for anyone.
-  if (signIn === false && closed) return closed.replace(/^This app/, `The ${name} starter`);
-  if (!read.length) return undefined;
-  const kept = pages.filter((p) => !p.model || !read.includes(p.model)).map((p) => p.id);
-  // Led with the case when the description names no visitors (the reader read none).
-  const lead =
-    description !== undefined && readDescription(description).visitors !== "read"
-      ? `Your description names no visitors, and the ${name} starter is a public site`
-      : `The ${name} starter is a public site`;
-  return `${lead}: anyone can read its ${read.join(", ")} records without signing in. To keep them private: smithable op setPublic --pages ${kept.length ? kept.join(",") : '""'} --read ""`;
-}
-
-const ACCESS_QUESTION =
-  "Should everyone who signs in see all of these records, or each person only their own?";
-const SHARED_ANSWER = "Everyone who signs in sees all of these";
-const OWN_ANSWER = "Each person sees only their own";
-
-/** Shared or each their own: a person's explicit choice, from the access question's two answers. */
-export type AccessChoice = "shared" | "own";
-
-/**
- * The access question before a first build (T2505): asked whenever the description names a team
- * or says people work on the same records, unless it says each record is its writer's alone,
- * until it is answered. Words only make it worth
- * asking; shared comes only from the person's choice.
- */
-export function accessQuestion(
-  description: string,
-  answered?: AccessChoice,
-): { question: string; options: string[] } | undefined {
-  return answered === undefined && worthAsking(description)
-    ? { question: ACCESS_QUESTION, options: [SHARED_ANSWER, OWN_ANSWER] }
-    : undefined;
-}
-
-function worthAsking(description: string): boolean {
-  const words = readSharing(description);
-  // Each record said to be its writer's alone: private is the safe side, nothing to ask.
-  if (words === "own") return false;
-  if (words === "shared") return true;
-  const reading = readDescription(description);
-  return (
-    reading.audience === "team" || reading.trace.some((t) => t.as.split(", ").includes("team"))
-  );
-}
-
-/** One of the access question's two choices, exactly as offered (case aside), else nothing. */
-export function accessChoice(answer: string): AccessChoice | undefined {
-  const said = answer.trim().toLowerCase();
-  if (said === SHARED_ANSWER.toLowerCase()) return "shared";
-  if (said === OWN_ANSWER.toLowerCase()) return "own";
-  return undefined;
-}
-
-/**
- * Each person's records their own where the description has people from outside (T857): after the
- * draft, when it made every record readable by everyone signed in (shared) and the starter did not:
- * - the reader settled that people from outside sign up (neighbours, members, customers): back to
- *   private, said as an assumption, since they would otherwise read each other's records;
- * - the reader settled a team or one person: back to private until they choose, the question
- *   shown where worth asking (T2560); answered shared, colleagues see each other's work;
- * - the reader could not tell: kept, and said as an assumption so it is seen.
- * A starter that is shared itself (a support desk, a CRM) is inherited, not decided: kept.
- */
-export function keptOwn(
-  files: Record<string, string>,
-  description: string,
-  starter?: Record<string, string>,
-  answered?: AccessChoice,
-): { files: Record<string, string>; assumption?: Assumption } {
-  const spec = files["smithable.yml"];
-  const authText = files["smithable.auth.yml"];
-  if (!spec || !authText) return { files };
-  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
-  const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  if (!ir || !auth || auth.signIn === "none") return { files };
-  const kinds = ir.models.map((m) => m.name).join(", ");
-  const question = `Should everyone who signs in see all the ${kinds} records, or each person only their own?`;
-  const shared = SHARED_ANSWER;
-  const own = OWN_ANSWER;
-  // Who sees whose records (T2505). Words never make them shared: a staff log may be each
-  // member's or the team's, every rule for telling them apart met a counter-case, and the two
-  // mistakes are not equal (private by mistake is one click; shared by mistake shows one person's
-  // records to the others). So a private draft stays private until the person answers, and where
-  // the description makes it worth asking (readSharing, the reader's team words: no model, never
-  // a field's or a role's name) the question is shown first among the assumptions.
-  const sharing = answered ?? readSharing(description);
-  if (auth.defaultAccess === "private") {
-    if (answered === "shared") {
-      const opened = applyOperations({ spec, auth: authText }, [
-        { op: "setDefaultAccess", args: { access: "shared" } },
-      ]);
-      if (opened.ok && opened.files.auth !== undefined)
-        return {
-          files: { ...files, "smithable.auth.yml": opened.files.auth },
-          assumption: {
-            part: "signedIn",
-            question,
-            chosen: `${shared}, as you answered.`,
-            options: [own],
-          },
-        };
-    }
-    if (answered === undefined && worthAsking(description))
-      return {
-        files,
-        assumption: {
-          part: "signedIn",
-          question,
-          chosen: `${own}, until you choose.`,
-          options: [shared],
-        },
-      };
-    return { files };
-  }
-  if (auth.defaultAccess !== "shared") return { files };
-  const starterAuth = starter?.["smithable.auth.yml"];
-  const starterIr =
-    starter?.["smithable.yml"] &&
-    validateSpec({ path: "smithable.yml", text: starter["smithable.yml"] }).ir;
-  const inherited =
-    starterAuth !== undefined &&
-    starterIr &&
-    validateAuth({ path: "smithable.auth.yml", text: starterAuth }, starterIr).auth
-      ?.defaultAccess === "shared";
-  // Only an answer keeps it shared outright; words alone go by the rules below (T857), and where
-  // the draft stays shared on them the question is shown (Fable M10942).
-  if (answered === "shared") return { files };
-  const asked =
-    sharing === "shared"
-      ? { part: "signedIn" as const, question, chosen: `${shared}.`, options: [own] }
-      : undefined;
-  if (inherited && sharing !== "own") return asked ? { files, assumption: asked } : { files };
-  const audience = readDescription(description).audience;
-  // A team or one person, unanswered: the draft's shared is no choice of theirs, so back to
-  // private until they choose, the question shown where worth asking, as for a private draft
-  // (T2560). An unattended build never asks, so it never opens records on the draft alone.
-  if (sharing !== "own" && (audience === "team" || audience === "me")) {
-    const closed = applyOperations({ spec, auth: authText }, [
-      { op: "setDefaultAccess", args: { access: "private" } },
-    ]);
-    if (closed.ok && closed.files.auth !== undefined) {
-      const back = { ...files, "smithable.auth.yml": closed.files.auth };
-      return worthAsking(description)
-        ? {
-            files: back,
-            assumption: {
-              part: "signedIn",
-              question,
-              chosen: `${own}, until you choose.`,
-              options: [shared],
-            },
-          }
-        : { files: back };
-    }
-    return asked ? { files, assumption: asked } : { files };
-  }
-  if (audience === undefined && sharing !== "own")
-    return {
-      files,
-      assumption: {
-        part: "signedIn",
-        question,
-        chosen: `${shared}.`,
-        options: [own],
-      },
-    };
-  const result = applyOperations({ spec, auth: authText }, [
-    { op: "setDefaultAccess", args: { access: "private" } },
-  ]);
-  if (!result.ok || result.files.auth === undefined)
-    return {
-      files,
-      assumption: {
-        part: "signedIn",
-        question,
-        chosen: `${shared}: it could not be made private (${result.ok ? "no rules file" : result.message}).`,
-        options: [own],
-      },
-    };
-  return {
-    files: { ...files, "smithable.auth.yml": result.files.auth },
-    assumption: {
-      part: "signedIn",
-      question,
-      chosen: "Each person sees their own records, and what a role's grants open to it.",
-      options: [shared],
-    },
-  };
-}
-
-/**
- * A first build as private as its description (T767), after the draft, whatever made it, when the
- * result lets anyone read a kind of record:
- * - the no-model reader settled that the description names no visitors: closed by setPublic in the
- *   same build (the pages that list those records too), said as an assumption;
- * - the reader could not tell, and the result reads exactly what the starter did (inherited, not
- *   decided): closed the same way;
- * - the reader could not tell, and the draft changed what is public (the model or the answers
- *   decided it): kept, and said as an assumption the other way round, so it is seen.
- */
-export function keptPrivate(
-  files: Record<string, string>,
-  description: string,
-  starter?: Record<string, string>,
-): { files: Record<string, string>; assumption?: Assumption } {
-  const visitors = readDescription(description).visitors;
-  if (visitors === "read") return { files };
-  const spec = files["smithable.yml"];
-  const authText = files["smithable.auth.yml"];
-  if (!spec || !authText) return { files };
-  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
-  const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  if (!ir || !auth || auth.signIn === "none" || !auth.public.read.length) return { files };
-  const read = auth.public.read;
-  const kinds = read.join(", ");
-  if (visitors === undefined) {
-    const inherited = publicReadOf(starter);
-    const same = [...inherited].sort().join() === [...read].sort().join();
-    if (!same)
-      return {
-        files,
-        assumption: {
-          part: "visitors",
-          question: `Who may read the ${kinds} records without signing in?`,
-          chosen: `Anyone can read the ${kinds} records without signing in.`,
-          options: ["Keep them private"],
-        },
-      };
-  }
-  const { pages, steps, untouched } = closedParts(
-    ir,
-    auth.public.pages,
-    read,
-    files["smithable.ux.yml"],
-  );
-  const project = {
-    spec,
-    auth: authText,
-    ...(files["smithable.content.yml"] ? { content: files["smithable.content.yml"] } : {}),
-    ...(files["smithable.ux.yml"] ? { ux: files["smithable.ux.yml"] } : {}),
-  };
-  // Should a step be refused, the pages it was for close whole rather than stay public.
-  let result = applyOperations(project, [...steps, { op: "setPublic", args: { pages, read: [] } }]);
-  if (!result.ok && steps.length)
-    result = applyOperations(project, [{ op: "setPublic", args: { pages: untouched, read: [] } }]);
-  // Then everything closed; and should even that be refused, said, never kept quietly.
-  if (!result.ok)
-    result = applyOperations(project, [{ op: "setPublic", args: { pages: [], read: [] } }]);
-  if (!result.ok)
-    return {
-      files,
-      assumption: {
-        part: "visitors",
-        question: `Who may read the ${kinds} records without signing in?`,
-        chosen: `Anyone can read the ${kinds} records without signing in: they could not be closed (${result.message}).`,
-        options: ["Keep them private"],
-      },
-    };
-  return {
-    files: {
-      ...files,
-      "smithable.yml": result.files.spec,
-      ...(result.files.auth !== undefined ? { "smithable.auth.yml": result.files.auth } : {}),
-      ...(result.files.content !== undefined
-        ? { "smithable.content.yml": result.files.content }
-        : {}),
-      ...(result.files.ux !== undefined ? { "smithable.ux.yml": result.files.ux } : {}),
-    },
-    assumption: {
-      part: "visitors",
-      question: `Who may read the ${kinds} records without signing in?`,
-      chosen:
-        visitors === "nothing"
-          ? "Nobody: kept private, since your description names no visitors."
-          : "Nobody: kept private, since your description does not say anyone may.",
-      options: [`Visitors may read the ${kinds} records`],
-    },
-  };
-}
-
-/**
- * What closing kinds of record takes from the public pages (T791), by the spec's shape: a page
- * whose own list is of a closed kind closes; on the others, the sections that show a closed kind
- * go, a hero's facts lose it, and a stage hero that would show it takes its own layout. A page
- * with nothing left but those sections closes too.
- */
-function closedParts(
-  ir: SpecIR,
-  open: readonly string[],
-  closed: readonly string[],
-  uxText?: string,
-): {
-  pages: string[];
-  steps: { op: string; args: Record<string, string> }[];
-  /** The public pages that need no step: all that stays public if a step is refused. */
-  untouched: string[];
-} {
-  const looks = uxText ? validateUx({ path: "smithable.ux.yml", text: uxText }, ir).ux : undefined;
-  const pages: string[] = [];
-  const steps: { op: string; args: Record<string, string> }[] = [];
-  const untouched: string[] = [];
-  for (const id of open) {
-    const page = ir.pages.find((p) => p.id === id);
-    if (!page) continue;
-    const parts = partSections(page);
-    // The page's own records (its kind's, read without its parts): a list, a menu, an order form's.
-    const own = { ...page, sections: (page.sections ?? []).filter((s) => !parts.includes(s)) };
-    if (
-      ("model" in page.pattern && closed.includes(String(page.pattern.model))) ||
-      patternInfo(own)
-        .reads()
-        .some((m) => closed.includes(m))
-    )
-      continue;
-    const shows = parts.filter((s) => s.model && closed.includes(s.model));
-    if (parts.length && shows.length === parts.length) continue;
-    pages.push(id);
-    const before = steps.length;
-    for (const s of shows) steps.push({ op: "removeSection", args: { page: id, section: s.name } });
-    for (const [section, look] of Object.entries(looks?.pages[id]?.looks ?? {})) {
-      if (shows.some((s) => s.name === section)) continue;
-      const facts = look.facts?.filter((m) => !closed.includes(m));
-      if (facts && facts.length !== look.facts?.length)
-        steps.push({
-          op: "setSectionLook",
-          args: {
-            page: id,
-            section,
-            key: "facts",
-            value: facts.length ? facts.join(" ") : "default",
-          },
-        });
-      const stage = look.layout === "stage" ? stagePage(ir, look.stage) : undefined;
-      if (stage && closed.includes(pageModel(stage) ?? "")) {
-        if (look.stage !== undefined)
-          steps.push({
-            op: "setSectionLook",
-            args: { page: id, section, key: "stage", value: "default" },
-          });
-        steps.push({
-          op: "setSectionLook",
-          args: { page: id, section, key: "layout", value: "default" },
-        });
-      }
-    }
-    if (steps.length === before) untouched.push(id);
-  }
-  return { pages, steps, untouched };
-}
-
-/**
- * A first build that comes out with no sign-in (T769): what anyone can use and that nothing else
- * works, for its owner too, until it has sign-in, said as an assumption the person sees, whatever
- * the description says of visitors (an open site without sign-in locks its owner out too).
- */
-export function noSignInAssumption(
-  files: Record<string, string>,
-  description: string,
-): Assumption | undefined {
-  const spec = files["smithable.yml"];
-  const authText = files["smithable.auth.yml"];
-  if (!spec || !authText) return undefined;
-  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
-  const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  const closed = ir && auth ? noSignIn(ir, auth) : undefined;
-  return closed
-    ? {
-        part: "signedIn",
-        question: "Who signs in?",
-        chosen: closed,
-        options: ["People sign in with a code sent to their email"],
-      }
-    : undefined;
-}
-
-/** The kinds of record a starter's files let anyone read, or none. */
-function publicReadOf(files: Record<string, string> | undefined): string[] {
-  const spec = files?.["smithable.yml"];
-  const authText = files?.["smithable.auth.yml"];
-  if (!spec || !authText) return [];
-  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
-  return (
-    (ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth?.public.read) ?? []
-  );
-}
-
-/**
- * The starter for a description, weighing who it is for (T767). A starter that lets anyone read its
- * records is never suggested unsaid: its note says so, and how to keep them private. When the
- * no-model reader does not read visitors who look at the app, it is also ranked below every starter
- * that keeps them private and shares at least as many of the description's words, unless the
- * reader settled the kind of app as that starter's (then it is the fit, said with its note).
- */
-export function starterFor(description: string, picked: string): { name: string; note?: string } {
-  if (!publicRecords(picked).length) return { name: picked };
-  const reading = readDescription(description);
-  if (reading.visitors === "read" || (reading.read && reading.kind === picked))
-    return { name: picked, ...noteOf(picked, description) };
-  const closed = Object.fromEntries(
-    Object.entries(STARTERS).filter(([name]) => !publicRecords(name).length),
-  ) as Record<string, Record<string, string>>;
-  const other = closestStarter(description, closed);
-  const score = (name: string) =>
-    starterScore(description, (STARTERS[name] ?? {}) as Record<string, string>);
-  return score(other) > 0 && score(other) >= score(picked)
-    ? { name: other }
-    : { name: picked, ...noteOf(picked, description) };
-}
-const noteOf = (name: string, description: string) => {
-  const note = publicNote(name, description);
-  return note ? { note } : {};
-};
 
 /**
  * What a description leaves open before a draft, and the starter that is its example
@@ -1781,7 +1366,11 @@ const noteOf = (name: string, description: string) => {
  * signs in and what visitors see, where the description does not say. Otherwise the model
  * picks the starter and asks, as `clarify` does.
  */
-export async function openQuestions(description: string): Promise<{
+export async function openQuestions(
+  description: string,
+  /** Where a local model's call is, while it reads the description (T2913). */
+  tell?: (progress?: ModelProgress) => void,
+): Promise<{
   starter?: string;
   /** Said with the starter when anyone can read its records without signing in (T767). */
   note?: string;
@@ -1807,7 +1396,7 @@ export async function openQuestions(description: string): Promise<{
   const answer = await clarifyProject({
     description,
     starters: starterSummaries(),
-    providers: providersFor(),
+    providers: withProgress(providersFor(), { out: () => {}, err: () => {} }, { tell }),
     askIn: askIn(description),
   }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
   const chosen = answer.starter ? starterFor(description, answer.starter) : undefined;
@@ -1864,178 +1453,4 @@ async function askQuestions(
     prompt.close();
   }
   return answers;
-}
-
-/** The project's files with the app named `name` (a name someone typed wins over a draft's). */
-/** The project's files with `address` as the only administrator, when the app has sign-in. */
-export function administered(
-  files: Record<string, string>,
-  address: string,
-): Record<string, string> {
-  const auth = new YamlEditor(files["smithable.auth.yml"] ?? "");
-  if (!auth.has(["signIn"]) || auth.get(["signIn"]) === "none") return files;
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return files;
-  if (auth.has(["admins"])) auth.set(["admins"], [address.toLowerCase()]);
-  else auth.add([], "admins", [address.toLowerCase()]);
-  return { ...files, "smithable.auth.yml": auth.text };
-}
-
-/** The Git user's email address, when Git is there and knows one. */
-function gitEmail(): string | undefined {
-  const result = spawnSync("git", ["config", "user.email"], {
-    ...childOptions(),
-    encoding: "utf8",
-  });
-  const address = result.status === 0 ? result.stdout.trim() : "";
-  return address || undefined;
-}
-
-const sampleModel = (path: string) => path.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "");
-
-/**
- * Drafted sample records as samples/<Model>.yml files, each record's picture fields given the
- * model's own pictures in turn (the library's, marked as an AI's; or the page's with
- * --with-pictures), so a dish shows a dish. A model without fitting pictures leaves them out.
- */
-export function sampleFiles(
-  samples: DraftedSamples,
-  ir: SpecIR,
-  pictures: { file: string; alt: string; model?: string; generated?: boolean }[],
-  fromPage = false,
-): { path: string; text: string }[] {
-  return Object.entries(samples).flatMap(([name, rows]) => {
-    const model = ir.models.find((m) => m.name === name);
-    if (!model) return [];
-    const pool = fromPage
-      ? pictures.map((p) => ({ file: p.file, alt: p.alt }))
-      : pictures
-          .filter((p) => p.model === name)
-          .map((p) => ({
-            file: p.file.replace(/^samples\//, ""),
-            alt: p.alt,
-            // A photograph kept from the old records stays one; a library pick is generated.
-            generated: p.generated ?? true,
-          }));
-    const records = rows.map((row, i) => {
-      const record: Record<string, unknown> = { ...row };
-      const picture = pool[i % (pool.length || 1)];
-      if (picture)
-        for (const field of model.fields) {
-          if (field.type.kind !== "scalar") continue;
-          // A copy each: one object written twice would be a YAML alias.
-          if (field.type.name === "picture") record[field.name] = { ...picture };
-          if (field.type.name === "pictures") record[field.name] = [{ ...picture }];
-        }
-      return record;
-    });
-    return [
-      {
-        path: `samples/${name}.yml`,
-        text: sampleFileText(
-          records,
-          "Sample records drafted with the app; change or remove them freely.",
-        ),
-      },
-    ];
-  });
-}
-
-/** Whether the runtime knows a time zone's name. */
-export function knownZone(name: unknown): boolean {
-  if (typeof name !== "string" || !name) return false;
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: name });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * A new app's time zone where its spec names none, so it does not run on UTC unawares (A 220): the
- * one given, over a starter's too; else the machine's unless that is UTC, where a starter's own
- * zone stays. An app with no pages is only an API, and no one's clock is guessed for it.
- */
-export function withTimeZone(
-  files: Record<string, string>,
-  given?: string,
-  machine = Intl.DateTimeFormat().resolvedOptions().timeZone,
-): Record<string, string> {
-  const spec = new YamlEditor(files["smithable.yml"] ?? "");
-  if (!spec.has(["app", "name"])) return files;
-  const said = spec.has(["app", "timezone"]);
-  if (given) {
-    if (said) spec.set(["app", "timezone"], given);
-    else spec.add(["app"], "timezone", given);
-    return { ...files, "smithable.yml": spec.text };
-  }
-  if (said || /^(Etc\/)?(UTC|UCT|GMT|Universal|Zulu)$/.test(machine)) return files;
-  const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
-  if (!ir?.pages.length) return files;
-  spec.add(["app"], "timezone", machine);
-  return { ...files, "smithable.yml": spec.text };
-}
-
-export function named(files: Record<string, string>, name: string): Record<string, string> {
-  const spec = new YamlEditor(files["smithable.yml"] ?? "");
-  if (!spec.has(["app", "name"])) return files;
-  spec.set(["app", "name"], name);
-  return { ...files, "smithable.yml": spec.text };
-}
-
-/**
- * A starter's allowedDomains are sample content, like its admin: on a domain nobody has
- * (acme.example) they are taken out. A shared app that anyone could then sign up to and read is
- * made invite-only, as a draft is (closeShared): a team page and setSignUp invited.
- */
-export function withoutSampleDomains(
-  files: Record<string, string>,
-  io: Io,
-): Record<string, string> {
-  const text = files["smithable.auth.yml"];
-  if (!text) return files;
-  const auth = new YamlEditor(text);
-  const path = ["signIn", "allowedDomains"];
-  const domains = auth.has(path) ? (auth.get(path) as unknown) : undefined;
-  if (
-    !Array.isArray(domains) ||
-    !domains.length ||
-    !domains.every((d) => reservedDomain(String(d)))
-  )
-    return files;
-  auth.removeAndPrune(path, 1);
-  const project = {
-    spec: files["smithable.yml"] ?? "",
-    auth: auth.text,
-    content: files["smithable.content.yml"],
-    ux: files["smithable.ux.yml"],
-  };
-  const closed = closeShared(project, []);
-  io.out(
-    `The starter let only ${domains.join(" and ")} addresses sign in (${domains.length > 1 ? "sample domains" : "a sample domain"} no one has); that limit is gone.${
-      closed !== project
-        ? " So that not anyone may sign up and read everything, only invited people and the administrator may sign in (the team page invites them; smithable op setSignUp anyone opens it)."
-        : ""
-    }\n`,
-  );
-  return {
-    ...files,
-    "smithable.yml": closed.spec,
-    "smithable.auth.yml": closed.auth ?? auth.text,
-    ...(closed.content !== undefined ? { "smithable.content.yml": closed.content } : {}),
-    ...(closed.ux !== undefined ? { "smithable.ux.yml": closed.ux } : {}),
-  };
-}
-
-/** Unknown choices keep the starter's behavior until the owner changes them. */
-export function defaultAssumptions(
-  starter: string,
-  questions: { question: string; options: string[] }[],
-): Assumption[] {
-  return questions.map((question) => ({
-    part: "app",
-    question: question.question,
-    chosen: `Keep the ${starter} starter's default where the supplied facts do not answer this. This choice is unconfirmed.`,
-    options: question.options,
-  }));
 }

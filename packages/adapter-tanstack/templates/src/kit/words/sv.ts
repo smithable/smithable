@@ -511,6 +511,8 @@ export const w = {
   notifications: "Aviseringar",
   notificationsHelp: "I den här webbläsaren, även när appen är stängd. Slå på de du vill ha.",
   pushUnavailable: "Den här webbläsaren kan inte ta emot aviseringar från appen.",
+  pushHomeScreen:
+    "På en iPhone eller iPad behöver aviseringar appen på hemskärmen: tryck på Dela, sedan Lägg till på hemskärmen, och öppna appen därifrån.",
   pushRefused:
     "Webbläsaren tillät inte aviseringar. Tillåt dem i dess inställningar för den här webbplatsen.",
   importIt: "Importera",
@@ -525,7 +527,7 @@ export const w = {
       "Appen är inställd på att skicka e-post bara till sina testare: e-postservern den skickar genom ska hålla tillbaka de andra adresserna i filen.",
     all: "Appen kan skicka e-post till adresserna i sina poster, också dem i den här filen.",
   },
-  importIgnored: (columns: string) => `Utelämnade (inget fält med det namnet): ${columns}.`,
+  importIgnored: (columns: string) => `Utelämnade: ${columns}.`,
   importWillAdd: (n: number) => (n === 1 ? "1 post läggs till." : `${n} poster läggs till.`),
   importAdded: (n: number) => (n === 1 ? "1 post lades till." : `${n} poster lades till.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problem:`),
@@ -539,6 +541,14 @@ export const w = {
     `${n === 1 ? "1 post togs tillbaka" : `${n} poster togs tillbaka`}.${kept.length ? ` Ändrade sedan dess, så de behölls: ${kept.join(", ")}.` : ""}`,
   importCannotFill: (label: string) => `"${label}" kan inte fyllas från en fil.`,
   importTwoColumns: (label: string) => `Två kolumner fyller "${label}".`,
+  importNoSuchField: "Kolumnen är satt att fylla ett fält som filen inte kan fylla.",
+  importChooseAgain: "De valda kolumnerna passar inte filen: välj dem igen.",
+  importPreviewAgain:
+    "Filen eller dess kolumner ändrades efter förhandsvisningen: titta på den igen.",
+  importFieldFor: (column: string) => `Fält för kolumnen "${column}"`,
+  importIgnore: "Hoppa över",
+  importColumnHeader: "Kolumn",
+  importFieldHeader: "Fyller",
   importNoColumn: (label: string) => `Ingen kolumn fyller "${label}", som varje post behöver.`,
   importTooMany: (n: number, max: number) =>
     `Filen har ${n} poster; högst ${max} går in i en import.`,

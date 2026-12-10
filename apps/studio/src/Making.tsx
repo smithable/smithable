@@ -19,6 +19,20 @@ const STAGES: Record<MakingState["stage"], string> = {
   failed: "It could not be made",
 };
 
+/**
+ * A local model at work (T2913): which, how long so far, and how much of its answer it wrote. On
+ * a laptop it takes minutes, and the bar alone would look stuck.
+ */
+export function modelLine(model: NonNullable<MakingState["model"]>): string {
+  const time =
+    model.seconds < 60
+      ? `${model.seconds}s`
+      : `${Math.floor(model.seconds / 60)}m ${String(model.seconds % 60).padStart(2, "0")}s`;
+  return model.characters
+    ? `The local model (${model.model}) is writing: ${model.characters.toLocaleString("en")} characters in ${time}.`
+    : `The local model (${model.model}) is reading: ${time} so far. A model on this machine can take minutes.`;
+}
+
 /** The usual time a draft takes, when the service has not said. */
 const USUAL = 25_000;
 
@@ -134,6 +148,9 @@ export function Making({
             <span role="status">{STAGES[making.stage]}…</span>
             {!asking && elapsed > usual && <span>Taking a little longer than usual</span>}
           </div>
+          {making.model && !asking && (
+            <p className="text-xs text-muted">{modelLine(making.model)}</p>
+          )}
           <div
             role="progressbar"
             aria-label="How far it is"

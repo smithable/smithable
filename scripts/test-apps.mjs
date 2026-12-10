@@ -28,6 +28,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import fc from "fast-check";
 import { chromium } from "playwright";
 import { seeded, validateAuth, validateSpec, walk } from "../packages/core/dist/index.js";
+import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
@@ -134,18 +135,6 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
 process.on("exit", () => {
   for (const pid of live) killTree(pid);
 });
-
-/** Kills a process and everything it started (pnpm, then node, then Vite), children first. */
-export function killTree(pid, signal = "SIGTERM") {
-  const children = spawnSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" })
-    .stdout.split("\n")
-    .map((s) => Number(s.trim()))
-    .filter(Boolean);
-  for (const child of children) killTree(child, signal);
-  try {
-    process.kill(pid, signal);
-  } catch {}
-}
 
 /** Starts `pnpm start` (production) or the Vite dev server; returns a stop function. */
 async function serve(dir, port, mode, env = {}) {
@@ -2214,8 +2203,9 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
  */
 /**
  * Import from a file (A 238): an admin imports orders from a CSV, a customer named by its title;
- * the preview names the refused rows by line and column, the rows that fit go in, and Undo takes
- * them back.
+ * a column whose header names no field is pointed at one in the panel's picker (T2900); the
+ * preview names the refused rows by line and column, the rows that fit go in, and Undo takes them
+ * back.
  */
 async function importFlow(dir, base) {
   const one = (sql) => {
@@ -2228,7 +2218,7 @@ async function importFlow(dir, base) {
     "select name from customers where deleted_at is null order by id limit 1",
   ).name;
   const csv = [
-    "Number,Customer,Status,Total",
+    "Number,Customer,Status,Amount",
     `IMP-1,${customer},Placed,"12,50"`,
     `IMP-2,${customer},draft,5`,
     "IMP-3,No Such Company,draft,5",
@@ -2246,6 +2236,14 @@ async function importFlow(dir, base) {
       mimeType: "text/csv",
       buffer: Buffer.from(csv),
     });
+    // "Amount" names no field: ignored, so the required Total is missing from the file, until the
+    // picker points it at Total and the file is previewed again.
+    const amount = dialog.getByLabel('Field for the column "Amount"');
+    await dialog
+      .getByText('Line 1: No column fills "Total", which every record needs.')
+      .waitFor({ timeout: 20000 * P });
+    if ((await amount.inputValue()) !== "") throw new Error("Amount was not ignored at first");
+    await amount.selectOption({ label: "Total" });
     await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
     await dialog
@@ -2256,7 +2254,7 @@ async function importFlow(dir, base) {
       .waitFor();
     for (const line of [
       'Line 4, Customer: No record named "No Such Company".',
-      "Line 5, Total: Not a number.",
+      "Line 5, Amount: Not a number.",
     ])
       await dialog.getByText(line).waitFor();
     await dialog.getByRole("button", { name: "Import 2 records" }).click();
@@ -2275,7 +2273,7 @@ async function importFlow(dir, base) {
     ).n;
     if (left !== 0) throw new Error(`${left} imported orders are still there after the undo`);
     console.log(
-      "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
+      "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
     );
   } catch (error) {
     console.log(

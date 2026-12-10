@@ -534,6 +534,8 @@ export const w = {
   notifications: "Notifications",
   notificationsHelp: "In this browser, also when the app is closed. Turn on each you want.",
   pushUnavailable: "This browser cannot take notifications from this app.",
+  pushHomeScreen:
+    "On an iPhone or iPad, notifications need the app on your home screen: tap Share, then Add to Home Screen, and open the app from there.",
   pushRefused: "The browser did not allow notifications. Allow them in its settings for this site.",
   importIt: "Import",
   importTitle: (plural: string) => `Import ${plural.toLowerCase()} from a file`,
@@ -547,7 +549,7 @@ export const w = {
       "This app is set to mail its testers only: the mail server it sends through is to hold back the other addresses in this file.",
     all: "This app may mail the addresses in its records, the ones in this file too.",
   },
-  importIgnored: (columns: string) => `Left out (no field of that name): ${columns}.`,
+  importIgnored: (columns: string) => `Left out: ${columns}.`,
   importWillAdd: (n: number) =>
     n === 1 ? "1 record will be added." : `${n} records will be added.`,
   importAdded: (n: number) => (n === 1 ? "1 record was added." : `${n} records were added.`),
@@ -562,6 +564,14 @@ export const w = {
     `${n === 1 ? "1 record was taken back" : `${n} records were taken back`}.${kept.length ? ` Changed since, so kept: ${kept.join(", ")}.` : ""}`,
   importCannotFill: (label: string) => `"${label}" cannot be filled from a file.`,
   importTwoColumns: (label: string) => `Two columns fill "${label}".`,
+  importNoSuchField: "This column is set to fill a field the file cannot fill.",
+  importChooseAgain: "The columns chosen do not fit this file: choose them again.",
+  importPreviewAgain:
+    "The file or its columns changed after the preview: look at the preview again.",
+  importFieldFor: (column: string) => `Field for the column "${column}"`,
+  importIgnore: "Ignore",
+  importColumnHeader: "Column",
+  importFieldHeader: "Fills",
   importNoColumn: (label: string) => `No column fills "${label}", which every record needs.`,
   importTooMany: (n: number, max: number) =>
     `The file has ${n} records; at most ${max} go in one import.`,

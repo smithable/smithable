@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "vitest";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { git } from "./git.js";
 import { syncMedia } from "./media-cache.js";
+import type { Outcome } from "./op.js";
 import { withProjectMutation } from "./project-mutation.js";
 import { redo } from "./redo.js";
 import { captureIo } from "./test-io.js";
@@ -158,12 +159,19 @@ test("latest undo previews new records by key and refuses without current confir
 test("latest undo without added rows does not ask, and --yes accepts a reported loss", async () => {
   const initial = snapshotHistory();
   const io = captureIo();
-  expect(await undoLatest(initial.dir, io)).toBe(0);
+  const undone: Outcome = {};
+  expect(await undoLatest(initial.dir, io, { outcome: undone })).toBe(0);
   expect(io.stderr).toBe("");
+  expect(undone).toEqual({ summary: "Undid: Change 1." });
   const later = snapshotHistory();
   later.sql("INSERT INTO customers VALUES (3, 'new')");
-  expect(await undoLatest(later.dir, io)).toBe(1);
+  const asked: Outcome = {};
+  expect(await undoLatest(later.dir, io, { outcome: asked })).toBe(1);
   expect(io.stderr).toContain("Undo also drops 1 record");
+  expect(asked).toEqual({
+    needsConfirm: true,
+    summary: "Undo also drops 1 record added since the snapshot (customers: 1).",
+  });
   expect(await undoLatest(later.dir, io, { yes: true })).toBe(0);
 });
 
@@ -260,6 +268,13 @@ test("an earlier change nothing depends on is safe; one that drops a column says
   const io = captureIo();
   expect(await undoChange(dir, io, shas[0]?.slice(0, 8) ?? "", { check: true })).toBe(0);
   expect(io.stdout).toContain('Safe to undo "Change 1". It deletes the Customer.phone column');
+  // Undone forward, the loss asks as any change's does.
+  const outcome: Outcome = {};
+  expect(await undoChange(dir, io, shas[0] ?? "", { outcome })).toBe(1);
+  expect(io.stderr).toContain("Run again with --yes");
+  expect(outcome.needsConfirm).toBe(true);
+  expect(outcome.summary).toContain("phone");
+  expect(outcome.summary).not.toContain("Run again");
 });
 
 test("a change a later one edited the same part of cannot be reverted, and nothing is changed", async () => {
@@ -406,4 +421,24 @@ test("in a project whose .gitignore predates the picture cache, a stored picture
   expect(await undoChange(dir, io, shas[0] ?? "", { yes: true })).toBe(0);
   expect(io.stderr).not.toContain("Commit or discard");
   expect(git(dir, ["status", "--porcelain"]).out.trim()).toBe("");
+});
+
+test("the look picker's guarded undo asks, not drops, when records were added since (T2846)", async () => {
+  const { undo } = await import("./undo.js");
+  const { projectRevision } = await import("./project-revision.js");
+  const { dir, sql } = snapshotHistory();
+  sql("INSERT INTO customers VALUES (3, 'new')");
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  let preview: UndoPreview | undefined;
+  const io = captureIo();
+  const guard = { change: head, revision: projectRevision(dir) };
+  const flags = {
+    requirePreview: true,
+    onPreview: (value: UndoPreview) => {
+      preview = value;
+    },
+  };
+  expect(undo(dir, io, guard, flags)).toBe(1);
+  expect(preview).toMatchObject({ added: 1 });
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
 });

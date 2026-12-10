@@ -19,6 +19,7 @@ import {
   modelNamed,
   names,
   SCHEMA_IMPORT,
+  storedLiteral,
   type Texts,
   tableRef,
 } from "./shared.js";
@@ -91,14 +92,8 @@ function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR): string {
   const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
   if ("template" in v)
     return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
-  const code =
-    "formula" in v
-      ? compiler.stored(field, compiler.compile(v.formula, model as never, "row"))
-      : "value" in v
-        ? scalar === "money"
-          ? String(Math.round(Number(v.value) * 100))
-          : JSON.stringify(v.value)
-        : "undefined";
+  if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value)},`;
+  const code = compiler.stored(field, compiler.compile(v.formula, model as never, "row"));
   return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
 }
 
@@ -152,22 +147,6 @@ function dedupeKey(incoming: IncomingIR): string {
 export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): string {
   const model = incoming.create ? modelNamed(ir, incoming.create) : undefined;
   const n = model ? names(model, t) : undefined;
-  const compiler = model ? formulaCompiler(model, ir) : undefined;
-  const value = (v: IncomingValueIR) => {
-    const field = model?.fields.find((f) => f.name === v.field) as FieldIR;
-    const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
-    if ("template" in v)
-      return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
-    const code =
-      "formula" in v && compiler
-        ? compiler.stored(field, compiler.compile(v.formula, model as never, "row"))
-        : "value" in v
-          ? scalar === "money"
-            ? String(Math.round(Number(v.value) * 100))
-            : JSON.stringify(v.value)
-          : "undefined";
-    return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
-  };
   const header = (
     incoming.header ?? (incoming.signed ? "X-Signature-256" : "Authorization")
   ).toLowerCase();
@@ -182,7 +161,7 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
     ? model?.fields.find((f) => f.name === mailFields.attachments)
     : undefined;
   const mailLines = incoming.mail && model ? mailLinesOf(incoming.mail, model) : [];
-  const lines = [...incoming.set.map((v) => value(v)), ...mailLines];
+  const lines = [...incoming.set.map((v) => valueCode(model as ModelIR, ir, v)), ...mailLines];
   // A mail of one of its records' threads (mail-threads.md §3): a record of the reply model.
   const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t) : undefined;
   const replyMail = incoming.reply?.mail ?? {};

@@ -215,6 +215,20 @@ export class YamlEditor {
     return [start, Math.min(this.lineEnd(end - 1) + 1, this.source.length)];
   }
 
+  /**
+   * Writes `value` at `path`: replaced where the key is, else added (with missing mappings on
+   * the way). Undefined removes the key, and with `prune` the mappings that leaves empty, keeping
+   * `prune` levels (as removeAndPrune).
+   */
+  put(path: Path, value: YamlValue | undefined, options: { prune?: number } = {}): void {
+    if (value === undefined) {
+      if (!this.has(path)) return;
+      if (options.prune === undefined) this.remove(path);
+      else this.removeAndPrune(path, options.prune);
+    } else if (this.has(path)) this.set(path, value);
+    else this.add(path.slice(0, -1), path[path.length - 1] as string, value);
+  }
+
   /** Adds `key: value` to the mapping at `path`, creating missing mappings on the way. */
   add(path: Path, key: string, value: YamlValue): void {
     if (!this.has(path)) {

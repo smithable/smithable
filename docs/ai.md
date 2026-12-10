@@ -22,6 +22,8 @@ export SMITHABLE_LOCAL_MODEL=qwen2.5:7b
 
 Measured on a laptop without a GPU (WSL, 8 cores, 16 GB): `qwen2.5:7b` answers a request in one to two minutes and did 6 of the 7 benchmark tasks ([report](benchmarks/m12-report.md)), with nothing leaving the machine. With a GPU, or a smaller model such as `qwen2.5:3b`, it is much faster. To make sure no other model is used, set `SMITHABLE_AI_POLICY=local-only`.
 
+A local model's answer is streamed, so a slow one is not cut off while it still writes: `smithable new --describe` says its progress every half minute, and a model that sends nothing for five minutes, or is still answering after half an hour, is stopped with a message that names it. When only a local model was asked, the failure also says how to let a hosted model take over, or that the AI policy allows none.
+
 ## The Smithable model (tier 2)
 
 An open model on an EU-hosted, OpenAI-compatible endpoint, for example Mistral:

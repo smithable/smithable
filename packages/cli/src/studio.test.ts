@@ -7,13 +7,13 @@ import {
   changeDetail,
   closeStudioServer,
   pictureRefusal,
-  projectPhotos,
   refusal,
   studio,
   studioRequestUrl,
   trace,
   unchangedEdit,
 } from "./studio.js";
+import { projectPhotos } from "./studio-routes-look.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 

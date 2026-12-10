@@ -3,13 +3,12 @@ import { isMap, isScalar } from "yaml";
 import { followRenamed, lostValues } from "../condition.js";
 import { checkKeys, type Entry, mapEntries, type ParseContext, readString } from "../context.js";
 import type { YamlValue } from "../edit.js";
-import { checkFormula, FormulaError, parseFormula, valueTypeOf } from "../formula.js";
 import type { FieldIR, IncomingIR, IncomingValueIR, ModelIR } from "../ir.js";
 import { humanize } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import type { SpecSection } from "../section.js";
 import { didYouMean } from "../suggest.js";
-import { parseDefault } from "./field-type.js";
+import { parseDefault, readSetValue } from "./field-type.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 
 /**
@@ -87,26 +86,8 @@ function readValues(
       values.push({ field: key, template: raw });
       continue;
     }
-    if (typeof raw === "string" && raw.includes("(")) {
-      try {
-        const formula = parseFormula(raw);
-        const actual = checkFormula(formula, model, models);
-        const expected = valueTypeOf(field);
-        if (!(actual === expected || (actual === "date" && expected === "datetime")))
-          throw new FormulaError(`The formula gives a ${actual}, but ${key} is a ${expected}.`, 0);
-        values.push({ field: key, formula, text: raw });
-      } catch (error) {
-        if (!(error instanceof FormulaError)) throw error;
-        ctx.error(value, "invalid-formula", `${where}, ${key}: ${error.message}`, error.hint);
-      }
-      continue;
-    }
-    const converted = parseDefault(field.type, raw);
-    if (!converted.ok) {
-      ctx.error(value, converted.code, `${where}, ${key}: ${converted.message}`, converted.hint);
-      continue;
-    }
-    values.push({ field: key, value: converted.value });
+    const set = readSetValue(ctx, value, where, field, raw, model, models);
+    if (set) values.push(set);
   }
   return values;
 }

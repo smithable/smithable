@@ -490,8 +490,7 @@ const setPeriod: Operation<{
     }
     const written: YamlValue | undefined = byModel ?? field;
     if (written === undefined) throw new OperationError("Say a date field, or one per model.");
-    if (spec.has(path)) spec.set(path, written);
-    else spec.add(["pages", page], "period", written);
+    spec.put(path, written);
     return [];
   },
 };
@@ -663,11 +662,7 @@ const setNavigation: Operation<{ menu: string; pages: string[] }> = {
     } else if (Array.isArray(navigation)) {
       // Turn the single main menu into named menus.
       spec.set(["navigation"], { main: navigation as string[], [menu]: pages });
-    } else if (spec.has(["navigation", menu])) {
-      spec.set(["navigation", menu], pages);
-    } else {
-      spec.add(["navigation"], menu, pages);
-    }
+    } else spec.put(["navigation", menu], pages);
     return [];
   },
 };
@@ -697,10 +692,7 @@ const setSearch: Operation<{ page: string; fields?: string[] }> = {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
     const path = ["pages", page, "search"];
-    if (fields.length === 0) {
-      if (spec.has(path)) spec.remove(path);
-    } else if (spec.has(path)) spec.set(path, fields);
-    else spec.add(["pages", page], "search", fields);
+    spec.put(path, fields.length ? fields : undefined);
     return [];
   },
 };
@@ -734,10 +726,7 @@ function listKeyOperation(
       if (!ir.pages.some((p) => p.id === page))
         throw new OperationError(`There is no page named "${page}".`);
       const path = ["pages", page, key];
-      if (fields.length === 0) {
-        if (spec.has(path)) spec.remove(path);
-      } else if (spec.has(path)) spec.set(path, fields);
-      else spec.add(["pages", page], key, fields);
+      spec.put(path, fields.length ? fields : undefined);
       if (key === "filters") {
         // A filter that goes takes its default and its place among those shown first with it.
         const defaults = ["pages", page, "defaultFilter"];
@@ -827,10 +816,7 @@ const setDefaultFilter: Operation<{ page: string; field: string; value: string }
     const parts = listed ? value.split(",").map((v) => v.trim()) : [value.trim()];
     const written: YamlValue =
       parts.length > 1 ? parts : value === "true" ? true : value === "false" ? false : value.trim();
-    if (spec.has(path)) spec.set(path, written);
-    else if (spec.has(["pages", page, "defaultFilter"]))
-      spec.add(["pages", page, "defaultFilter"], field, written);
-    else spec.add(["pages", page], "defaultFilter", { [field]: written });
+    spec.put(path, written);
     return [];
   },
 };
@@ -943,8 +929,7 @@ const setFavorites: Operation<{ page: string; mode?: "on" | "only" | "off" }> = 
       return [];
     }
     const value = mode === "only" ? "only" : true;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["pages", page], "favorites", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -973,10 +958,7 @@ const setMine: Operation<{ page: string; mode?: "on" | "off" }> = {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
     const path = ["pages", page, "mine"];
-    if (mode === "off") {
-      if (spec.has(path)) spec.remove(path);
-    } else if (spec.has(path)) spec.set(path, true);
-    else spec.add(["pages", page], "mine", true);
+    spec.put(path, mode === "off" ? undefined : true);
     return [];
   },
 };
@@ -1021,8 +1003,7 @@ const setContact: Operation<{ page: string; to?: string; keep?: string }> = {
       return [];
     }
     const value = keep ? { to, keep } : to;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["pages", page], "contact", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -1063,8 +1044,7 @@ const setDocument: Operation<DocumentArgs> = {
     const value = Object.fromEntries(
       DOCUMENT_BLOCKS.flatMap((block) => (doc[block] === undefined ? [] : [[block, doc[block]]])),
     ) as YamlValue;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["pages", page], "document", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -1462,10 +1442,7 @@ const setSectionWhere: Operation<{
     const at = [...sectionsPath(existing), section];
     const path = [...at, "where"];
     const conditions = conditionArgs(where ?? {});
-    if (!Object.keys(conditions).length) {
-      if (spec.has(path)) spec.remove(path);
-    } else if (spec.has(path)) spec.set(path, conditions);
-    else spec.add(at, "where", conditions);
+    spec.put(path, Object.keys(conditions).length ? conditions : undefined);
     return [];
   },
 };
@@ -1740,14 +1717,6 @@ const addSectionsPage: Operation<{ page: string; route?: string }> = {
   },
 };
 
-/** Writes a key's value, or removes it when the value is undefined; a new key is added to its parent. */
-function put(spec: YamlEditor, path: string[], value: YamlValue | undefined): void {
-  if (value === undefined) {
-    if (spec.has(path)) spec.remove(path);
-  } else if (spec.has(path)) spec.set(path, value);
-  else spec.add(path.slice(0, -1), path[path.length - 1] as string, value);
-}
-
 /**
  * Changes the parts of a page kind written as a model alone or in its long form (calendar,
  * articles, order): each part given is written, an undefined one removed; a long form left with
@@ -1773,7 +1742,7 @@ function setParts(
   const keys = Object.keys(long);
   if (short && keys.length === 1 && keys[0] === "model") spec.set(path, long.model as YamlValue);
   else if (typeof written === "string" || written == null) spec.set(path, long);
-  else for (const [part, value] of Object.entries(parts)) put(spec, [...path, part], value);
+  else for (const [part, value] of Object.entries(parts)) spec.put([...path, part], value);
 }
 
 /** The page of this kind, or a refusal naming the kind. */
@@ -2136,12 +2105,12 @@ const setSectionList: Operation<{
     if (search === undefined && filters === undefined && limit === undefined)
       throw new OperationError("Say what to change: --search, --filters or --limit.");
     const at = [...sectionsPath(existing), section];
-    if (search !== undefined) put(spec, [...at, "search"], search || undefined);
+    if (search !== undefined) spec.put([...at, "search"], search || undefined);
     if (filters !== undefined) {
       const kept = filters.filter((f) => f !== "none");
-      put(spec, [...at, "filters"], kept.length ? kept : undefined);
+      spec.put([...at, "filters"], kept.length ? kept : undefined);
     }
-    if (limit !== undefined) put(spec, [...at, "limit"], limit || undefined);
+    if (limit !== undefined) spec.put([...at, "limit"], limit || undefined);
     return [];
   },
 };

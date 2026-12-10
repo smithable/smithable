@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { specFilesOf } from "./report.js";
 import { forgetProjectUserForTests } from "./secrets.js";
-import { projectImage, projectMedia, projectPlugin } from "./studio.js";
+import { projectPlugin } from "./studio.js";
+import { projectImage, projectMedia } from "./studio-routes-look.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec, projectTranslations } from "./validate.js";
 

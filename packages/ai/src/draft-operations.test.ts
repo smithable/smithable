@@ -84,6 +84,14 @@ test("field shorthand slips are mended", () => {
   expect(repairFieldShorthand("attachments")).toBe("files");
   expect(repairFieldShorthand("image!")).toBe("picture!");
   expect(repairFieldShorthand("photo | video")).toBe("photo | video");
+  // A choice written as its label is its value (T2499); one in other letters goes back as before.
+  expect(repairFieldShorthand("Garden | Hand tools | POWER")).toBe("garden | handTools | power");
+  expect(repairFieldShorthand("card | bank transfer = bank")).toBe("card | bankTransfer");
+  expect(repairFieldShorthand("Open | Closed = Closed")).toBe("closed | open");
+  expect(repairFieldShorthand("öppen | stängd")).toBe("öppen | stängd");
+  expect(repairFieldShorthand('Card | Bank transfer = "Bank transfer"')).toBe(
+    "bankTransfer | card",
+  );
 });
 
 test("a draft starts with the starter's access default and sees the starter as its example", async () => {
@@ -1279,4 +1287,173 @@ pages:
     "Visitors may add a Request, but no public page has a form for it",
   );
   expect(visitorFlaws(lessons("courses, home")).join("\n")).not.toContain("Visitors may add");
+});
+
+test("every draft is sent the same operations: the guidance's with their arguments, the others by name and summary (T2499)", async () => {
+  const sent: { system: string; schema: unknown }[] = [];
+  const provider = answering({ operations: [{ op: "setApp", args: { name: "Talks" } }] });
+  for (const preserveSourceCopy of [false, true])
+    await draftProjectByOperations({
+      description: "event registration",
+      preserveSourceCopy,
+      providers: [
+        {
+          ...provider,
+          complete(request) {
+            sent.push({ system: request.system, schema: request.schema });
+            return provider.complete(request);
+          },
+        },
+      ],
+    });
+  const listed = (system: string) => system.slice(system.indexOf("\n\nOperations:\n"));
+  // The cached prefix's list is one block, whatever the wording of the landing page's texts.
+  expect(listed(sent[0]?.system ?? "")).toBe(listed(sent[1]?.system ?? ""));
+  const system = sent[0]?.system ?? "";
+  expect(system).toMatch(/- addModel: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- addField: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- setHeroButtons: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- removeSection: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- addTimer: [^\n]*\n- /);
+  // Every operation stays on offer, with fewer than half of the arguments it had.
+  for (const op of draftOperations()) expect(system).toContain(`- ${op.name}: `);
+  expect(listed(system).length).toBeLessThan(70_000);
+  const items = (
+    sent[0] as { schema: { properties: { operations: { items: { anyOf: unknown[] } } } } }
+  ).schema.properties.operations.items.anyOf;
+  expect(items).toContainEqual(
+    expect.objectContaining({
+      properties: {
+        op: { enum: expect.arrayContaining(["addTimer"]) },
+        args: { type: "object" },
+      },
+    }),
+  );
+});
+
+test("an operation listed by name only and refused goes back once, with its arguments (T2499)", async () => {
+  const prompts: string[] = [];
+  const answers = [
+    {
+      operations: [
+        { op: "setApp", args: { name: "Events" } },
+        { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+        { op: "addPage", args: { page: "talks", model: "Talk" } },
+        { op: "addTimer", args: {} },
+      ],
+    },
+    // The same slip again is not asked about a second time: the draft is made without it.
+    { operations: [{ op: "addTimer", args: {} }] },
+  ];
+  const draft = await draftProjectByOperations({
+    description: "event registration, with a reminder the day before each talk",
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = answers[prompts.length - 1] ?? { operations: [] };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(draft.kind).toBe("draft");
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("These operations were refused");
+  expect(prompts[1]).toMatch(/Their arguments:\n- addTimer: \{/);
+  expect(prompts[0]).not.toContain("Their arguments");
+});
+
+test("an operation listed by name only, refused for what it names and not its arguments, costs no second call (T2499)", async () => {
+  const prompts: string[] = [];
+  const draft = await draftProjectByOperations({
+    description: "event registration, with the talks as articles",
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = {
+            operations: [
+              { op: "setApp", args: { name: "Events" } },
+              { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+              { op: "addPage", args: { page: "talks", model: "Talk" } },
+              { op: "setArticles", args: { page: "history" } },
+            ],
+          };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(draft.kind).toBe("draft");
+  expect(prompts).toHaveLength(1);
+});
+
+test("a refused step goes back with what is still wrong once its slips are mended (T2499)", async () => {
+  const prompts: string[] = [];
+  await draftProjectByOperations({
+    description: "invoicing",
+    repairs: 1,
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = {
+            operations: [
+              { op: "setApp", args: { name: "Invoices" } },
+              {
+                op: "addModel",
+                args: {
+                  model: "Invoice",
+                  fields: {
+                    method: "card | bank transfer",
+                    total: { type: "money", formula: "netTotal * 2" },
+                  },
+                },
+              },
+            ],
+          };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(prompts[1]).toContain("These operations were refused");
+  expect(prompts[1]).toContain("netTotal");
+  expect(prompts[1]).not.toContain("must start with a lowercase letter");
+  // The step goes back as mended, so the model corrects what is left.
+  expect(prompts[1]).toContain("card | bankTransfer");
+});
+
+test("a listed-only operation's arguments go to the next model too when the first one fails (T2499)", async () => {
+  const first = {
+    operations: [
+      { op: "setApp", args: { name: "Events" } },
+      { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+      { op: "addPage", args: { page: "talks", model: "Talk" } },
+      { op: "addTimer", args: {} },
+    ],
+  };
+  const prompts: Record<string, string[]> = { a: [], b: [] };
+  const model = (name: "a" | "b"): Provider => ({
+    ...answering({}),
+    name,
+    async complete({ user }) {
+      prompts[name]?.push(user);
+      // The first model fails in its correction round; the next one is asked from the start.
+      if (name === "a" && prompts.a?.length === 2) throw new Error("unavailable");
+      const answer = prompts[name]?.length === 1 ? first : { operations: [] };
+      return { text: JSON.stringify(answer), model: name, inputTokens: 1, outputTokens: 1 };
+    },
+  });
+  // The last provider is asked first.
+  await draftProjectByOperations({
+    description: "event registration",
+    providers: [model("b"), model("a")],
+  });
+  expect(prompts.a?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
+  expect(prompts.b?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
 });

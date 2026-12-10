@@ -23,6 +23,8 @@ import { generate } from "./generate.js";
 import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
+import { SPEC_FILES } from "./managed.js";
+import type { ModelProgress } from "./model-progress.js";
 import {
   administered,
   create,
@@ -52,12 +54,11 @@ export interface Replacement {
   timezone?: string;
 }
 
-const SPEC_FILES = [
-  "smithable.yml",
-  "smithable.auth.yml",
-  "smithable.content.yml",
-  "smithable.ux.yml",
-];
+/**
+ * The spec files the person's name, address and zone are written into: all but the context file,
+ * which none of them touches and which is left as it came, not written again.
+ */
+const NAMED_FILES = Object.values(SPEC_FILES).filter((f) => f !== SPEC_FILES.context);
 
 /**
  * Where the making of an app is, for whoever watches it (docs/design/while-it-is-made.md):
@@ -232,6 +233,8 @@ export async function replaceProject(
     }) => void;
     arrive: (write: Arrival) => Promise<number>;
   },
+  /** Where a local model's call is, while one runs; nothing once it ends. Never a stage (T2913). */
+  watchModel?: (model?: ModelProgress) => void,
 ): Promise<number> {
   if (to.timezone && !knownZone(to.timezone)) {
     io.err(`Unknown time zone "${to.timezone}". Use a name like Europe/Mariehamn.\n`);
@@ -267,7 +270,7 @@ export async function replaceProject(
       // files that follow from the spec are generated again (no tool runs: the tables are the same).
       if (to.name?.trim() || to.admin?.trim() || to.timezone) {
         let files: Record<string, string> = Object.fromEntries(
-          SPEC_FILES.filter((f) => existsSync(join(dir, f))).map((f) => [
+          NAMED_FILES.filter((f) => existsSync(join(dir, f))).map((f) => [
             f,
             treeText(join(dir, f)),
           ]),
@@ -345,6 +348,7 @@ export async function replaceProject(
     fresh();
     progress("drafting");
     let made = await create(beside, kept, to.starter, {
+      onModelProgress: watchModel,
       ...options,
       describe: to.describe,
       answers: to.answers,

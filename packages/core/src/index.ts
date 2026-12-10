@@ -359,6 +359,8 @@ export { EDITABLE_FILES, type EditableFile, emptyFile } from "./sections/spec-op
 export { cronProblem, cronText, timerText } from "./sections/timers.js";
 export type { SensitiveKind } from "./sensitive.js";
 export { sensitiveKind } from "./sensitive.js";
+export { sha256Hex } from "./sha256.js";
+export { WINDOW_KEY, windowWords } from "./show-window.js";
 export type { SpecFile, ValidateOptions, ValidateResult } from "./spec.js";
 export { compareVersions, SECTIONS, SPEC_VERSION, validateSpec } from "./spec.js";
 export { fillText, placeholdersOf } from "./template.js";
