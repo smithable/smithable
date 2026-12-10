@@ -1363,22 +1363,6 @@ export function dataModule(
   const pointers = model.fields.filter(
     (f) => f.type.kind === "relation" && !f.type.many && !f.formula,
   );
-  const missingReference = pointers.length
-    ? `
-/** The reference of an add or a change that names no record, by its label, once the database refused one. */
-function missingReference(values: Record<string, unknown>): string | undefined {
-${pointers
-  .map((f) => {
-    const target = f.type.kind === "relation" ? f.type.model : "";
-    const table = target === USER_MODEL ? "schema.user" : tableRef(modelNamed(ir, target));
-    const key = dataKey(f);
-    return `  if (values.${key} != null && !db.select({ id: ${table}.id }).from(${table}).where(eq(${table}.id, values.${key} as never)).get()) return ${label(f)};`;
-  })
-  .join("\n")}
-  return undefined;
-}
-`
-    : "";
   const usedBy = group.length
     ? usedByFunction({ model, n, ir, group, members, loose, together, trashing, uiOf, anyOf })
     : "";
@@ -1525,7 +1509,7 @@ ${formulaDefaults.join("\n")}
 }
 `
     : ""
-}${usedBy}${missingReference}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
+}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
 ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
 export const ${n.access}: ModelAccess = ${literal(access)};${
     sided
@@ -3469,6 +3453,32 @@ ${
 `
     : ""
 }`;
+}
+
+/** What missingReference reads of the model: its references and their labels. */
+interface MissingReferenceBlock {
+  ir: SpecIR;
+  pointers: FieldIR[];
+  label: (f: FieldIR) => string;
+}
+
+/** missingReference: the reference of a refused add or change that names no record, by its label. */
+function missingReferenceFunction(c: MissingReferenceBlock): string {
+  const { ir, pointers, label } = c;
+  return `
+/** The reference of an add or a change that names no record, by its label, once the database refused one. */
+function missingReference(values: Record<string, unknown>): string | undefined {
+${pointers
+  .map((f) => {
+    const target = f.type.kind === "relation" ? f.type.model : "";
+    const table = target === USER_MODEL ? "schema.user" : tableRef(modelNamed(ir, target));
+    const key = dataKey(f);
+    return `  if (values.${key} != null && !db.select({ id: ${table}.id }).from(${table}).where(eq(${table}.id, values.${key} as never)).get()) return ${label(f)};`;
+  })
+  .join("\n")}
+  return undefined;
+}
+`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
