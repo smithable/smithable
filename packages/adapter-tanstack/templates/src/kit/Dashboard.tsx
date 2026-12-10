@@ -2,6 +2,7 @@
 // To change one, copy this file into src/custom/components/ and edit the copy.
 import { Card } from "#/components/ui/card";
 import { AppLink } from "./AppLink";
+import type { Bucket } from "./aggregate";
 import { compactText, dayText, instantText, moneyText, numberText } from "./format";
 import type { AppUi } from "./model";
 import { dateText, whenOf } from "./time-text";
@@ -43,9 +44,9 @@ export function BarChart({
   label: string;
   kind: Kind;
   app: AppUi;
-  /** One bar per period (its key from the kit's byPeriod) or per value of a choice. */
-  /** An average's period with no number is empty: written as a dash, with no bar. */
-  bars: { key: string; value: number | null }[];
+  /** The buckets of the kit's aggregate: one per period or per value of a choice; an average's
+   * bucket with no number is null, written as a dash, with no bar. */
+  bars: Bucket[];
   /** A date's bars: their span; none for a choice's. */
   period?: "week" | "month" | "quarter" | "year";
   /** A choice's bars: each value's label. */

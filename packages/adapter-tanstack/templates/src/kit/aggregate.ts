@@ -61,74 +61,90 @@ function before(bucket: string, period: Period, steps: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** What a chart measures: how many records, the sum of a number, or its average. */
+export type Measure = "count" | "sum" | "average";
+
+/**
+ * One bucket of a chart: its key (a period as "2026-10", "2026-Q4", "2026", a week's Monday, or a
+ * choice's value) and its figure. A count or sum with no records in it is 0; an average with no
+ * number in it is null, missing rather than zero.
+ */
+export type Bucket = { key: string; value: number | null };
+
+/**
+ * What a chart shows (docs/design/dashboard-and-section-charts.md): its buckets in order, and how
+ * many records went into them, so no records at all reads apart from a legitimate total of 0.
+ */
+export type Aggregate = { measure: Measure; buckets: Bucket[]; records: number };
+
+/** How a chart groups: by a date's periods, or by a choice's values in the choice's order. */
+export type Grouping<R> =
+  | { by: "period"; date: (row: R) => unknown; period: Period; timeZone: string; inside?: boolean }
+  | { by: "choice"; choice: (row: R) => unknown; values: readonly string[] };
+
 /** A bucket's running total and how many numbers it holds: an average is the one over the other. */
 type Tally = { total: number; count: number };
-const add = (tallies: Map<string, Tally>, key: string, n: number | null) => {
-  const tally = tallies.get(key) ?? { total: 0, count: 0 };
-  if (n !== null) {
-    tally.total += n;
-    tally.count += 1;
-  }
-  tallies.set(key, tally);
-};
-/** A bucket's figure: its total, or with `mean` its average, none for a bucket with no number. */
-const figure = (tally: Tally | undefined, mean: boolean): number | null =>
-  mean ? (tally?.count ? tally.total / tally.count : null) : (tally?.total ?? 0);
 
 /**
- * One total per period, up to the latest record's: eight weeks (from Monday), six months, four
- * quarters or three years, empty ones as 0, in the app's time zone. A record with no date is left out.
- * `inside` (a dashboard's period): only the bars from the first record's to the last's.
- * `mean`: each bar the average of the numbers in it (a missing one left out), empty with none.
+ * The one calculation every chart shares, over the records the viewer may read, already narrowed.
+ * A record with no date or no choice value is left out. By a date: up to the latest record's
+ * period, eight weeks (from Monday), six months, four quarters or three years, in the app's time
+ * zone; `inside` (a dashboard's period) gives only the periods from the first record's to the
+ * last's. By a choice: a bar per value some record has, in the choice's order, and for an average
+ * none for a value whose records hold no number.
  */
-export function byPeriod<R>(
+export function aggregate<R>(
   rows: R[],
-  date: (row: R) => unknown,
-  value: (row: R) => number | null,
-  period: Period,
-  timeZone: string,
-  inside = false,
-  mean = false,
-): { key: string; value: number | null }[] {
-  const totals = new Map<string, Tally>();
+  measure: Measure,
+  value: (row: R) => unknown,
+  group: Grouping<R>,
+): Aggregate {
+  const tallies = new Map<string, Tally>();
+  let records = 0;
   for (const row of rows) {
-    const day = dayOf(date(row), timeZone);
-    if (!day) continue;
-    add(totals, bucketOf(day, period), value(row));
+    const key =
+      group.by === "period"
+        ? bucketOfDay(dayOf(group.date(row), group.timeZone), group.period)
+        : textOf(group.choice(row));
+    if (key === undefined) continue;
+    records++;
+    const tally = tallies.get(key) ?? { total: 0, count: 0 };
+    const raw = measure === "count" ? 1 : value(row);
+    if (raw !== null && raw !== undefined && raw !== "") {
+      tally.total += measure === "average" ? Number(raw) : Number(raw) || 0;
+      tally.count += 1;
+    }
+    tallies.set(key, tally);
   }
-  const last = [...totals.keys()].sort().at(-1);
-  if (!last) return [];
-  const first = [...totals.keys()].sort()[0] ?? last;
-  let count = SPAN[period];
-  if (inside) for (count = 1; before(last, period, count - 1) > first; ) count++;
-  return Array.from({ length: count }, (_, i) => {
-    const key = before(last, period, count - 1 - i);
-    return { key, value: figure(totals.get(key), mean) };
-  });
+  const figure = (key: string): number | null => {
+    const tally = tallies.get(key);
+    if (measure === "average") return tally?.count ? tally.total / tally.count : null;
+    return tally?.total ?? 0;
+  };
+  return {
+    measure,
+    buckets: keysOf(group, [...tallies.keys()]).map((key) => ({ key, value: figure(key) })),
+    records,
+  };
+
+  function keysOf(g: Grouping<R>, seen: string[]): string[] {
+    if (g.by === "choice")
+      return g.values.filter(
+        (v) => tallies.has(v) && (measure !== "average" || figure(v) !== null),
+      );
+    const sorted = seen.sort();
+    const last = sorted.at(-1);
+    if (!last) return [];
+    const first = sorted[0] ?? last;
+    let count = SPAN[g.period];
+    if (g.inside) for (count = 1; before(last, g.period, count - 1) > first; ) count++;
+    return Array.from({ length: count }, (_, i) => before(last, g.period, count - 1 - i));
+  }
 }
 
-/**
- * One total per value of a choice, in the choice's order; a record with no value is left out, and
- * so is a value no record has (the tile's `where` narrows first), and with `mean` (an average) a
- * value whose records hold no number.
- */
-export function byValue<R>(
-  rows: R[],
-  choice: (row: R) => unknown,
-  value: (row: R) => number | null,
-  values: readonly string[],
-  mean = false,
-): { key: string; value: number | null }[] {
-  const totals = new Map<string, Tally>();
-  for (const row of rows) {
-    const v = choice(row);
-    if (v === null || v === undefined || v === "") continue;
-    add(totals, String(v), value(row));
-  }
-  return values
-    .filter((v) => totals.has(v) && figure(totals.get(v), mean) !== null)
-    .map((v) => ({ key: v, value: figure(totals.get(v), mean) }));
-}
+const textOf = (v: unknown) => (v === null || v === undefined || v === "" ? undefined : String(v));
+const bucketOfDay = (day: string | undefined, period: Period) =>
+  day === undefined ? undefined : bucketOf(day, period);
 
 /** The newest records first: the highest ids. */
 export function latest<R extends { id: number }>(rows: R[], limit: number): R[] {
