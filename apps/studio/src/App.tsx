@@ -11,14 +11,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  type ApplyVersionResult,
   type Assumption,
   api,
   EXPECT_RELOAD,
   type Making as MakingState,
   type PeopleState,
   type Project,
-  type TraceEntry,
   waking,
 } from "./api";
 import { keepNewerBeta } from "./beta-read";
@@ -53,14 +51,15 @@ import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import { type LookSession, lookSeenKey, seenLook } from "./first-look";
 import { doneKey, guideOff, presentedKey, TOURS } from "./guide";
-import { entryText, grouped, line } from "./history";
+import { grouped, line } from "./history";
 import { InkWashNotice } from "./InkWashNotice";
 import { LookPanel } from "./LookPanel";
 import { logStore } from "./logs";
 import { Making } from "./Making";
 import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
-import { ApplyVersionDialog, OldVersion, type OpenOld, openOldTab } from "./OldVersion";
+import { ApplyVersionDialog, OldVersion } from "./OldVersion";
 import { OutboxDialog } from "./Outbox";
+import { useOldVersion } from "./old-version";
 import { PeoplePanel } from "./People";
 import { usePan } from "./pan";
 import {
@@ -552,100 +551,25 @@ export function App() {
   // Smith's window on a phone: Smith or, under him, Changes, chosen by the tabs or a swipe.
   const [phoneSub, setPhoneSub] = useState<"smith" | "changes">("smith");
   const [changesAt, setChangesAt] = useState<{ id: string; at: number }>();
-  const [old, setOld] = useState<OpenOld>();
-  const [opening, setOpening] = useState<string>();
-  const [closingOld, setClosingOld] = useState(false);
-  const [oldCloseError, setOldCloseError] = useState<string>();
-  const [versionApply, setVersionApply] = useState<{
-    commit: string;
-    revision: string;
-    result?: ApplyVersionResult;
-  }>();
-  const [applyingVersion, setApplyingVersion] = useState(false);
-  const oldRequest = useRef<{
-    result: ReturnType<typeof api.openOldVersion>;
-    cancelled: boolean;
-  }>(undefined);
-  const oldTab = useRef<Window | null>(null);
-  const viewingOld = old !== undefined || opening !== undefined;
-  const seeVersion = async (entry: TraceEntry) => {
-    if (viewingOld) return;
-    const tab = openOldTab();
-    if (!tab) {
-      setMessage({ ok: false, text: "Allow Studio to open a tab to preview this version." });
-      return;
-    }
-    oldTab.current = tab;
-    const description = entryText(entry, words);
-    setOpening(description);
-    const request = {
-      result: api
-        .openOldVersion(entry.id)
-        .catch((e: Error) => ({ ok: false as const, message: e.message })),
-      cancelled: false,
-    };
-    oldRequest.current = request;
-    const result = await request.result;
-    if (request.cancelled) return;
-    oldRequest.current = undefined;
-    setOpening(undefined);
-    if (!result.ok) {
-      tab.close();
-      oldTab.current = null;
-      setMessage({ ok: false, text: result.message });
-      return;
-    }
-    if (!tab.closed) tab.location.href = result.url;
-    setOld({
-      commit: result.commit,
-      revision: project?.revision,
-      closeKey: result.closeKey,
-      url: result.url,
-      description,
-      at: entry.at,
-      data: result.data,
-      pictures: result.pictures,
-    });
-  };
-  const backToCurrent = async (closeTab = false) => {
-    if (closingOld) return;
-    const request = oldRequest.current;
-    if (request) request.cancelled = true;
-    setClosingOld(true);
-    setOldCloseError(undefined);
-    try {
-      if (closeTab && old?.closeKey) {
-        oldTab.current?.postMessage(
-          { type: "smithable:close-old-version", key: old.closeKey },
-          new URL(old.url).origin,
-        );
-      }
-      await api.closeOldVersion();
-      // The DELETE may have reached Studio before the opening request did.
-      if (request && (await request.result).ok) await api.closeOldVersion();
-      if (request || (closeTab && !old?.closeKey)) oldTab.current?.close();
-      oldTab.current = null;
-      oldRequest.current = undefined;
-      setOpening(undefined);
-      setOld(undefined);
-    } catch (error) {
-      setOldCloseError((error as Error).message);
-    } finally {
-      setClosingOld(false);
-    }
-  };
-  const showOldTab = () => {
-    if (!old) return;
-    if (oldTab.current && !oldTab.current.closed) {
-      oldTab.current.focus();
-      return;
-    }
-    const tab = openOldTab();
-    if (tab) {
-      oldTab.current = tab;
-      tab.location.href = old.url;
-    }
-  };
+  const {
+    old,
+    opening,
+    closingOld,
+    oldCloseError,
+    versionApply,
+    setVersionApply,
+    applyingVersion,
+    setApplyingVersion,
+    viewingOld,
+    seeVersion,
+    backToCurrent,
+    showOldTab,
+  } = useOldVersion({
+    project,
+    // Declared further down, with the spec.
+    words: (op, args, proposed) => words(op, args, proposed),
+    setMessage,
+  });
   const leftContent = floating ? "changes" : changesBeside ? "smith+changes" : "smith";
   const slots: SlotContent[] = narrow
     ? phoneList.map((window) =>
