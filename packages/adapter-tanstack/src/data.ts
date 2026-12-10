@@ -1268,59 +1268,6 @@ export function dataModule(
 `
       : "";
 
-  // The checks a write must pass (A 153), each written once: create() and update() call them in
-  // their transaction, and so do the actions that write in one of their own.
-  const indent = (code: string) =>
-    code.replace(/\n {6,8}/g, (m) => `\n${" ".repeat(m.length - 3)}`);
-  // A line an order page writes (orders.md §3): its order and item are checked by the order
-  // itself (the order is not yet there to read outside its transaction), the rest as any new one.
-  const orderLine = ir.pages.some(
-    (p) => p.pattern.kind === "order" && p.pattern.line === model.name,
-  );
-  const createBody = `${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, { ${choiceDefaults}...values });` : ""}`;
-  const createViewer =
-    uploadFields.length > 0 || refs.length > 0 || closedCheck !== "" || sideRule("values") !== "";
-  const updateBody = `${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
-    occ
-      ? `
-    // A change that moves the time it takes (or takes time again) is checked like a new one.
-    const moving: Record<string, unknown> = updated;
-    if (!holdsTime(before) || ${literal(movingKeys(occ))}.some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
-      checkTime(tx, { ...before, ...updated }, id);`
-      : ""
-  }`;
-  const updateUses = (name: string) => new RegExp(`\\b${name}\\b`).test(updateBody);
-  const writeChecks = `
-  /**
-   * What a new ${inert(n.label.toLowerCase())} must pass, in the transaction that adds it (A 153): its files and
-   * references, its rules, its capacity and time. create() and an action that adds one call it.
-   */
-  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}): ${n.settableValues} {
-    ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${formulaDefaults.length ? `withFormulaDefaults(${withoutSystem(model, "given")})` : withoutSystem(model, "given")};
-${createBody}
-    return values;
-  },
-
-  /**
-   * What a change must pass, read with the record as it was, in the change's transaction (A 153):
-   * its files and references, holds, capacity, the record's rules and its time. update() and an
-   * action that changes it in a transaction of its own call it; access stays with the caller.
-   */
-  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}): Partial<${n.settableValues}> {
-    const updated = ${uploadFields.length ? `checkFiles(viewer, ${withoutSystem(model, "given")}, before)` : withoutSystem(model, "given")};
-${updateBody}
-    return updated;
-  },
-${
-  model.review
-    ? `
-  /** A change written outside update() (a merge) puts its new files in the review queue, as update() does. */
-  queueReviews(tx: Tx, viewer: Viewer | null, id: number, before: Record<string, unknown>, after: Record<string, unknown>): void {
-    queueReviews(tx, viewer, id, before, after);
-  },
-`
-    : ""
-}`;
   // The record's title as the audit log keeps it, and a create with its line.
   const titleKey = titleField(model);
   // Who is told of a change (outgoing mail, integrations.md §4.1b), in its transaction.
@@ -1633,7 +1580,7 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
     pictures.length
       ? `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`
       : ""
-  }${writeChecks}
+  }${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, createRules, holdChecks, updateChecks, updateRules, closedCheck, capacityCheck, sideRule })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}
   /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search${capped ? "; `limit` keeps the newest (a data page)" : ""}${ordered ? "; `order` sorts them before the newest-first rest" : ""}. */
@@ -3439,6 +3386,89 @@ function placesFunctions(c: PlacesBlock): string {
   },
 
 `;
+}
+
+/** What the checks a write must pass read of the model (A 153). */
+interface WriteChecksBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  uploadFields: FieldIR[];
+  refs: ReturnType<typeof references>;
+  occ: ReturnType<typeof occupying>;
+  capacity: ModelIR["capacity"];
+  formulaDefaults: string[];
+  loadComputed: string;
+  locks: string[];
+  choiceDefaults: string;
+  createRules: string;
+  holdChecks: string[];
+  updateChecks: string;
+  updateRules: string;
+  closedCheck: string;
+  capacityCheck: (except?: string) => string;
+  sideRule: (values: string) => string;
+}
+
+/** checkCreate and checkUpdate: what a new record and a change must pass, in their transaction. */
+function writeChecksFunction(c: WriteChecksBlock): string {
+  const { model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks } =
+    c;
+  const { choiceDefaults, createRules, holdChecks, updateChecks, updateRules, closedCheck } = c;
+  const { capacityCheck, sideRule } = c;
+  // The checks a write must pass (A 153), each written once: create() and update() call them in
+  // their transaction, and so do the actions that write in one of their own.
+  const indent = (code: string) =>
+    code.replace(/\n {6,8}/g, (m) => `\n${" ".repeat(m.length - 3)}`);
+  // A line an order page writes (orders.md §3): its order and item are checked by the order
+  // itself (the order is not yet there to read outside its transaction), the rest as any new one.
+  const orderLine = ir.pages.some(
+    (p) => p.pattern.kind === "order" && p.pattern.line === model.name,
+  );
+  const createBody = `${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, { ${choiceDefaults}...values });` : ""}`;
+  const createViewer =
+    uploadFields.length > 0 || refs.length > 0 || closedCheck !== "" || sideRule("values") !== "";
+  const updateBody = `${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
+    occ
+      ? `
+    // A change that moves the time it takes (or takes time again) is checked like a new one.
+    const moving: Record<string, unknown> = updated;
+    if (!holdsTime(before) || ${literal(movingKeys(occ))}.some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
+      checkTime(tx, { ...before, ...updated }, id);`
+      : ""
+  }`;
+  const updateUses = (name: string) => new RegExp(`\\b${name}\\b`).test(updateBody);
+  return `
+  /**
+   * What a new ${inert(n.label.toLowerCase())} must pass, in the transaction that adds it (A 153): its files and
+   * references, its rules, its capacity and time. create() and an action that adds one call it.
+   */
+  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}): ${n.settableValues} {
+    ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${formulaDefaults.length ? `withFormulaDefaults(${withoutSystem(model, "given")})` : withoutSystem(model, "given")};
+${createBody}
+    return values;
+  },
+
+  /**
+   * What a change must pass, read with the record as it was, in the change's transaction (A 153):
+   * its files and references, holds, capacity, the record's rules and its time. update() and an
+   * action that changes it in a transaction of its own call it; access stays with the caller.
+   */
+  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}): Partial<${n.settableValues}> {
+    const updated = ${uploadFields.length ? `checkFiles(viewer, ${withoutSystem(model, "given")}, before)` : withoutSystem(model, "given")};
+${updateBody}
+    return updated;
+  },
+${
+  model.review
+    ? `
+  /** A change written outside update() (a merge) puts its new files in the review queue, as update() does. */
+  queueReviews(tx: Tx, viewer: Viewer | null, id: number, before: Record<string, unknown>, after: Record<string, unknown>): void {
+    queueReviews(tx, viewer, id, before, after);
+  },
+`
+    : ""
+}`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
