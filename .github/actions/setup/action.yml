@@ -41,10 +41,11 @@ runs:
           # An entry of the image for the same archive (deb or deb-src) with another Signed-By would
           # make apt reject both (T2845): the one added takes the image's own key when it names one.
           key=/usr/share/keyrings/ubuntu-archive-keyring.gpg
-          files=$(grep -rlE 'azure\.archive\.ubuntu\.com/ubuntu' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true)
+          files=$(ls /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true)
           if [ -n "$files" ]; then
             # The key of the Azure entry itself (a one-line entry, or the deb822 stanza that names
-            # the archive), never another repository's in the same file.
+            # the archive by its URI field, comments left out), never another repository's; inactive files
+            # (a .bak beside them) are not read.
             found=$(awk '
             BEGIN { RS = "" }
             {
@@ -53,10 +54,13 @@ runs:
                 line = L[i]; low = tolower(line)
                 if (line ~ /^[ \t]*#/) continue
                 if (low ~ /^deb(-src)?[ \t]/) {
-                  if (low ~ /azure\.archive\.ubuntu\.com\/ubuntu/ && match(low, /signed-by=[^] \t]+/)) { print substr(line, RSTART + 10, RLENGTH - 10); exit }
+                  sub(/[ \t]#.*/, "", line); low = tolower(line); rest = line
+              if (match(low, /signed-by=[^] \t]+/)) key = substr(line, RSTART + 10, RLENGTH - 10); else key = ""
+              gsub(/\[[^]]*\]/, "", rest); split(rest, F, /[ \t]+/)
+              if (F[2] ~ /^https?:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/ && key != "") { print key; exit }
                   continue
                 }
-                if (low ~ /^uris:/ && low ~ /azure\.archive\.ubuntu\.com\/ubuntu/) azure = 1
+                if (low ~ /^uris:/) { sub(/#.*/, "", low); if (low ~ /[ \t]https?:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?([ \t]|$)/) azure = 1 }
                 if (low ~ /^signed-by:/) { key = line; sub(/^[^:]*:[ \t]*/, "", key) }
               }
               if (azure && key != "") { print key; exit }
