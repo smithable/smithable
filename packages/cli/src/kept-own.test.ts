@@ -3,7 +3,20 @@
 // members, stays for a team, and is said where the reader cannot tell.
 
 import { applyOperations, validateAuth, validateSpec } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+
+// T2940: a closing setDefaultAccess that fails, for one test; every other call is core's own.
+const failing = vi.hoisted(() => ({ on: false }));
+vi.mock("@smithable/core", async (original) => {
+  const core = await original<typeof import("@smithable/core")>();
+  return {
+    ...core,
+    applyOperations: ((...args: Parameters<typeof core.applyOperations>) =>
+      failing.on
+        ? { ok: false, message: "refused for the test" }
+        : core.applyOperations(...args)) as typeof core.applyOperations,
+  };
+});
 import { accessChoice, accessQuestion, keptOwn, keptPrivate } from "./new.js";
 import { STARTERS } from "./starters.gen.js";
 
@@ -48,6 +61,25 @@ test("a team's draft made shared goes back to private until chosen, the question
   const answered = keptOwn(shared(marketplace), description, marketplace, "shared");
   expect(access(answered.files)).toBe("shared");
   expect(answered.assumption).toBeUndefined();
+});
+
+test("a team's shared draft that cannot be made private says so (T2940)", () => {
+  const draft = shared(marketplace);
+  failing.on = true;
+  try {
+    const kept = keptOwn(
+      draft,
+      "A CRM for a small sales team: companies, contacts, deals and follow-ups.",
+      marketplace,
+    );
+    expect(access(kept.files)).toBe("shared");
+    expect(kept.assumption?.chosen).toBe(
+      "Everyone who signs in sees all of these: it could not be made private (refused for the test).",
+    );
+    expect(kept.assumption?.options).toEqual(["Each person sees only their own"]);
+  } finally {
+    failing.on = false;
+  }
 });
 
 test("where the reader cannot tell, shared is kept and said", () => {
