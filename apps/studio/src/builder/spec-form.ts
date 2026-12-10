@@ -1042,13 +1042,20 @@ export function valuesFor(
   const average = own?.average !== undefined;
   const model = String(own?.count ?? String(own?.sum ?? own?.average ?? "").split(".")[0]);
   const by = typeof own?.by === "string" ? own.by : "";
-  const field = at(spec, ["models", model, "fields", by]);
-  const type = String(
-    typeof field === "object" && field && !Array.isArray(field)
-      ? (field as Record<string, unknown>).type
-      : field,
-  );
-  const choice = by.includes(".") || type.includes("|");
+  const typeOf = (on: string, name: string) => {
+    const field = at(spec, ["models", on, "fields", name]);
+    return String(
+      typeof field === "object" && field && !Array.isArray(field)
+        ? (field as Record<string, unknown>).type
+        : (field ?? ""),
+    );
+  };
+  // One reference away: the field of the model the reference points to.
+  const [first = "", second] = by.split(".");
+  const type = second
+    ? typeOf(typeOf(model, first).replace(/[!?]$/, ""), second)
+    : typeOf(model, first);
+  const choice = type.includes("|");
   const date = /^date(time)?!?$/.test(type);
   const fits = (view: string) =>
     by !== "" &&

@@ -1054,7 +1054,9 @@ test("a chart's view offers split views only with a series, and only them while 
 app: { name: Quarry }
 models:
   Load:
-    fields: { cutOn: date!, stone: slate | granite, truck: small | large, tons: decimal }
+    fields: { cutOn: date!, stone: slate | granite, truck: small | large, tons: decimal, site: Site }
+  Site:
+    fields: { name: string!, region: east | west }
 pages:
   loads: { crud: Load }
   yard:
@@ -1063,6 +1065,7 @@ pages:
       plain: { count: Load, by: cutOn }
       split: { count: Load, by: cutOn, view: stackedBar, series: truck }
       stones: { count: Load, by: stone }
+      regions: { count: Load, by: site.region }
       mean: { average: Load.tons, by: stone }
       meanSplit: { average: Load.tons, by: stone, view: groupedBar, series: truck }
 `;
@@ -1074,10 +1077,16 @@ pages:
   expect(offered("plain")).toEqual(["bar", "line"]);
   expect(offered("split")).toEqual(["groupedBar", "stackedBar"]);
   expect(offered("stones")).toEqual(["bar", "pie", "donut"]);
+  expect(offered("regions")).toEqual(["bar", "pie", "donut"]);
+  // A path that names no choice (the file's own error) offers bars alone.
+  const broken = parse(spec.replace("by: site.region", "by: site.missing"));
+  expect(
+    valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, broken),
+  ).toEqual(["bar"]);
   expect(offered("mean")).toEqual(["bar"]);
   expect(offered("meanSplit")).toEqual(["groupedBar"]);
   // Every view offered, sent as the form sends it, is one core takes.
-  for (const tile of ["plain", "split", "stones", "mean", "meanSplit"])
+  for (const tile of ["plain", "split", "stones", "regions", "mean", "meanSplit"])
     for (const view of offered(tile)) {
       const args =
         operationFor(
