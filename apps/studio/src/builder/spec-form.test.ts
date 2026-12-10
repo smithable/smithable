@@ -19,6 +19,7 @@ import {
   renameFor,
   semanticDraftReady,
   uncovered,
+  valuesFor,
   wordOrList,
 } from "./spec-form";
 
@@ -1046,4 +1047,53 @@ pages:
       whole,
     )?.[0],
   ).not.toBe("setChart");
+});
+
+test("a chart's view offers split views only with a series, and only them while it has one; each accepted", () => {
+  const spec = `smithable: 0.1
+app: { name: Quarry }
+models:
+  Load:
+    fields: { cutOn: date!, stone: slate | granite, truck: small | large, tons: decimal }
+pages:
+  loads: { crud: Load }
+  yard:
+    dashboard:
+      plain: { count: Load, by: cutOn }
+      split: { count: Load, by: cutOn, view: stackedBar, series: truck }
+      stones: { count: Load, by: stone }
+      mean: { average: Load.tons, by: stone }
+      meanSplit: { average: Load.tons, by: stone, view: groupedBar, series: truck }
+`;
+  const views = ["bar", "line", "pie", "donut", "groupedBar", "stackedBar"];
+  const whole = parse(spec);
+  const offered = (tile: string) =>
+    valuesFor("smithable.yml", ["pages", "yard", "dashboard", tile, "view"], views, whole);
+  expect(offered("plain")).toEqual(["bar", "line"]);
+  expect(offered("split")).toEqual(["groupedBar", "stackedBar"]);
+  expect(offered("stones")).toEqual(["bar", "pie", "donut"]);
+  expect(offered("mean")).toEqual(["bar"]);
+  expect(offered("meanSplit")).toEqual(["groupedBar"]);
+  // Every view offered, sent as the form sends it, is one core takes.
+  for (const tile of ["plain", "split", "stones", "mean", "meanSplit"])
+    for (const view of offered(tile)) {
+      const args =
+        operationFor(
+          "smithable.yml",
+          ["pages", "yard", "dashboard", tile, "view"],
+          view,
+          whole,
+        )?.[1] ?? {};
+      expect(applyOperation({ spec }, "setChart", args).ok, `${tile} ${view}`).toBe(true);
+    }
+  expect(valuesFor("smithable.yml", ["pages", "yard", "period"], views, whole)).toEqual(views);
+  // What the form sends for each view a line chart can be drawn as, and a split one, core takes.
+  for (const [tile, view] of [
+    ["plain", "line"],
+    ["split", "groupedBar"],
+  ] as const) {
+    const path = ["pages", "yard", "dashboard", tile, "view"];
+    const args = operationFor("smithable.yml", path, view, whole)?.[1] ?? {};
+    expect(applyOperation({ spec }, "setChart", args).ok, `${tile} ${view}`).toBe(true);
+  }
 });

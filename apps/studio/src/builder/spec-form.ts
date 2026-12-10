@@ -1012,6 +1012,53 @@ const GRANT_MODELS = ["read", "create", "write", "delete", "review"];
  * The names a list of names in the auth file offers (its roles' and visitors' grants): the pages,
  * the kinds of record or the custom actions of the app, read from smithable.yml.
  */
+/**
+ * The values a fixed choice offers at a path, narrowed where the file around it allows fewer: a
+ * chart's view offers its split views only once it has a series, and only them while it has one
+ * (T2910), so the form never sends a view core refuses for the missing or extra series. The value
+ * it has stays offered.
+ */
+export function valuesFor(
+  file: string,
+  path: (string | number)[],
+  values: string[],
+  spec: unknown,
+): string[] {
+  const chart =
+    file === "smithable.yml" &&
+    path[0] === "pages" &&
+    path.at(-1) === "view" &&
+    ((path.length === 5 && path[2] === "dashboard") ||
+      (path.length === 6 &&
+        (path[2] === "sections" || path[2] === "landing") &&
+        path[4] === "chart"));
+  if (!chart) return values;
+  const own = at(spec, path.slice(0, -1)) as Record<string, unknown> | undefined;
+  const split = (view: string) => view === "groupedBar" || view === "stackedBar";
+  const series = own?.series !== undefined;
+  // What the chart counts, and its by as the file writes it: a date's type, or a choice's
+  // values (one reference away, a choice too); a by not read here narrows nothing.
+  const average = own?.average !== undefined;
+  const model = String(own?.count ?? String(own?.sum ?? own?.average ?? "").split(".")[0]);
+  const by = typeof own?.by === "string" ? own.by : "";
+  const field = at(spec, ["models", model, "fields", by]);
+  const type = String(
+    typeof field === "object" && field && !Array.isArray(field)
+      ? (field as Record<string, unknown>).type
+      : field,
+  );
+  const choice = by.includes(".") || type.includes("|");
+  const date = /^date(time)?!?$/.test(type);
+  const fits = (view: string) =>
+    split(view)
+      ? series && !(average && view === "stackedBar")
+      : !series &&
+        (view === "bar" ||
+          (view === "line" && !choice) ||
+          ((view === "pie" || view === "donut") && !date && !average));
+  return values.filter((view) => view === own?.view || fits(view));
+}
+
 export function choicesFor(file: string, path: (string | number)[], spec: unknown): string[] {
   if (file !== "smithable.auth.yml") return [];
   const what =

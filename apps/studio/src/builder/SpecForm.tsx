@@ -66,6 +66,7 @@ import {
   PAGE_KINDS,
   renameFor,
   semanticDraftReady,
+  valuesFor,
   wordOrList,
 } from "./spec-form";
 import { TimerForm } from "./TimerForm";
@@ -283,6 +284,12 @@ const choicesOf = (files: Project["files"], file: EditableFile) => {
   const spec = read(files.spec);
   return (path: Path) => choicesFor(file, path, spec);
 };
+/** A fixed choice's values at a path, narrowed by the file around it (a chart's view). */
+const Narrowed = createContext<(path: Path, values: string[]) => string[]>((_, values) => values);
+const narrowedOf = (files: Project["files"], file: EditableFile) => {
+  const spec = read(files.spec);
+  return (path: Path, values: string[]) => valuesFor(file, path, values, spec);
+};
 
 /** An area's own way of adding (the creation wizard), by its path; the plain name box for most. */
 const Adder = createContext<(path: Path) => React.ReactNode>(() => undefined);
@@ -360,44 +367,46 @@ export function SpecForm({
             </h2>
             <Writer.Provider value={write}>
               <Choices.Provider value={choicesOf(files, file)}>
-                <Renamer.Provider value={renamerOf(run, file)}>
-                  <Shape.Provider value={shapeOf(run, file, ir)}>
-                    <Opened.Provider value={open}>
-                      <OpenScope.Provider value={`${scope}:${file}`}>
-                        <Tools.Provider value={tools ?? (() => undefined)}>
-                          <Adder.Provider value={adder ?? (() => undefined)}>
-                            <InContent.Provider value={key === "content"}>
-                              <Omitted.Provider value={omit}>
-                                <References.Provider
-                                  value={
-                                    file === "smithable.yml" && ir
-                                      ? {
-                                          document: read(files[key]),
-                                          ir,
-                                          auth: validateAuth(
-                                            {
-                                              path: "smithable.auth.yml",
-                                              text: files.auth ?? "smithableAuth: 0.1\n",
-                                            },
+                <Narrowed.Provider value={narrowedOf(files, file)}>
+                  <Renamer.Provider value={renamerOf(run, file)}>
+                    <Shape.Provider value={shapeOf(run, file, ir)}>
+                      <Opened.Provider value={open}>
+                        <OpenScope.Provider value={`${scope}:${file}`}>
+                          <Tools.Provider value={tools ?? (() => undefined)}>
+                            <Adder.Provider value={adder ?? (() => undefined)}>
+                              <InContent.Provider value={key === "content"}>
+                                <Omitted.Provider value={omit}>
+                                  <References.Provider
+                                    value={
+                                      file === "smithable.yml" && ir
+                                        ? {
+                                            document: read(files[key]),
                                             ir,
-                                          ).auth,
-                                          create,
-                                        }
-                                      : undefined
-                                  }
-                                >
-                                  <OmitEntry.Provider value={omitEntry ?? (() => false)}>
-                                    <Value schema={schema} value={read(files[key])} path={[]} />
-                                  </OmitEntry.Provider>
-                                </References.Provider>
-                              </Omitted.Provider>
-                            </InContent.Provider>
-                          </Adder.Provider>
-                        </Tools.Provider>
-                      </OpenScope.Provider>
-                    </Opened.Provider>
-                  </Shape.Provider>
-                </Renamer.Provider>
+                                            auth: validateAuth(
+                                              {
+                                                path: "smithable.auth.yml",
+                                                text: files.auth ?? "smithableAuth: 0.1\n",
+                                              },
+                                              ir,
+                                            ).auth,
+                                            create,
+                                          }
+                                        : undefined
+                                    }
+                                  >
+                                    <OmitEntry.Provider value={omitEntry ?? (() => false)}>
+                                      <Value schema={schema} value={read(files[key])} path={[]} />
+                                    </OmitEntry.Provider>
+                                  </References.Provider>
+                                </Omitted.Provider>
+                              </InContent.Provider>
+                            </Adder.Provider>
+                          </Tools.Provider>
+                        </OpenScope.Provider>
+                      </Opened.Provider>
+                    </Shape.Provider>
+                  </Renamer.Provider>
+                </Narrowed.Provider>
               </Choices.Provider>
             </Writer.Provider>
           </section>
@@ -444,6 +453,7 @@ function Value({
 }) {
   const write = useContext(Writer);
   const choices = useContext(Choices);
+  const narrowed = useContext(Narrowed);
   const renamer = useContext(Renamer);
   const opened = useContext(Opened);
   const openScope = useContext(OpenScope);
@@ -662,7 +672,7 @@ function Value({
           <option value="">
             {typeof schema["x-unset"] === "string" ? `Not set: ${schema["x-unset"]}` : "Not set"}
           </option>
-          {control.values.map((v) => {
+          {narrowed(path, control.values).map((v) => {
             const example = (schema["x-examples"] as Record<string, string> | undefined)?.[v];
             return (
               <option key={v} value={v}>
@@ -1589,27 +1599,32 @@ export function SpecPart({
   return (
     <Writer.Provider value={write}>
       <Choices.Provider value={choicesOf(files, file)}>
-        <Renamer.Provider value={renamerOf(run, file)}>
-          <Shape.Provider value={shapeOf(run, file, ir)}>
-            <References.Provider
-              value={
-                file === "smithable.yml" && ir
-                  ? {
-                      document: whole,
-                      ir,
-                      auth: validateAuth(
-                        { path: "smithable.auth.yml", text: files.auth ?? "smithableAuth: 0.1\n" },
+        <Narrowed.Provider value={narrowedOf(files, file)}>
+          <Renamer.Provider value={renamerOf(run, file)}>
+            <Shape.Provider value={shapeOf(run, file, ir)}>
+              <References.Provider
+                value={
+                  file === "smithable.yml" && ir
+                    ? {
+                        document: whole,
                         ir,
-                      ).auth,
-                      create,
-                    }
-                  : undefined
-              }
-            >
-              <Value schema={schema} value={value} path={path} />
-            </References.Provider>
-          </Shape.Provider>
-        </Renamer.Provider>
+                        auth: validateAuth(
+                          {
+                            path: "smithable.auth.yml",
+                            text: files.auth ?? "smithableAuth: 0.1\n",
+                          },
+                          ir,
+                        ).auth,
+                        create,
+                      }
+                    : undefined
+                }
+              >
+                <Value schema={schema} value={value} path={path} />
+              </References.Provider>
+            </Shape.Provider>
+          </Renamer.Provider>
+        </Narrowed.Provider>
       </Choices.Provider>
     </Writer.Provider>
   );
