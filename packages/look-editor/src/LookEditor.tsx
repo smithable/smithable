@@ -12,9 +12,7 @@ import {
   emptyUx,
   FONT_WEIGHTS,
   FONTS,
-  hardToRead,
   hexOf,
-  LOOK_KEYS,
   lookAuthorship,
   oppositeMode,
   type PreviewPage,
@@ -24,13 +22,18 @@ import {
   STYLE_VALUES,
   type ThemeIR,
   TOKEN_NAMES,
-  themeFit,
-  themeThumbnail,
 } from "@smithable/core";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { EffectiveLook } from "./EffectiveLook";
 import { Guide, guideFirst } from "./Guide";
-import { assertHostContext, readHostJson } from "./host-context";
+import { Header } from "./Header";
+import { LookGallery } from "./LookGallery";
+import { Notes } from "./Notes";
+import { PreviewUnavailable } from "./PreviewUnavailable";
 import { openProjectLook, previewProjectLook } from "./project-look";
+import { StageBar } from "./StageBar";
+import { StructuralNotice } from "./StructuralNotice";
+import { ThemeFile } from "./ThemeFile";
 import {
   changeModes,
   draftHistory,
@@ -42,16 +45,8 @@ import {
 } from "./theme-draft";
 import { getField, resetColors, setField, themeText } from "./theme-text";
 import { useLookFrames } from "./useLookFrames";
-
-/** The look's settings in the person's words (Studio's Look tab says the same). */
-const LOOK_LABELS: Record<(typeof LOOK_KEYS)[number], string> = {
-  preset: "Look",
-  primary: "Main color",
-  background: "Background",
-  font: "Font",
-  density: "Density",
-  motion: "Motion",
-};
+import { PHONE, useStage } from "./useStage";
+import { useStartLoad } from "./useStartLoad";
 
 export type Frames = (Partial<PreviewPage> & {
   label: string;
@@ -96,16 +91,6 @@ export interface LookEditorHost {
   /** Explicitly leave this project's draft and open the host's current project. */
   onReopenProject?(): Promise<boolean>;
 }
-
-/** The common widths; the frame's edge drags to any width between them. */
-const SIZES = [
-  ["Phone", 390],
-  ["Tablet", 820],
-  ["Laptop", 1280],
-  ["Desktop", 1600],
-] as const;
-const PHONE = 390;
-const GAP = 16;
 
 export function LookEditor({
   host,
@@ -188,115 +173,21 @@ export function LookEditor({
   const [switchBusy, setSwitchBusy] = useState(false);
   // Each new app is signed in again; the fallback below waits for it anew.
   const [round, setRound] = useState(0);
-  const [loadError, setLoadError] = useState<string>();
-  const [keptDraft, setKeptDraft] = useState(false);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const dirtyRef = useRef(false);
-  const loadedOnce = useRef(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: loadAttempt deliberately retries this read-only host request.
-  useEffect(() => {
-    const controller = new AbortController();
-    let alive = true;
-    setLoadError(undefined);
-    setKeptDraft(false);
-    void (async () => {
-      try {
-        const response = await host.request(PUBLIC ? "start.json" : "/api/start", {
-          signal: controller.signal,
-        });
-        const raw = await readHostJson(response);
-        let data: Start;
-        if (PUBLIC) {
-          const starters = raw.starters as {
-            name: string;
-            frames: Frames;
-            identity?: { engine: string; kit: string; fonts: string };
-          }[];
-          data = {
-            preview: new URL(".", location.href).href.replace(/\/$/, ""),
-            frames: starters[0]?.frames ?? [],
-            starters: starters.map((s) => s.name),
-            starter: starters[0]?.name,
-            sets: Object.fromEntries(starters.map((s) => [s.name, s.frames])),
-            themes: [],
-            project: false,
-            projectId: "public-export",
-            target: "",
-            staticIdentities: Object.fromEntries(
-              starters.map((s) => [
-                s.name,
-                s.identity
-                  ? `${s.identity.engine} / kit ${s.identity.kit.slice(0, 12)} / fonts ${s.identity.fonts.slice(0, 12)}`
-                  : "unversioned export",
-              ]),
-            ),
-          };
-        } else {
-          assertHostContext(raw);
-          data = raw as unknown as Start;
-        }
-        if (!alive) return;
-        if (data.look) {
-          const selected = loadedOnce.current
-            ? targetRef.current
-            : initialTarget !== undefined
-              ? initialTarget
-              : data.look.page && lookAuthorship(data.look.uxText)?.pages[data.look.page]?.preset
-                ? data.look.page
-                : null;
-          if (
-            selected &&
-            !data.look.ir.pages.some(
-              (page) => page.id === selected && page.pattern.kind === "landing",
-            )
-          )
-            throw new Error(
-              "This landing page is no longer available. Reopen the current project.",
-            );
-          const opened = openProjectLook(data.look, selected);
-          const requested = !loadedOnce.current ? initialTheme : undefined;
-          const file = requested && data.look.themeFiles.find((theme) => theme.name === requested);
-          const builtIn = requested && BUILT_IN_THEMES.find((theme) => theme.name === requested);
-          const draftText = requested
-            ? file
-              ? file.text
-              : builtIn
-                ? themeText(builtIn)
-                : undefined
-            : opened.text;
-          if (draftText === undefined)
-            throw new Error("This theme is no longer available. Reopen the current project.");
-          // Retrying a failed read must not replace edits made while it was unavailable.
-          if (!dirtyRef.current) {
-            setStartingTheme(
-              requested
-                ? file
-                  ? `shown:${requested}`
-                  : requested
-                : opened.look.theme.source === "project"
-                  ? `shown:${opened.look.theme.name}`
-                  : opened.look.theme.name,
-            );
-            setHistory(draftHistory(draftText));
-          }
-          // Before the first successful read, the target is only a placeholder.
-          if (!loadedOnce.current) setTargetPage(selected);
-          setInitialText(opened.text);
-          setBaseScope(selected);
-        }
-        setPage((current) => current ?? data.open);
-        setStart(data);
-        loadedOnce.current = true;
-      } catch (error) {
-        if (alive && !controller.signal.aborted)
-          setLoadError(error instanceof Error ? error.message : String(error));
-      }
-    })();
-    return () => {
-      alive = false;
-      controller.abort();
-    };
-  }, [host, PUBLIC, loadAttempt]);
+  const { loadError, setLoadError, keptDraft, setKeptDraft, setLoadAttempt, dirtyRef } =
+    useStartLoad({
+      host,
+      PUBLIC,
+      initialTarget,
+      initialTheme,
+      targetRef,
+      setStartingTheme,
+      setHistory,
+      setTargetPage,
+      setInitialText,
+      setBaseScope,
+      setPage,
+      setStart,
+    });
 
   // Once the pages are in and the frames signed in, so every place the guide points at is drawn.
   const ready = signedIn && !!start?.frames.length;
@@ -810,35 +701,7 @@ export function LookEditor({
     setSaved(undefined);
   };
 
-  // The frame at 100 %, scaled down only as much as the stage needs (both frames alike), and as
-  // tall as the stage; its right edge drags the width.
-  const stage = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState({ width: 1200, height: 700 });
-  useEffect(() => {
-    const element = stage.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setRoom({ width: entry.contentRect.width, height: entry.contentRect.height });
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const scale = Math.min(1, (room.width - GAP * 2) / (width + (beside ? PHONE + GAP : 0)));
-  const height = Math.round(room.height / scale);
-  const drag = (down: React.PointerEvent<HTMLDivElement>) => {
-    const from = down.clientX;
-    const was = width;
-    const edge = down.currentTarget;
-    edge.setPointerCapture(down.pointerId);
-    const move = (event: PointerEvent) =>
-      setWidth(Math.round(Math.min(1920, Math.max(320, was + (event.clientX - from) / scale))));
-    const up = () => {
-      edge.removeEventListener("pointermove", move);
-      edge.removeEventListener("pointerup", up);
-    };
-    edge.addEventListener("pointermove", move);
-    edge.addEventListener("pointerup", up);
-  };
+  const { stage, room, scale, height, drag } = useStage({ width, beside, setWidth });
   const onStage = start?.frames.find((f) => (f.id ?? f.label) === page) ?? start?.frames[0];
   useEffect(() => {
     if (!signedIn || !onStage?.id || onStage.path || onStage.discovery) return;
@@ -903,286 +766,69 @@ export function LookEditor({
   return (
     <div className="sm-look-editor" style={{ height: STUDIO ? "100%" : "100vh" }} ref={lookRoot}>
       <div className="lab" style={{ height: "100%" }}>
-        <header inert={(!start && !loadError) || openingLook || applyBusy || saving || switchBusy}>
-          {/* Studio's dialog carries the title; the lab says its own. */}
-          {!STUDIO && <strong>Theme lab</strong>}
-          {PUBLIC && (
-            <span>
-              Static previews — {start?.staticIdentities?.[start.starter ?? ""] ?? "loading export"}
-            </span>
-          )}
-          {!!start?.starters.length && (
-            <label>
-              App{" "}
-              <select
-                aria-label="App"
-                value={start.starter}
-                disabled={!!making && !making.startsWith("Not ")}
-                onChange={(e) => void switchTo(e.target.value)}
-              >
-                {start.starters.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label data-guide="start">
-            Start from theme{" "}
-            <select
-              aria-label="Start from theme"
-              onChange={(e) => startFrom(e.target.value)}
-              value={startingTheme}
-            >
-              <optgroup label="Built in">
-                {BUILT_IN_THEMES.map((t) => (
-                  <option key={t.name}>{t.name}</option>
-                ))}
-              </optgroup>
-              {!!start?.look?.themeFiles.length && (
-                <optgroup label="Preview app's themes">
-                  {start.look.themeFiles.map((t) => (
-                    <option key={t.name} value={`shown:${t.name}`}>
-                      {t.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {!!start?.themes.length && !start?.canApply && (
-                <optgroup label="Save destination's themes">
-                  {start.themes.map((t) => (
-                    <option key={t.name} value={`own:${t.name}`}>
-                      {t.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          {showGallery && (
-            <button
-              type="button"
-              aria-expanded={gallery}
-              onClick={() => {
-                setGallery((value) => !value);
-                setBeside(false);
-              }}
-            >
-              Look gallery
-            </button>
-          )}
-          <label>
-            Name{" "}
-            <input aria-label="Name" value={name} onChange={(e) => set(["name"], e.target.value)} />
-          </label>
-          <button
-            type="button"
-            disabled={!signedIn || !start}
-            onClick={() => {
-              setPage(start?.frames[0]?.id ?? start?.frames[0]?.label);
-              touring.current = true;
-              toured.current.clear();
-              setReplay((n) => n + 1);
-            }}
-          >
-            Show the motion
-          </button>
-          <button
-            type="button"
-            data-guide="save"
-            disabled={!theme || errors.length > 0 || (!PUBLIC && (!start || Boolean(loadError)))}
-            onClick={save}
-          >
-            {PUBLIC ? "Download" : start?.project ? "Save as new theme" : "Save theme"}
-          </button>
-          {!PUBLIC && (
-            <button type="button" onClick={download}>
-              Download draft
-            </button>
-          )}
-          {start?.canApply && (
-            <>
-              <label>
-                Apply theme to{" "}
-                <select
-                  aria-label="Apply theme to"
-                  value={targetPage ?? ""}
-                  onChange={(e) => {
-                    const scope = e.target.value || null;
-                    if (
-                      !start.look ||
-                      (dirty && !window.confirm("Discard this draft and change its target?"))
-                    )
-                      return;
-                    const source = openProjectLook(start.look, scope).text;
-                    setHistory(draftHistory(source));
-                    setTargetPage(scope);
-                    onTargetChange?.(scope);
-                    setSaved(undefined);
-                    if (scope) {
-                      const route = start.look.ir.pages.find((p) => p.id === scope)?.route;
-                      const frame = start.frames.find((f) => f.path === route);
-                      if (frame) setPage(frame.id ?? frame.label);
-                    }
-                  }}
-                >
-                  <option value="">Entire app</option>
-                  {start.look?.ir.pages
-                    .filter((p) => p.pattern.kind === "landing")
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {start.frames.find((f) => f.page === p.id && f.kind === "page")?.label ??
-                          p.id}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                disabled={
-                  !dirty ||
-                  !theme ||
-                  errors.length > 0 ||
-                  needsCopy ||
-                  applyBusy ||
-                  Boolean(loadError)
-                }
-                onClick={apply}
-              >
-                {applyBusy
-                  ? "Applying…"
-                  : applyMode === "update"
-                    ? "Update theme and apply"
-                    : "Apply look"}
-              </button>
-              {(needsCopy || !!owned) && (
-                <button type="button" onClick={copy}>
-                  Make a project copy
-                </button>
-              )}
-              {needsCopy && (
-                <span>
-                  This built-in look stays as it is: give your version a new name, or make a copy
-                  for this app, before applying.
-                </span>
-              )}
-              {!!shared.length && (
-                <span>
-                  Updating {name} also changes: {shared.join(", ")}. Make a copy to keep those pages
-                  unchanged.
-                </span>
-              )}
-            </>
-          )}
-          <button
-            type="button"
-            disabled={!history.past.length}
-            onClick={() => {
-              setHistory(undoDraft);
-              setSaved(undefined);
-              setPendingModes(undefined);
-            }}
-          >
-            Undo draft
-          </button>
-          <button
-            type="button"
-            disabled={!history.future.length}
-            onClick={() => {
-              setHistory(redoDraft);
-              setSaved(undefined);
-              setPendingModes(undefined);
-            }}
-          >
-            Redo draft
-          </button>
-          {saved && <span role="status">{saved}</span>}
-          <button type="button" className="guide-open" onClick={() => setGuiding(true)}>
-            Guide
-          </button>
-        </header>
+        <Header
+          STUDIO={STUDIO}
+          PUBLIC={PUBLIC}
+          start={start}
+          loadError={loadError}
+          openingLook={openingLook}
+          applyBusy={applyBusy}
+          saving={saving}
+          switchBusy={switchBusy}
+          making={making}
+          switchTo={switchTo}
+          startFrom={startFrom}
+          startingTheme={startingTheme}
+          showGallery={showGallery}
+          gallery={gallery}
+          setGallery={setGallery}
+          setBeside={setBeside}
+          name={name}
+          set={set}
+          signedIn={signedIn}
+          setPage={setPage}
+          touring={touring}
+          toured={toured}
+          setReplay={setReplay}
+          theme={theme}
+          errors={errors}
+          save={save}
+          download={download}
+          targetPage={targetPage}
+          dirty={dirty}
+          setHistory={setHistory}
+          setTargetPage={setTargetPage}
+          onTargetChange={onTargetChange}
+          setSaved={setSaved}
+          applyMode={applyMode}
+          apply={apply}
+          needsCopy={needsCopy}
+          owned={owned}
+          copy={copy}
+          shared={shared}
+          history={history}
+          setPendingModes={setPendingModes}
+          saved={saved}
+          setGuiding={setGuiding}
+        />
         {guiding && <Guide onEnd={() => setGuiding(false)} />}
         <aside
           data-guide="controls"
           inert={(!start && !loadError) || openingLook || applyBusy || saving || switchBusy}
         >
           {projectPreview && (
-            <fieldset aria-label="Effective look">
-              <legend>What this page shows</legend>
-              <p>
-                Editing {name} for {pageTitle(targetPage) ?? "the whole app"}.
-                {projectPreview.look.theme.name !== projectPreview.draftName
-                  ? ` This page uses the look ${projectPreview.look.theme.name}, so the draft does not show on it until it is applied.`
-                  : " The page shows this draft, with the settings made for the page kept."}
-              </p>
-              <dl>
-                {LOOK_KEYS.map((key) => {
-                  const origin = projectPreview.look.provenance[key];
-                  const label = STUDIO ? LOOK_LABELS[key] : key;
-                  return (
-                    <div key={key}>
-                      <dt>{label}</dt>
-                      <dd>
-                        {origin.kind === "theme"
-                          ? origin.name === projectPreview.draftName
-                            ? "this draft"
-                            : STUDIO
-                              ? `the saved look ${origin.name}`
-                              : `${origin.source} theme ${origin.name}`
-                          : origin.kind === "page-ux"
-                            ? STUDIO
-                              ? "this page's own setting"
-                              : `Page UX (${origin.page})`
-                            : origin.kind === "app-ux"
-                              ? STUDIO
-                                ? "the app's own setting"
-                                : "App UX"
-                              : "the default"}
-                        {key !== "preset" &&
-                          (origin.kind === "app-ux" || origin.kind === "page-ux") &&
-                          (STUDIO
-                            ? ", which stays over the draft until it is removed"
-                            : " — this override masks the draft theme value")}
-                        {key !== "preset" &&
-                          (origin.kind === "app-ux" || origin.kind === "page-ux") && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const reset = {
-                                  key,
-                                  ...(origin.kind === "page-ux" ? { page: origin.page } : {}),
-                                };
-                                setHistory((h) =>
-                                  remember(h, {
-                                    ...h.present,
-                                    resets: [...(h.present.resets ?? []), reset],
-                                  }),
-                                );
-                                setSaved(undefined);
-                              }}
-                            >
-                              {STUDIO
-                                ? `Use the draft's ${label.toLowerCase()} here`
-                                : `Reset ${key} override in draft`}
-                            </button>
-                          )}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-              {Object.values(projectPreview.look.ignored).map((reason) => (
-                <p key={reason}>{reason}</p>
-              ))}
-              <button
-                type="button"
-                disabled={openingLook || applyBusy}
-                onClick={() => void openPageLook()}
-              >
-                {openingLook
-                  ? "Opening saved look…"
-                  : "Discard draft and open this page’s saved look"}
-              </button>
-            </fieldset>
+            <EffectiveLook
+              projectPreview={projectPreview}
+              name={name}
+              pageTitle={pageTitle}
+              targetPage={targetPage}
+              STUDIO={STUDIO}
+              setHistory={setHistory}
+              setSaved={setSaved}
+              openingLook={openingLook}
+              applyBusy={applyBusy}
+              openPageLook={openPageLook}
+            />
           )}
           {shown && (
             <Controls
@@ -1254,194 +900,51 @@ export function LookEditor({
             </p>
           )}
           {showGallery && gallery && (
-            <section className="look-gallery" aria-label="Look gallery">
-              <p>
-                {PUBLIC
-                  ? "Each card is a sample of a look's colors and type. The page below is a saved picture of a starter app."
-                  : "Choose a look for this app. The settings you made yourself stay; Apply saves it as one change you can undo."}
-              </p>
-              <ul
-                onKeyDown={(event) => {
-                  if (
-                    !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(
-                      event.key,
-                    )
-                  )
-                    return;
-                  const choices = [
-                    ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                      "button[data-look-choice]",
-                    ),
-                  ];
-                  const index = choices.indexOf(document.activeElement as HTMLButtonElement);
-                  if (index < 0) return;
-                  event.preventDefault();
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? choices.length - 1
-                        : (index +
-                            (["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1) +
-                            choices.length) %
-                          choices.length;
-                  choices[next]?.focus();
-                }}
-              >
-                {galleryThemes.map(({ value, theme: candidate }, index) => (
-                  <li key={value}>
-                    <button
-                      type="button"
-                      data-look-choice=""
-                      aria-label={`Choose ${candidate.name}`}
-                      aria-pressed={theme?.name === candidate.name}
-                      tabIndex={
-                        theme?.name === candidate.name ||
-                        (!galleryThemes.some((item) => item.theme.name === theme?.name) &&
-                          index === 0)
-                          ? 0
-                          : -1
-                      }
-                      onClick={() => startFrom(value)}
-                    >
-                      <img
-                        src={`data:image/svg+xml;utf8,${encodeURIComponent(themeThumbnail(candidate))}`}
-                        alt=""
-                        width={320}
-                        height={100}
-                        loading="lazy"
-                      />
-                      <span>{candidate.name}</span>
-                      <small>A sample of its colors and type</small>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <LookGallery
+              PUBLIC={PUBLIC}
+              galleryThemes={galleryThemes}
+              theme={theme}
+              startFrom={startFrom}
+            />
           )}
-          <div className="bar">
-            <fieldset aria-label="Page" data-guide="page">
-              {start?.frames.map((f) => (
-                <button
-                  type="button"
-                  key={f.id ?? f.label}
-                  aria-pressed={f === onStage}
-                  onClick={() => setPage(f.id ?? f.label)}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </fieldset>
-            <fieldset aria-label="Mode" data-guide="mode">
-              {(["light", "dark"] as const).map((m) => (
-                <button
-                  type="button"
-                  key={m}
-                  aria-pressed={mode === m}
-                  disabled={shown?.modes !== "both" && shown?.modes !== m}
-                  onClick={() => setMode(m)}
-                >
-                  {m === "light" ? "Light" : "Dark"}
-                </button>
-              ))}
-            </fieldset>
-            <fieldset aria-label="Width" data-guide="width">
-              {SIZES.map(([label, w]) => (
-                <button
-                  type="button"
-                  key={label}
-                  aria-pressed={width === w}
-                  onClick={() => setWidth(w)}
-                >
-                  {label} {w}
-                </button>
-              ))}
-            </fieldset>
-            <span data-width>
-              {width} px{scale < 1 && `, shown at ${Math.round(scale * 100)} %`}
-            </span>
-            <label>
-              <input
-                type="checkbox"
-                checked={beside}
-                disabled={gallery}
-                onChange={(e) => setBeside(e.target.checked)}
-              />{" "}
-              Phone beside
-            </label>
-            <label>
-              <input type="checkbox" checked={grey} onChange={(e) => setGrey(e.target.checked)} />{" "}
-              Greyscale
-            </label>
-          </div>
+          <StageBar
+            start={start}
+            onStage={onStage}
+            setPage={setPage}
+            mode={mode}
+            shown={shown}
+            setMode={setMode}
+            width={width}
+            setWidth={setWidth}
+            scale={scale}
+            beside={beside}
+            gallery={gallery}
+            setBeside={setBeside}
+            grey={grey}
+            setGrey={setGrey}
+          />
           <div
             ref={stage}
             className={grey ? "stage grey" : "stage"}
             data-structural={structural || undefined}
           >
             {(!start || loadError) && (
-              <section className="preview-unavailable" aria-label="Look preview">
-                <h2>{loadError ? "Preview unavailable" : "Opening the saved look…"}</h2>
-                {loadError ? (
-                  <>
-                    <p role="alert">{loadError}</p>
-                    <p role="status">
-                      {keptDraft
-                        ? "This draft is kept. You can edit or download it. Reopening the current project leaves this draft."
-                        : "Your draft is kept here. Retry the connection, or reopen the current project."}
-                    </p>
-                    <button type="button" onClick={() => setKeptDraft(true)}>
-                      Keep this draft
-                    </button>{" "}
-                    <button type="button" onClick={() => setLoadAttempt((n) => n + 1)}>
-                      Retry opening project
-                    </button>{" "}
-                    {host.onReopenProject && (
-                      <button
-                        type="button"
-                        disabled={openingLook || applyBusy || saving || switchBusy}
-                        onClick={async () => {
-                          try {
-                            const reopened = host.onReopenProject?.();
-                            setOpeningLook(true);
-                            await reopened;
-                          } catch (error) {
-                            setLoadError(error instanceof Error ? error.message : String(error));
-                          } finally {
-                            setOpeningLook(false);
-                          }
-                        }}
-                      >
-                        Reopen current project
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <p role="status">Connecting to the project's preview…</p>
-                )}
-              </section>
+              <PreviewUnavailable
+                loadError={loadError}
+                keptDraft={keptDraft}
+                setKeptDraft={setKeptDraft}
+                setLoadAttempt={setLoadAttempt}
+                host={host}
+                openingLook={openingLook}
+                applyBusy={applyBusy}
+                saving={saving}
+                switchBusy={switchBusy}
+                setOpeningLook={setOpeningLook}
+                setLoadError={setLoadError}
+              />
             )}
             {structural && (
-              <div className="structural-unavailable" role="status">
-                <p>
-                  {STUDIO
-                    ? "A full preview of this layout is not available yet."
-                    : "Structural preview unavailable."}
-                </p>
-                <p>
-                  {projectPreview?.impact.reasons.join(", ") ||
-                    (STUDIO
-                      ? "This look changes how the pages are built, not only their colors and type."
-                      : "This theme changes generated presentation.")}
-                </p>
-                <p>
-                  {PUBLIC
-                    ? "Download the theme to use it in a project."
-                    : STUDIO
-                      ? "Apply makes the app anew with it. The draft is kept; choose another look, or Undo draft to see the preview again."
-                      : "Apply will regenerate the app. This draft is kept; choose another look or Undo to return to a CSS preview."}
-                </p>
-              </div>
+              <StructuralNotice STUDIO={STUDIO} projectPreview={projectPreview} PUBLIC={PUBLIC} />
             )}
             {making && (
               <p role="status" className="making">
@@ -1503,98 +1006,34 @@ export function LookEditor({
             )}
             {signedIn && beside && !gallery && frame(true)}
           </div>
-          <section className="notes" data-guide="notes">
-            {pendingModes && (
-              <p role="status">
-                No authored palette is available for that mode.
-                <button type="button" onClick={() => modes(pendingModes, true)}>
-                  Generate the missing palette
-                </button>
-                <button type="button" onClick={() => setPendingModes(undefined)}>
-                  Cancel
-                </button>
-              </p>
-            )}
-            {projectDraft.error && (
-              <p role="alert" className="avoid">
-                Preview unavailable: {projectDraft.error} The draft is kept.
-              </p>
-            )}
-            {errors.length > 0 && (
-              // Only a file that cannot make a theme (a colour that is no colour): never a choice of colours.
-              <p className="avoid">
-                Not applied yet: the pages show the last theme that worked. What to fix:
-              </p>
-            )}
-            {theme &&
-              hardToReadIn(theme).map((line) => (
-                <p key={line} className="avoid" data-warning="">
-                  {line}
-                </p>
-              ))}
-            {wrongSide && (
-              <p className="avoid">
-                {wrongSide === "light"
-                  ? "Light mode usually has a light background; with a dark one, some text may be hard to read."
-                  : "Dark mode usually has a dark background; with a light one, some text may be hard to read."}
-              </p>
-            )}
-            {errors.map((d) => (
-              <p key={`${d.line}-${d.message}`} className="avoid">
-                {d.message}
-              </p>
-            ))}
-            {shown &&
-              themeFit(shown).map((fit) => (
-                <p key={fit.rule} className={fit.verdict} data-fit={fit.rule}>
-                  {fit.text}
-                </p>
-              ))}
-          </section>
-          {/* The theme as its file: the lab is for designers and developers and shows it; in
-              Studio it is folded away, for the few who want it. */}
-          {STUDIO ? (
-            <details className="file">
-              <summary>Show the look as a file</summary>
-              <label className="file">
-                themes/{name}.yml
-                <textarea
-                  spellCheck={false}
-                  disabled={!start || openingLook || applyBusy || saving || switchBusy}
-                  value={text}
-                  onChange={(e) => {
-                    setText(e.target.value, true);
-                    setPendingModes(undefined);
-                    setSaved(undefined);
-                  }}
-                />
-              </label>
-            </details>
-          ) : (
-            <label className="file">
-              themes/{name}.yml
-              <textarea
-                spellCheck={false}
-                disabled={!start || openingLook || applyBusy || saving || switchBusy}
-                value={text}
-                onChange={(e) => {
-                  setText(e.target.value, true);
-                  setPendingModes(undefined);
-                  setSaved(undefined);
-                }}
-              />
-            </label>
-          )}
+          <Notes
+            pendingModes={pendingModes}
+            modes={modes}
+            setPendingModes={setPendingModes}
+            projectDraft={projectDraft}
+            errors={errors}
+            theme={theme}
+            wrongSide={wrongSide}
+            shown={shown}
+          />
+          <ThemeFile
+            STUDIO={STUDIO}
+            name={name}
+            start={start}
+            openingLook={openingLook}
+            applyBusy={applyBusy}
+            saving={saving}
+            switchBusy={switchBusy}
+            text={text}
+            setText={setText}
+            setPendingModes={setPendingModes}
+            setSaved={setSaved}
+          />
         </main>
       </div>
     </div>
   );
 }
-
-/** The theme's pairs that may not read, one plain sentence each: a warning, never a refusal. */
-const hardToReadIn = (theme: ThemeIR): string[] => [
-  ...new Set((["light", "dark"] as const).flatMap((mode) => hardToRead(theme[mode], mode))),
-];
 
 /** A colour as the file writes it, as hex; undefined when absent or not a colour. */
 function writtenColor(text: string, mode: "light" | "dark", token: string): string | undefined {
