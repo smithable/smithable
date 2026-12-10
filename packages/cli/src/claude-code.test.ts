@@ -51,3 +51,17 @@ test("another error subtype is a failure that is not asked again", () => {
 test("a non-zero exit with no envelope says the exit and stderr's last line", () => {
   expect(() => answerOf(2, "", noisy)).toThrow("claude exited with 2: warning: another");
 });
+
+test("an error flag with a success subtype fails, and keeps no answer text", () => {
+  expect(() =>
+    answerOf(0, envelope({ subtype: "success", is_error: true, result: "echo" }), ""),
+  ).toThrow(
+    expect.objectContaining({ reason: "error", completion: expect.objectContaining({ text: "" }) }),
+  );
+});
+
+test("output that is not a result envelope is not an answer", () => {
+  expect(() => answerOf(0, JSON.stringify({ type: "system", result: "{}" }), "")).toThrow(
+    "Claude Code's answer could not be read.",
+  );
+});

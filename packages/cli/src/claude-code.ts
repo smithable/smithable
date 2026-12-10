@@ -85,7 +85,8 @@ export function answerOf(
   let result: Envelope | undefined;
   try {
     const parsed = JSON.parse(stdout) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) result = parsed as Envelope;
+    if (parsed && typeof parsed === "object" && (parsed as Envelope).type === "result")
+      result = parsed as Envelope;
   } catch {
     // Not an envelope: said below.
   }
@@ -111,13 +112,15 @@ export function answerOf(
     outputTokens: u.output_tokens ?? 0,
     cost: { amount: result.total_cost_usd ?? 0, currency: "USD" },
   };
-  const failed = result.is_error === true || (result.subtype ?? "success") !== "success";
+  const subtype = result.subtype ?? "success";
+  const failed = result.is_error === true || subtype !== "success";
   if (!failed && code === 0) return completion;
-  const reason = failed ? (result.subtype ?? "error") : `exit ${code}`;
+  const reason = subtype !== "success" ? subtype : failed ? "error" : `exit ${code}`;
   throw new FailedAnswerError(
     `Claude Code ended without an answer (${reason}).`,
     reason,
-    completion,
+    // Only the usage is kept: a failed answer's text may echo the prompt.
+    { ...completion, text: "" },
     reason === "error_max_structured_output_retries",
   );
 }
