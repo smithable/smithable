@@ -67,6 +67,8 @@ try {
     .click();
   await started;
   await stop(studio);
+  // A failed restart must not leave finally signalling the old, perhaps reused, group.
+  studio = undefined;
   studio = await startStudio({ dir, port, env });
   const restarted = studio.project;
   assert.notEqual(

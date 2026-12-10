@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -48,7 +49,9 @@ test("op sends what Studio's client sends and fails on a refusal", async () => {
   }
 });
 
-test("stop ends the whole process group, and nothing started is no error", async () => {
+test("stop ends the whole process group, and nothing started is no error", {
+  skip: !existsSync("/proc"),
+}, async () => {
   await stop(undefined);
   const stubborn =
     "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('up')";
@@ -61,15 +64,20 @@ test("stop ends the whole process group, and nothing started is no error", async
   // Studio exits on SIGTERM; what it started and ignores SIGTERM still goes with the group.
   await stop({ server: leader });
   assert.notEqual(leader.exitCode ?? leader.signalCode, null);
-  // Killed processes linger until reaped: give the group a moment to disappear.
-  const gone = () => {
-    try {
-      process.kill(-leader.pid, 0);
-      return false;
-    } catch (error) {
-      return error.code === "ESRCH";
-    }
-  };
+  // Killed processes linger as zombies until reaped, longer where PID 1 reaps slowly: count only
+  // the group's processes that still run.
+  const gone = () =>
+    readdirSync("/proc")
+      .filter((name) => /^\d+$/.test(name))
+      .every((pid) => {
+        try {
+          const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+          const [state, , group] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+          return state === "Z" || Number(group) !== leader.pid;
+        } catch {
+          return true;
+        }
+      });
   for (let wait = 0; wait < 40 && !gone(); wait++) await new Promise((r) => setTimeout(r, 50));
   assert.ok(gone(), "the group outlived stop");
 });
