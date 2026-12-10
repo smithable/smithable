@@ -431,6 +431,11 @@ export function Users({
             )}
           </div>
         )}
+        {(uses === undefined || (needsHeir && !heir)) && (
+          <p id="remove-why" className="mt-4 text-sm text-muted-foreground">
+            {uses === undefined ? w.checkingTheirRecords : w.chooseHeirFirst}
+          </p>
+        )}
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <Button type="button" variant="outline" onClick={() => confirmRemove.current?.close()}>
             {w.cancel}
@@ -439,6 +444,7 @@ export function Users({
             type="button"
             variant="destructive"
             disabled={uses === undefined || (needsHeir && !heir)}
+            aria-describedby={uses === undefined || (needsHeir && !heir) ? "remove-why" : undefined}
             onClick={() => {
               confirmRemove.current?.close();
               if (removing) run(() => onRemove(removing.id, heir || undefined));

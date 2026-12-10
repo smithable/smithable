@@ -9600,6 +9600,12 @@ async function browserFlow(dir, base) {
       .click();
     const removeDialog = page.getByRole("dialog");
     await removeDialog.getByText("1 customer has Dev sales as account manager.").waitFor();
+    // Remove waits for an heir only with its reason beside it (T2813).
+    if (
+      (await removeDialog.getByRole("button", { name: "Remove user" }).isDisabled()) &&
+      !(await removeDialog.getByText("Choose who takes these over, then remove.").isVisible())
+    )
+      throw new Error("Remove user is disabled with no reason given");
     await removeDialog
       .getByRole("combobox", { name: "Give them to" })
       .selectOption({ label: "Dev admin" });
