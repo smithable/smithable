@@ -1535,17 +1535,6 @@ ${
   const threadRef =
     threadTarget && references(threadTarget).find((f) => f.type.model === model.name);
   const reads = threadTarget && threadRef ? `${n.table}Reads` : undefined;
-  // Who wrote a message, so the viewer's own are not unread to them: its owner column when that
-  // holds a user (the creator too, for a message owned through its case), else its author field
-  // when that is one; an address owner says whose a message is, not who wrote it.
-  const author = threadTarget && threadBindings(threadTarget).author;
-  const writer = !threadTarget
-    ? undefined
-    : !addressOwned(threadTarget)
-      ? ownerKey(threadTarget)
-      : author?.type.kind === "relation"
-        ? `${author.name}Id`
-        : undefined;
   // The trash (docs/design/trash.md): a delete moves the record there.
   const trashing = Boolean(model.trash);
   // What points to a record with a required reference cannot exist without it: it goes to the
@@ -2078,55 +2067,7 @@ ${
   },
 `
     : ""
-}${
-  reads && threadTarget && threadRef
-    ? `
-  /** Marks the ${inert(n.label.toLowerCase())}'s conversation read for the viewer, now. */
-  markRead(viewer: Viewer | null, id: number): void {
-    if (!viewer) return;
-    db.insert(${reads})
-      .values({ userId: viewer.id, recordId: id, readAt: new Date() })
-      .onConflictDoUpdate({ target: [${reads}.userId, ${reads}.recordId], set: { readAt: new Date() } })
-      .run();
-  },
-
-  /** Each ${inert(n.label.toLowerCase())}'s messages, and how many the viewer has not read: a message is read once they opened the conversation after it, and their own always. */
-  threadCounts(viewer: Viewer | null, ids: number[]): Record<number, { count: number; unread: number }> {
-    const counts: Record<number, { count: number; unread: number }> = {};
-    if (!ids.length) return counts;
-    const target = ${tableRef(threadTarget)};
-    const parent = target.${dataKey(threadRef)};
-    const theirs = ${threadTarget.trash ? "and(inArray(parent, ids), isNull(target.deletedAt))" : "inArray(parent, ids)"};
-    // Counted in the query, a group per record: its messages, then those after the viewer's mark.
-    for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
-      if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
-    if (!viewer) return counts;
-    const unread = db
-      .select({ parent, n: count() })
-      .from(target)
-      .leftJoin(${reads}, and(eq(${reads}.recordId, parent), eq(${reads}.userId, viewer.id)))
-      .where(and(theirs,${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)))
-      .groupBy(parent)
-      .all();
-    for (const r of unread) if (r.parent !== null && counts[r.parent]) counts[r.parent].unread = r.n;
-    return counts;
-  },
-
-  /** The ${inert(n.pluralLabel.toLowerCase())} with a message the viewer has not read, as a list's condition. */
-  unread(viewer: Viewer | null): SQL {
-    if (!viewer) return sql\`false\`;
-    const target = ${tableRef(threadTarget)};
-    // Not correlated: a list's relational query names the outer table its own way.
-    const fresh = db
-      .select({ id: target.${dataKey(threadRef)} })
-      .from(target)
-      .leftJoin(${reads}, and(eq(${reads}.recordId, target.${dataKey(threadRef)}), eq(${reads}.userId, viewer.id)))
-      .where(and(isNotNull(target.${dataKey(threadRef)}),${threadTarget.trash ? " isNull(target.deletedAt)," : ""}${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
-    return inArray(${n.table}.id, fresh) as SQL;
-  },
-`
-    : ""
-}${
+}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${
   favorites
     ? `
   /** The ${inert(n.pluralLabel.toLowerCase())} the viewer saved, by id: their own marks, never anyone else's. */
@@ -3103,6 +3044,73 @@ ${
       // Every word somewhere in the texts ("ship lamp" finds "ship's lamp").
       ...wordsOf(search).map(${wordCode}),
     );
+  },
+`;
+}
+
+/** What a conversation's read marks read of its record's model (conversation.md §2). */
+interface ThreadBlock {
+  n: ReturnType<typeof names>;
+  reads: string;
+  threadTarget: ModelIR;
+  threadRef: ReturnType<typeof references>[number];
+}
+
+/** The read marks of a record whose page shows a conversation: markRead, threadCounts and unread. */
+function threadFunctions(c: ThreadBlock): string {
+  const { n, reads, threadTarget, threadRef } = c;
+  // Who wrote a message, so the viewer's own are not unread to them: its owner column when that
+  // holds a user (the creator too, for a message owned through its case), else its author field
+  // when that is one; an address owner says whose a message is, not who wrote it.
+  const author = threadBindings(threadTarget).author;
+  const writer = !addressOwned(threadTarget)
+    ? ownerKey(threadTarget)
+    : author?.type.kind === "relation"
+      ? `${author.name}Id`
+      : undefined;
+  return `
+  /** Marks the ${inert(n.label.toLowerCase())}'s conversation read for the viewer, now. */
+  markRead(viewer: Viewer | null, id: number): void {
+    if (!viewer) return;
+    db.insert(${reads})
+      .values({ userId: viewer.id, recordId: id, readAt: new Date() })
+      .onConflictDoUpdate({ target: [${reads}.userId, ${reads}.recordId], set: { readAt: new Date() } })
+      .run();
+  },
+
+  /** Each ${inert(n.label.toLowerCase())}'s messages, and how many the viewer has not read: a message is read once they opened the conversation after it, and their own always. */
+  threadCounts(viewer: Viewer | null, ids: number[]): Record<number, { count: number; unread: number }> {
+    const counts: Record<number, { count: number; unread: number }> = {};
+    if (!ids.length) return counts;
+    const target = ${tableRef(threadTarget)};
+    const parent = target.${dataKey(threadRef)};
+    const theirs = ${threadTarget.trash ? "and(inArray(parent, ids), isNull(target.deletedAt))" : "inArray(parent, ids)"};
+    // Counted in the query, a group per record: its messages, then those after the viewer's mark.
+    for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
+      if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
+    if (!viewer) return counts;
+    const unread = db
+      .select({ parent, n: count() })
+      .from(target)
+      .leftJoin(${reads}, and(eq(${reads}.recordId, parent), eq(${reads}.userId, viewer.id)))
+      .where(and(theirs,${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)))
+      .groupBy(parent)
+      .all();
+    for (const r of unread) if (r.parent !== null && counts[r.parent]) counts[r.parent].unread = r.n;
+    return counts;
+  },
+
+  /** The ${inert(n.pluralLabel.toLowerCase())} with a message the viewer has not read, as a list's condition. */
+  unread(viewer: Viewer | null): SQL {
+    if (!viewer) return sql\`false\`;
+    const target = ${tableRef(threadTarget)};
+    // Not correlated: a list's relational query names the outer table its own way.
+    const fresh = db
+      .select({ id: target.${dataKey(threadRef)} })
+      .from(target)
+      .leftJoin(${reads}, and(eq(${reads}.recordId, target.${dataKey(threadRef)}), eq(${reads}.userId, viewer.id)))
+      .where(and(isNotNull(target.${dataKey(threadRef)}),${threadTarget.trash ? " isNull(target.deletedAt)," : ""}${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
+    return inArray(${n.table}.id, fresh) as SQL;
   },
 `;
 }
