@@ -672,3 +672,27 @@ test("silence counts from the headers: headers at four minutes, a first piece at
     vi.useRealTimers();
   }
 });
+
+test("a response given up for a retry is let go before the retry", async () => {
+  const cancelled: string[] = [];
+  const answers = [
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("slow down"));
+        },
+        cancel() {
+          cancelled.push("429");
+        },
+      }),
+      { status: 429, headers: { "retry-after": "0.001" } },
+    ),
+    new Response(
+      'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { headers: { "content-type": "Text/Event-Stream; charset=utf-8" } },
+    ),
+  ];
+  vi.stubGlobal("fetch", async () => answers.shift() as Response);
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+  expect(cancelled).toEqual(["429"]);
+});

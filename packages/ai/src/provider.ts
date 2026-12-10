@@ -165,7 +165,7 @@ async function readAnswer(
   if (!response.body) return (await response.json()) as ChatAnswer;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+  if (!response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
     let whole = "";
     for (let piece = await reader.read(); !piece.done; piece = await reader.read()) {
       heard();
@@ -412,7 +412,9 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
         }),
       }).then(heardHeaders);
     };
-    const postAgain = (answerSchema: object) => {
+    // A response given up for a retry is let go first, so its connection does not stay open.
+    const postAgain = async (answerSchema: object, given: Response) => {
+      await given.body?.cancel().catch(() => {});
       beforeRetry?.();
       return post(answerSchema);
     };
@@ -420,20 +422,20 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     let response = await post(current);
     if (response.status === 400 && steady && /temperature/.test(await response.clone().text())) {
       steady = false;
-      response = await postAgain(current);
+      response = await postAgain(current, response);
     }
     // A 400 for the strict schema: the server's JSON Schema support stops short of it. The
     // simpler schema is tried once, and kept for this server.
     if (response.status === 400 && fallbackSchema && current !== fallbackSchema) {
       strict = false;
       current = fallbackSchema;
-      response = await postAgain(current);
+      response = await postAgain(current, response);
     } else if (response.ok && strict === undefined) strict = true;
     // Hosted APIs limit requests per second: wait as long as they ask (or 1, 2, 4 s), then retry.
     for (let retry = 0; response.status === 429 && retry < 3; retry++) {
       const after = Number(response.headers.get("retry-after"));
       await new Promise((r) => setTimeout(r, after > 0 ? after * 1000 : 1000 * 2 ** retry));
-      response = await postAgain(current);
+      response = await postAgain(current, response);
     }
     if (response.status === 402) {
       // Free building paused (the hosted gateway, 402 so no client retries it): its own error,
