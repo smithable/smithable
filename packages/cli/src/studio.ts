@@ -617,21 +617,38 @@ export function projectPhotos(dir: string): string[] {
  * with a picture.
  */
 export function cleanSvg(text: string): string | undefined {
-  for (let pass = 0; pass < 10; pass++) {
-    const next = text
-      .replace(
+  let rounds = 0;
+  let before: string;
+  do {
+    if (++rounds > 10) return undefined;
+    before = text;
+    let previous: string;
+    let passes = 0;
+    do {
+      if (++passes > 10) return undefined;
+      previous = text;
+      text = text.replace(
         /<(script|foreignObject|iframe|object|embed|animate|set|handler)[\s\S]*?(<\/\1>|\/>|>)/gi,
         "",
-      )
-      .replace(/\bon[a-z]+\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+)/gi, "")
-      .replace(
+      );
+    } while (text !== previous);
+    passes = 0;
+    do {
+      if (++passes > 10) return undefined;
+      previous = text;
+      text = text.replace(/\bon[a-z]+\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+)/gi, "");
+    } while (text !== previous);
+    passes = 0;
+    do {
+      if (++passes > 10) return undefined;
+      previous = text;
+      text = text.replace(
         /(?:href|xlink:href)\s*=\s*['"]?(?:&#[xX]?[0-9a-fA-F]+;|javascript:|data:text\/html)[^'">\s]*/gi,
         "",
       );
-    if (next === text) return text;
-    text = next;
-  }
-  return undefined;
+    } while (text !== previous);
+  } while (text !== before);
+  return text;
 }
 
 /**
