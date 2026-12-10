@@ -18,6 +18,8 @@ import { fileURLToPath } from "node:url";
 const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
 // verify.sh exports this to its own children: the tests below ask for the real answer.
 delete process.env.GATE_IDLE_GATES_ONLY;
+// The machine's own load must not hold these gates up (T2817): the one test of the wait sets it itself.
+process.env.GATE_LOAD_WAIT = "0";
 // Only to end a test that hangs: a loaded machine must never reach it (T2299). What would hold a
 // gate up in a broken one sleeps longer, so it is r.error that tells.
 const HANG = 300_000;
@@ -274,6 +276,7 @@ test("a gate waits for the load to fall below the cores, no longer than its limi
           GATE_RUN: "echo job-ran",
           GATE_LOADAVG: loadfile,
           GATE_LOAD_POLL: "1",
+          GATE_LOAD_WAIT: "900",
           TEST_PATIENCE: "",
           ...env,
         },
