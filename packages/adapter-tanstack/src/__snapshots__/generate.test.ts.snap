@@ -10616,6 +10616,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -14379,7 +14383,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.ts": "eb8e7957 generated",
   "src/generated/uploads.ts": "4c667ab4 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "f6539fda generated",
+  "src/generated/users.server.ts": "6692822f generated",
   "src/generated/users.test.ts": "1b241b8a generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -43132,6 +43136,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -46574,7 +46582,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.ts": "9a7c74b4 generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "d2883bc8 generated",
-  "src/generated/users.server.ts": "2f171d22 generated",
+  "src/generated/users.server.ts": "06d6ca9f generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -49470,6 +49478,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -52255,7 +52267,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
   "src/generated/uploads.ts": "996d781c generated",
-  "src/generated/users.server.ts": "df33de9a generated",
+  "src/generated/users.server.ts": "794f7433 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -58785,6 +58797,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -62417,7 +62433,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "14e0ed5f generated",
+  "src/generated/users.server.ts": "de002390 generated",
   "src/generated/users.test.ts": "d528ed0e generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -80856,6 +80872,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -85056,7 +85076,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.server.ts": "7e968ad0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "3e6715e1 generated",
-  "src/generated/users.server.ts": "e668b0ac generated",
+  "src/generated/users.server.ts": "94f0a6f9 generated",
   "src/generated/users.test.ts": "bbe41681 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -94667,6 +94687,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -97749,7 +97773,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
   "src/generated/uploads.ts": "3af32af5 generated",
-  "src/generated/users.server.ts": "6bfdaf7a generated",
+  "src/generated/users.server.ts": "73034585 generated",
   "src/generated/users.test.ts": "cce68f5b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -107075,6 +107099,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -110654,7 +110682,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.server.ts": "37717c8c generated",
   "src/generated/service-hour.ts": "ecd24c18 generated",
   "src/generated/site.ts": "997347ac generated",
-  "src/generated/users.server.ts": "2bf0ad08 generated",
+  "src/generated/users.server.ts": "b187b52b generated",
   "src/generated/users.test.ts": "991a5259 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "8367f448 generated",
@@ -120947,6 +120975,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -125528,7 +125560,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "39b04dfb generated",
-  "src/generated/users.server.ts": "205bbf3c generated",
+  "src/generated/users.server.ts": "105623bf generated",
   "src/generated/users.test.ts": "4e2119d0 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -130905,6 +130937,10 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (target.role === "admin" && role !== "admin" && admins() === 1)
     throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -132894,6 +132930,8 @@ export const Route = createFileRoute("/incoming/support")({
             }
             const to = thread;
             let madeId: number | undefined;
+            // Whether the sender was known before this reply joined: the reply itself would count.
+            let fromKnown = false;
             try {
               const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
                 // The thread once more inside the reply's own insert: a change to the record since
@@ -132901,7 +132939,8 @@ export const Route = createFileRoute("/incoming/support")({
                 const added = await messageData.createGuarded(caller, joining.data, (tx) => {
                   claim(tx);
                   const now = tx.select().from(schema.supportCases).where(and(eq(schema.supportCases.id, to), supportCaseData.readable(caller))).get();
-                  if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
+                  fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
+                  if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
                 });
                 // The reply is made: from here the id is kept whatever else fails (T2187).
                 madeId = added.id;
@@ -133939,7 +133978,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.ts": "5907cc67 generated",
   "src/generated/uploads.ts": "8e5fb9e5 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "bf17a582 generated",
+  "src/generated/users.server.ts": "d38f9633 generated",
   "src/generated/users.test.ts": "a153d273 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -134048,7 +134087,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
   "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "27809ccc generated",
+  "src/routes/incoming/support.ts": "9ae7c064 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",

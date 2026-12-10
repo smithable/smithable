@@ -570,6 +570,8 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
           }
           const to = thread;
           let madeId: number | undefined;
+          // Whether the sender was known before this reply joined: the reply itself would count.
+          let fromKnown = false;
           try {
             const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
               // The thread once more inside the reply's own insert: a change to the record since
@@ -577,7 +579,8 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
               const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
                 claim(tx);
                 const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
-                if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
+                fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
+                if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
               });
               // The reply is made: from here the id is kept whatever else fails (T2187).
               madeId = added.id;
@@ -588,7 +591,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
               // address the record does not know: a matching Message-ID may have been passed on, so it
               // joins the thread but changes nothing.
               const row = automatic ? null : await ${on.data}.get(caller, to);
-              if (row && known(address(mail.from), row as Record<string, unknown>, to))
+              if (row && fromKnown)
                 await ${on.data}.update(caller, to, ${on.schema}.parse({
                   ...row,
 ${update.map((l) => `                  ${l}`).join("\n")}

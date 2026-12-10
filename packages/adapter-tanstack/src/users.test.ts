@@ -166,6 +166,8 @@ test("a removed or demoted manager's invitations are withdrawn with them", () =>
     server.split("tx.delete(invitation).where(eq(invitation.invitedById, userId))").length - 1;
   // Once in setRole (on a new role), once in removeUser (before the user goes), each audited.
   expect(withdrawn).toBe(2);
+  // The role compared is read in the transaction that changes it.
+  expect(server).toContain("if (was.role !== target.role) throw new Error(");
   expect(server).toContain('why: "its sender\'s role changed"');
   expect(server).toContain('why: "its sender was removed"');
   const remove = server.slice(server.indexOf("export async function removeUser"));
