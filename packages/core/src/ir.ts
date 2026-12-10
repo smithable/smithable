@@ -539,6 +539,7 @@ export const SECTION_KINDS = [
   "custom",
   "text",
   "mediaText",
+  "chart",
 ] as const;
 /** A part of a page: the landing page's kinds, a text (heading and paragraphs) and a custom one. */
 export type SectionKind = (typeof SECTION_KINDS)[number];
@@ -584,6 +585,8 @@ export interface PageSection {
   calculator?: CalculatorIR;
   /** A section of your own: the component in src/custom/sections/ (calculator.md §4). */
   component?: string;
+  /** A chart section's chart: a dashboard chart's measure, "by" and view, over readable rows. */
+  chart?: DashboardItem;
 }
 /** The sections of a landing page: the same as any page's. */
 export type LandingSection = PageSection;
@@ -611,6 +614,8 @@ export interface DashboardItem {
   by?: string;
   /** For a date `by`: the span of each bar; month unless said. */
   period?: ChartPeriod;
+  /** How a chart is drawn: bars unless said, a line over dates, a pie or donut over a choice. */
+  view?: Exclude<ChartView, "bar">;
   /** For a choice `by`: the choice field, on this model or on the model `reference` points to. */
   choice?: { model: string; field: string; reference?: string };
   limit?: number;
@@ -628,6 +633,9 @@ export const DUE_WITHIN = { amount: 7, unit: "day" } as const;
 
 /** The span of a chart's bars: eight weeks (from Monday), six months, four quarters or three years. */
 export type ChartPeriod = "week" | "month" | "quarter" | "year";
+
+/** How a chart draws its numbers (docs/design/dashboard-and-section-charts.md). */
+export type ChartView = "bar" | "line" | "pie" | "donut";
 
 /**
  * A custom query: records of a model chosen or ordered by code in src/custom/queries/, e.g.

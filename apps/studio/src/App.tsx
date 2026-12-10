@@ -47,7 +47,7 @@ import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import { type LookSession, lookSeenKey, seenLook } from "./first-look";
-import { doneKey, guideOff, presentedKey, TOURS } from "./guide";
+import { guideOff, presentedKey, TOURS } from "./guide";
 import { grouped, line } from "./history";
 import { InkWashNotice } from "./InkWashNotice";
 import { keepWaiting } from "./keep-waiting";
@@ -59,6 +59,8 @@ import { ApplyVersionDialog, OldVersion } from "./OldVersion";
 import { OutboxDialog } from "./Outbox";
 import { useOldVersion } from "./old-version";
 import { PeoplePanel } from "./People";
+import { PhoneArrow, PhoneRow } from "./PhoneRow";
+import { PreviewArrows } from "./PreviewArrows";
 import { usePan } from "./pan";
 import {
   clearPreviewSelection,
@@ -79,7 +81,9 @@ import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from 
 import { StudioHelp } from "./StudioHelp";
 import { type Hint, StudioHint, useStudioHint } from "./StudioHints";
 import { StudioOverlay } from "./StudioOverlay";
+import { seenGuide, seenOverlay } from "./seen";
 import { keptPage, Preview, Trace } from "./shared";
+import { area, windowsIn } from "./slots";
 import { useStudioQuestion } from "./studio-questions";
 import { Toolbar, ToolbarButton } from "./Toolbar";
 import { TroubleshootDialog } from "./Troubleshoot";
@@ -2333,129 +2337,4 @@ export function App() {
       </div>
     </CodeModeContext.Provider>
   );
-}
-
-/** The windows a slot holds (the view with No code and Code: the one it shows, chosen by the caller). */
-const windowsIn = (content: SlotContent, manual: ManualView = "nocode"): WindowId[] =>
-  content === "smith+changes" ? ["smith", "changes"] : content === "manual" ? [manual] : [content];
-
-/** A slot's grid area. */
-const area = (slot: number | undefined) => (slot === undefined ? undefined : "abcdef"[slot]);
-
-/**
- * A phone's row of windows: the window shown fills the screen and the row follows a sideways
- * finger (A 173); vertical panning stays the content's. On a wide screen, the grid alone.
- */
-function PhoneRow({
-  narrow,
-  pan,
-  children,
-}: {
-  narrow: boolean;
-  pan: React.HTMLAttributes<HTMLDivElement>;
-  children: React.ReactNode;
-}) {
-  // The same element on both sides of the breakpoint: a fragment on a wide screen made the grid
-  // and the preview's frame anew at each crossing, and the preview was white while it reloaded.
-  if (!narrow) return <div className="contents">{children}</div>;
-  return (
-    <div
-      className="relative min-h-0 flex-1 overflow-hidden"
-      style={{ touchAction: "pan-y" }}
-      // A place brought into view (the guide's) must not scroll the row sideways: the row's
-      // own transform says which window shows.
-      onScroll={(e) => {
-        e.currentTarget.scrollLeft = 0;
-      }}
-      {...pan}
-    >
-      {children}
-    </div>
-  );
-}
-
-const phonePaneNames = {
-  smith: "Smith",
-  preview: "the app",
-  manual: "settings",
-};
-
-function PhoneArrow({
-  side,
-  window,
-  show,
-}: {
-  side: "left" | "right";
-  window: PhoneWindow;
-  show: (window: PhoneWindow) => void;
-}) {
-  const label = `Show ${phonePaneNames[window]}`;
-  // As narrow as a generated app's phone gutter (20 px), so it covers no card; 44 px tall to tap
-  // (T1656).
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={() => show(window)}
-      className={cx(
-        "absolute top-1/2 z-40 flex h-11 w-5 -translate-y-1/2 items-center justify-center border border-line bg-panel text-lg text-fg shadow-xs hover:bg-subtle focus-visible:outline-2 focus-visible:outline-accent",
-        side === "left" ? "left-0 rounded-r" : "right-0 rounded-l",
-      )}
-    >
-      <span aria-hidden="true">{side === "left" ? "‹" : "›"}</span>
-    </button>
-  );
-}
-
-/** The arrows at the preview's edges: hide the window beside it for a while, and bring it back. */
-function PreviewArrows({
-  left,
-  right,
-}: {
-  left?: { hidden: boolean; toggle: () => void };
-  right?: { hidden: boolean; toggle: () => void };
-}) {
-  const arrow = (side: "left" | "right", state: { hidden: boolean; toggle: () => void }) => {
-    const points = (side === "left") !== state.hidden ? "‹" : "›";
-    const name = `${state.hidden ? "Show" : "Hide"} the window on the ${side}`;
-    return (
-      <button
-        type="button"
-        aria-label={name}
-        title={name}
-        onClick={state.toggle}
-        className={cx(
-          "absolute top-1/2 z-10 flex h-10 w-4 -translate-y-1/2 items-center justify-center border border-line bg-panel text-xs text-muted shadow-xs hover:text-fg",
-          side === "left" ? "left-0 rounded-r" : "right-0 rounded-l",
-        )}
-      >
-        {points}
-      </button>
-    );
-  };
-  return (
-    <>
-      {left && arrow("left", left)}
-      {right && arrow("right", right)}
-    </>
-  );
-}
-
-/** Whether this browser has seen Smith present this app on the overlay. */
-function seenOverlay(app: string): boolean {
-  try {
-    return localStorage.getItem(presentedKey(app)) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/** Whether this browser has seen the guide for this app. */
-function seenGuide(app: string): boolean {
-  try {
-    return localStorage.getItem(doneKey(app)) === "1";
-  } catch {
-    return false;
-  }
 }

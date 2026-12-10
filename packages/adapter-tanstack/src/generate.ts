@@ -1457,29 +1457,46 @@ const SECTION_GENERATORS: SectionGenerator[] = [
   {
     key: "pages",
     // A page pattern's kit files, only when a page uses the pattern.
-    kit: Object.entries(PAGE_GENERATORS).flatMap(([kind, g]) =>
-      g.kit
-        ? [
-            {
-              files: g.kit,
-              used: ({ ir, auth, ux }) =>
-                // The site's frame (LandingLayout) is the landing kit's: a public blog or
-                // catalog uses it without a landing page.
-                (kind === "landing" && hasSite(ir, auth, ux)) ||
-                // Parts beside a kind's own page are the landing's sections.
-                (kind === "landing" && ir.pages.some((p) => partSections(p).length > 0)) ||
-                // The owner's notice on a record (ReviewNotice) is the review kit's too.
-                (kind === "review" && hasSignIn(auth) && ir.models.some((m) => m.review)) ||
-                ir.pages.some(
-                  (p) =>
-                    p.pattern.kind === kind ||
-                    // A section of any page may be a calculator too.
-                    (kind === "calculator" && p.sections.some((s) => s.calculator)),
-                ),
-            },
-          ]
-        : [],
-    ),
+    kit: [
+      // A chart in a section of any page draws as a dashboard's does.
+      {
+        files: ["src/kit/Dashboard.tsx", "src/kit/aggregate.ts"],
+        used: ({ ir }: GenContext) => ir.pages.some((p) => p.sections.some((s) => s.chart)),
+      },
+      // Lines, pies and donuts: only in an app that draws one.
+      {
+        files: ["src/kit/Chart.tsx"],
+        used: ({ ir }: GenContext) =>
+          ir.pages.some(
+            (p) =>
+              p.sections.some((s) => s.chart?.view) ||
+              (p.pattern.kind === "dashboard" && p.pattern.items.some((i) => i.view)),
+          ),
+      },
+      ...Object.entries(PAGE_GENERATORS).flatMap(([kind, g]) =>
+        g.kit
+          ? [
+              {
+                files: g.kit,
+                used: ({ ir, auth, ux }: GenContext) =>
+                  // The site's frame (LandingLayout) is the landing kit's: a public blog or
+                  // catalog uses it without a landing page.
+                  (kind === "landing" && hasSite(ir, auth, ux)) ||
+                  // Parts beside a kind's own page are the landing's sections.
+                  (kind === "landing" && ir.pages.some((p) => partSections(p).length > 0)) ||
+                  // The owner's notice on a record (ReviewNotice) is the review kit's too.
+                  (kind === "review" && hasSignIn(auth) && ir.models.some((m) => m.review)) ||
+                  ir.pages.some(
+                    (p) =>
+                      p.pattern.kind === kind ||
+                      // A section of any page may be a calculator too.
+                      (kind === "calculator" && p.sections.some((s) => s.calculator)),
+                  ),
+              },
+            ]
+          : [],
+      ),
+    ],
     files: (ctx) =>
       ctx.ir.pages.flatMap((page) => {
         const dir = page.route === "/" ? "src/routes" : `src/routes${page.route}`;

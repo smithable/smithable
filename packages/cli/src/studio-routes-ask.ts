@@ -1,0 +1,110 @@
+import { randomUUID } from "node:crypto";
+import { searchPhrases } from "@smithable/ai";
+import { applyProposal, proposalOutcome, proposeFor, providersFor, usageLine } from "./ask.js";
+import { logTokens } from "./context.js";
+import { projectRevision } from "./project-revision.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+
+/** Smith's: a question's search phrases, a proposal, and applying it. True when one answered. */
+export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
+  const { req, url, json, body } = x;
+  const { dir, log, pending, proposalVerification, capture, changed } = ctx;
+  // Search phrases for a question (T755): the page searches the docs with them beside the
+  // question. The cheapest model the AI policy allows; with none, the question alone.
+  if (req.method === "POST" && url.pathname === "/api/docs-phrases") {
+    const { text } = await body();
+    const cheapest = providersFor()[0];
+    if (!cheapest || typeof text !== "string" || !text.trim()) return json({ phrases: [] });
+    const usage: Parameters<typeof searchPhrases>[2] = [];
+    const phrases = await searchPhrases(cheapest, text, usage);
+    if (usage.length)
+      logTokens(dir, { source: "docs-phrases", request: text.slice(0, 200), usage });
+    return json({ phrases });
+  }
+  if (req.method === "POST" && url.pathname === "/api/ask") {
+    // A model proposes; nothing changes until the proposal is applied. The conversation so
+    // far and the docs' parts the page found go with the request (A 152), each cut short.
+    const { request, conversation, docs, scope } = await body();
+    const slot = scope === "reference-help" ? "referenceHelp" : "standard";
+    const text = (value: unknown, max: number) =>
+      typeof value === "string" ? value.slice(0, max) : undefined;
+    const turns = (Array.isArray(conversation) ? conversation.slice(-6) : []).flatMap(
+      (turn: { request?: unknown; reply?: unknown } | null) => {
+        const [asked, reply] = [text(turn?.request, 500), text(turn?.reply, 500)];
+        return asked !== undefined && reply !== undefined ? [{ request: asked, reply }] : [];
+      },
+    );
+    // At most five (a question's, T844 D), each with its search score when it is a number.
+    const parts = (Array.isArray(docs) ? docs.slice(0, 5) : []).flatMap(
+      (part: { title?: unknown; url?: unknown; text?: unknown; score?: unknown } | null) => {
+        const [title, at, words] = [
+          text(part?.title, 200),
+          text(part?.url, 300),
+          text(part?.text, 3000),
+        ];
+        const score =
+          typeof part?.score === "number" && Number.isFinite(part.score) ? part.score : undefined;
+        return title && at && words
+          ? [{ title, url: at, text: words, ...(score === undefined ? {} : { score }) }]
+          : [];
+      },
+    );
+    const quiet = { out: () => {}, err: (t: string) => log(t) };
+    // A proposal shown and never applied was declined.
+    const previous = pending[slot];
+    if (previous) proposalOutcome(dir, previous.id, "declined");
+    const id = randomUUID();
+    const proposal = await proposeFor(dir, quiet, String(request ?? ""), id, {
+      conversation: turns,
+      docs: parts,
+    });
+    const before =
+      proposal?.kind === "change" ? proposalVerification(proposal.operations) : undefined;
+    pending[slot] = proposal
+      ? { id, request: String(request), proposal, ...(before ? { base: before.base } : {}) }
+      : undefined;
+    if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
+    const { usage, ...rest } = proposal;
+    return json({
+      ...rest,
+      id,
+      ...(before?.verification ? { verification: before.verification } : {}),
+      ...(rest.kind === "change" ? { files: undefined } : {}),
+      usage: usageLine(usage, rest.kind === "change" ? rest.generator : undefined),
+    });
+  }
+  if (req.method === "POST" && url.pathname === "/api/ask/apply") {
+    // The id must still be the latest proposal for the requesting surface.
+    const { id, scope } = await body();
+    const slot = scope === "reference-help" ? "referenceHelp" : "standard";
+    const current = pending[slot];
+    const confirmed = current?.id === id ? current : undefined;
+    if (confirmed) delete pending[slot];
+    if (confirmed?.proposal.kind !== "change")
+      return json({
+        ok: false,
+        output: "That proposal is no longer the latest one; describe the change again.",
+      });
+    const proposal = confirmed.proposal;
+    // A plan whose base moved is not applied as it was shown (change-verified.md §4.1):
+    // its consequences are worked out again on the app as it is now, and asked again.
+    if (confirmed.base && confirmed.base !== projectRevision(dir)) {
+      const now = proposalVerification(proposal.operations);
+      pending[slot] = { ...confirmed, base: now.base };
+      return json({
+        ok: false,
+        stale: true,
+        output:
+          "The app changed since this was proposed. Here is what it does now; apply again if you still want it.",
+        ...(now.verification ? { verification: now.verification } : {}),
+      });
+    }
+    const result = await capture((io) =>
+      applyProposal(dir, io, confirmed.request, proposal, confirmed.base),
+    );
+    proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
+    if (result.ok) changed({ description: result.output });
+    return json(result);
+  }
+  return false;
+}
