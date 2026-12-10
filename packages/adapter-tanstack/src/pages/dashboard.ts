@@ -172,18 +172,13 @@ export function dashboardParts(
     }
     if (item.kind === "chart") {
       view.add("#/kit/Dashboard", "BarChart");
-      // An average leaves a missing number out, as the single-number tile does (T2880).
-      const mean = item.measure === "average";
-      const amount =
-        item.measure === "count"
-          ? "() => 1"
-          : mean
-            ? `(row) => (row.${item.field} === null || row.${item.field} === undefined ? null : Number(row.${item.field}))`
-            : `(row) => Number(row.${item.field}) || 0`;
+      // One calculation for every chart (T2895): the kit's aggregate, its measure and grouping
+      // said once; an average leaves a missing number out, as the single-number tile does.
+      route.add("#/kit/aggregate", "aggregate");
+      const measure = `${JSON.stringify(item.measure)}, ${item.measure === "count" ? "() => 1" : `(row) => row.${item.field}`}`;
       // By a choice (intents.md §5): a bar per value, on the model or one reference away.
       const choice = item.choice;
       if (choice) {
-        route.add("#/kit/aggregate", "byValue");
         const target = modelNamed(ir, choice.model);
         const field = target.fields.find((f) => f.name === choice.field);
         const options = field?.type.kind === "choice" ? field.type.values : [];
@@ -195,11 +190,11 @@ export function dashboardParts(
           route.add(`${tn.module}.server`, tn.data).add("#/kit/access", "AccessDenied");
           const map = `${item.name}Of`;
           values.push(
-            `${item.name}: await ${tn.data}.list(viewer).then((referred) => { const ${map} = new Map(referred.map((r) => [r.id, r.${choice.field}])); return byValue(${filtered}, (row) => ${map}.get(row.${choice.reference}Id as number), ${amount}, ${literal(options)}${mean ? ", true" : ""}); }, (error) => { if (error instanceof AccessDenied) return null; throw error; })`,
+            `${item.name}: await ${tn.data}.list(viewer).then((referred) => { const ${map} = new Map(referred.map((r) => [r.id, r.${choice.field}])); return aggregate(${filtered}, ${measure}, { by: "choice", choice: (row) => ${map}.get(row.${choice.reference}Id as number), values: ${literal(options)} }); }, (error) => { if (error instanceof AccessDenied) return null; throw error; })`,
           );
         } else
           values.push(
-            `${item.name}: byValue(${filtered}, (row) => row.${choice.field}, ${amount}, ${literal(options)}${mean ? ", true" : ""})`,
+            `${item.name}: aggregate(${filtered}, ${measure}, { by: "choice", choice: (row) => row.${choice.field}, values: ${literal(options)} })`,
           );
         return {
           block: "chart",
@@ -208,21 +203,20 @@ export function dashboardParts(
             label=${attr(label)}
             kind="${kind}"
             app={app}
-            bars={data.${item.name}}
+            bars={data.${item.name}.buckets}
             labels={Object.fromEntries((${tn.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.field)})?.choices ?? []).map((c) => [c.value, c.label]))}
           />
         )}`,
         };
       }
       // By a date: a bar per period, in the app's time zone.
-      route.add("#/kit/aggregate", "byPeriod");
       const span = item.period ?? "month";
       values.push(
-        `${item.name}: byPeriod(${filtered}, (row) => row.${item.by}, ${amount}, ${JSON.stringify(span)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}${period?.[item.model] ? ", Boolean(data.period)" : mean ? ", false" : ""}${mean ? ", true" : ""})`,
+        `${item.name}: aggregate(${filtered}, ${measure}, { by: "period", date: (row) => row.${item.by}, period: ${JSON.stringify(span)}, timeZone: ${JSON.stringify(ir.app.timezone ?? "UTC")}${period?.[item.model] ? ", inside: Boolean(data.period)" : ""} })`,
       );
       return {
         block: "chart",
-        code: `<BarChart label=${attr(label)} kind="${kind}" app={app} bars={data.${item.name}} period="${span}" />`,
+        code: `<BarChart label=${attr(label)} kind="${kind}" app={app} bars={data.${item.name}.buckets} period="${span}" />`,
       };
     }
     view.add("#/kit/Dashboard", "StatCard", "formatNumber");

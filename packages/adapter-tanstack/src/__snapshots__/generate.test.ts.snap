@@ -46316,7 +46316,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "77a395cc kit",
-  "src/kit/Dashboard.tsx": "238b5115 kit",
+  "src/kit/Dashboard.tsx": "ec632558 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
@@ -46338,7 +46338,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Users.tsx": "747e91fd kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/aggregate.ts": "a8b08574 kit",
+  "src/kit/aggregate.ts": "db0cdebd kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
@@ -62067,7 +62067,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Chat.tsx": "04acb0ea kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "238b5115 kit",
+  "src/kit/Dashboard.tsx": "ec632558 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
@@ -62090,7 +62090,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Users.tsx": "747e91fd kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/aggregate.ts": "a8b08574 kit",
+  "src/kit/aggregate.ts": "db0cdebd kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "50fcc772 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
@@ -71597,7 +71597,7 @@ import { app } from "#/generated/app";
 import { inRange } from "#/kit/filter";
 import { optional, text, type Search } from "#/kit/params";
 import { personZone } from "#/kit/person-time.server";
-import { sum, byPeriod, latest } from "#/kit/aggregate";
+import { sum, aggregate, latest } from "#/kit/aggregate";
 import { PageHeader } from "#/kit/AppShell";
 import { Filters } from "#/kit/Filters";
 import { w } from "#/kit/words";
@@ -71615,7 +71615,7 @@ const getOverview = createServerFn()
     outstanding: sum(invoicesWithin.filter((row) => row.status === "sent"), (row) => row.total),
     overdue: sum(invoicesWithin.filter((row) => row.status === "overdue"), (row) => row.total),
     paid: sum(invoicesWithin.filter((row) => row.status === "paid"), (row) => row.total),
-    invoiced: byPeriod(invoicesWithin, (row) => row.issuedOn, (row) => Number(row.total) || 0, "month", "UTC", Boolean(data.period)),
+    invoiced: aggregate(invoicesWithin, "sum", (row) => row.total, { by: "period", date: (row) => row.issuedOn, period: "month", timeZone: "UTC", inside: Boolean(data.period) }),
     latest: latest(invoicesWithin, 5),
     empty: invoices.length === 0,
   };
@@ -71651,7 +71651,7 @@ function OverviewPage() {
         <StatCard label="Overdue" value={formatNumber("money", data.overdue, app)} />
         <StatCard label="Paid" value={formatNumber("money", data.paid, app)} />
       </div>
-      <BarChart label="Invoiced" kind="money" app={app} bars={data.invoiced} period="month" />
+      <BarChart label="Invoiced" kind="money" app={app} bars={data.invoiced.buckets} period="month" />
       <section aria-labelledby="latest-title" className="space-y-3">
         <h2 id="latest-title" className="font-semibold">{"Latest"}</h2>
         <ModelTable
@@ -72653,7 +72653,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Chat.tsx": "04acb0ea kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "238b5115 kit",
+  "src/kit/Dashboard.tsx": "ec632558 kit",
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
@@ -72679,7 +72679,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/aggregate.ts": "a8b08574 kit",
+  "src/kit/aggregate.ts": "db0cdebd kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "50fcc772 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
@@ -72759,7 +72759,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
   "src/routes/invoices/index.tsx": "df643e55 generated",
   "src/routes/invoices/new.tsx": "8fcd2b9f generated",
-  "src/routes/overview/index.tsx": "254c2c93 generated",
+  "src/routes/overview/index.tsx": "98c60493 generated",
   "src/routes/privacy/index.tsx": "6ef06b81 generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
   "src/routes/settings/index.tsx": "af7393f3 generated",
@@ -97239,7 +97239,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "77a395cc kit",
-  "src/kit/Dashboard.tsx": "238b5115 kit",
+  "src/kit/Dashboard.tsx": "ec632558 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
@@ -97261,7 +97261,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Users.tsx": "747e91fd kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/aggregate.ts": "a8b08574 kit",
+  "src/kit/aggregate.ts": "db0cdebd kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
@@ -123462,7 +123462,7 @@ import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
 import { currentViewer } from "#/lib/viewer.server";
 import { incidentData } from "#/generated/incident.server";
-import { byPeriod, latest } from "#/kit/aggregate";
+import { aggregate, latest } from "#/kit/aggregate";
 import { app } from "#/generated/app";
 import { PageHeader } from "#/kit/AppShell";
 import { StatCard, formatNumber, BarChart, QuietDashboard } from "#/kit/Dashboard";
@@ -123474,7 +123474,7 @@ const getOverview = createServerFn().handler(async () => {
   const incidents = await incidentData.list(viewer);
   return {
     open: incidents.filter((row) => ["investigating","identified","monitoring"].includes(row.status)).length,
-    perMonth: byPeriod(incidents, (row) => row.detectedAt, () => 1, "month", "Europe/Mariehamn"),
+    perMonth: aggregate(incidents, "count", () => 1, { by: "period", date: (row) => row.detectedAt, period: "month", timeZone: "Europe/Mariehamn" }),
     latest: latest(incidents, 5),
     empty: incidents.length === 0,
   };
@@ -123500,7 +123500,7 @@ function OverviewPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard label="Open" value={formatNumber("int", data.open, app)} />
       </div>
-      <BarChart label="Per month" kind="int" app={app} bars={data.perMonth} period="month" />
+      <BarChart label="Per month" kind="int" app={app} bars={data.perMonth.buckets} period="month" />
       <section aria-labelledby="latest-title" className="space-y-3">
         <h2 id="latest-title" className="font-semibold">{"Latest"}</h2>
         <ModelTable
@@ -124878,7 +124878,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Chat.tsx": "04acb0ea kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "238b5115 kit",
+  "src/kit/Dashboard.tsx": "ec632558 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "07f5864f kit",
@@ -124902,7 +124902,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Users.tsx": "747e91fd kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/aggregate.ts": "a8b08574 kit",
+  "src/kit/aggregate.ts": "db0cdebd kit",
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "50fcc772 kit",
@@ -124988,7 +124988,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
   "src/routes/maintenance/new.tsx": "569f7977 generated",
   "src/routes/mcp.ts": "0d8813db generated",
-  "src/routes/overview/index.tsx": "be91b9dc generated",
+  "src/routes/overview/index.tsx": "4fdeb5e6 generated",
   "src/routes/robots[.]txt.ts": "296a2c75 generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "de1b6faa generated",
