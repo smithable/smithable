@@ -1059,6 +1059,7 @@ pages:
   loads: { crud: Load }
   yard:
     dashboard:
+      total: { count: Load }
       plain: { count: Load, by: cutOn }
       split: { count: Load, by: cutOn, view: stackedBar, series: truck }
       stones: { count: Load, by: stone }
@@ -1069,6 +1070,7 @@ pages:
   const whole = parse(spec);
   const offered = (tile: string) =>
     valuesFor("smithable.yml", ["pages", "yard", "dashboard", tile, "view"], views, whole);
+  expect(offered("total")).toEqual([]);
   expect(offered("plain")).toEqual(["bar", "line"]);
   expect(offered("split")).toEqual(["groupedBar", "stackedBar"]);
   expect(offered("stones")).toEqual(["bar", "pie", "donut"]);

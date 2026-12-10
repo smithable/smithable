@@ -1037,7 +1037,8 @@ export function valuesFor(
   const split = (view: string) => view === "groupedBar" || view === "stackedBar";
   const series = own?.series !== undefined;
   // What the chart counts, and its by as the file writes it: a date's type, or a choice's
-  // values (one reference away, a choice too); a by not read here narrows nothing.
+  // values (one reference away, a choice too). A tile with no by is no chart: no view to offer;
+  // a by not read here offers bars alone.
   const average = own?.average !== undefined;
   const model = String(own?.count ?? String(own?.sum ?? own?.average ?? "").split(".")[0]);
   const by = typeof own?.by === "string" ? own.by : "";
@@ -1050,12 +1051,13 @@ export function valuesFor(
   const choice = by.includes(".") || type.includes("|");
   const date = /^date(time)?!?$/.test(type);
   const fits = (view: string) =>
-    split(view)
+    by !== "" &&
+    (split(view)
       ? series && !(average && view === "stackedBar")
       : !series &&
         (view === "bar" ||
-          (view === "line" && !choice) ||
-          ((view === "pie" || view === "donut") && !date && !average));
+          (view === "line" && date) ||
+          ((view === "pie" || view === "donut") && choice && !average)));
   return values.filter((view) => view === own?.view || fits(view));
 }
 
