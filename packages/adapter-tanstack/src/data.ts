@@ -1062,119 +1062,11 @@ export function dataModule(
       }`;
   });
   const rowOwner = signedIn ? ownerOf(model, n) : "undefined";
-  // A person's default ME(): who makes the record; a field the form shows keeps what was chosen.
-  // The owner field is set by ownerFor below (which falls back to the viewer): not twice.
-  const byMe = model.fields
-    .filter((f) => f.defaultMe && !(signedIn && model.ownedBy === f.name))
-    .map((f) =>
-      f.byApp
-        ? `${dataKey(f)}: personOf(viewer)`
-        : `${dataKey(f)}: values.${dataKey(f)} ?? personOf(viewer)`,
-    );
   // A number counting up (`sequence: true`, orders.md §4): from the field's counter (per owner
   // where the number is unique per owner), kept ahead of the records' highest, in the change's
   // own transaction, so two records made at once never share one and a number is never given twice.
   const ownerValue = creatorOwned(model) ? "personOf(viewer)" : `ownerFor(viewer, values.${owner})`;
   const counted = sequenceEntries(model, auth, n.table, ownerValue);
-  const set = [...byMe, ...counted].map((e) => `, ${e}`).join("");
-  const given = !signedIn
-    ? counted.length
-      ? `{ ...values${set} }`
-      : "values"
-    : creatorOwned(model)
-      ? `{ ...values, ownerId: personOf(viewer)${set} }`
-      : `{ ...values, ${owner}: ownerFor(viewer, values.${owner})${set} }`;
-  // A required field the app fills with no default (`app-field-unfilled`, a warning): an action, an
-  // incoming entry or the person's own code gives it; a create without it is refused by the
-  // database, so only those keys are taken as given; the rest stay checked.
-  const unfilled = storedFields(model)
-    .filter(
-      (f) =>
-        f.byApp &&
-        f.required &&
-        !f.sequence &&
-        !f.defaultMe &&
-        !f.defaultFormula &&
-        f.default === undefined,
-    )
-    .map(dataKey);
-  const filled = unfilled.length
-    ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`
-    : given;
-  // What moves a record along is never a visitor's to set (T2459): on a create without a viewer,
-  // a choice an action sets (the record's stage) takes its default, else its first value, and a
-  // person the record names (an assignee) is left empty, whatever the request sent. The owner is
-  // ownerFor's, as above.
-  const visitorFixed: string[] = [];
-  // A person the record must name cannot be left empty, and a visitor may not choose one: a
-  // visitor's create of such a record is refused as not allowed, never failed by the database.
-  let visitorRefused = false;
-  const stagedBy = (f: FieldIR) =>
-    ir.actions.filter(
-      (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
-    );
-  const startValue = (f: FieldIR) =>
-    JSON.stringify(
-      typeof f.default === "string" ? f.default : (f.type as { values: string[] }).values[0],
-    );
-  if (auth.public.create.includes(model.name))
-    for (const f of storedFields(model)) {
-      if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
-      if (stagedBy(f).length && f.type.kind === "choice")
-        visitorFixed.push(`${dataKey(f)}: ${startValue(f)}`);
-      else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
-        if (f.required) visitorRefused = true;
-        else visitorFixed.push(`${dataKey(f)}: null`);
-      }
-    }
-  // The same for a person signed in (T2470): a role that may add the record but runs none of the
-  // actions that set its stage starts it where its workflow does too, as the form's own warning
-  // (actions-none-form-writes) asked; a role that may run one of them, as the record's owner
-  // included (it owns what it adds), sets the stage as it may later. A locked stage is the lock's.
-  const roleFixed = signedIn
-    ? storedFields(model).flatMap((f) => {
-        if (f.type.kind !== "choice" || f.byApp || f.formula || f.locked) return [];
-        const actions = stagedBy(f);
-        if (!actions.length) return [];
-        const runs = new Set<string>();
-        const asOwner = new Set<string>();
-        for (const a of actions) {
-          const may = actionAccess(a, auth, ir.models);
-          for (const r of may.roles) runs.add(r);
-          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) asOwner.add(r);
-        }
-        // An owner-only action counts for the new record only when the creator owns it: always where
-        // the creator is the owner; on a model owned by an address or a chosen person, only for a
-        // role that does not choose the owner, since a chooser may make the record another's (T2470).
-        const owns = creatorOwned(model);
-        if (owns) for (const r of asOwner) runs.add(r);
-        const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
-        if (auth.roles.every((r) => runs.has(r.name))) return [];
-        // Each part only when it names a role: `[].includes(role)` does not type-check (never[]).
-        const exempt = [
-          ...(runs.size ? [`${JSON.stringify([...runs].sort())}.includes(viewer.role)`] : []),
-          ...(ownerOnly.length
-            ? [
-                `(${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role))`,
-              ]
-            : []),
-        ];
-        const exempted =
-          exempt.length === 1
-            ? ` && !${exempt[0]}`
-            : exempt.length
-              ? ` && !(${exempt.join(" || ")})`
-              : "";
-        return [
-          `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
-        ];
-      })
-    : [];
-  const fixed = [
-    ...(visitorFixed.length ? [`...(viewer ? {} : { ${visitorFixed.join(", ")} })`] : []),
-    ...roleFixed,
-  ];
-  const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
   // API or Ask (an action's set may change a locked field it names, which is how a case is
   // reopened; `frees` lists them), and
@@ -1293,8 +1185,8 @@ export function dataModule(
     orderPage,
     payEntry,
     titleKey,
-    visitorRefused,
-    createValues,
+    owner,
+    counted,
     mails,
     queue,
     tell,
@@ -3482,8 +3374,8 @@ interface InsertBlock extends DataBlock {
   orderPage: PatternOf<"order"> | undefined;
   payEntry: ReturnType<typeof payToCreate>;
   titleKey: string;
-  visitorRefused: boolean;
-  createValues: string;
+  owner: string;
+  counted: string[];
   mails: boolean;
   queue: (record: string, before: string, after: string) => string;
   tell: (what: string, record: string, before?: string) => string;
@@ -3493,8 +3385,116 @@ interface InsertBlock extends DataBlock {
 
 /** The insert in create's transaction: the record, its order's lines, its audit line, its payment and who is told. */
 function insertFunction(c: InsertBlock): string {
-  const { model, n, signedIn, ir, t, auth, orderPage, payEntry, titleKey, visitorRefused } = c;
-  const { createValues, mails, queue, tell, compute, liveList } = c;
+  const { model, n, signedIn, ir, t, auth, orderPage, payEntry, titleKey, owner, counted } = c;
+  const { mails, queue, tell, compute, liveList } = c;
+  // A person's default ME(): who makes the record; a field the form shows keeps what was chosen.
+  // The owner field is set by ownerFor below (which falls back to the viewer): not twice.
+  const byMe = model.fields
+    .filter((f) => f.defaultMe && !(signedIn && model.ownedBy === f.name))
+    .map((f) =>
+      f.byApp
+        ? `${dataKey(f)}: personOf(viewer)`
+        : `${dataKey(f)}: values.${dataKey(f)} ?? personOf(viewer)`,
+    );
+  const set = [...byMe, ...counted].map((e) => `, ${e}`).join("");
+  const given = !signedIn
+    ? counted.length
+      ? `{ ...values${set} }`
+      : "values"
+    : creatorOwned(model)
+      ? `{ ...values, ownerId: personOf(viewer)${set} }`
+      : `{ ...values, ${owner}: ownerFor(viewer, values.${owner})${set} }`;
+  // A required field the app fills with no default (`app-field-unfilled`, a warning): an action, an
+  // incoming entry or the person's own code gives it; a create without it is refused by the
+  // database, so only those keys are taken as given; the rest stay checked.
+  const unfilled = storedFields(model)
+    .filter(
+      (f) =>
+        f.byApp &&
+        f.required &&
+        !f.sequence &&
+        !f.defaultMe &&
+        !f.defaultFormula &&
+        f.default === undefined,
+    )
+    .map(dataKey);
+  const filled = unfilled.length
+    ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`
+    : given;
+  // What moves a record along is never a visitor's to set (T2459): on a create without a viewer,
+  // a choice an action sets (the record's stage) takes its default, else its first value, and a
+  // person the record names (an assignee) is left empty, whatever the request sent. The owner is
+  // ownerFor's, as above.
+  const visitorFixed: string[] = [];
+  // A person the record must name cannot be left empty, and a visitor may not choose one: a
+  // visitor's create of such a record is refused as not allowed, never failed by the database.
+  let visitorRefused = false;
+  const stagedBy = (f: FieldIR) =>
+    ir.actions.filter(
+      (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+    );
+  const startValue = (f: FieldIR) =>
+    JSON.stringify(
+      typeof f.default === "string" ? f.default : (f.type as { values: string[] }).values[0],
+    );
+  if (auth.public.create.includes(model.name))
+    for (const f of storedFields(model)) {
+      if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
+      if (stagedBy(f).length && f.type.kind === "choice")
+        visitorFixed.push(`${dataKey(f)}: ${startValue(f)}`);
+      else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
+        if (f.required) visitorRefused = true;
+        else visitorFixed.push(`${dataKey(f)}: null`);
+      }
+    }
+  // The same for a person signed in (T2470): a role that may add the record but runs none of the
+  // actions that set its stage starts it where its workflow does too, as the form's own warning
+  // (actions-none-form-writes) asked; a role that may run one of them, as the record's owner
+  // included (it owns what it adds), sets the stage as it may later. A locked stage is the lock's.
+  const roleFixed = signedIn
+    ? storedFields(model).flatMap((f) => {
+        if (f.type.kind !== "choice" || f.byApp || f.formula || f.locked) return [];
+        const actions = stagedBy(f);
+        if (!actions.length) return [];
+        const runs = new Set<string>();
+        const asOwner = new Set<string>();
+        for (const a of actions) {
+          const may = actionAccess(a, auth, ir.models);
+          for (const r of may.roles) runs.add(r);
+          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) asOwner.add(r);
+        }
+        // An owner-only action counts for the new record only when the creator owns it: always where
+        // the creator is the owner; on a model owned by an address or a chosen person, only for a
+        // role that does not choose the owner, since a chooser may make the record another's (T2470).
+        const owns = creatorOwned(model);
+        if (owns) for (const r of asOwner) runs.add(r);
+        const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
+        if (auth.roles.every((r) => runs.has(r.name))) return [];
+        // Each part only when it names a role: `[].includes(role)` does not type-check (never[]).
+        const exempt = [
+          ...(runs.size ? [`${JSON.stringify([...runs].sort())}.includes(viewer.role)`] : []),
+          ...(ownerOnly.length
+            ? [
+                `(${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role))`,
+              ]
+            : []),
+        ];
+        const exempted =
+          exempt.length === 1
+            ? ` && !${exempt[0]}`
+            : exempt.length
+              ? ` && !(${exempt.join(" || ")})`
+              : "";
+        return [
+          `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+        ];
+      })
+    : [];
+  const fixed = [
+    ...(visitorFixed.length ? [`...(viewer ? {} : { ${visitorFixed.join(", ")} })`] : []),
+    ...roleFixed,
+  ];
+  const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
   // What the payer sees at the provider: the entry's text with the record's fields, or its title.
   const describe = (text: string | undefined, row: string) =>
     describeCode(model, text, row, titleKey);
