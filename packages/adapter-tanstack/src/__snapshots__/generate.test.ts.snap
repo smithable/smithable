@@ -10408,6 +10408,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -14317,7 +14319,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.ts": "eb8e7957 generated",
   "src/generated/uploads.ts": "4c667ab4 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "c34eed77 generated",
+  "src/generated/users.server.ts": "c6bcee07 generated",
   "src/generated/users.test.ts": "9be1e28e generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -42706,6 +42708,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -46290,7 +46294,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.ts": "9a7c74b4 generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "d2883bc8 generated",
-  "src/generated/users.server.ts": "6d11aedd generated",
+  "src/generated/users.server.ts": "c65279b5 generated",
   "src/generated/users.test.ts": "fa1c772f generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -48998,6 +49002,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -51925,7 +51931,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
   "src/generated/uploads.ts": "996d781c generated",
-  "src/generated/users.server.ts": "397d4a5d generated",
+  "src/generated/users.server.ts": "e784725f generated",
   "src/generated/users.test.ts": "032b98e3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -58244,6 +58250,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -62018,7 +62026,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "e42d6d34 generated",
+  "src/generated/users.server.ts": "4a1c9112 generated",
   "src/generated/users.test.ts": "19d0e1fa generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -80178,6 +80186,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -84479,7 +84489,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.server.ts": "7e968ad0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "3e6715e1 generated",
-  "src/generated/users.server.ts": "5f983b29 generated",
+  "src/generated/users.server.ts": "3ae0d1f3 generated",
   "src/generated/users.test.ts": "4f0fc205 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -93867,6 +93877,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -97091,7 +97103,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
   "src/generated/uploads.ts": "3af32af5 generated",
-  "src/generated/users.server.ts": "e94a2e71 generated",
+  "src/generated/users.server.ts": "5e372b59 generated",
   "src/generated/users.test.ts": "8a303207 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -106197,6 +106209,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -109918,7 +109932,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.server.ts": "37717c8c generated",
   "src/generated/service-hour.ts": "ecd24c18 generated",
   "src/generated/site.ts": "997347ac generated",
-  "src/generated/users.server.ts": "ce017bc7 generated",
+  "src/generated/users.server.ts": "5950ad6d generated",
   "src/generated/users.test.ts": "880f378d generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "8367f448 generated",
@@ -119991,6 +120005,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -124714,7 +124730,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "39b04dfb generated",
-  "src/generated/users.server.ts": "65ba8f55 generated",
+  "src/generated/users.server.ts": "21aca8d5 generated",
   "src/generated/users.test.ts": "f9d849d4 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -129919,6 +129935,8 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -133095,7 +133113,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.ts": "5907cc67 generated",
   "src/generated/uploads.ts": "8e5fb9e5 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "32366467 generated",
+  "src/generated/users.server.ts": "f85d350f generated",
   "src/generated/users.test.ts": "5aa5edb7 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",

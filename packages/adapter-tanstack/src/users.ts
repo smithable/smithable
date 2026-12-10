@@ -122,7 +122,9 @@ export interface UserRow {
   id: string;
   name: string;
   email: string;
-  role: string;${sampled ? "\n  /** One of the sample users (samples/people.yml), in a development or demo build. */\n  sample?: boolean;" : ""}
+  role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;${sampled ? "\n  /** One of the sample users (samples/people.yml), in a development or demo build. */\n  sample?: boolean;" : ""}
 }
 
 export interface InvitationRow {
