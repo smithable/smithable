@@ -892,29 +892,6 @@ const section: JsonSchema = {
     email: text("A contact section's email address."),
     hours: text("Opening hours, one per line."),
     thanks: text("What a visitor reads once the form is sent."),
-    at: {
-      type: "object",
-      description:
-        "A contact section's place for its map: { lat: 60.0973, lon: 19.9348 }, given, never looked up.",
-      required: ["lat", "lon"],
-      additionalProperties: false,
-      properties: {
-        lat: { type: "number", minimum: -90, maximum: 90, description: "Latitude in degrees." },
-        lon: { type: "number", minimum: -180, maximum: 180, description: "Longitude in degrees." },
-        confirmedFor: {
-          type: "string",
-          pattern: "^[0-9a-f]{64}$",
-          description:
-            "The owner's confirmation that this point is the address: the SHA-256 hex of [address, lat, lon] as compact JSON, written by the confirm operation. A changed address or point no longer matches.",
-        },
-      },
-    },
-    mapNotice: text(
-      "What a contact section's map placeholder says before the click: who draws the map and what it is sent.",
-    ),
-    mapShow: text("The map placeholder's button that loads the map."),
-    mapSkip: text("The map placeholder's equal choice to carry on with the address."),
-    mapHide: text("The button that takes the map away again."),
     name: text("A privacy page's operator: who runs the app (pages.<page>.operator)."),
     country: text("The operator's country."),
     hosting: text('Where the app is hosted, as a phrase: "in the EU", "in Stockholm".'),
@@ -1068,7 +1045,7 @@ export const CONTENT_SCHEMA: JsonSchema = {
             description:
               "A privacy page: other services you use that the app's files do not show, e.g. a mail service. Elsewhere, a section named services.",
             oneOf: [
-              { type: "object" },
+              section,
               {
                 type: "array",
                 items: {
@@ -1087,7 +1064,7 @@ export const CONTENT_SCHEMA: JsonSchema = {
           custom: {
             description:
               "A privacy page: what your own functions (custom code and custom actions) do with people's details, in your words. Elsewhere, a section named custom.",
-            oneOf: [{ type: "string" }, { type: "object" }],
+            oneOf: [{ type: "string" }, section],
           },
           form: {
             type: "object",

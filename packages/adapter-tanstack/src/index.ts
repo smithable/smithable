@@ -8,6 +8,7 @@ export {
   generateApp,
   privacyReviews,
   readme,
+  starterSources,
 } from "./generate.js";
 export type { GeneratedEntry } from "./implementation.js";
 export { implementationIndex } from "./implementation.js";
@@ -33,5 +34,6 @@ export { payLinksExplained } from "./outgoing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
 export { dataKey, pageTitle, tableNames, titleField } from "./shared.js";
 export { STACK_PROFILE } from "./stack.js";
+export { STACK_PINS_HASH } from "./stack-pins.js";
 export { TEMPLATES as kitSources } from "./templates.gen.js";
 export { themeCss } from "./themes.js";

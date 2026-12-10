@@ -13,8 +13,13 @@ export type GenerationBudget = {
 };
 
 export class GenerationBudgetError extends Error {
-  constructor(readonly bound: GenerationBound) {
-    super(`The model ${bound === "calls" ? "call" : "token"} limit for this app was reached.`);
+  constructor(
+    readonly bound: GenerationBound,
+    detail = "",
+  ) {
+    super(
+      `The model ${bound === "calls" ? "call" : "token"} limit for this app was reached${detail}.`,
+    );
   }
 }
 
@@ -26,8 +31,8 @@ export function generationBudget(available: Provider[], options: GenerationBudge
   let pending = 0;
   let stopped: GenerationBudgetError | undefined;
 
-  const stop = (bound: GenerationBound): never => {
-    stopped = new GenerationBudgetError(bound);
+  const stop = (bound: GenerationBound, detail?: string): never => {
+    stopped = new GenerationBudgetError(bound, detail);
     throw stopped;
   };
 
@@ -61,7 +66,11 @@ export function generationBudget(available: Provider[], options: GenerationBudge
               maxTokens !== undefined &&
               (used >= maxTokens || used + pending + estimate > maxTokens)
             )
-              stop("tokens");
+              // Said in full, so a stop before a large call can be told from growth (T2629).
+              stop(
+                "tokens",
+                ` before call ${calls + 1} (${provider.tier} model), estimated at ${estimate} tokens, with ${used} used and ${pending} in flight of ${maxTokens}`,
+              );
 
             const record = (completion: Awaited<ReturnType<Provider["complete"]>>) => {
               const { inputTokens, outputTokens, model, cost, cached } = completion;

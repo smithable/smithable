@@ -27,7 +27,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fc from "fast-check";
 import { chromium } from "playwright";
-import { seeded, validateSpec, walk } from "../packages/core/dist/index.js";
+import { seeded, validateAuth, validateSpec, walk } from "../packages/core/dist/index.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
@@ -59,7 +59,7 @@ process.env.INCOMING_SUPPORT_SECRET = "support-secret";
 // And mailThreadFlow's, with the mailbox a reply goes to (mail-threads.md §4).
 process.env.INCOMING_THREADS_SECRET = "threads-secret";
 process.env.INCOMING_THREADS_ADDRESS = "help@studio.example";
-/** Apps under test; removed when everything passes, kept for inspection otherwise. */
+/** Apps under test; removed at the end, kept for inspection only with SMITHABLE_KEEP_FAILED=1. */
 const dirs = [];
 // Apps kept by failed runs, once a day old: each failure keeps its app to look at, and they add up.
 for (const entry of readdirSync(tmpdir()).filter((e) => /^smithable-/.test(e))) {
@@ -1458,6 +1458,22 @@ async function visitorMailFlow(dir, base) {
       .getByText("Thank you!")
       .first()
       .waitFor({ timeout: 15000 * P });
+    // The thanks take the focus, so a screen reader reads them and a phone scrolls to them (T2093):
+    // the card itself, whose one child is the status line with the thanks (T2501), not any wrapper
+    // that holds them.
+    const focused = await page.evaluate(() => {
+      const card = document.activeElement;
+      const status = card?.querySelector(':scope > p[role="status"]');
+      const ok =
+        !!card &&
+        card !== document.body &&
+        card.children.length === 1 &&
+        !!status &&
+        (status.textContent ?? "").includes("Thank you!");
+      return { ok, seen: `${card?.tagName ?? "none"} "${(card?.textContent ?? "").slice(0, 60)}"` };
+    });
+    // The verdict apart from the text shown with it, so a wrapper's text cannot pass it.
+    if (!focused.ok) throw new Error(`the thanks card is not focused: ${focused.seen}`);
     for (let i = 0; i < 100 * P && mails().length === before; i++) await page.waitForTimeout(100);
     await page.waitForTimeout(500);
     const sent = mails()
@@ -1537,6 +1553,7 @@ async function callReceiver() {
   process.env.OUTGOING_STATUSFEED_SECRET = secret;
   // And the secret of the incoming call incomingFlow adds (integrations.md §3).
   process.env.INCOMING_MONITORDOWN_SECRET = "incoming-secret";
+  process.env.INCOMING_PING_SECRET = "ping-secret";
   return {
     calls,
     tunnels,
@@ -2346,56 +2363,6 @@ async function barbersFlow(dir, base) {
       mapUrl.searchParams.get("query") !== "Mariehamn, Åland"
     )
       throw new Error("the shop's map should show the area without publishing a street address");
-    // The contact map (contact-map.md): nothing of the provider before the visitor asks, then its
-    // page in a sandboxed frame, a stand-in here; Hide map takes it away again.
-    // The walk's copy gets a map from a stand-in provider; the starter itself has none.
-    const sp = (file) => join(dir, file);
-    writeFileSync(
-      sp("smithable.context.yml"),
-      'smithableContext: 0.1\nmap: { kind: frame, frame: "https://maps.example.com/embed?q={pluscode}" }\n',
-    );
-    const ux = readFileSync(sp("smithable.ux.yml"), "utf8");
-    const homeSections = "      barbers: { band: muted }";
-    if (ux.split(homeSections).length !== 2) throw new Error("the barbers look moved");
-    writeFileSync(
-      sp("smithable.ux.yml"),
-      ux.split(homeSections).join(`${homeSections}\n      contact: { map: true }`),
-    );
-    const texts = readFileSync(sp("smithable.content.yml"), "utf8");
-    const place = "      address: Mariehamn, Åland\n";
-    if (texts.split(place).length !== 2) throw new Error("the shop's address moved");
-    writeFileSync(
-      sp("smithable.content.yml"),
-      texts.split(place).join(`${place}      at: { lat: 60.0973, lon: 19.9348 }\n`),
-    );
-    const mapped = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
-    if (mapped.status !== 0) throw new Error(`${mapped.stdout}${mapped.stderr}`);
-    await open(page, base);
-    const provider = [];
-    await page.route("https://maps.example.com/**", (route) => {
-      provider.push(route.request().url());
-      return route.fulfill({ contentType: "text/html", body: "<p>Stand-in map</p>" });
-    });
-    const showMap = contact.getByRole("button", { name: "Show map", exact: true });
-    await showMap.waitFor();
-    await contact.getByRole("button", { name: "Carry on with the address", exact: true }).waitFor();
-    if (provider.length || (await contact.locator("iframe").count()))
-      throw new Error("the map loaded before the visitor asked for it");
-    await showMap.click();
-    const frame = contact.locator("iframe");
-    await frame.waitFor();
-    if (
-      !(await frame.getAttribute("src"))?.startsWith(
-        "https://maps.example.com/embed?q=9FGX3WWM%2BWW",
-      ) ||
-      (await frame.getAttribute("referrerpolicy")) !== "no-referrer" ||
-      !(await frame.getAttribute("sandbox"))?.includes("allow-scripts")
-    )
-      throw new Error("the map frame has the wrong address, referrer or sandbox");
-    await page.frameLocator("iframe").getByText("Stand-in map", { exact: true }).waitFor();
-    await contact.getByRole("button", { name: "Hide map", exact: true }).click();
-    await frame.waitFor({ state: "detached" });
-    await page.unroute("https://maps.example.com/**");
     const shopPage = await shop.newPage();
     await signInAs(shopPage, base, "admin");
     const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/events", {
@@ -3058,6 +3025,200 @@ async function incomingFlow(dir, base) {
     failures.push("incoming call");
   } finally {
     smithable(dir, "op", "removeIncoming", "monitorDown");
+  }
+  await customIncomingFlow(dir, base);
+}
+
+/**
+ * A custom incoming call whose project code calls claim(tx) in its write (T2277): a second
+ * delivery before its write is asked to come back (409), one after the write is a repeat (200) even while
+ * the call still runs,
+ * and the record is made once.
+ */
+async function customIncomingFlow(dir, base) {
+  try {
+    const added = smithable(dir, "op", "addIncoming", "ping", "--custom", "--as", "staff");
+    if (added.code !== 0) throw new Error(added.out);
+    const release = join(dir, ".ping-release");
+    const entered = join(dir, ".ping-entered");
+    const go = join(dir, ".ping-go");
+    for (const f of [release, entered, go]) rmSync(f, { force: true });
+    // The project's code: it waits, then makes the incident with the claim in its own transaction.
+    writeFileSync(
+      join(dir, "src/custom/incoming/ping.ts"),
+      `import { existsSync, writeFileSync } from "node:fs";
+import { incidentData } from "#/generated/incident.server";
+import { db } from "#/db";
+import type { Viewer } from "#/kit/access";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => void): Promise<void> {
+  // A write that fails after its claim: the claim is undone with it, and a retry acts (T2397).
+  if ((body as { fail?: unknown }).fail === true)
+    db.transaction((tx) => {
+      claim?.(tx);
+      throw new Error("refused after its claim");
+    });
+  // Says it holds the call, then writes only when the test lets it: no timing decides the order.
+  writeFileSync(${JSON.stringify(entered)}, "");
+  for (let i = 0; i < 600 && !existsSync(${JSON.stringify(go)}); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!existsSync(${JSON.stringify(go)})) throw new Error("never let go");
+  const title = String((body as { title?: unknown }).title);
+  await incidentData.createGuarded(caller, { title, status: "investigating", detectedAt: new Date(), summary: null }, (tx) => claim?.(tx));
+  // Held after its write until the test releases it: a delivery now is a repeat only if the claim
+  // marked the call done in that commit.
+  for (let i = 0; i < 600 && !existsSync(${JSON.stringify(release)}); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!existsSync(${JSON.stringify(release)})) throw new Error("never released");
+}
+`,
+    );
+    const call = () =>
+      fetch(`${base}/incoming/ping`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer ping-secret",
+          "idempotency-key": "ping-1",
+        },
+        body: JSON.stringify({ title: "Ping twice" }),
+      });
+    // The dev server finds the new route a moment after the change, and may restart for it (a 404
+    // or a refused connection): the first delivery is the one whose handler says it has started.
+    let first;
+    const deadline = Date.now() + 60_000 * P;
+    while (!existsSync(entered) && Date.now() < deadline) {
+      first = call().catch((e) => e);
+      let answered = null;
+      while (!existsSync(entered) && answered === null && Date.now() < deadline)
+        answered = await Promise.race([first, new Promise((r) => setTimeout(() => r(null), 100))]);
+      if (existsSync(entered)) break;
+      // Only the route not found yet (404) or the server restarting (a refused connection) is retried.
+      if (answered !== null && !(answered instanceof Error) && answered.status !== 404)
+        throw new Error(`the first delivery answers ${answered.status} before its handler started`);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (!existsSync(entered)) throw new Error("the first delivery never reached its handler");
+    const during = await call();
+    writeFileSync(go, "");
+    if (during.status !== 409 || during.headers.get("retry-after") !== "30")
+      throw new Error(`a delivery during the first answers ${during.status}`);
+    // The incident is written while the first call is held: a delivery now finds the call done.
+    let written = false;
+    for (let i = 0; i < 100 * P && !written; i++) {
+      written =
+        query(dir, "select count(*) as n from incidents where title = 'Ping twice'")[0].n === 1;
+      if (!written) await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!written) throw new Error("the first delivery never wrote its incident");
+    const committed = await call();
+    const early = await committed.json();
+    writeFileSync(release, "");
+    if (committed.status !== 200 || early.repeat !== true)
+      throw new Error(
+        `a delivery after the write, the first still held, answers ${committed.status} ${JSON.stringify(early)}`,
+      );
+    const done = await first;
+    if (done instanceof Error) throw done;
+    if (done.status !== 200)
+      throw new Error(`the first answers ${done.status}: ${await done.text()}`);
+    const after = await call();
+    const repeat = await after.json();
+    if (after.status !== 200 || repeat.repeat !== true)
+      throw new Error(
+        `a delivery after the first answers ${after.status} ${JSON.stringify(repeat)}`,
+      );
+    const [{ n }] = query(dir, "select count(*) as n from incidents where title = 'Ping twice'");
+    if (n !== 1) throw new Error(`the incident was made ${n} times`);
+    // A write that fails after claim(tx) rolls the claim back with it: the id is given back and the
+    // same call sent again acts (T2397).
+    const again = (fail) =>
+      fetch(`${base}/incoming/ping`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer ping-secret",
+          "idempotency-key": "ping-2",
+        },
+        body: JSON.stringify({ title: "Ping rollback", fail }),
+      });
+    const refused = await again(true);
+    // The 422 is the project's own refusal after its claim, not one from claim(tx) itself (T2433).
+    const refusedBody = await refused.json().catch(() => ({}));
+    if (refused.status !== 422 || refusedBody.error !== "refused after its claim")
+      throw new Error(
+        `a write that fails after its claim answers ${refused.status} ${JSON.stringify(refusedBody)}`,
+      );
+    const retried = await again(false);
+    const retriedBody = await retried.json();
+    if (retried.status !== 200 || retriedBody.repeat === true)
+      throw new Error(
+        `the retry after a rolled-back claim answers ${retried.status} ${JSON.stringify(retriedBody)}`,
+      );
+    const [{ n: rolled }] = query(
+      dir,
+      "select count(*) as n from incidents where title = 'Ping rollback'",
+    );
+    if (rolled !== 1)
+      throw new Error(`after a rolled-back claim the incident was made ${rolled} times`);
+    // A first call pending past ten minutes is taken over by a retry: the first's write is refused
+    // in its transaction and it is asked to come back (409), not told it failed (T2408).
+    for (const f of [entered, go]) rmSync(f, { force: true });
+    const takeover = () =>
+      fetch(`${base}/incoming/ping`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer ping-secret",
+          "idempotency-key": "ping-3",
+        },
+        body: JSON.stringify({ title: "Ping takeover" }),
+      });
+    const entering = async () => {
+      for (let i = 0; i < 300 * P && !existsSync(entered); i++)
+        await new Promise((r) => setTimeout(r, 100));
+      if (!existsSync(entered)) throw new Error("a takeover delivery never reached its handler");
+      rmSync(entered, { force: true });
+    };
+    const stale = takeover();
+    await entering();
+    // Its claim now eleven minutes old, as if its process had stopped.
+    run(
+      "node",
+      [
+        "-e",
+        `const D=require("better-sqlite3");new D("data/db/app.db").prepare("update incoming_seen set at = at - 660000 where key = 'ping-3'").run()`,
+      ],
+      dir,
+    );
+    const fresh = takeover();
+    await entering();
+    writeFileSync(go, "");
+    const [lost, won] = await Promise.all([stale, fresh]);
+    const lostBody = await lost.json();
+    if (
+      lost.status !== 409 ||
+      lostBody.pending !== true ||
+      lost.headers.get("retry-after") !== "30"
+    )
+      throw new Error(`the call taken over answers ${lost.status} ${JSON.stringify(lostBody)}`);
+    if (won.status !== 200)
+      throw new Error(`the takeover answers ${won.status}: ${await won.text()}`);
+    const [{ n: taken }] = query(
+      dir,
+      "select count(*) as n from incidents where title = 'Ping takeover'",
+    );
+    if (taken !== 1) throw new Error(`after a takeover the incident was made ${taken} times`);
+    console.log(
+      "  ✓ custom incoming call: a call taken over is asked to come back; its code's claim(tx) marks the call done in its write; a second delivery before the write is asked to come back, one after the write (the first still running) and one after the call are repeats; one incident; a write that fails after its claim rolls it back and the retry acts",
+    );
+  } catch (error) {
+    console.log(`  ✗ custom incoming call: ${error.message.split("\n")[0]}`);
+    failures.push("custom incoming call");
+  } finally {
+    writeFileSync(join(dir, ".ping-release"), "");
+    writeFileSync(join(dir, ".ping-go"), "");
+    smithable(dir, "op", "removeIncoming", "ping");
   }
 }
 
@@ -3787,6 +3948,51 @@ async function favoritesFlow(base) {
     failures.push("favorites flow");
   } finally {
     await browser.close();
+  }
+}
+
+/**
+ * On a phone, a list's New link draws the new record's form in place of the list (T2708): the
+ * address moved to /new while the list and its controls stayed.
+ */
+async function newLinkFlow(base, route, label) {
+  let browser;
+  let page;
+  try {
+    browser = await chromium.launch();
+    page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await signInAs(page, base, "admin");
+    await open(page, `${base}${route}`);
+    // A record of the list (its selection box): once the form draws, it must be gone too, not only the link.
+    const row = page.locator('main [data-part="select"]').first();
+    await row.waitFor({ timeout: 15000 * P });
+    const link = page
+      .locator("main")
+      .getByRole("link", { name: `New ${label}`, exact: true })
+      .first();
+    const clicked = Date.now();
+    await link.click();
+    await page.waitForURL(`${base}${route}/new`);
+    await page
+      .getByRole("heading", { name: `New ${label}`, exact: true })
+      .waitFor({ timeout: 15000 * P });
+    await page
+      .locator("main form")
+      .locator("input:visible, textarea:visible, select:visible, [role=combobox]:visible")
+      .first()
+      .waitFor({ timeout: 15000 * P });
+    await link.waitFor({ state: "detached", timeout: 15000 * P });
+    await row.waitFor({ state: "detached", timeout: 15000 * P });
+    console.log(
+      `  ✓ browser: on a phone, the list's New ${label} link draws the form, the list gone (${Date.now() - clicked} ms)`,
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}${page ? `\n    at ${page.url()}, see ${await screenshot(page)}` : ""}`,
+    );
+    failures.push("new link flow");
+  } finally {
+    await browser?.close();
   }
 }
 
@@ -6177,15 +6383,113 @@ async function askPanelFlow(dir, base) {
     // The first page is the team page, which a member may not open: they land on the first
     // they may, not on a refusal.
     await page.waitForURL(`${base}/admin`, { timeout: 10000 * P });
-    const launcherAtLowerLeft = await page
-      .locator("[data-kit=ask-launch] [data-ask-label]")
-      .evaluate((node) => {
-        const icon = node.querySelector("[data-ask-icon]").getBoundingClientRect();
-        const text = node.lastElementChild.getBoundingClientRect();
-        return icon.left < text.left && icon.bottom > text.bottom;
+    // Ask is the shared chat's launcher (T2775): a round button named Ask, the hint beside it.
+    const hint = page.locator('[data-chat="hint"]');
+    await hint.waitFor({ timeout: 10000 * P });
+    if ((await page.locator('[data-kit="ask-launch"]').getAttribute("aria-label")) !== "Ask")
+      throw new Error("Ask's launcher is not named Ask");
+    // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
+    // is their own row, never a link, a button, a field or a table cell; at the top and at the end
+    // of the page, on a desktop and on a phone.
+    const behindLauncher = () =>
+      page.locator('[data-chat="corner"]').evaluate((launcher) => {
+        const box = launcher.getBoundingClientRect();
+        launcher.style.visibility = "hidden";
+        const found = [];
+        for (const [x, y] of [
+          [box.left + 2, box.top + 2],
+          [box.right - 2, box.top + 2],
+          [box.left + 2, box.bottom - 2],
+          [box.right - 2, box.bottom - 2],
+          [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
+        ]) {
+          const hit = document
+            .elementFromPoint(x, y)
+            ?.closest("a, button, input, select, textarea, td, th");
+          if (hit)
+            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+        }
+        launcher.style.visibility = "";
+        return found;
       });
-    if (!launcherAtLowerLeft)
-      throw new Error("Ask's launcher icon is not at the label's lower left");
+    for (const size of [
+      { width: 1440, height: 1000 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      for (const end of [false, true]) {
+        await page.evaluate(
+          (bottom) => window.scrollTo(0, bottom ? document.body.scrollHeight : 0),
+          end,
+        );
+        const under = await behindLauncher();
+        if (under.length)
+          throw new Error(
+            `Ask's button covers ${under.join(", ")} (${size.width} px, ${end ? "end" : "top"} of ${page.url()})`,
+          );
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
+    await hydrated(page);
+    await hint.click();
+    const askSheet = page.getByRole("dialog", { name: "Ask" });
+    await askSheet.waitFor();
+    // The notice's "?" overlay: Escape closes it, not Ask, even with the focus in the question field.
+    await askSheet.locator('[data-part="which-ai"]').click();
+    const overlay = askSheet.locator('[data-part="which-ai-overlay"]');
+    await overlay.waitFor();
+    await askSheet.locator("form input").first().focus();
+    await page.keyboard.press("Escape");
+    await overlay.waitFor({ state: "detached" });
+    if (!(await askSheet.isVisible())) throw new Error("Escape on the notice's overlay closed Ask");
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "detached" });
+    // Opened from the hint, which is gone, Ask gives the focus to its launcher when it closes (T2788).
+    await askSheet.waitFor({ state: "hidden" });
+    await page
+      .waitForFunction(
+        () => document.activeElement?.getAttribute("data-kit") === "ask-launch",
+        undefined,
+        { timeout: 5000 },
+      )
+      .catch(() => {
+        throw new Error(
+          "after Ask opened from the hint closed, the focus is not on Ask's launcher",
+        );
+      });
+    await page.reload();
+    await hydrated(page);
+    await page.locator('[data-kit="ask-launch"]').waitFor();
+    // A wide screen with the sidebar: the shell and the sidebar are a screen less Ask's row, so
+    // a page as short as this one does not scroll (T2767).
+    const over = await page.evaluate(
+      () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+    );
+    if (over > 1) throw new Error(`a short page scrolls by ${over}px beside Ask's row`);
+    if (await hint.count()) throw new Error("Ask's hint came back after Ask had opened");
+    // A form's sticky Save row stands on Ask's row: its foot is the row's top.
+    const listed = page.url();
+    await page.goto(`${base}/admin/tasks/new`);
+    const save = page.locator('[data-kit="model-form"] [data-part="actions"]');
+    await save.waitFor({ timeout: 10000 * P });
+    for (const size of [
+      { width: 1440, height: 500 },
+      { width: 390, height: 500 },
+    ]) {
+      await page.setViewportSize(size);
+      const gap = await save.evaluate((bar) => {
+        const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
+        if (!(lane > 0) || !(bar.getBoundingClientRect().height > 0)) return Number.NaN;
+        return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
+      });
+      if (!(Math.abs(gap) <= 1))
+        throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(listed);
+    await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
     const sheet = page.getByRole("dialog", { name: "Ask" });
     await sheet.getByLabel("Question").fill("how many tasks");
@@ -6720,6 +7024,10 @@ async function landingFlow(dir, base) {
     }
     await shortcuts.getByRole("link", { name: "Schedule" }).click();
     await page.waitForURL(`${base}/schedule`);
+    // The page the link leads to, not the home page under its address in the site frame (T2586).
+    await page.getByRole("heading", { level: 1, name: "Schedule" }).waitFor({ timeout: 5000 * P });
+    if (await page.locator('[data-section="classes"]').count())
+      throw new Error("a link from the home page drew the home page under the new address");
     const unset = smithable(dir, "op", "setShortcuts", "home");
     if (unset.code !== 0) throw new Error(unset.out);
     shortcutsSet = false;
@@ -7578,7 +7886,34 @@ async function visualChecks(dir, base) {
     await page.emulateMedia({ colorScheme: "light" });
     await open(page, `${base}${paths[0]}`);
     const shownAs = () => page.evaluate(() => document.documentElement.dataset.appearance);
-    const picker = page.locator('[data-part="appearance"] select >> visible=true').first();
+    // A public page's footer has the icon button (System, then Light, then Dark, then System); the
+    // menu has the labelled choice. The button shows the stored choice once its effect has read it.
+    const button = 'button[data-part="appearance"]';
+    // The icon button's cycle; each click is checked, so a missed one is named, not passed over.
+    const cycle = { system: "light", light: "dark", dark: "system" };
+    const pick = async (mode, from) => {
+      if (!(await page.locator(`${button} >> visible=true`).count())) {
+        // The menu's select; in a top bar or on a phone it is in the drawer, opened first.
+        const select = page.locator('[data-part="appearance"] select >> visible=true').first();
+        if (!(await select.count()))
+          // By its part, not its label: a translated app names it in its own language.
+          await page.locator('[data-part="open-menu"] >> visible=true').first().click();
+        await select.selectOption(mode);
+        if (await page.locator('[data-kit="drawer"][open]').count())
+          await page.keyboard.press("Escape");
+        return;
+      }
+      await page.locator(`${button}[data-choice="${from}"] >> visible=true`).first().waitFor();
+      const picker = page.locator(`${button} >> visible=true`).first();
+      for (let at = from; at !== mode; ) {
+        await picker.click();
+        at = cycle[at];
+        await page
+          .locator(`${button}[data-choice="${at}"] >> visible=true`)
+          .first()
+          .waitFor({ timeout: 5000 * P });
+      }
+    };
     const expectShown = async (mode, when) => {
       for (let i = 0; i < 20 && (await shownAs()) !== mode; i++)
         await new Promise((r) => setTimeout(r, 100));
@@ -7589,7 +7924,7 @@ async function visualChecks(dir, base) {
     await page.emulateMedia({ colorScheme: "dark" });
     await expectShown("dark", "the device turned dark");
     await page.emulateMedia({ colorScheme: "light" });
-    await picker.selectOption("dark");
+    await pick("dark", "system");
     await expectShown("dark", "Dark chosen on a light device");
     await page.reload({ waitUntil: "domcontentloaded" });
     if ((await shownAs()) !== "dark")
@@ -7597,7 +7932,7 @@ async function visualChecks(dir, base) {
         `appearance: Dark chosen, not shown before the app's code (${await shownAs()})`,
       );
     await page.locator("body[data-hydrated=true]").waitFor();
-    await picker.selectOption("system");
+    await pick("system", "dark");
     await expectShown("light", "System chosen again on a light device");
     const ok = problems.length === 0;
     console.log(
@@ -7630,8 +7965,12 @@ async function robotsCheck(base) {
  * without public pages, no sitemap. A public page carries its description for search engines.
  */
 async function sitemapCheck(dir, base) {
-  const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
-  const publicPages = /^public:[\s\S]*?\n\s+pages:\s*\[([^\]]*)\]/m.exec(auth)?.[1];
+  // Read as the engine reads it: any YAML spelling of the public list.
+  const declared = validateAuth({
+    path: "smithable.auth.yml",
+    text: readFileSync(join(dir, "smithable.auth.yml"), "utf8"),
+  }).auth?.public.pages;
+  const publicPages = declared?.length ? declared.join(",") : undefined;
   const robots = await (await fetch(`${base}/robots.txt`)).text();
   const response = await fetch(`${base}/sitemap.xml`);
   const problems = [];
@@ -9261,6 +9600,12 @@ async function browserFlow(dir, base) {
       .click();
     const removeDialog = page.getByRole("dialog");
     await removeDialog.getByText("1 customer has Dev sales as account manager.").waitFor();
+    // Remove waits for an heir only with its reason beside it (T2813).
+    if (
+      (await removeDialog.getByRole("button", { name: "Remove user" }).isDisabled()) &&
+      !(await removeDialog.getByText("Choose who takes these over, then remove.").isVisible())
+    )
+      throw new Error("Remove user is disabled with no reason given");
     await removeDialog
       .getByRole("combobox", { name: "Give them to" })
       .selectOption({ label: "Dev admin" });
@@ -9629,11 +9974,15 @@ for (const [index, example] of examples.entries()) {
         path: "smithable.yml",
         text: readFileSync(join(dir, "smithable.yml"), "utf8"),
       });
-      const publicPages =
-        /public:\n(?:.*\n)*? {2}pages: \[([^\]]*)\]/
-          .exec(readFileSync(join(dir, "smithable.auth.yml"), "utf8"))?.[1]
-          ?.split(",")
-          .map((p) => p.trim()) ?? [];
+      const auth = validateAuth(
+        { path: "smithable.auth.yml", text: readFileSync(join(dir, "smithable.auth.yml"), "utf8") },
+        ir,
+      ).auth;
+      // An app without sign-in (signIn: none, the product starter) has every page open and no
+      // sign-in page: its pages answer without a session, and the sign-in checks do not apply.
+      // Read as the engine reads it, so any YAML spelling counts.
+      const noSignIn = auth?.signIn === "none";
+      const publicPages = noSignIn ? ir.pages.map((p) => p.id) : (auth?.public.pages ?? []);
       for (const page of ir.pages) {
         const path = page.route;
         const response = await fetch(`${base}${path}`, { redirect: "manual" });
@@ -9696,7 +10045,14 @@ for (const [index, example] of examples.entries()) {
         );
         if (!ok) failures.push(`${example} cache headers`);
       }
-      const signIn = await (await fetch(`${base}/sign-in`)).text();
+      if (noSignIn) {
+        const home = await fetch(`${base}/`, { redirect: "manual" });
+        console.log(
+          `  ${home.status === 200 ? "✓" : "✗"} without sign-in, / answers 200 with no session (${home.status})`,
+        );
+        if (home.status !== 200) failures.push(`${example} / without sign-in`);
+      }
+      const signIn = noSignIn ? "" : await (await fetch(`${base}/sign-in`)).text();
       const devSignIn = await fetch(`${base}/api/auth/sign-in/email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: base },
@@ -9705,7 +10061,7 @@ for (const [index, example] of examples.entries()) {
       const absent =
         !signIn.includes("Development only") &&
         !signIn.includes("missing from the environment") &&
-        devSignIn.status === 400;
+        devSignIn.status === (noSignIn ? 404 : 400);
       console.log(
         `  ${absent ? "✓" : "✗"} the production build has no development sign-in or setup notes`,
       );
@@ -10825,6 +11181,7 @@ test("the session cookie's name and attributes", async () => {
       await legalCheck(dir, base);
       await logoCheck(dir, base);
       await aiMarkCheck(dir, base);
+      if (example === "records") await newLinkFlow(base, "/items", "card");
       if (example === "crm") {
         await browserFlow(dir, base);
         await filtersFlow(base);
@@ -10900,6 +11257,7 @@ test("the session cookie's name and attributes", async () => {
       delete process.env.OUTGOING_STATUSFEED_URL;
       delete process.env.OUTGOING_STATUSFEED_SECRET;
       delete process.env.INCOMING_MONITORDOWN_SECRET;
+      delete process.env.INCOMING_PING_SECRET;
     }
     // The CRM's later steps work on its customers page as the starter has it.
     if (example === "crm")
@@ -11260,7 +11618,14 @@ if (examples.includes("booking")) {
 }
 
 if (failures.length) {
-  console.log(`\n${failures.length} failed. The apps are kept in:\n${dirs.join("\n")}`);
+  if (process.env.SMITHABLE_KEEP_FAILED) {
+    console.log(`\n${failures.length} failed. The apps are kept in:\n${dirs.join("\n")}`);
+  } else {
+    for (const dir of dirs) rmSync(join(dir, ".."), { recursive: true, force: true });
+    console.log(
+      `\n${failures.length} failed. The apps were removed; SMITHABLE_KEEP_FAILED=1 keeps them to look at.`,
+    );
+  }
   process.exit(1);
 }
 for (const dir of dirs) rmSync(join(dir, ".."), { recursive: true, force: true });

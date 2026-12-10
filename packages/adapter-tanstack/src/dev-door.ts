@@ -5,6 +5,7 @@ import {
   type Actor,
   type AuthIR,
   kebab,
+  type ModelIR,
   type Move,
   movesFor,
   type PersonIR,
@@ -14,8 +15,27 @@ import {
 import { actionNames, askedFields } from "./actions.js";
 import { hasSignIn } from "./auth.js";
 import { columnOf } from "./migrations.js";
-import { dataKey, HEADER, literal, modelNamed, names, ownerOf, type Texts } from "./shared.js";
+import {
+  addressOwned,
+  dataKey,
+  HEADER,
+  literal,
+  modelNamed,
+  names,
+  ownerOf as ownerIn,
+  type Texts,
+} from "./shared.js";
 import { splitList } from "./split.js";
+
+/**
+ * A record's owner where candidateIds hands the row over as Record<string, unknown>: an owning
+ * address is read as the string it is (T2727), so addressOwner takes it.
+ */
+function ownerOf(model: ModelIR, n: ReturnType<typeof names>): string {
+  return addressOwned(model)
+    ? ownerIn(model, n, "(row as Record<string, string | null>)")
+    : ownerIn(model, n);
+}
 
 /** A sample user as the development database has them: who signs in nowhere, the door acts as. */
 export interface SampleUser {

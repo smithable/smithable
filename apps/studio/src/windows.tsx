@@ -1,5 +1,5 @@
 // Studio’s fixed pane order keeps the preview mounted as the side panes open and close.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export type WindowId = "nocode" | "code" | "preview" | "smith" | "changes";
 /**
@@ -45,6 +45,43 @@ export function useManualView(): [ManualView, (view: ManualView) => void] {
     } catch {}
   }, [view]);
   return [view, setView];
+}
+
+const CODE_MODE = "smithable:code-mode";
+
+const codeModeStored = () => {
+  try {
+    return localStorage.getItem(CODE_MODE) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Code mode, a switch for developers kept per person and off unless turned on (T2072, Johan
+ * 2026-12-01 and 12-05): with it off Studio shows no Code tab, no No code/Code picker and no
+ * file names; No code alone is All settings.
+ */
+export function useCodeMode(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(codeModeStored);
+  // Only the person's own switch writes it; another tab's switch (or a cleared storage) is read
+  // back, never written again, so two tabs cannot undo each other.
+  const set = useCallback((next: boolean) => {
+    setOn(next);
+    try {
+      localStorage.setItem(CODE_MODE, next ? "1" : "0");
+    } catch {}
+  }, []);
+  useEffect(() => {
+    const follow = (e: StorageEvent) => {
+      if (e.key === CODE_MODE || e.key === null) setOn(codeModeStored());
+    };
+    window.addEventListener("storage", follow);
+    // A switch in another tab before this one listened.
+    setOn(codeModeStored());
+    return () => window.removeEventListener("storage", follow);
+  }, []);
+  return [on, set];
 }
 
 const SETTINGS_OPEN = "smithable:settings-open";

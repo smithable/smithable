@@ -8,6 +8,7 @@ import {
   isSiteBusinessType,
   type SiteFact,
   type SiteFacts,
+  UNLABELED_CONTACT_ACTION,
 } from "./site-facts.js";
 import { integer, list, record, string } from "./site-validation.js";
 
@@ -1117,7 +1118,28 @@ export function projectSitePersonal(
     return handle;
   };
   for (const page of input.pages ?? []) opaque(page.url);
+  // A direct contact's label can be a person even without a name marker in the source.
+  // Show an exact personal-map replacement when available; otherwise keep only the action.
+  const replacements = new Map(
+    map.entries.flatMap((entry) => [
+      [canonical(entry.original), entry.replacement] as const,
+      [canonical(entry.replacement), entry.replacement] as const,
+    ]),
+  );
+  const contactLabels = new Map<string, string>();
+  for (const fact of input.facts.fields) {
+    if (
+      fact.kind === "cta" &&
+      (fact.action?.destination === "phone" ||
+        fact.action?.destination === "email" ||
+        /^(?:tel|mailto):/i.test(fact.url ?? ""))
+    ) {
+      const key = canonical(fact.value);
+      contactLabels.set(key, replacements.get(key) ?? UNLABELED_CONTACT_ACTION);
+    }
+  }
   const replace = (value: string) =>
+    contactLabels.get(canonical(value)) ??
     replaceSitePersonalText(
       value.replace(
         /(?:tel:\+?[\d\s().-]{3,40}\d|https?:\/\/[^\s<>"'`)\]}]+|mailto:[^\s<>"'`)\]}]+)/giu,

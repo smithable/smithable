@@ -516,6 +516,13 @@
                         "primary"
                       ],
                       "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                    },
+                    "field": {
+                      "enum": [
+                        "none",
+                        "aurora"
+                      ],
+                      "description": "One of none, aurora; the first is the default."
                     }
                   }
                 },
@@ -606,6 +613,13 @@
                         "full"
                       ],
                       "description": "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
+                    },
+                    "field": {
+                      "enum": [
+                        "none",
+                        "aurora"
+                      ],
+                      "description": "One of none, aurora; the first is the default."
                     }
                   }
                 },
@@ -866,6 +880,13 @@
                         "primary"
                       ],
                       "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                    },
+                    "field": {
+                      "enum": [
+                        "none",
+                        "aurora"
+                      ],
+                      "description": "One of none, aurora; the first is the default."
                     }
                   }
                 },
@@ -889,13 +910,6 @@
                         "primary"
                       ],
                       "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
-                    },
-                    "map": {
-                      "enum": [
-                        false,
-                        true
-                      ],
-                      "description": "One of false, true; the first is the default."
                     }
                   }
                 },
@@ -986,6 +1000,13 @@
                   "hero"
                 ],
                 "description": "One of none, hero; the first is the default."
+              },
+              "compact": {
+                "enum": [
+                  "none",
+                  "scroll"
+                ],
+                "description": "One of none, scroll; the first is the default."
               }
             }
           },

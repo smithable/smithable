@@ -154,6 +154,9 @@ export function validateSamples(
         return [];
       }
       const row: Record<string, SampleRecordValue> = {};
+      const title = titles.get(model.name)?.[i]?.trim().split("\n", 1)[0]?.trimEnd();
+      const label = title && title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title;
+      const record = `Record ${i + 1} of ${model.name}${label ? ` ("${label}")` : ""}`;
       // A field given with a wrong value is reported as wrong, not also as missing.
       const given = new Set<string>();
       for (const pair of item.items) {
@@ -195,6 +198,7 @@ export function validateSamples(
           titles,
           content,
           row,
+          record,
         );
         if (value !== undefined) row[field.name] = value;
       }
@@ -383,10 +387,11 @@ function sampleValue(
   titles: Map<string, string[]>,
   content: ContentIR | undefined,
   row: Record<string, SampleRecordValue>,
+  record: string,
 ): SampleRecordValue | undefined {
   const value = isScalar(node) ? node.value : undefined;
   const wrong = (kind: string) => {
-    ctx.error(node, "invalid-value", `"${field.name}" of ${model.name} is ${kind}.`);
+    ctx.error(node, "invalid-value", `${record}: "${field.name}" is ${kind}.`);
     return undefined;
   };
   if (value === null) return null;
@@ -397,7 +402,7 @@ function sampleValue(
       ctx.error(
         node,
         "invalid-value",
-        `"${field.name}" is a person who signs in; leave it empty in samples.`,
+        `${record}: "${field.name}" is a person who signs in; leave it empty in samples.`,
       );
       return undefined;
     }
@@ -428,7 +433,7 @@ function sampleValue(
     ctx.error(
       node,
       "invalid-value",
-      `"${field.name}" of ${model.name} is a document, which sample data does not have: leave it out.`,
+      `${record}: "${field.name}" is a document, which sample data does not have: leave it out.`,
     );
     return undefined;
   }
@@ -544,6 +549,61 @@ export function fitSamples(
     if (same) break;
   }
   return render(kept.filter((f) => f.records.length > 0));
+}
+
+/**
+ * The sample files whose records refer to `model`'s records, with those references moved from
+ * the old records to the new ones by position (the old third becomes the new third, round again
+ * when there are fewer): Studio's reload of one record type. Comments and the rest stay as they
+ * were; a reference that named no old record is left for validation to name.
+ */
+export function remapSampleReferences(
+  files: readonly { path: string; text: string }[],
+  ir: SpecIR,
+  model: string,
+  oldTitles: readonly string[],
+  newTitles: readonly string[],
+): { path: string; text: string }[] {
+  if (newTitles.length === 0) return [];
+  // A reference to an old record names the new one at its place, by title when that title is
+  // there and names one record only, else by its number. One that named no old record is left
+  // for validation to report.
+  const moved = (value: unknown): string | number | undefined => {
+    const at =
+      typeof value === "number" && Number.isInteger(value) && value > 0
+        ? value - 1
+        : typeof value === "string"
+          ? oldTitles.indexOf(value)
+          : -1;
+    if (at < 0 || at >= oldTitles.length) return undefined;
+    const to = at % newTitles.length;
+    const title = newTitles[to];
+    return title && newTitles.indexOf(title) === newTitles.lastIndexOf(title) ? title : to + 1;
+  };
+  return files.flatMap((file) => {
+    const owner = ir.models.find((m) => file.path === `samples/${m.name}.yml`);
+    const fields = (owner?.fields ?? []).filter(
+      (f) => f.type.kind === "relation" && f.type.model === model,
+    );
+    if (!owner || owner.name === model || fields.length === 0) return [];
+    const doc = parseDocument(file.text);
+    if (!isSeq(doc.contents)) return [];
+    let changed = false;
+    for (const item of doc.contents.items) {
+      if (!isMap(item)) continue;
+      for (const field of fields) {
+        const node = item.get(field.name, true);
+        for (const scalar of isSeq(node) ? node.items : [node]) {
+          if (!isScalar(scalar)) continue;
+          const next = moved(scalar.value);
+          if (next === undefined || next === scalar.value) continue;
+          scalar.value = next;
+          changed = true;
+        }
+      }
+    }
+    return changed ? [{ path: file.path, text: doc.toString({ lineWidth: 0 }) }] : [];
+  });
 }
 
 /** Sample records as a sample file's text (samples/<Model>.yml), under a comment line. */

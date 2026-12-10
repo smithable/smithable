@@ -2,6 +2,8 @@
    Colors follow shadcn/ui's token names. */
 @import "tailwindcss";
 @import "./theme.css";
+/* Ask's look, the same chat as Studio's (src/kit/Chat.tsx), on the app's colours. */
+@import "./kit/chat.css";
 /* The app's own styles (never overwritten). Tailwind's styles are in cascade layers, so these
    rules win over the kit's without !important, wherever they are imported. */
 @import "./custom/styles.css";
@@ -145,20 +147,95 @@
   /* A hero's height (its look's height): the window's under the header (the whole window when the
      header stands over it), or only its content's. */
   [data-hero][data-height="full"] {
-    min-height: calc(100svh - 4.5rem) !important;
+    min-height: calc(100svh - 4.5rem - var(--ask-lane, 0px)) !important;
     align-content: center;
   }
   [data-header="over"] [data-hero][data-height="full"] {
-    min-height: 100svh !important;
+    min-height: calc(100svh - var(--ask-lane, 0px)) !important;
   }
   [data-hero][data-height="auto"] {
     min-height: 0 !important;
+  }
+  /* A plain hero on its field under a header standing over it starts below the bar. */
+  [data-header="over"] [data-hero][data-aurora] {
+    padding-top: 8.5rem !important;
+  }
+
+  /* A field (a look's field: aurora, core's FIELD_SHARE): two soft washes of the primary, off
+     centre, behind the text on a layer of its own, across the window's width on a landing page.
+     The light one on the page's surface (a plain hero, a call to action), 15% of the primary at
+     its strongest; the dark aurora on an inverse band, 35%. Mixed into the surface itself, so at
+     its strongest it is the color core checks. A hero's drifts once and settles (--field-motion: none without
+     motion and under "reduce motion", shorter on a phone); the rest stay still. No picture, no
+     script: the text is the section's own, on its own layer. */
+  [data-aurora] {
+    position: relative;
+    isolation: isolate;
+    --field-tint: var(--primary);
+    /* The surface it stands on, resolved here (a band's children take the band's colors): at its
+       strongest the wash is the primary mixed into it, the color core's field-contrast checks. */
+    --field-surface: var(--band-surface, var(--background));
+  }
+  [data-field-layer] {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  [data-kit="landing"] [data-field-layer] {
+    inset-inline: calc(50% - 50vw);
+  }
+  [data-field-layer]::before {
+    content: "";
+    position: absolute;
+    inset: -8%;
+    background:
+      radial-gradient(
+        55% 60% at 22% 30%,
+        color-mix(in oklab, var(--field-tint) var(--field-share), var(--field-surface)),
+        transparent 70%
+      ),
+      radial-gradient(
+        45% 55% at 80% 72%,
+        color-mix(in oklab, var(--field-tint) calc(var(--field-share) * 0.6), var(--field-surface)),
+        transparent 70%
+      );
+  }
+  [data-aurora="light"] {
+    --field-share: 15%;
+  }
+  /* On the light field the muted text and the primary as text (eyebrows, links) are the page's
+     own text color: that pair is the one checked where the wash is strongest. */
+  [data-aurora="light"] > :not([data-field-layer]) {
+    --muted-foreground: var(--foreground);
+    --primary-text: var(--foreground);
+  }
+  /* The hero's fact labels, faded elsewhere, are full text on the field: the checked color. */
+  [data-aurora="light"] [data-part="facts"] dt {
+    opacity: 1;
+  }
+  [data-aurora="dark"] {
+    --field-share: 35%;
+  }
+  [data-hero][data-aurora] [data-field-layer]::before {
+    animation: var(--field-motion) 9s cubic-bezier(0.2, 0, 0, 1) both;
+  }
+  @media (max-width: 40rem) {
+    [data-hero][data-aurora] [data-field-layer]::before {
+      animation-duration: 4s;
+    }
+  }
+  @media print {
+    [data-hero][data-aurora] [data-field-layer]::before {
+      animation: none;
+    }
   }
 
   /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
      scrolling stops above it, not behind it. */
   html:has([data-kit="model-form"] [data-part="actions"]) {
-    scroll-padding-bottom: 6rem;
+    scroll-padding-bottom: calc(6rem + var(--ask-lane, 0px));
   }
 
   /* A landing section's band (its own, or a banded theme's): the section on a
@@ -240,13 +317,14 @@
        text column, a card) then grows past its column instead of breaking the word. */
     overflow-wrap: anywhere;
   }
-  /* The app's name is its mark (app-logo.md §0): set in the heading face, a little tight, in the
+  /* The app's name is its mark (app-logo.md §0): set in the heading face, a little tight (never in a
+     face fitted tight already, themes.ts), in the
      theme's heading weight and case (700 and as written where a theme says nothing). */
   [data-part="wordmark"] {
     font-family: var(--font-heading, inherit);
     font-weight: var(--heading-weight, 700);
     text-transform: var(--heading-case, none);
-    letter-spacing: -0.02em;
+    letter-spacing: var(--wordmark-tracking, -0.02em);
   }
   [data-kit="model-table"] td {
     font-variant-numeric: var(--table-numbers, normal);
@@ -271,6 +349,13 @@
   from {
     opacity: 0;
     translate: 0 2rem;
+  }
+}
+
+/* A hero's field drifts into place once (--field-motion). */
+@keyframes kit-drift {
+  from {
+    translate: -6% 4%;
   }
 }
 
@@ -389,10 +474,64 @@
   }
 }
 
-/* Leave a separate lane for the floating Ask launcher beside mobile sticky form actions. */
-@media (max-width: 639px) {
-  body:has([data-kit="ask-launch"]) [data-kit="model-form"] [data-part="actions"] {
-    padding-inline-end: max(var(--card-padding), 8rem);
+/* Ask's colours in the shared chat's look (src/kit/chat.css): the app's own. */
+:root {
+  --chat-accent: var(--primary);
+  --chat-surface: var(--card);
+  --chat-line: var(--border);
+  --chat-fg: var(--card-foreground);
+  --chat-muted: var(--muted-foreground);
+  --chat-theirs: var(--muted);
+  --chat-mine: color-mix(in oklch, var(--primary) 14%, var(--card));
+  --chat-mine-fg: var(--card-foreground);
+}
+
+/* Ask's button has a row of its own at the window's foot (T2755): the page ends above it, and what
+   scrolls past goes under the row, never under the button, so no control is ever behind it. The
+   row is the button's 3rem and 0.75rem on each side, with the phone's safe area. What else stands
+   at the foot (a form's Save row, an order's total) stands on the row; the sidebar ends above it,
+   and so does a full-height hero. A control reached by Tab stops above the row. A dialog stands
+   over Ask and keeps its own foot; a printed page has neither the row nor the button. */
+@media screen {
+  html:has([data-kit="ask-launch"]) {
+    --ask-lane: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+  /* A form with its Save row has its own allowance, which counts the row in. */
+  html:has([data-kit="ask-launch"]):not(
+    :has([data-kit="model-form"] [data-part="actions"], [data-kit="order-total"])
+  ) {
+    scroll-padding-bottom: var(--ask-lane);
+  }
+  /* An order's total bar stands on the row: a quantity reached by Tab stops above both. */
+  html:has([data-kit="order-total"]) {
+    scroll-padding-bottom: calc(6rem + var(--ask-lane, 0px));
+  }
+  dialog {
+    --ask-lane: 0px;
+  }
+  body:has([data-kit="ask-launch"]) {
+    padding-bottom: var(--ask-lane);
+  }
+}
+@media print {
+  [data-kit="ask-launch"] {
+    display: none !important;
+  }
+}
+@media screen {
+  body:has([data-kit="ask-launch"])::after {
+    content: "";
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    height: var(--ask-lane);
+    /* Over the page's own raised controls (a card's checkbox is z-20), under the button. */
+    z-index: 29;
+    border-top: 1px solid var(--border);
+    background-color: var(--background);
+  }
+  body:has([data-kit="ask-launch"]) [data-kit="app-shell"] > aside {
+    height: calc(100vh - var(--ask-lane));
   }
 }
 

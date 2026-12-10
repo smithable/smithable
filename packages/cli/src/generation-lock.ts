@@ -1,0 +1,22 @@
+import { join } from "node:path";
+import { STACK_PINS_HASH } from "@smithable/adapter-tanstack";
+import { treeText } from "./secrets.js";
+
+export function readGenerationLock(dir: string): Record<string, unknown> | undefined {
+  try {
+    const value = JSON.parse(treeText(join(dir, "smithable.lock")));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function recordedStackPins(lock: Record<string, unknown> | undefined): string | undefined {
+  const pins = lock?.stackPinsHash;
+  return typeof pins === "string" && /^[a-f0-9]{64}$/.test(pins) ? pins : undefined;
+}
+
+export function stackPinsNotice(pins: string | undefined): string | undefined {
+  if (pins !== undefined && pins !== STACK_PINS_HASH)
+    return "Stack pins changed since this project's lock.";
+}

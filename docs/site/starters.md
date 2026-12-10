@@ -1,6 +1,6 @@
 # Starters
 
-A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All fourteen are available with `smithable new`.
+A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All fifteen are available with `smithable new`.
 
 ## CRM
 
@@ -192,7 +192,7 @@ See it live: coming soon. Its page on smithable.ai: [smithable.ai/starters/api](
 *A menu, service hours and table reservations.*
 
 ![Alder Quay restaurant landing page](starters/restaurant-1.webp)
-![Restaurant service hours and text menu grouped by lunch and dinner](starters/restaurant-2.webp)
+![Restaurant text menu grouped by lunch and dinner, with prices and dietary labels](starters/restaurant-2.webp)
 
 Alder Quay gives guests a text menu grouped by lunch and dinner, with dietary labels, prices and optional smaller portions. The menu and home page show today's service hours and links for booking a table and getting directions.
 
@@ -219,3 +219,11 @@ smithable new my-site --starter business
 ```
 
 See it live: coming soon.
+
+## Product
+
+Foldmark explains a release-planning tool through one public sample. Open **Sample plan** to follow the scope, handoff and release note for offline guides. Both pages work without signing in.
+
+```sh
+smithable new my-product --starter product
+```

@@ -1,0 +1,8 @@
+id: timer-once-per-occurrence
+title: A timer's run whose process stopped, or that failed, after its write had committed could be run again and do that write twice; a clock timer's condition was not checked inside its write.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:timers]
+migration: none

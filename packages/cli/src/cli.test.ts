@@ -1,9 +1,11 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STARTER_TEXTS } from "@smithable/ai";
+import { unverified } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { administered } from "./new.js";
+import * as operations from "./op.js";
 import { forgetProjectUserForTests } from "./secrets.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -77,7 +79,7 @@ test("new requires a directory and a known starter", async () => {
   expect(await run(["new"], io)).toBe(2);
   expect(await run(["new", "x", "--starter", "nope"], io)).toBe(2);
   expect(io.stderr).toContain(
-    'Unknown starter "nope". Available: api, barbers, booking, builder, business, crm, invoicing, kiosk, marketplace, painter, records, restaurant, status, support.',
+    'Unknown starter "nope". Available: api, barbers, booking, builder, business, crm, invoicing, kiosk, marketplace, painter, product, records, restaurant, status, support.',
   );
 });
 
@@ -104,6 +106,36 @@ test("a command's own help, an operation's help from its schema, and the complet
   expect(shell.stdout).toContain("complete -F _smithable smithable");
   expect(await run(["completion", "tcsh"], captureIo())).toBe(2);
   expect(await run(["nonsense", "--help"], captureIo())).toBe(2);
+});
+
+test("a committed operation names custom files that may need updating in plain output", async () => {
+  const verification = unverified("before", { where: "local", engine: VERSION }, "change");
+  verification.revision = "after";
+  const consequence =
+    "src/custom/actions/rename-customer.ts uses what changes and may need updating.";
+  verification.consequences.push({ about: "custom-code", says: consequence, undo: "full" });
+  const operation = vi
+    .spyOn(operations, "op")
+    .mockImplementation((_dir, _io, _name, _args, flags) => {
+      flags.onResult?.({
+        ok: true,
+        files: { spec: "" },
+        added: [],
+        removed: [],
+        description: "Renamed a field",
+        destructive: false,
+        effects: [],
+        verification,
+      });
+      return 0;
+    });
+  try {
+    const io = captureIo();
+    expect(await run(["op", "renameField", "Customer", "phone", "mobile", "--yes"], io)).toBe(0);
+    expect(io.stdout).toContain(`${consequence}\n`);
+  } finally {
+    operation.mockRestore();
+  }
 });
 
 test("__complete offers commands, options and operations", async () => {
@@ -306,5 +338,41 @@ test("website model limits are positive integers and require a source URL", asyn
     const io = captureIo();
     expect(await run(["new", "unused", ...args], io)).toBe(2);
     expect(io.stderr).toContain("needs a positive integer and --from <website>");
+  }
+});
+
+test("content takes its description and its directory, as its help says", async () => {
+  // A restyle reads its folder first (an empty one: no draft) and answers with no model, so two
+  // words got through.
+  const dir = tempDir("smithable-content-args-");
+  const two = captureIo();
+  expect(await run(["content", dir, "my-app", "--restyle", "pencil"], two)).toBe(1);
+  expect(two.stderr).toContain("holds no content draft");
+  const three = captureIo();
+  expect(await run(["content", "a", "b", "c"], three)).toBe(2);
+  expect(three.stderr).toContain("content takes a description and a directory.");
+});
+
+test("content's plain form takes the description first and the directory second (T2411)", async () => {
+  // No model, so the starter is made at once: what matters is where it lands. Swapped, the
+  // description would become the folder and the directory the description.
+  for (const name of [
+    "ANTHROPIC_API_KEY",
+    "SMITHABLE_MODEL",
+    "SMITHABLE_MODEL_KEY",
+    "SMITHABLE_MODEL_URL",
+    "SMITHABLE_LOCAL_MODEL",
+    "SMITHABLE_FRONTIER_MODEL",
+    "SMITHABLE_CODER_MODEL",
+  ]) {
+    vi.stubEnv(name, undefined);
+  }
+  try {
+    const dir = join(tempDir("smithable-content-order-"), "my-app");
+    const io = captureIo();
+    expect(await run(["content", "a tool library", dir, "--yes"], io)).toBe(0);
+    expect(existsSync(join(dir, "smithable.content.yml"))).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
   }
 });

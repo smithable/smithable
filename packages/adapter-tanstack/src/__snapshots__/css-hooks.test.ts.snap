@@ -22,6 +22,7 @@ exports[`every kit component's hooks, as they are 1`] = `
   "src/kit/AppShell.tsx": [
     "data-kit="app-shell"",
     "data-part="header"",
+    "data-part="open-menu"",
     "data-kit="nav-top"",
     "data-kit="drawer"",
     "data-part="count"",
@@ -48,9 +49,6 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/Ask.tsx": [
     "data-kit="ask-launch"",
-    "data-part="ai-notice"",
-    "data-part="which-ai"",
-    "data-part="which-ai-overlay"",
   ],
   "src/kit/Calculator.tsx": [
     "data-kit="calculator"",
@@ -61,11 +59,13 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-kit="calendar"",
     "data-part="time-of-day"",
   ],
+  "src/kit/Chat.tsx": [
+    "data-part="ai-notice"",
+    "data-part="which-ai"",
+    "data-part="which-ai-overlay"",
+  ],
   "src/kit/Consent.tsx": [
     "data-part="consent"",
-  ],
-  "src/kit/ContactFrame.tsx": [
-    "data-kit="contact-map"",
   ],
   "src/kit/ContactOwner.tsx": [
     "data-kit="contact-owner"",
@@ -201,6 +201,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-kit="order-placed"",
     "data-kit="order"",
     "data-part="choice"",
+    "data-kit="order-total"",
   ],
   "src/kit/Overflow.tsx": [
     "data-part="more-actions"",

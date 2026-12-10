@@ -33,7 +33,7 @@ export function keysModule(auth: AuthIR): string {
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { db } from "#/db";
-import { apiKey } from "#/db/schema";
+import { apiKey, user } from "#/db/schema";
 import { AccessDenied, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 
@@ -74,6 +74,9 @@ export function makeKey(
   until?: Date,
 ): string {
   const by = admin(viewer);
+  // A key outlives its maker's sign-in: none from an address its owner has not confirmed.
+  if (db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, by.id)).get()?.verified === false)
+    throw new Error("Confirm your address first: sign in with a code sent to it.");
   // Its own check, not only the route's: a key stands for a role the app has.
   if (!(KEY_ROLES as readonly string[]).includes(role)) throw new Error("No such role.");
   if (until && until.getTime() < Date.now()) throw new Error("The end date is in the past.");
@@ -142,7 +145,7 @@ import { AccessDenied } from "#/kit/access";
 import { keyViewer, listKeys, makeKey, revokeKey } from "./keys.server";
 import { removeUser${other ? ", setRole" : ""} } from "./users.server";
 
-const admin = { id: "keys-test-admin", name: "Keys test admin", email: "keys-test-admin@example.com", role: "admin" };
+const admin = { id: "keys-test-admin", name: "Keys test admin", email: "keys-test-admin@example.com", role: "admin", emailVerified: true };
 
 test("an administrator makes a key; it stands for its role until revoked or past its end", async ({ onTestFinished }) => {
   db.insert(user).values(admin).run();
@@ -170,15 +173,19 @@ ${other ? `  expect(() => makeKey({ ...admin, id: "keys-test-other", role: ${JSO
   expect(() => makeKey(keyViewer(\`Bearer \${adminKey}\`), "Minted", "admin")).toThrow(AccessDenied);
   revokeKey(admin, listKeys(admin).find((k) => k.name === "Admin key")?.id ?? 0);
   // A key goes with the person who made it.
-  const maker = { id: "keys-test-maker", name: "Maker", email: "keys-test-maker@example.com", role: "admin" };
+  const maker = { id: "keys-test-maker", name: "Maker", email: "keys-test-maker@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(maker).run();
   const theirs = makeKey(maker, "Theirs", ${JSON.stringify(role)});
   await removeUser(admin, maker.id);
   expect(keyViewer(\`Bearer \${theirs}\`)).toBeNull();
+  // No key from an administrator whose address is not yet confirmed.
+  const unsure = { id: "keys-test-unsure", name: "Unsure", email: "keys-test-unsure@example.com", role: "admin" };
+  db.insert(user).values(unsure).run();
+  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow("Confirm your address");
 ${
   other
     ? `  // And with the role they had: a new role ends the keys they made.
-  const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin" };
+  const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(demoted).run();
   const before = makeKey(demoted, "Before", "admin");
   await setRole(admin, demoted.id, ${JSON.stringify(other)});

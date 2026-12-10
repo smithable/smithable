@@ -6,6 +6,7 @@ import { git, ownRepository } from "../packages/cli/dist/git.js";
 import { projectRevision } from "../packages/cli/dist/project-revision.js";
 import { parseTheme, sameLookTheme, TOKEN_NAMES } from "../packages/core/dist/index.js";
 import { P } from "./patience.mjs";
+import { receipt } from "./receipt.mjs";
 
 export async function checkProjectLookApply(page, dir) {
   await page.getByRole("button", { name: "Discard draft and open this page’s saved look" }).click();
@@ -41,18 +42,53 @@ export async function checkProjectLookApply(page, dir) {
   const drafted = await page.locator("textarea").inputValue();
   assert.equal(ownRepository(dir) ? git(dir, ["rev-parse", "HEAD"]).out : undefined, before);
   assert.equal(projectRevision(dir), revision, "draft editing wrote project source");
-  const answer = page.waitForResponse(
-    (r) => r.url().endsWith("/api/apply") && r.request().method() === "POST",
+  // Every status line from before the click on: "Applied:" comes only once the app the change
+  // made has been regenerated and committed, which a slower machine reaches later (T2650).
+  await page.evaluate(() => {
+    const seen = [];
+    window.__lookStatuses = seen;
+    // A status line already there (an earlier action's "Applied:") is not this click's outcome.
+    // By its text, wherever it is drawn: a redrawn earlier line is never taken for this one (a
+    // repeat of the same text fails closed, by the time limit).
+    const before = new Set(
+      [...document.querySelectorAll("[role=status]")].map((el) => el.textContent.trim()),
+    );
+    const note = () => {
+      for (const el of document.querySelectorAll("[role=status]")) {
+        const text = el.textContent.trim();
+        if (before.has(text)) continue;
+        if (text && seen.at(-1) !== text) seen.push(text);
+      }
+    };
+    new MutationObserver(note).observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+  });
+  const { status, body: result } = await receipt(page, "/api/apply", () =>
+    page.getByRole("button", { name: "Apply look", exact: true }).click(),
   );
-  await page.getByRole("button", { name: "Apply look", exact: true }).click();
-  const response = await answer;
-  const result = await response.json();
-  assert.equal(response.status(), 200, JSON.stringify(result));
+  assert.equal(status, 200, JSON.stringify(result));
   assert(result.ok, result.output);
-  await page
-    .getByRole("status")
-    .filter({ hasText: /^Applied:/ })
-    .waitFor();
+  const outcome = /^(?:Applied:|Not applied:|Saved, but|Apply did not answer)/;
+  try {
+    await page.waitForFunction(
+      (source) => window.__lookStatuses.some((text) => new RegExp(source).test(text)),
+      outcome.source,
+      { timeout: 60000 * P },
+    );
+  } finally {
+    const seen = await page.evaluate(() => window.__lookStatuses);
+    if (!seen.some((text) => /^Applied:/.test(text)))
+      console.error(
+        `Apply look: statuses seen ${JSON.stringify(seen)}; receipt ${JSON.stringify(result)}`,
+      );
+  }
+  // The click's outcome: the last outcome line that was not on the page before it.
+  const seen = await page.evaluate(() => window.__lookStatuses);
+  const last = seen.filter((text) => outcome.test(text)).at(-1);
+  assert(/^Applied:/.test(last ?? ""), `Apply look ended with ${JSON.stringify(last)}`);
   assert.equal(
     git(dir, ["rev-list", "--count", before ? `${before}..HEAD` : "HEAD"]).out,
     before ? "1" : "2",

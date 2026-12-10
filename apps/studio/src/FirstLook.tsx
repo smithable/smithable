@@ -173,7 +173,12 @@ export function FirstLook({
       <div className="shrink-0 border-b border-line p-4">
         <div className="flex items-center gap-2">
           <SmithFace mood="pointing" />
-          <h2 ref={heading} id="first-look-title" tabIndex={-1} className="text-lg font-semibold">
+          <h2
+            ref={heading}
+            id="first-look-title"
+            tabIndex={-1}
+            className="text-lg font-semibold outline-none"
+          >
             Choose a look
           </h2>
         </div>

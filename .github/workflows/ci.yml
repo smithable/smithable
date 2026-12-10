@@ -1,7 +1,7 @@
 # The gate. The required status is the `check` job, which only reports on the jobs it needs.
 # Every pull request runs lint, build, units and the site on GitHub's runners. Studio changes
 # also run a browser smoke test there. The full check (the example apps and Studio in a real
-# browser, as `pnpm check`) runs on the self-hosted runner through scripts/gate.sh when the change
+# browser, as a local gate plans them) runs on GitHub's runners in parallel parts when the change
 # touches the engine, examples, check scripts, dependencies or this workflow and the repository
 # variable FULL_CI is "true", or, whatever it touches, when the pull request has the label
 # `full-ci` (for a change someone judges risky) or `all-apps` (which also runs every app). With
@@ -11,13 +11,15 @@
 # `check` to wait for, so scripts/merge-green.sh merges it itself, after reading the same list from
 # main and scanning its commits for secrets.
 # A push to main starts no run: a merge is of a pull request that was checked, or of plain
-# documents. Main itself gets the full check twice a day (05:00 and 13:00 UTC),
+# documents. Main itself gets the full check once a day, in the evening (17:11 UTC, about 19:00 Mariehamn),
 # which is also where two changes that only clash together show (a pull request is no longer run
 # again when it is merely behind main), and an administrator's merge past the check. It is
 # skipped when main's
-# head is the commit the last scheduled run checked: it passes again if that run passed and fails
-# again if it failed (a cancelled one is run again), so the latest scheduled run always tells
-# main's state. Run workflow (workflow_dispatch) runs the full check on any branch. A newer push
+# head already has a full run (scheduled or by hand) whose full job passed or is going, and fails
+# again when the last scheduled run of that head failed (a cancelled one is run again), so the
+# latest scheduled run always tells main's state. Run workflow (workflow_dispatch) runs the full check on any branch; merging a pull
+# request labelled `release-fix` with scripts/merge-green.sh starts it on main at once, and the
+# scheduled run then skips that head while its run is green or going. A newer push
 # to a pull request cancels its older run; adding any other label runs nothing and cancels nothing.
 name: CI
 on:
@@ -40,13 +42,18 @@ on:
       - "docs/threat-model.md"
       # plain docs: end
   schedule:
-    # 05:00 UTC, not earlier: the maintainers' runner has fewer cores from 23:30 to 07:00 Mariehamn
-    # time, where a full check takes several times longer and fails on its waits. GitHub starts a
-    # schedule late, never early; a very late 13:00 run can still reach that window.
-    - cron: "0 5,13 * * *"
-    # Back-ups, 2.5 h later (T2102): GitHub dropped scheduled runs on 2026-12-01 and -02. The scope job
-    # ends them early when main's head already has a full run that is green or still running.
-    - cron: "30 7,15 * * *"
+    # Once a day, in the evening (Johan, H336, 2026-12-04): 17:11 UTC is 19:11 Mariehamn in winter and
+    # 20:11 in summer, after the working day, so the full check (up to 3 h) never loads the machine
+    # while sessions work, and ends before the runner has fewer cores (from 23:30 Mariehamn, where
+    # a check takes several times longer and fails on its waits). Off the hour on purpose (T2169):
+    # GitHub delays and drops events at :00.
+    - cron: "11 17 * * *"
+    # One spare, 1 h later (T2102): GitHub drops scheduled runs (2026-12-01 to -03). The scope job
+    # ends it early when main's head already has a full run that is green or still running. 18:11 UTC
+    # is 20:11 Mariehamn, so a 3 h check still ends by 23:30. The machine's timer (T2219) asks for the
+    # check between 19:30 and 20:30 Mariehamn when none came. Summer time moves all of these an hour
+    # later in Mariehamn; the times are looked at again in March.
+    - cron: "11 18 * * *"
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.event.label.name != 'all-apps' && github.event.label.name != 'no-fix-file' && format('-{0}', github.run_id) || '' }}
@@ -80,15 +87,26 @@ jobs:
         run: |
           engine='^(packages/|apps/|examples/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/|\.github/actions/)'
           # The scripts the full job runs: the gate, its checks and what they import, and the site's.
-          engine="$engine|^scripts/(gate\.sh|mark-verified\.sh|(test-[^/]*|studio-[^/]*|[^/]*-checks)\.mjs|(embed|first-look-browser|picture-picker-browser|fake-model|fake-coder|patience|ports|gate-plan|gate-ports|walk-record|upgrade-flow|dev-app|build-docs|commands-page|operations-page|theme-lab-export|vad-assets)\.mjs)$"
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$SCHEDULE" = "30 7,15 * * *" ]; then
-            # A back-up time: only when main's head has no other full run (scheduled or by hand) that
-            # is green or still going. A failed one is not retried here, as with the scheduled runs.
-            have=$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 \
+          engine="$engine|^scripts/(gate\.sh|mark-verified\.sh|(test-[^/]*|studio-[^/]*|[^/]*-checks)\.mjs|(embed|first-look-browser|picture-picker-browser|fake-model|fake-coder|patience|ports|gate-plan|gate-ports|walk-record|full-groups|upgrade-flow|dev-app|build-docs|commands-page|operations-page|theme-lab-export|vad-assets)\.mjs)$"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            # Only when main's head has no other full run (scheduled, or started by hand or by a merged
+            # pull request labelled release-fix) whose full job passed or is still going. A run that
+            # skipped its full job is no check: it ended green without one. A failed one is not
+            # retried here, as with the scheduled runs.
+            have=0
+            for id in $(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 \
               --json databaseId,event,status,conclusion \
-              --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and (.event == \"schedule\" or .event == \"workflow_dispatch\") and (.status != \"completed\" or .conclusion == \"success\"))] | length")
-            if [ "${have:-0}" -gt 0 ]; then
-              echo "back-up run: main is $GITHUB_SHA, which already has a full run that is green or running: skipped" | tee -a "$GITHUB_STEP_SUMMARY"
+              --jq ".[] | select(.databaseId != $GITHUB_RUN_ID and (.event == \"schedule\" or .event == \"workflow_dispatch\") and (.status != \"completed\" or .conclusion == \"success\")) | .databaseId"); do
+              state=$(gh run view "$id" --json status,jobs \
+                --jq '(.jobs | map(select((.name == "full" or .name == "full-result") and .conclusion != "skipped")) | first) as $f | if $f then "\($f.status) \($f.conclusion // "")" else .status end')
+              case "$state" in
+                "completed success") have=1; break ;;
+                completed*) ;;
+                *) have=1; break ;;
+              esac
+            done
+            if [ "$have" = 1 ]; then
+              echo "main is $GITHUB_SHA, which already has a full run that passed or is running: skipped" | tee -a "$GITHUB_STEP_SUMMARY"
               { echo "full=false"; echo "basics=false"; } >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -99,10 +117,6 @@ jobs:
               --jq '.[1] // {} | "\(.headSha) \(.conclusion)"')
             if [ "${last% *}" = "$GITHUB_SHA" ]; then
               case "${last#* }" in
-                success)
-                  echo "main is still $GITHUB_SHA, which the last scheduled run checked: skipped" | tee -a "$GITHUB_STEP_SUMMARY"
-                  { echo "full=false"; echo "basics=false"; } >> "$GITHUB_OUTPUT"
-                  exit 0 ;;
                 failure)
                   echo "main is still $GITHUB_SHA, whose last scheduled run failed" | tee -a "$GITHUB_STEP_SUMMARY"
                   exit 1 ;;
@@ -255,88 +269,141 @@ jobs:
             ${{ runner.temp }}/smithable-studio-smoke-*/server.log
           if-no-files-found: ignore
 
-  # The full check runs on the self-hosted runner (Johan's dev machine, docs/ci.md): no billed
-  # minutes, and the machine already runs this check for every engine change through the gate
-  # lock, which this job takes its turn in (SESSION=ci). One job, as `pnpm check` is one command:
-  # lint, build, units, the site, every example in parallel, Studio in a real browser. Never for a
-  # pull request from a fork: that would run a stranger's code on the machine.
-  full:
-    # After the hosted job: its lint and units are not run again here when it passed. Not
-    # skipped when that job failed (`check` counts a skipped job as fine): its first step fails.
-    needs: [scope, lint-build-units]
-    if: ${{ !cancelled() && needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, smithable]
-    # The job's clock runs while it waits for its turn in the gate queue, up to an hour a gate on
-    # a loaded machine; the runner's minutes are free, so the limit is a guard against a hung
-    # run, not a budget (2026-10-22: a ninety-minute limit cancelled runs behind four gates).
-    timeout-minutes: 300
+  # The full check runs on GitHub's own runners, in parallel parts (T2254, T2449): standard runners
+  # are free for a public repository (4 vCPU, 16 GB, 6 h a job), main's whole check takes about
+  # twelve minutes instead of one to three hours behind the machine's gate queue, and it no longer
+  # loads the machine. Main's scheduled and hand-started runs take everything: every example app,
+  # Studio's walk, the release review, the visual matrix, Studio's selection steps and the undo
+  # burst. A pull request (full-ci or all-apps, or every engine change when FULL_CI is on) takes
+  # what scripts/gate.sh --plan says, the sample a local gate draws, plus the selection steps under
+  # full-ci. Only a pull request from this repository: a fork's stays red in `check`. A failed part
+  # is rerun by hand from the run's page and noted; no step is retried on its own.
+  full-plan:
+    needs: scope
+    if: ${{ needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions: { contents: read }
-    env:
-      # The generated apps' commits need an identity; the machine's own global config is left alone.
-      GIT_AUTHOR_NAME: CI
-      GIT_AUTHOR_EMAIL: ci@smithable.invalid
-      GIT_COMMITTER_NAME: CI
-      GIT_COMMITTER_EMAIL: ci@smithable.invalid
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+      studio: ${{ steps.plan.outputs.studio }}
     steps:
-      - name: The hosted job passed
-        if: github.event_name == 'pull_request' && needs.lint-build-units.result != 'success'
-        run: |
-          echo "lint-build-units did not pass, and this job does not run its lint and units."
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # A pull request's plan compares with its merge base (scripts/gate-plan.mjs), which takes
-        # the history. Main's runs stay shallow: with nothing to compare they run everything.
+        # the history. Main's runs stay shallow: they run everything.
         with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
-      # The machine's Node through fnm (the runner's service has no shell profile).
-      - run: echo "$HOME/.local/share/fnm/aliases/default/bin" >> "$GITHUB_PATH"
-      - run: pnpm install --frozen-lockfile
-      # The runner's user keeps its own browser; nothing to do once it is there.
-      - run: pnpm exec playwright install chromium
-      # Three examples at a time: the runner shares the machine with the sessions' own work.
-      - run: SESSION=ci GATE_AHEAD_MAX=99 TEST_APPS_PORT=8600 TEST_STUDIO_PORT=8610 TEST_APPS_CONCURRENCY=3 scripts/gate.sh
-        # Its temporary files in the runner's own folder: /tmp holds the sessions' private ones,
-        # which a glob over it cannot read (the failure picture was never uploaded).
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version-file: .node-version }
+      - id: plan
+        # The jobs below as matrices (scripts/full-groups.mjs); empty when there is nothing of a kind.
+        env:
+          PULL: ${{ github.event_name == 'pull_request' }}
+          SELECTION: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          # What the pull request changes (scope's list; empty when too long, which plans
+          # everything), compared as the pull request's own commits, not their merge with main,
+          # so it draws the sample a local gate drew. Every app on the label all-apps.
+          GATE_CHANGED: ${{ needs.scope.outputs.changed }}
+          GATE_BASE: HEAD^1
+          GATE_HEAD: ${{ github.event.pull_request.head.sha }}
+          GATE_ALL_APPS: ${{ contains(github.event.pull_request.labels.*.name, 'all-apps') && '1' || '' }}
+          GATE_HOME: ${{ runner.temp }}/gate
+          SESSION: ci
+        run: |
+          set -euo pipefail
+          if [ "$PULL" = true ]; then
+            line=$(scripts/gate.sh --plan | tail -n 1)
+            extra=()
+            [ "$SELECTION" != true ] || extra+=(--selection)
+            ! grep -q '^packages/adapter-tanstack/' <<< "$GATE_CHANGED" || extra+=(--lockage)
+            # No list (too long to pass) plans everything, as the gate.
+            [ -n "$GATE_CHANGED" ] || extra+=(--lockage)
+            echo "Plan: $line" | tee -a "$GITHUB_STEP_SUMMARY"
+            node scripts/full-groups.mjs --plan "$line" "${extra[@]}" | tee -a "$GITHUB_OUTPUT"
+          else
+            node scripts/full-groups.mjs --selection --burst | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  full-apps:
+    name: full-apps ${{ matrix.group }}
+    needs: full-plan
+    if: needs.full-plan.outputs.apps != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: { contents: read }
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.full-plan.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with: { browser: "true" }
+      - run: pnpm build
+      - name: The example apps
+        run: node scripts/test-apps-parallel.mjs ${{ matrix.group }}
+        env:
+          TEST_APPS_CONCURRENCY: "2"
+          # An app's install is not frozen: its steps add a library (setPackage) and install again, which a
+          # frozen install refuses; pnpm freezes by default when CI is set, and not on the machine.
+          npm_config_frozen_lockfile: "false"
+          pnpm_config_frozen_lockfile: "false"
+          TMPDIR: ${{ runner.temp }}
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: full-apps-failure-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/smithable-*/failure.png
+          if-no-files-found: ignore
+
+  full-studio:
+    name: full-studio ${{ matrix.part }}
+    needs: full-plan
+    if: needs.full-plan.outputs.studio != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions: { contents: read }
+    # The walk decides the check on pull requests too (T2449): after T2637's fix (#1684) it was
+    # green on main and on every full-ci pull request.
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.full-plan.outputs.studio) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with: { browser: "true" }
+      - run: pnpm build
+      - run: pnpm site
+      - run: ${{ matrix.run }}
         env:
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
-          # What the pull request changes (empty on main's runs, which check everything), and
-          # whether the hosted job's lint and units stand for this run's (scripts/gate.sh): they
-          # do when it passed on this commit, main's runs included.
-          GATE_CHANGED: ${{ needs.scope.outputs.changed }}
-          GATE_BASICS_DONE: ${{ needs.lint-build-units.result == 'success' && '1' || '' }}
-          # What the plan compares and names (scripts/gate-plan.mjs): the pull request's own
-          # commits, not their merge with main, so it draws the sample a local gate drew.
-          # Every app on a scheduled or hand-started run, and on the label all-apps.
-          GATE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
-          GATE_HEAD: ${{ github.event.pull_request.head.sha }}
-          GATE_BRANCH: ${{ github.head_ref }}
-          GATE_ALL_APPS: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'all-apps')) && '1' || '' }}
-      # Studio's selection steps (the picture, film and Photos ones), here only: main's scheduled
-      # run and full-ci pull requests, not the local gate or every pull request (T1491). In a turn
-      # of the gate queue of its own, so no session's gate starts beside its browser; on the
-      # packages the gate above built.
-      # Named here, so it stays off ordinary pull requests should FULL_CI be switched on again.
-      - if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
-        run: SESSION=ci GATE_AHEAD_MAX=99 scripts/gate.sh
-        env:
-          GATE_RUN: TEST_STUDIO_PORT=8620 pnpm test:studio:selection
-          TMPDIR: ${{ runner.temp }}
-      # Undo's wait for the preview under a burst of changes (T1870): main's scheduled and
-      # hand-started runs only, never a pull request. Against the other changes of the same run, so
-      # a loaded runner does not fail it; the old 8 s reload on undo alone does.
-      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: SESSION=ci GATE_AHEAD_MAX=99 scripts/gate.sh
-        env:
-          GATE_RUN: TEST_STUDIO_PORT=8640 node scripts/studio-burst.mjs --rounds 10 --undo-slack 3000 --out ${{ runner.temp }}/studio-burst
-          TMPDIR: ${{ runner.temp }}
-      # The picture Studio's test takes of a failed step.
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: studio-failure
+          name: full-studio-failure-${{ matrix.part }}
           path: ${{ runner.temp }}/smithable-studio-*/failure.png
           if-no-files-found: ignore
+
+  # What release and `check` need, and what scope's duplicate check reads: green when the plan and
+  # every part it planned passed (a part it did not plan is skipped). Skipped (not run) when scope
+  # found nothing to run, and for a fork's pull request.
+  full-result:
+    needs: [scope, lint-build-units, full-plan, full-apps, full-studio]
+    if: ${{ !cancelled() && needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "A part ended $r."; exit 1 ;; esac
+          done
+          # A skipped part is only fine when the whole check was skipped: then full-plan was skipped too.
+          [ "${{ needs.full-plan.result }}" = success ] || { echo "The plan did not run."; exit 1; }
 
   # Twice a day a main that passed everything goes to the beta (Johan, 2026-10-11): the cloud's
   # Release images run builds this commit, and skips it when neither repository has moved since
@@ -344,8 +411,8 @@ jobs:
   # before it did); the cloud's own daily schedule stays the fallback. CLOUD_RELEASE_TOKEN: a
   # fine-grained token for smithable/smithable-cloud alone, with Actions read and write.
   release:
-    needs: [lint-build-units, full]
-    if: github.event_name == 'schedule' && needs.lint-build-units.result == 'success' && needs.full.result == 'success'
+    needs: [lint-build-units, full-result]
+    if: github.event_name == 'schedule' && needs.lint-build-units.result == 'success' && needs.full-result.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
@@ -369,15 +436,15 @@ jobs:
           echo "Asked smithable-cloud's Release images to release $GITHUB_SHA if anything is new." | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The required status: green when every job it needs passed, or was skipped on the short run.
-  # Not green for a pull request from a fork that changes the engine: its full check never runs here
-  # (a stranger's code stays off this machine) and the local gate is the maintainer's, so the
+  # Not green for a pull request from a fork that changes the engine: its full check never runs
+  # (no stranger's code on the full jobs) and the local gate is the maintainer's, so the
   # status stays red, with the reason, until a maintainer has run scripts/gate.sh on the branch
   # and merges as the administrator.
   # Not for a run that was cancelled (a newer push, or the full-ci label added while the first
   # run was going: a pull request opened with the label starts two runs): its jobs are cancelled,
   # and reporting that as a failed `check` stood in the way of the newer run's result.
   check:
-    needs: [scope, lint-build-units, studio-smoke, full]
+    needs: [scope, lint-build-units, studio-smoke, full-result]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

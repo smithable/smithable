@@ -41,9 +41,12 @@ function IconButton({
 export function SpeechControls({
   speech,
   inputDisabled = false,
+  noMic = false,
 }: {
   speech: Speech;
   inputDisabled?: boolean;
+  /** While Smith's question waits only its answer is taken: the call stays, the mic goes (T2467). */
+  noMic?: boolean;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -66,28 +69,30 @@ export function SpeechControls({
   return (
     <div data-speech className="space-y-1">
       <div className="relative flex items-center gap-1.5">
-        <IconButton
-          className={cx(listening && "text-red-700 dark:text-red-300")}
-          disabled={inputDisabled || onCall || !speech.canHear || speech.checkingHearing}
-          tip={
-            speech.needsLocalCheck
-              ? "Check whether speech recognition can run on this computer"
-              : !speech.canHear
-                ? speech.why
-                : speech.listening
-                  ? "Turn microphone off"
-                  : "Turn microphone on"
-          }
-          label={
-            speech.needsLocalCheck
-              ? "Check on-device speech support"
-              : `Mic: ${listening ? "on" : "off"}`
-          }
-          aria-pressed={listening}
-          onClick={speech.toggleMic}
-        >
-          <MicIcon on={listening} />
-        </IconButton>
+        {!noMic && (
+          <IconButton
+            className={cx(listening && "text-red-700 dark:text-red-300")}
+            disabled={inputDisabled || onCall || !speech.canHear || speech.checkingHearing}
+            tip={
+              speech.needsLocalCheck
+                ? "Check whether speech recognition can run on this computer"
+                : !speech.canHear
+                  ? speech.why
+                  : speech.listening
+                    ? "Turn microphone off"
+                    : "Turn microphone on"
+            }
+            label={
+              speech.needsLocalCheck
+                ? "Check on-device speech support"
+                : `Mic: ${listening ? "on" : "off"}`
+            }
+            aria-pressed={listening}
+            onClick={speech.toggleMic}
+          >
+            <MicIcon on={listening} />
+          </IconButton>
+        )}
         <IconButton
           className={cx(onCall && "border-accent text-accent")}
           disabled={

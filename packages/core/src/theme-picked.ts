@@ -1053,11 +1053,11 @@ dark:
 `,
   loom: `# Loom, from the Hallmark catalog (Nutlope/hallmark, MIT), by scripts/theme-import.mjs.
 # ecru paper with sand steps, warm near-black ink, Libre Caslon Display heads and prices over Hanken Grotesk, thin rules and one ink rule, cloth photographed close in window light, one deep indigo
-# Faces we do not host: Libre Caslon Display → Instrument Serif.
+# Faces we do not host: Libre Caslon Display → Newsreader (Instrument Serif set page titles too compact).
 # keywords: weaving, textile, linen, wool, weaving studio, cloth, craft, atelier, handmade, natural, indigo, fabric, by the metre, workshop, maker, slow, commission, interiors, samples
 smithableTheme: 0.1
 name: loom
-fonts: { body: Hanken Grotesk, heading: Instrument Serif }
+fonts: { body: Hanken Grotesk, heading: Newsreader }
 headings: { weight: 400, tracking: normal }
 surfaces: { cards: bordered, dividers: light }
 buttons: { shape: square }

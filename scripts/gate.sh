@@ -4,7 +4,7 @@
 # out) and push memory until Claude Code stops background work.
 #   usage (from a worktree): SESSION=<name> TEST_APPS_PORT=… TEST_STUDIO_PORT=… scripts/gate.sh
 #          scripts/gate.sh --queue     who is running and who waits, in order
-#          scripts/gate.sh --idle      exit 0 when no gate runs or waits, else 1 (for a wait loop)
+#          scripts/gate.sh --idle      exit 0 when no gate runs or waits and no unit run (scripts/verify.sh) goes, else 1 (for a wait loop)
 #          scripts/gate.sh --plan      what a gate would run here
 # Any other argument exits 2 at once, without a ticket: a copy too old to know a flag must not
 # read it as "run a gate" (T1520).
@@ -24,6 +24,14 @@
 # minutes, with no queue). "Too many" is more than GATE_AHEAD_MAX gates ahead, the running one
 # counted: 1 by default, so with two or more ahead, which is about twenty minutes of waiting.
 # Busy alone is not enough (Johan, 2026-10-05). GATE_AHEAD_MAX=99 waits whatever the queue.
+#
+# A repeat gate a session would run only by choice (after a reviewer's small fix, say) is not
+# needed when the pull request's hosted full check has passed on the same tree: the full-ci or
+# all-apps label runs the same plan, apps and Studio's check on GitHub's runners (T2449). Read
+# that check on the exact head. The compulsory local gates stay: a change to generated apps'
+# database migrations, sign-in, sessions or access rules runs here, as does the pre-push lint
+# and build. Until T2637 is fixed the hosted Studio walk does not decide the check: its author
+# reads a red walk before merging.
 #
 # The gate runs what the change needs (plan below; Johan, 2026-10-22: speed first): lint, build,
 # the units and the site always; the example apps and Studio's check by what changed, every app
@@ -86,7 +94,8 @@ mkdir -p "$home/.gate-failed"
 chmod g+ws "$home/.gate-failed" 2>/dev/null || true
 # Folders the tests, the apps' checks and the lab left under /tmp: dropped once a day old, so a
 # machine that runs gates all day does not fill up (the tests now remove their own as they end).
-find "${TMPDIR:-/tmp}" -mindepth 1 -maxdepth 1 \( -name 'smithable-*' -o -name 'ui-lab-*' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
+# One that a process still uses is left (scripts/sweep-tmp.sh).
+"$(dirname "${BASH_SOURCE[0]}")/sweep-tmp.sh" >/dev/null 2>&1 || true
 
 # The waiting gates in the order of their turns: "<ticket> <session> <worktree>" a line. A
 # ticket is "<arrival>.<pid>" and holds "session<TAB>worktree"; one whose process is gone is dropped.
@@ -116,6 +125,22 @@ running() {
   if (exec 8>>"$lock"; flock -n 8 && rm -f "$lock.who" "$lock.step"); then
     return 1
   fi
+}
+
+# The unit runs now going (scripts/verify.sh keeps a note "$home/.verify.<pid>" while it runs): one line
+# "<session><TAB><worktree>" each. A note whose run is gone is dropped (T2417).
+verifying() {
+  local t pid who where
+  for t in "$home"/.verify.*; do
+    [ -e "$t" ] || continue
+    pid=${t##*.}
+    if [[ $pid =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'verify\.sh'; then
+      IFS=$'\t' read -r who where < "$t" || continue
+      printf '%s\t%s\n' "$who" "$where"
+    else
+      rm -f "$t" 2>/dev/null
+    fi
+  done
 }
 
 # What the change touches, against main: committed on the branch, uncommitted, and new files
@@ -209,12 +234,15 @@ fi
 if [ "${1:-}" = --idle ]; then
   # The queue first: a gate takes the lock before its ticket goes, so it is seen in one or the other.
   if [ -n "$(waiting)" ] || running; then exit 1; fi
+  # A unit run (scripts/verify.sh) loads the machine like a gate does (T2417); its own check asks for the gates alone.
+  if [ -z "${GATE_IDLE_GATES_ONLY:-}" ] && [ -n "$(verifying)" ]; then exit 1; fi
   exit 0
 fi
 
 if [ "${1:-}" = --queue ]; then
   echo "running: $(running && cat "$lock.who" 2>/dev/null || echo nothing)"
   waiting | awk -F'\t' '{ print "waiting " NR ": " $2 " in " $3 }'
+  verifying | awk -F'\t' '{ print "unit run: " $1 " in " $2 }'
   exit 0
 fi
 
@@ -251,10 +279,13 @@ running && ahead=$((ahead + 1))
 if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
   cat >&2 <<MSG
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
-Let CI run the full check instead: run "pnpm lint && pnpm build && pnpm test" here (no lock
+A change to generated apps' migrations, sign-in, sessions or access rules needs this gate all
+the same: wait for it with GATE_AHEAD_MAX=99 (below). For any other change:
+Let CI run the full check instead: run "pnpm lint && pnpm build" and scripts/verify.sh here (no lock
 needed), commit, push, and open the pull request with the label full-ci
 (gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci). scripts/merge-green.sh
-merges it when that check has passed. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
+merges it when that check has passed; read a red hosted Studio walk first (T2637), it does not
+fail the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
 MSG
   exit 75
 fi
@@ -291,6 +322,16 @@ echo "$session" >> "$turns"
 echo "$session in $(pwd) since $(date +%H:%M)" > "$lock.who"
 umask "$umask_was"
 
+# A job of its own (GATE_RUN: a Studio, a walk, a benchmark) waits for the unit runs now going, as for a
+# gate: a unit run beside it loads the machine and cost two walks (T2417). Half an hour at most (GATE_VERIFY_MAX).
+if [ -n "${GATE_RUN:-}" ]; then
+  verify_wait=$SECONDS
+  while [ -n "$(verifying)" ] && [ $((SECONDS - verify_wait)) -lt "${GATE_VERIFY_MAX:-1800}" ]; do
+    [ "$SECONDS" -ne "$verify_wait" ] || echo "gate.sh: waiting for a unit run to end ($(verifying | tr '\t\n' ' ' | cut -c1-120))."
+    sleep 2
+  done
+fi
+
 # Right after a boot, systemd's clean-up of /tmp runs for some minutes and takes folders a check is
 # using (T1812): a gate whose turn has come waits it out, half an hour at most (GATE_SWEEP_MAX).
 boot_wait=$SECONDS
@@ -301,13 +342,21 @@ while [ "$(timeout 10 systemctl is-active systemd-tmpfiles-setup.service 2>/dev/
   sleep "${GATE_SWEEP_EVERY:-10}"
 done
 
+# T2817: the checks start on a machine that is not busier than its cores. Three gates on 2026-12-10 failed only on
+# app and Studio start-up timeouts at a load near 14 on 8 cores. The gate reads the first figure of /proc/loadavg
+# (GATE_LOADAVG names another file, for the tests) every GATE_LOAD_POLL seconds (30) while it is at or above the
+# cores, for GATE_LOAD_WAIT seconds at most (900; 0 turns the wait off), then goes on as before:
+# TEST_PATIENCE below is set from the load at that moment.
+. "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
+wait_for_load gate.sh "${GATE_LOAD_WAIT:-900}" GATE_LOAD_WAIT
+
 # How patient the checks are: their waits (a minute for a page in Studio's check, the apps'
 # health) are multiplied by TEST_PATIENCE, set here unless given: 2 as a rule, since the gate's
 # own checks load the machine whatever it was doing at the start (CI's run with patience 1 ran
 # out of a thirty-second wait on a quiet start), 3 when the load is already above the cores. A
 # slow answer under load is then not read as a failure (Johan, 2026-10-18).
 if [ -z "${TEST_PATIENCE:-}" ]; then
-  load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0); cores=$(nproc 2>/dev/null || echo 8)
+  load=$(cut -d' ' -f1 "${GATE_LOADAVG:-/proc/loadavg}" 2>/dev/null || echo 0); cores=$(nproc 2>/dev/null || echo 8)
   TEST_PATIENCE=$(awk -v l="$load" -v c="$cores" -v n="${GATE_NIGHT_CAPPED:-}" 'BEGIN { p = (l < c) ? 2 : 3; print p }')
   export TEST_PATIENCE
   echo "gate.sh: load $load on $cores cores: the checks wait ${TEST_PATIENCE} times as long (TEST_PATIENCE=$TEST_PATIENCE)."
@@ -386,7 +435,8 @@ else
   if [ "${GATE_ALL_APPS:-}" != 1 ] &&
     files=$(GATE_CHANGED=$(changes) node scripts/gate-plan.mjs --tests-alone); then alone=yes; fi
   units() {
-    if [ "$alone" = no ]; then pnpm test; return; fi
+    # The gate's units step is the one local full run: scripts/test.mjs refuses any other (T2744).
+    if [ "$alone" = no ]; then SMITHABLE_FULL_UNITS=1 pnpm test; return; fi
     [ -n "$files" ] || return 0
     local list
     mapfile -t list <<<"$files"

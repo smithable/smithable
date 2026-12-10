@@ -1,0 +1,8 @@
+id: timer-claim-in-write
+title: A timer's run that stalled and was taken over by a later tick could, when it resumed, still make its change or queue its mail a second time; its claim and the record's due time are now checked inside the write itself.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:timers]
+migration: none

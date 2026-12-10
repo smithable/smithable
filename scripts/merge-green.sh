@@ -29,6 +29,14 @@
 # 2026-10-11); GitHub's auto-merge merges when they pass. The lock names the pull request,
 # repository, session and time; one untouched for 60 minutes is taken as stale. SESSION names
 # the caller.
+# A change that is not plain documents is merged only when a second reviewer has read its exact head: the reader's script
+# leaves one line per read in ${SMITHABLE_READS:-~/.local/state/smithable-reads}/<owner>__<name>/<head sha> (T2231). There is
+# no override; with none, the run is refused and says how to get a read. A head put on the branch meanwhile (a push, or
+# main merged in) is refused and needs its own read; the merge is armed for the read head only (--match-head-commit). The record is kept by the reader, never by the author.
+# Each read says what it found (T2372): a head is merged only when some line carries a verdict (or is older than the
+# time in verdict-since beside the records, written when verdicts began) and every medium, high or
+# reject has the author's own `weighed` line naming it and why it is not applied (read-record.sh --weighed). A later
+# clean read does not clear one.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name]
 set -euo pipefail
 pr="${1:?usage: merge-green.sh <pr-number> [--repo owner/name]}"
@@ -114,6 +122,8 @@ has_checks() {
   statuses=$(gh api "repos/$nwo/commits/$sha/status" -q .total_count 2>/dev/null || true)
   [ $((${runs:-0} + ${statuses:-0})) -gt 0 ] 2>/dev/null
 }
+reads="${SMITHABLE_READS:-$HOME/.local/state/smithable-reads}/${nwo//\//__}"
+has_read() { [ -n "$1" ] && [ -f "$reads/$1" ] && [ -s "$reads/$1" ]; }
 head_sha() { gh pr view "$pr" "${repo[@]}" --json headRefOid -q .headRefOid; }
 merged() { [ "$(gh pr view "$pr" "${repo[@]}" --json state -q .state)" = MERGED ]; }
 # The branch is deleted by GitHub's own "delete head branches" setting, which retargets the pull
@@ -132,6 +142,30 @@ retarget_stacked() {
     if gh pr edit "$n" "${repo[@]}" --base "$base" >/dev/null; then echo "Retargeted #$n from $head to $base."
     else echo "Could not retarget #$n, which is based on $head: set its base to $base by hand."; fi
   done
+}
+# A pull request labelled `release-fix` starts main's full check once it is merged (ci.yml's own
+# workflow_dispatch, with this session's own gh login: no new token or permission), so a fix the
+# release waits for is checked at once instead of at the next scheduled run, which then skips a
+# head that already has a green or running full check. Nothing else starts it. A failure to start
+# it fails nothing: the merge is done.
+start_full() {
+  local info
+  info=$(gh pr view "$pr" "${repo[@]}" --json baseRefName,labels -q '.baseRefName, .labels[].name') || {
+    echo "Could not read #$pr's labels: if it carries release-fix, start ci.yml on main by hand (Run workflow)."; return 0; }
+  # One name per line: a label is matched whole, so "defer release-fix" is not release-fix.
+  printf '%s\n' "$info" | tail -n +2 | grep -xF release-fix >/dev/null || return 0
+  # A fix merged into another branch is not on main: nothing to check there.
+  [ "$(printf '%s\n' "$info" | head -n 1)" = main ] || { echo "#$pr carries release-fix but was merged into $(printf '%s\n' "$info" | head -n 1), not main: no full check started."; return 0; }
+  if gh workflow run ci.yml "${repo[@]}" --ref main >/dev/null; then echo "Started main's full check (label release-fix)."
+  else echo "Could not start main's full check: run ci.yml on main by hand (Run workflow)."; fi
+}
+after_merge() { retarget_stacked; start_full; }
+# A merge is reported only for the head that was read: auto-merge checks --match-head-commit when armed, so a push
+# can be merged before any look (T2240).
+done_merged() {
+  local now; now=$(head_sha 2>/dev/null || true)
+  { [ -n "$now" ] && [ "$now" = "$read_head" ]; } || { after_merge; refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."; }
+  echo "Merged #$pr."; after_merge; exit 0
 }
 refuse() {
   if gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1; then to_disarm=""; fi
@@ -184,7 +218,7 @@ if plain_docs; then
   # The head that was read is the head that is merged.
   gh pr merge "$pr" "${repo[@]}" --admin --merge --match-head-commit "$head" >/dev/null
   merged || refuse "GitHub did not merge it."
-  retarget_stacked
+  after_merge
   echo "Merged #$pr (plain documents: no check to wait for)."
   exit 0
 fi
@@ -237,7 +271,88 @@ merge_generated() {
 }
 # All sessions share one GitHub API limit (T1972): a long wait asks once a minute; only the short
 # bounded ones (two minutes at most) ask every 5 s.
+# A push after the read: GitHub checks --match-head-commit when auto-merge is armed, not when it
+# merges, so each look while waiting asks again; refuse (which disarms) when the head moved.
+# A lookup that fails is not a look: three in a row (T2240) refuse too, an unreadable head being no proof it held.
+lookup_fails=0
+still_read_head() {
+  local now; now=$(head_sha 2>/dev/null || true)
+  if [ -z "$now" ]; then
+    lookup_fails=$((lookup_fails + 1))
+    [ "$lookup_fails" -lt 3 ] || refuse "the head could not be looked up three times in a row while waiting; the read is not known to cover it. Merge again."
+    return 0
+  fi
+  lookup_fails=0
+  if [ "$now" = "$read_head" ]; then
+    local found
+    found=$(open_findings "$read_head") || { merged && { after_merge; refuse "it was merged, and head $read_head has since: $found"; }; refuse "head $read_head: $found"; }
+    return 0
+  fi
+  # GitHub checks --match-head-commit when the merge is armed only: a push can merge before this look.
+  merged && { after_merge; refuse "it was merged with head $now, which nobody read (the read covered $read_head): check what was merged."; }
+  refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
+}
+# T2240: the read of the head before an update of the branch carries to the head GitHub made, but only
+# when that is a merge commit whose first parent is the read head and whose second is on main.
+# A parent list does not bind a tree, so the new head must be a commit made by someone trusted: this
+# script's own merge (its sha passed as $3 and equal to the head asked for), or GitHub's branch update
+# (committer GitHub, signature verified).
+carry_read() {
+  local old=$1 new=$2 own=${3:-} parents second status made
+  has_read "$old" && [ -n "$new" ] && ! has_read "$new" || return 0
+  if [ -n "$own" ]; then
+    [ "$own" = "$new" ] || return 0
+  else
+    made=$(gh api "repos/$nwo/commits/$new" --jq '.commit.committer.email + " " + (.commit.verification.verified | tostring)' 2>/dev/null || true)
+    [ "$made" = "noreply@github.com true" ] || return 0
+  fi
+  parents=$(gh api "repos/$nwo/commits/$new" --jq '[.parents[].sha] | join(" ")' 2>/dev/null || true)
+  # shellcheck disable=SC2086
+  set -- $parents
+  [ $# = 2 ] && [ "$1" = "$old" ] || return 0
+  second=$2
+  status=$(gh api "repos/$nwo/compare/main...$second" --jq .status 2>/dev/null || true)
+  case "$status" in identical|behind) ;; *) return 0 ;; esac
+  # The old head's verdicts and weighed findings come along (T2372).
+  cat "$reads/$old" >> "$reads/$new"
+  printf '%s #%s %s merge-green %s carried from %s: main merged in by the branch update\n' "$nwo" "$pr" "$new" "$(date -u +%FT%TZ)" "$old" >> "$reads/$new"
+}
+# Prints what stands in the way in the record of head $1, and fails; silent when nothing does.
+open_findings() {
+  awk -v since="$(cat "${reads%/*}/verdict-since" 2>/dev/null)" '$4 == "weighed" { w[$6] = 1; next }
+    $4 != "merge-green" && $6 !~ /^verdict=/ { if (since != "" && $5 < since) n++; next }
+    $4 != "merge-green" && $6 ~ /^verdict=(none|low|medium|high|approve|reject)$/ { n++; if ($6 ~ /=(medium|high|reject)$/) open[$4 "@" $5] = $0 }
+    END { if (!n) { print "no read of it records a verdict; read it again"; exit 1 }
+      for (id in open) if (!(id in w)) { print "an open finding, read " id ": " open[id]; bad = 1 }
+      if (bad) print "Fix it (a new head, read again), or record why not: ~/repos/.session-scripts/read-record.sh --weighed <owner/name> <pr> <sha> <reader@date> \"finding and reason\""
+      exit bad }' "$reads/$1"
+}
+need_read() {
+  read_head=$(head_sha)
+  has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh (it takes the reader's verdict). A newer push, or an update of the branch, needs a new read."
+  local found
+  found=$(open_findings "$read_head") || refuse "head $read_head: $found"
+  sensitive_read
+}
+# A path on the sensitive list (scripts/sensitive-paths.txt on the base branch, T2529) needs a stronger read than any
+# one: see scripts/sensitive-read.mjs. No list on the base branch: nothing is listed. A list that cannot be read, or
+# the pull request's files or commits that cannot, refuse: in doubt it is sensitive.
+sensitive_read() {
+  local d list why
+  d=$(mktemp -d)
+  list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName)" 2>&1) ||
+    { case "$list" in *"Not Found"*|*404*) rm -rf "$d"; return 0 ;; esac; rm -rf "$d"; refuse "the sensitive list could not be read: $list"; }
+  printf '%s\n' "$list" > "$d/list"
+  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' > "$d/paths" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
+  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[].commit.message' > "$d/msgs" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
+  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" < "$d/paths" 2>&1) || true
+  # Only the check's own `ok` is a pass: no output, or any other, refuses.
+  if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
+  rm -rf "$d"
+}
 for attempt in 1 2 3 4 5 6 7 8; do
+  # Every round asks again: a push or an update of the branch since the last look is a head nobody has read.
+  need_read
   # GitHub says UNKNOWN for a few seconds after a push: wait for a real answer (up to a minute).
   merge_state=UNKNOWN
   for _ in $(seq 12); do
@@ -247,8 +362,11 @@ for attempt in 1 2 3 4 5 6 7 8; do
   done
   if [ "$merge_state" = DIRTY ]; then
     take_lock
+    before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
+    own_merge=$(git rev-parse HEAD)
     drop_lock
+    carry_read "$before" "$(head_sha)" "$own_merge"
     continue
   fi
   if [ "$merge_state" = BEHIND ]; then
@@ -262,6 +380,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
       sleep 5
     done
     drop_lock
+    carry_read "$before" "$(head_sha)"
+    need_read
   fi
   # A head's checks are listed only once a runner takes its job, which can take a long while when
   # other sessions' runs fill the runners; a workflow run for the head means they are coming.
@@ -283,7 +403,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # check is confirmed green, which is what branch protection asks.
   armed=1
   to_disarm=1
-  gh pr merge "$pr" "${repo[@]}" --auto --merge >/dev/null 2>&1 || armed=0
+  gh pr merge "$pr" "${repo[@]}" --auto --merge --match-head-commit "$read_head" >/dev/null 2>&1 || armed=0
   # The checks branch protection requires, as GitHub's own merge goes by (here `check`, which
   # reports on every job of its run). Others are not asked: a run that a newer one cancelled
   # (a pull request opened with the full-ci label starts two) leaves jobs that read as failed.
@@ -303,7 +423,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
     case "$rollup" in
       *"$(printf 'check\tCOMPLETED\tSUCCESS')"*|*"$(printf 'check\tCOMPLETED\tFAILURE')"*) break ;;
     esac
-    merged && { echo "Merged #$pr."; retarget_stacked; exit 0; }
+    merged && done_merged
+    still_read_head
     if [ -n "$rollup" ] && [ "$(printf '%s\n' "$rollup" | grep -c -v "$(printf '\tCOMPLETED\t')")" != 0 ]; then
       [ $((i % 5)) = 0 ] && echo "#$pr: its checks are still running"
       sleep 60
@@ -332,18 +453,23 @@ for attempt in 1 2 3 4 5 6 7 8; do
   gh pr checks "$pr" "${repo[@]}" --required --watch --fail-fast --interval 60 >/dev/null &
   watcher=$!
   watched=0
+  while kill -0 "$watcher" 2>/dev/null; do
+    still_read_head
+    sleep 60
+  done
   wait "$watcher" || watched=$?
   watcher=""
   if [ "$watched" != 0 ]; then
-    merged && { echo "Merged #$pr."; retarget_stacked; exit 0; }
+    merged && done_merged
     gh pr checks "$pr" "${repo[@]}" || true
     refuse "a check failed."
   fi
   # Green: the merge follows within moments, unless another merge put it behind meanwhile; with
   # auto-merge not armed, the script merges it now.
-  [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge >/dev/null 2>&1 || true
+  [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
   for _ in $(seq 24); do
-    merged && { echo "Merged #$pr."; retarget_stacked; exit 0; }
+    merged && done_merged
+    still_read_head
     sleep 5
   done
   echo "#$pr is green but not merged (behind main again?): going round again."

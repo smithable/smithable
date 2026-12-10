@@ -11,7 +11,16 @@ import {
   type SpecIR,
   validateAuth,
 } from "@smithable/core";
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { parse } from "yaml";
 import type { Project } from "../api";
 import { HelpMark, type HelpTopic } from "../help";
@@ -25,12 +34,14 @@ import { conditionContext, conditionTreeReady } from "./condition-paths";
 import { DateSetting } from "./DateExpression";
 import { dateControl, dateTreeReady } from "./date-expression";
 import { NumberBox } from "./NumberBox";
+import { openWhen, settleOpen } from "./open-when";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
 import { type CreateReference, ReferenceCreation } from "./reference-creation";
 
 export type { CreateReference } from "./reference-creation";
 
+import { useCodeModeOn } from "../code-jump";
 import type { ReferenceOption } from "./reference-options";
 import {
   referenceAt,
@@ -282,10 +293,10 @@ const Tools = createContext<(path: Path) => React.ReactNode>(() => undefined);
 
 /** The part asked to be shown (a kind of record, a field picked in the preview): open down to it. */
 const Opened = createContext<Path | undefined>(undefined);
+/** The project and file whose entries these are: how an entry was left belongs to them alone. */
+const OpenScope = createContext("");
 /** Whether the file is the content file, whose entries are named by other files (A 168). */
 const InContent = createContext(false);
-const leadsTo = (path: Path, target: Path | undefined) =>
-  target !== undefined && path.length <= target.length && path.every((p, i) => p === target[i]);
 
 /**
  * The spec's files as a form from their schemas. `parts` are the files shown: Behavior shows
@@ -301,6 +312,7 @@ export function SpecForm({
   ir,
   parts = ["spec"],
   open,
+  scope = "",
   tools,
   adder,
   omit = [],
@@ -312,6 +324,8 @@ export function SpecForm({
   ir?: SpecIR;
   parts?: Exclude<keyof Project["files"], "translations">[];
   open?: Path;
+  /** The project, so an entry's state is never carried into another one. */
+  scope?: string;
   /** What an entry can do beyond its settings (an import, a page's own code). */
   tools?: (path: Path) => React.ReactNode;
   /** An area's own way of adding instead of the name box (the creation wizard). */
@@ -322,7 +336,11 @@ export function SpecForm({
   createReference?: CreateReference;
 }) {
   const hostedCreation = useContext(ReferenceCreation);
+  // The entries rebuilt in this commit have taken over how the old ones were left.
+  // Only this form's own: a sibling form rebuilt in the same commit may not have attached yet.
+  useLayoutEffect(() => settleOpen(`${scope}:`));
   const create = createReference ?? hostedCreation;
+  const codeMode = useCodeModeOn();
   const schemas = useMemo(
     () => ({ "smithable.yml": specSchema(), ...COMPANION_SCHEMAS }) as Record<string, JsonSchema>,
     [],
@@ -338,43 +356,45 @@ export function SpecForm({
         return (
           <section key={file} aria-label={title}>
             <h2 className="mb-2 border-b border-line pb-1 text-xs font-semibold tracking-wide text-quiet uppercase">
-              {title} <span className="font-normal normal-case">({file})</span>
+              {title} {codeMode && <span className="font-normal normal-case">({file})</span>}
             </h2>
             <Writer.Provider value={write}>
               <Choices.Provider value={choicesOf(files, file)}>
                 <Renamer.Provider value={renamerOf(run, file)}>
                   <Shape.Provider value={shapeOf(run, file, ir)}>
                     <Opened.Provider value={open}>
-                      <Tools.Provider value={tools ?? (() => undefined)}>
-                        <Adder.Provider value={adder ?? (() => undefined)}>
-                          <InContent.Provider value={key === "content"}>
-                            <Omitted.Provider value={omit}>
-                              <References.Provider
-                                value={
-                                  file === "smithable.yml" && ir
-                                    ? {
-                                        document: read(files[key]),
-                                        ir,
-                                        auth: validateAuth(
-                                          {
-                                            path: "smithable.auth.yml",
-                                            text: files.auth ?? "smithableAuth: 0.1\n",
-                                          },
+                      <OpenScope.Provider value={`${scope}:${file}`}>
+                        <Tools.Provider value={tools ?? (() => undefined)}>
+                          <Adder.Provider value={adder ?? (() => undefined)}>
+                            <InContent.Provider value={key === "content"}>
+                              <Omitted.Provider value={omit}>
+                                <References.Provider
+                                  value={
+                                    file === "smithable.yml" && ir
+                                      ? {
+                                          document: read(files[key]),
                                           ir,
-                                        ).auth,
-                                        create,
-                                      }
-                                    : undefined
-                                }
-                              >
-                                <OmitEntry.Provider value={omitEntry ?? (() => false)}>
-                                  <Value schema={schema} value={read(files[key])} path={[]} />
-                                </OmitEntry.Provider>
-                              </References.Provider>
-                            </Omitted.Provider>
-                          </InContent.Provider>
-                        </Adder.Provider>
-                      </Tools.Provider>
+                                          auth: validateAuth(
+                                            {
+                                              path: "smithable.auth.yml",
+                                              text: files.auth ?? "smithableAuth: 0.1\n",
+                                            },
+                                            ir,
+                                          ).auth,
+                                          create,
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  <OmitEntry.Provider value={omitEntry ?? (() => false)}>
+                                    <Value schema={schema} value={read(files[key])} path={[]} />
+                                  </OmitEntry.Provider>
+                                </References.Provider>
+                              </Omitted.Provider>
+                            </InContent.Provider>
+                          </Adder.Provider>
+                        </Tools.Provider>
+                      </OpenScope.Provider>
                     </Opened.Provider>
                   </Shape.Provider>
                 </Renamer.Provider>
@@ -426,6 +446,7 @@ function Value({
   const choices = useContext(Choices);
   const renamer = useContext(Renamer);
   const opened = useContext(Opened);
+  const openScope = useContext(OpenScope);
   const inContent = useContext(InContent);
   const tools = useContext(Tools);
   const adder = useContext(Adder);
@@ -770,7 +791,7 @@ function Value({
               key={name}
               data-path={JSON.stringify([...path, name])}
               className="rounded-md border border-line"
-              open={leadsTo([...path, name], opened) || undefined}
+              ref={openWhen([...path, name], opened, openScope)}
             >
               <summary className="cursor-pointer px-2 py-1 font-medium">
                 {entryHeading(name, inContent)}
@@ -835,6 +856,11 @@ function Value({
       );
       const set = shown.filter(([key]) => own[key] !== undefined);
       const unset = shown.filter(([key]) => own[key] === undefined);
+      // Its own entries beside the named keys (a content page's sections), as the file has them.
+      const entry = control.entry;
+      const extra = entry
+        ? Object.keys(own).filter((key) => !control.keys.some(([named]) => named === key))
+        : [];
       // A group of kinds (a page) names the kind it is: chosen when it was added, then fixed.
       const kind = control.kinds?.find((k) => own[k] !== undefined);
       return (
@@ -854,6 +880,10 @@ function Value({
           {set.map(([key, s]) => (
             <Key key={key} name={key} schema={s} value={own[key]} path={[...path, key]} />
           ))}
+          {entry &&
+            extra.map((key) => (
+              <Key key={key} name={key} schema={entry} value={own[key]} path={[...path, key]} />
+            ))}
           {unset.length > 0 && (
             <details>
               <summary className="cursor-pointer text-xs text-quiet">
@@ -1358,7 +1388,15 @@ function Chips({
 }
 
 /** An entry's new name, renamed through its operation (a field keeps its data). */
-function Rename({ name, onRename }: { name: string; onRename: (to: string) => Promise<boolean> }) {
+type RenameProps = { name: string; onRename: (to: string) => Promise<boolean> };
+
+// The name the files use is for developers alone (T2055 item 6, T2072): without Code mode the
+// field is not there, and nor is a half-typed name's pending edit.
+function Rename(props: RenameProps) {
+  return useCodeModeOn() ? <RenameField {...props} /> : null;
+}
+
+function RenameField({ name, onRename }: RenameProps) {
   const [to, setTo] = useState(name);
   usePendingEdit(to !== name);
   return (
@@ -1421,6 +1459,7 @@ function Key({
 }) {
   const nested = ["group", "entries", "list"].includes(controlOf(schema)?.kind ?? "");
   const opened = useContext(Opened);
+  const openScope = useContext(OpenScope);
   // The areas of a file (the app, kinds of record, pages, menus…) are closed at first, as their
   // entries are, whatever the value's shape: the tab's own folding (A 167).
   if (path.length === 1 && (nested || AREAS[name]))
@@ -1429,7 +1468,7 @@ function Key({
         className="rounded-md border border-line"
         data-key={name}
         data-path={JSON.stringify(path)}
-        open={leadsTo(path, opened) || undefined}
+        ref={openWhen(path, opened, openScope)}
       >
         <summary
           className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-medium"
@@ -1501,7 +1540,7 @@ function schemaAt(root: JsonSchema, value: unknown, path: Path): JsonSchema | un
     }
     schema =
       control?.kind === "group"
-        ? control.keys.find(([key]) => key === step)?.[1]
+        ? (control.keys.find(([key]) => key === step)?.[1] ?? control.entry)
         : control?.kind === "entries"
           ? control.entry
           : control?.kind === "list"

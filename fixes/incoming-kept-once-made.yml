@@ -1,0 +1,8 @@
+id: incoming-kept-once-made
+title: An incoming call whose record was made but whose follow-up failed gave its id back, so the service's retry could make the record twice, and a reply could join a thread it no longer had the right to join after its attachments were saved.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:incoming]
+migration: none

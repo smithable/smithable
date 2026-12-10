@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { YamlEditor } from "../packages/core/dist/index.js";
+import { pastOverlay } from "./first-look-checks.mjs";
 import { checkPorts } from "./ports.mjs";
 
 const repo = resolve(import.meta.dirname, "..");
@@ -210,6 +211,7 @@ export async function checkPicturePicker(port = 5840) {
         await picker.getByLabel("Image type", { exact: true }).waitFor();
         return { context, page, picker };
       }
+      await pastOverlay(page);
       const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
       await picker.getByRole("button", { name: "Next: Pictures", exact: true }).waitFor();
       return { context, page, picker };

@@ -16,14 +16,17 @@ import {
   api,
   EXPECT_RELOAD,
   type Making as MakingState,
+  type OperationEnvelope,
   type PeopleState,
   type Project,
   type TraceEntry,
   waking,
 } from "./api";
+import { keepNewerBeta } from "./beta-read";
 import wordmark from "./brand/wordmark.svg";
 import wordmarkDark from "./brand/wordmark-dark.svg";
 import { Ask, type AudioActivity, usePresentation } from "./builder/Ask";
+import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
 import { PhotoLibrary } from "./builder/PhotoLibrary";
@@ -44,7 +47,7 @@ import { SmithFace } from "./builder/SmithFace";
 import { SummaryTab } from "./builder/SummaryTab";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
-import { type CodeJump, SHOW_CODE } from "./code-jump";
+import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
 import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
@@ -94,6 +97,7 @@ import {
   phoneWindows,
   type SlotContent,
   useChangesBesideSmith,
+  useCodeMode,
   useManualView,
   usePhoneSettings,
   useSettingsOpen,
@@ -114,6 +118,8 @@ interface Pending {
   name: string;
   args: Record<string, unknown>;
   impact: string;
+  file?: { path: string; data: string };
+  envelope?: OperationEnvelope;
   /** An undo of these changes that loses data, asked first like any change. */
   undo?: string[];
   undoConfirmation?: string;
@@ -211,7 +217,9 @@ export function App() {
       if (mine === publishCheck.current) setCheckingPublish(false);
     }
   };
-  const [manual, setManual] = useManualView();
+  const [codeMode, setCodeMode] = useCodeMode();
+  const [chosenManual, setManual] = useManualView();
+  const manual = codeMode ? chosenManual : "nocode";
   const [settingsOpen, setSettingsOpen] = useSettingsOpen();
   const [leftClosed, setLeftClosed] = useState(false);
   const [changesBeside, setChangesBeside] = useChangesBesideSmith();
@@ -303,6 +311,7 @@ export function App() {
   const [addressHost, setAddressHost] = useState<HTMLDivElement | null>(null);
   // The sample users' panel, their state as the daemon last said, and a page for the preview (Follow).
   const [peopleOpen, setPeopleOpen] = useState(false);
+  const [labOpen, setLabOpen] = useState(false);
   const [people, setPeople] = useState<PeopleState>();
   const [go, setGo] = useState<{ path: string; key: number }>();
   // The sample user the preview was last signed in as by Follow, said beside its address (T1687).
@@ -533,6 +542,26 @@ export function App() {
             : window,
     }));
   };
+  // A content draft not yet built opens on its proposal (T2344): No code, Content. Only in a
+  // session with no place of its own, so a person who moved on is never moved back.
+  const fresh = useRef(sessionStorage.getItem("smithable:place") === null);
+  const placeNow = useRef(place);
+  placeNow.current = place;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, at the first load.
+  useEffect(() => {
+    if (!fresh.current) return;
+    fresh.current = false;
+    const asked = placeNow.current;
+    api
+      .proposal()
+      .then((p) => {
+        // A person who went somewhere while it was asked stays there.
+        if (!p.draft || placeNow.current !== asked) return;
+        nocodePlace({ sub: "content" });
+        showWindow("nocode");
+      })
+      .catch(() => {});
+  }, []);
   // Smith's window on a phone: Smith or, under him, Changes, chosen by the tabs or a swipe.
   const [phoneSub, setPhoneSub] = useState<"smith" | "changes">("smith");
   const [changesAt, setChangesAt] = useState<{ id: string; at: number }>();
@@ -749,12 +778,22 @@ export function App() {
   // The newest change the preview has had: a "changed" without a new one (a file edited by hand,
   // a restart) always loads it again.
   const seen = useRef<string>(undefined);
+  // Beta events seen so far: a project read that was asked for before the last one carries the
+  // beta file as it was, and must not bring back an intro its deletion took away (T2423).
+  const betaEvents = useRef(0);
+  const lastBeta = useRef<Project["beta"] | null>(null);
+  const sinceAsked = useCallback(
+    (asked: number) => (next: Project) =>
+      keepNewerBeta(next, betaEvents.current === asked ? undefined : { beta: lastBeta.current }),
+    [],
+  );
   const refresh = useCallback(async () => {
+    const asked = betaEvents.current;
     // While the daemon restarts, what is shown stays; the next event brings it up to date.
     const next = await api.project().catch(() => undefined);
     if (!next) return;
     noticed(next);
-    setProject((p) => keepWaiting(p, next));
+    setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
     // The preview loads again only when the change touches the page it shows (studio-v2 §2):
     // another kind of record's field leaves it, and the person's place in it, as it is.
     const change = next.trace[0];
@@ -776,7 +815,7 @@ export function App() {
     )
       setVersion((v) => v + 1);
     setUpdating(false);
-  }, [noticed]);
+  }, [noticed, sinceAsked]);
 
   useEffect(() => {
     refresh();
@@ -789,18 +828,22 @@ export function App() {
       else if (event === "waiting")
         setProject((p) => p && { ...p, waiting: (data as string[] | null) ?? undefined });
       // The hosted beta's facts, written at a sandbox's hand-over (smith-first.md §8).
-      else if (event === "beta")
+      else if (event === "beta") {
+        betaEvents.current++;
+        lastBeta.current = (data as Project["beta"] | null) ?? null;
         setProject((p) => p && { ...p, beta: (data as Project["beta"] | null) ?? undefined });
+      }
       // After a reconnect: the project as it is now, without reloading the preview.
-      else if (event === "open")
+      else if (event === "open") {
+        const asked = betaEvents.current;
         api.project().then(
-          (next) => setProject(noticed(next)),
+          (next) => setProject(sinceAsked(asked)(noticed(next))),
           () => {},
         );
-      else if (event === "people") setPeople(data as PeopleState);
+      } else if (event === "people") setPeople(data as PeopleState);
       else logStore.push(String(data));
     });
-  }, [refresh, noticed]);
+  }, [refresh, noticed, sinceAsked]);
 
   const spec = useSpec(project);
   const selectingCode = slotOf("code") !== undefined && slotOf("nocode") === undefined;
@@ -840,10 +883,18 @@ export function App() {
     window.addEventListener("message", receiveSelection);
     return () => window.removeEventListener("message", receiveSelection);
   }, [clearSelection, stopSelecting, reveal, selectingCode]);
+  // Smith presents a new app first, on the overlay; the look picker comes once it is closed,
+  // then the guide (T2465: the picker came first, with the overlay waiting behind it).
+  const firstVisit = project && !project.making && !guideOff() && !seenGuide(project.name);
+  const [layer, setLayer] = useState<LayerMode>();
+  const overlaid = layer === "overlay" || layer === "closing";
+  const [presented, setPresented] = useState(false);
   const lookApp = project?.localDir ?? project?.name ?? "";
   const initialLook = Boolean(
     project &&
       !project.making &&
+      !overlaid &&
+      (presented || !firstVisit) &&
       project.lookProject &&
       project.revision &&
       // Only a new app, read from its history: never an app changed since it was made (T1163).
@@ -962,6 +1013,7 @@ export function App() {
       args: Record<string, unknown>,
       confirm?: boolean,
       file?: { path: string; data: string },
+      envelope?: OperationEnvelope,
       fromGuide = false,
     ) => {
       if (!fromGuide) pauseGuide();
@@ -970,18 +1022,20 @@ export function App() {
       setMessage(undefined);
       let result: Awaited<ReturnType<typeof api.operation>>;
       try {
-        result = await api.operation(name, args, confirm ?? false, file);
+        result = await api.operation(name, args, confirm ?? false, file, envelope);
       } catch (error) {
         setMessage({ ok: false, text: (error as Error).message, failure: true });
         return false;
       } finally {
         setBusy(false);
       }
-      if (result.needsConfirm) {
+      if (result.confirmation) {
         setPending({
           name,
           args,
-          impact: result.output.replace(/\n?Run again with --yes to apply it\.$/, ""),
+          file,
+          impact: result.confirmation.impact,
+          envelope: { ...envelope, confirmationDigest: result.confirmation.digest },
         });
         return false;
       }
@@ -1159,7 +1213,6 @@ export function App() {
     Boolean(pending) ||
     spec.diagnostics?.some((d) => d.severity === "error");
   const tour = manual === "code" && slotOf("code") !== undefined && !narrow ? "code" : "nocode";
-  const firstVisit = project && !project.making && !guideOff() && !seenGuide(project.name);
   // The first tour waits for the preview's page (its second stop points at the running app),
   // or twenty seconds when the preview is slow to start.
   const [previewUp, setPreviewUp] = useState(false);
@@ -1299,8 +1352,6 @@ export function App() {
   // A new project: Smith presents it on the overlay, Studio loading behind; the overlay closes on
   // the person's word, then the guide (smith-first.md §12.1). A reload between the two gives the
   // guide alone; an app with nothing to present goes straight to the guide.
-  const [layer, setLayer] = useState<LayerMode>();
-  const overlaid = layer === "overlay" || layer === "closing";
   const studioQuestion = useStudioQuestion({
     app: project?.name,
     spec: project?.files.spec,
@@ -1330,7 +1381,6 @@ export function App() {
           (phoneWindow !== "smith" || (phone.changesUnderSmith && phoneSub !== "smith"))
         : slotOf("smith") === undefined);
   const show = usePresentation(parts, assumptions, layer === "overlay");
-  const [presented, setPresented] = useState(false);
   useEffect(() => {
     if (
       !lookWasKept ||
@@ -1356,12 +1406,12 @@ export function App() {
   const decided = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the app is read
   useEffect(() => {
-    if (!firstVisit || initialLook || pickingLook || decided.current || !spec.ir) return;
+    if (!firstVisit || pickingLook || decided.current || !spec.ir) return;
     decided.current = true;
     if (!parts.length || seenOverlay(project?.name ?? "")) return setPresented(true);
     setLayer("overlay");
     show.start();
-  }, [firstVisit, spec.ir, initialLook, pickingLook]);
+  }, [firstVisit, spec.ir, pickingLook]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the preview is up and the overlay is closed
   useEffect(() => {
     if (firstVisit && previewUp && presented && !initialLook && !pickingLook) startGuide();
@@ -1591,6 +1641,7 @@ export function App() {
             { model: bare.name, field: "notes", type: "text" },
             false,
             undefined,
+            undefined,
             true,
           ))
         )
@@ -1616,12 +1667,15 @@ export function App() {
         150,
       );
     },
-    inCode: () =>
-      window.dispatchEvent(
-        new CustomEvent(SHOW_CODE, {
-          detail: { file: "smithable.yml", path: `models.${bare.name}.fields.notes` },
-        }),
-      ),
+    // With Code mode off the change is shown by Smith and by hand only (T2407).
+    ...(codeMode && {
+      inCode: () =>
+        window.dispatchEvent(
+          new CustomEvent(SHOW_CODE, {
+            detail: { file: "smithable.yml", path: `models.${bare.name}.fields.notes` },
+          }),
+        ),
+    }),
     end: (keep) => {
       const now = live.current;
       if (!keep) {
@@ -1788,1022 +1842,1065 @@ export function App() {
     </ToolbarButton>
   );
   return (
-    <div className={cx("h-full", motion && "motion")}>
-      {mediaOpen && (
-        <PhotoLibrary
-          close={() => setMediaOpen(false)}
-          places={mediaPlaces({ content: project?.files.content })}
-          // A use opens its section's form, as a click on the section in the preview does (T1818).
-          show={([, page, name, ...rest]) => {
-            const concept = `section:${page}.${name}`;
-            setMediaOpen(false);
-            setSelectedPart({
-              type: "select",
-              concept,
-              // The section's own picture opens at its picture; an item's or a video's at the form.
-              part: rest.length === 1 ? "picture" : null,
-              page: page ?? null,
-              columns: null,
-            });
-            // After the library is gone and Studio behind it no longer inert.
-            setTimeout(() => {
-              reselectInPreview(concept);
-              reveal("selection");
-            }, 0);
-          }}
-        />
-      )}
-      {/* Behind the overlay Studio loads as ever, taking no click or key (smith-first.md §12.1). */}
-      <div
-        inert={overlaid || undefined}
-        className={cx("flex h-full flex-col", pickingLook && "first-look-workspace")}
-      >
-        <header
-          data-studio-header
-          className="relative shrink-0 border-b border-line bg-panel"
-          // A swipe across the toolbar still moves between the phone's windows.
-          style={narrow ? { touchAction: "pan-y" } : undefined}
-          {...rowPan.handlers}
+    <CodeModeContext.Provider value={codeMode}>
+      <div className={cx("h-full", motion && "motion")}>
+        {mediaOpen && (
+          <PhotoLibrary
+            close={() => setMediaOpen(false)}
+            places={mediaPlaces({ content: project?.files.content })}
+            // A use opens its section's form, as a click on the section in the preview does (T1818).
+            show={([, page, name, ...rest]) => {
+              const concept = `section:${page}.${name}`;
+              setMediaOpen(false);
+              setSelectedPart({
+                type: "select",
+                concept,
+                // The section's own picture opens at its picture; an item's or a video's at the form.
+                part: rest.length === 1 ? "picture" : null,
+                page: page ?? null,
+                columns: null,
+              });
+              // After the library is gone and Studio behind it no longer inert.
+              setTimeout(() => {
+                reselectInPreview(concept);
+                reveal("selection");
+              }, 0);
+            }}
+          />
+        )}
+        {/* Behind the overlay Studio loads as ever, taking no click or key (smith-first.md §12.1). */}
+        <div
+          inert={overlaid || undefined}
+          className={cx("flex h-full flex-col", pickingLook && "first-look-workspace")}
         >
-          {!project.making && <span className="sr-only">Studio for {project.name}</span>}
-          {busy && (
-            <span role="status" className="sr-only">
-              Working…
-            </span>
-          )}
-          <div className="flex min-h-12 min-w-0 items-center gap-1 px-2 py-1.5 md:gap-2 md:px-4">
-            <div
-              className={cx(
-                "shrink-0 border-r border-line pr-4",
-                narrow && !project.making && "hidden",
-              )}
-            >
-              {project.home ? (
-                <a href={project.home}>
-                  <Wordmark />
-                </a>
-              ) : (
-                <Wordmark />
-              )}
-            </div>
-            <div ref={setAddressHost} className="min-w-0" />
-            {project.making ? (
-              <>
-                <span className="text-sm text-quiet">Preparing the app…</span>
-                <div className="ml-auto">
-                  <ToolbarButton label="Undo" onClick={() => void undo()} disabled>
-                    {undoArrow}
-                  </ToolbarButton>
-                </div>
-              </>
-            ) : (
-              <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
-                <ToolbarButton
-                  label="Select"
-                  pressed={selecting || shiftSelect}
-                  onClick={() => {
-                    openPreviewWindow();
-                    if (selecting) stopSelecting();
-                    else {
-                      setSelecting(true);
-                      requestAnimationFrame(() => previewFrame()?.focus());
-                    }
-                  }}
-                >
-                  <path d="M11 20H4V4h16v7M12 11l8 4-4 1-1 4-3-9Z" />
-                </ToolbarButton>
-                {!narrow && (
-                  <>
-                    {undoHistory}
-                    {outboxAction}
-                    {settingsAction}
-                    {mediaAction}
-                    {lookAction}
-                  </>
+          <header
+            data-studio-header
+            className="relative shrink-0 border-b border-line bg-panel"
+            // A swipe across the toolbar still moves between the phone's windows.
+            style={narrow ? { touchAction: "pan-y" } : undefined}
+            {...rowPan.handlers}
+          >
+            {!project.making && <span className="sr-only">Studio for {project.name}</span>}
+            {busy && (
+              <span role="status" className="sr-only">
+                Working…
+              </span>
+            )}
+            <div className="flex min-h-12 min-w-0 items-center gap-1 px-2 py-1.5 md:gap-2 md:px-4">
+              <div
+                className={cx(
+                  "shrink-0 border-r border-line pr-4",
+                  narrow && !project.making && "hidden",
                 )}
-                {/* Three groups (T1693): what acts on the app, then Review and Publish, then Help and More. */}
-                <ToolbarDivider />
-                <Button
-                  variant="ghost"
-                  data-review-launch
-                  aria-label={reviewLabel}
-                  title={reviewLabel}
-                  className="relative px-2"
-                  onClick={() => {
-                    closeRelease();
-                    void release.reload(true);
-                    setReleaseView("review");
-                  }}
-                >
-                  <ToolbarGlyph>
-                    <path d="m3 7 2 2 3-4m-5 11 2 2 3-4m3-7h9m-9 9h9" />
-                  </ToolbarGlyph>
-                  {Boolean(reviewCount) && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute -top-0.5 -right-0.5 rounded-full bg-accent px-1 text-[10px] text-panel"
-                    >
-                      {reviewCount}
-                    </span>
-                  )}
-                </Button>
-                <Button
-                  variant="ghost"
-                  aria-label="Publish"
-                  title="Publish"
-                  className="px-2"
-                  disabled={checkingPublish}
-                  onClick={() => void checkPublish()}
-                >
-                  <ToolbarGlyph>
-                    <path d="M7 17H6a4 4 0 1 1 1-8 6 6 0 0 1 11-.5 4 4 0 0 1 0 8.5h-1M12 21V12m-3 3 3-3 3 3" />
-                  </ToolbarGlyph>
-                </Button>
-                <ToolbarDivider />
-                {!narrow && helpAction}
-                <ToolbarMore
-                  hint={narrow ? hintAt(["selection", "change-applied", "look-kept"]) : undefined}
-                >
-                  {narrow && (
+              >
+                {project.home ? (
+                  <a href={project.home}>
+                    <Wordmark />
+                  </a>
+                ) : (
+                  <Wordmark />
+                )}
+              </div>
+              <div ref={setAddressHost} className="min-w-0" />
+              {project.making ? (
+                <>
+                  <span className="text-sm text-quiet">Preparing the app…</span>
+                  <div className="ml-auto">
+                    <ToolbarButton label="Undo" onClick={() => void undo()} disabled>
+                      {undoArrow}
+                    </ToolbarButton>
+                  </div>
+                </>
+              ) : (
+                <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
+                  <ToolbarButton
+                    label="Select"
+                    pressed={selecting || shiftSelect}
+                    onClick={() => {
+                      openPreviewWindow();
+                      if (selecting) stopSelecting();
+                      else {
+                        setSelecting(true);
+                        requestAnimationFrame(() => previewFrame()?.focus());
+                      }
+                    }}
+                  >
+                    <path d="M11 20H4V4h16v7M12 11l8 4-4 1-1 4-3-9Z" />
+                  </ToolbarButton>
+                  {!narrow && (
                     <>
                       {undoHistory}
                       {outboxAction}
-                      {helpAction}
                       {settingsAction}
                       {mediaAction}
+                      {lookAction}
                     </>
                   )}
-                  {narrow && (
+                  {/* Three groups (T1693): what acts on the app, then Review and Publish, then Help and More. */}
+                  <ToolbarDivider />
+                  <Button
+                    variant="ghost"
+                    data-review-launch
+                    aria-label={reviewLabel}
+                    title={reviewLabel}
+                    className="relative px-2"
+                    onClick={() => {
+                      closeRelease();
+                      void release.reload(true);
+                      setReleaseView("review");
+                    }}
+                  >
+                    <ToolbarGlyph>
+                      <path d="m3 7 2 2 3-4m-5 11 2 2 3-4m3-7h9m-9 9h9" />
+                    </ToolbarGlyph>
+                    {Boolean(reviewCount) && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-0.5 -right-0.5 rounded-full bg-accent px-1 text-[10px] text-panel"
+                      >
+                        {reviewCount}
+                      </span>
+                    )}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    aria-label="Publish"
+                    title="Publish"
+                    className="px-2"
+                    disabled={checkingPublish}
+                    onClick={() => void checkPublish()}
+                  >
+                    <ToolbarGlyph>
+                      <path d="M7 17H6a4 4 0 1 1 1-8 6 6 0 0 1 11-.5 4 4 0 0 1 0 8.5h-1M12 21V12m-3 3 3-3 3 3" />
+                    </ToolbarGlyph>
+                  </Button>
+                  <ToolbarDivider />
+                  {!narrow && helpAction}
+                  <ToolbarMore
+                    hint={narrow ? hintAt(["selection", "change-applied", "look-kept"]) : undefined}
+                  >
+                    {narrow && (
+                      <>
+                        {undoHistory}
+                        {outboxAction}
+                        {helpAction}
+                        {settingsAction}
+                        {mediaAction}
+                      </>
+                    )}
+                    {narrow && (
+                      <Button
+                        variant="ghost"
+                        className="justify-start"
+                        aria-pressed={phone.changesUnderSmith}
+                        onClick={() =>
+                          setPhone({ ...phone, changesUnderSmith: !phone.changesUnderSmith })
+                        }
+                      >
+                        Changes under Smith
+                      </Button>
+                    )}
+                    {narrow && lookAction}
+
                     <Button
                       variant="ghost"
                       className="justify-start"
-                      aria-pressed={phone.changesUnderSmith}
-                      onClick={() =>
-                        setPhone({ ...phone, changesUnderSmith: !phone.changesUnderSmith })
-                      }
+                      onClick={() => setPeopleOpen(true)}
                     >
-                      Changes under Smith
+                      Sample users{people?.running ? " (running)" : ""}
                     </Button>
-                  )}
-                  {narrow && lookAction}
-
-                  <Button
-                    variant="ghost"
-                    className="justify-start"
-                    onClick={() => setPeopleOpen(true)}
-                  >
-                    Sample users{people?.running ? " (running)" : ""}
-                  </Button>
-                  <Button variant="ghost" className="justify-start" onClick={() => setFeedback("")}>
-                    Leave feedback
-                  </Button>
-                </ToolbarMore>
-                <div className="relative shrink-0">
-                  <button
-                    type="button"
-                    ref={smithFace}
-                    aria-label={questionWaiting ? "Smith, a question is waiting" : "Smith"}
-                    aria-describedby={audioHidden ? "smith-hidden-audio" : undefined}
-                    aria-pressed={smithVisible}
-                    disabled={lookAlone}
-                    title={smithVisible ? "Hide Smith" : "Show Smith"}
-                    onClick={toggleSmith}
-                    className={cx(
-                      "smith-chip relative -my-1 flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border",
-                      smithVisible
-                        ? "border-accent bg-accent-soft"
-                        : speakingHidden
-                          ? "border-accent bg-accent-soft ring-2 ring-accent/40"
-                          : "border-line hover:border-accent",
-                    )}
-                  >
-                    <span className="scale-[0.8]">
-                      <SmithFace mood={guiding ? "pointing" : "waiting"} />
-                    </span>
-                    {questionWaiting && (
-                      <span
-                        data-question-waiting
-                        aria-hidden="true"
-                        className={cx(
-                          "absolute right-0 top-0 grid size-4 place-items-center rounded-full bg-accent text-xs text-panel",
-                          !onCall && "motion-safe:animate-[pulse_3s_infinite]",
-                        )}
+                    {project.admin && (
+                      <Button
+                        variant="ghost"
+                        className="justify-start"
+                        onClick={() => setLabOpen(true)}
                       >
-                        ?
+                        Content lab
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      className="justify-start"
+                      onClick={() => setFeedback("")}
+                    >
+                      Leave feedback
+                    </Button>
+                  </ToolbarMore>
+                  <div className="relative shrink-0">
+                    <button
+                      type="button"
+                      ref={smithFace}
+                      aria-label={questionWaiting ? "Smith, a question is waiting" : "Smith"}
+                      aria-describedby={audioHidden ? "smith-hidden-audio" : undefined}
+                      aria-pressed={smithVisible}
+                      disabled={lookAlone}
+                      title={smithVisible ? "Hide Smith" : "Show Smith"}
+                      onClick={toggleSmith}
+                      className={cx(
+                        "smith-chip relative -my-1 flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border",
+                        smithVisible
+                          ? "border-accent bg-accent-soft"
+                          : speakingHidden
+                            ? "border-accent bg-accent-soft ring-2 ring-accent/40"
+                            : "border-line hover:border-accent",
+                      )}
+                    >
+                      <span className="scale-[0.8]">
+                        <SmithFace mood={guiding ? "pointing" : "waiting"} />
                       </span>
-                    )}
-                  </button>
-                  <div className="absolute top-full right-0 z-[65] mt-2 w-max max-w-[80vw] space-y-1">
-                    {audioHidden && audio && (
-                      <div className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-sm shadow-lg">
-                        <span id="smith-hidden-audio" role="status">
-                          {speakingHidden
-                            ? "Smith is speaking"
-                            : audio.call === "starting"
-                              ? callStartingNote
-                              : "Listening"}
+                      {questionWaiting && (
+                        <span
+                          data-question-waiting
+                          aria-hidden="true"
+                          className={cx(
+                            "absolute right-0 top-0 grid size-4 place-items-center rounded-full bg-accent text-xs text-panel",
+                            !onCall && "motion-safe:animate-[pulse_3s_infinite]",
+                          )}
+                        >
+                          ?
                         </span>
-                        {(onCall || listening) && (
-                          <button
-                            type="button"
-                            className="shrink-0 rounded px-1 py-0.5 font-medium text-accent hover:bg-subtle"
-                            onClick={() => {
-                              if (onCall) audio.endCall();
-                              else audio.stopListening();
-                              hint.dismiss("smith-hidden");
-                              smithFace.current?.focus();
-                            }}
-                          >
-                            {audio.call === "starting"
-                              ? "Cancel call start"
-                              : onCall
-                                ? "End call"
-                                : "Stop listening"}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    <StudioHint
-                      at="smith-hidden"
-                      active={hint.active}
-                      dismiss={hint.dismiss}
-                      returnFocus={() => smithFace.current?.focus()}
-                    />
+                      )}
+                    </button>
+                    <div className="absolute top-full right-0 z-[65] mt-2 w-max max-w-[80vw] space-y-1">
+                      {audioHidden && audio && (
+                        <div className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-sm shadow-lg">
+                          <span id="smith-hidden-audio" role="status">
+                            {speakingHidden
+                              ? "Smith is speaking"
+                              : audio.call === "starting"
+                                ? callStartingNote
+                                : "Listening"}
+                          </span>
+                          {(onCall || listening) && (
+                            <button
+                              type="button"
+                              className="shrink-0 rounded px-1 py-0.5 font-medium text-accent hover:bg-subtle"
+                              onClick={() => {
+                                if (onCall) audio.endCall();
+                                else audio.stopListening();
+                                hint.dismiss("smith-hidden");
+                                smithFace.current?.focus();
+                              }}
+                            >
+                              {audio.call === "starting"
+                                ? "Cancel call start"
+                                : onCall
+                                  ? "End call"
+                                  : "Stop listening"}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <StudioHint
+                        at="smith-hidden"
+                        active={hint.active}
+                        dismiss={hint.dismiss}
+                        returnFocus={() => smithFace.current?.focus()}
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-        </header>
-        {help && (
-          <StudioHelp
-            narrow={narrow}
-            onClose={() => setHelp(false)}
-            {...(!guideOff() && {
-              onGuide: () => {
-                setHelp(false);
-                startGuide();
-              },
-            })}
-            {...(!guideOff() &&
-              parts.length > 0 && {
-                onPresent: () => {
+              )}
+            </div>
+          </header>
+          {help && (
+            <StudioHelp
+              narrow={narrow}
+              onClose={() => setHelp(false)}
+              {...(!guideOff() && {
+                onGuide: () => {
                   setHelp(false);
-                  presentAgain();
+                  startGuide();
                 },
               })}
-            onResetHints={() => {
-              hint.reset();
-              setHelp(false);
-            }}
-            onFeedback={() => {
-              setHelp(false);
-              setFeedback("");
-            }}
-          />
-        )}
-        {changesView && (
-          <StudioOverlay
-            name="changes"
-            title="Changes"
-            narrow={narrow}
-            onClose={() => setChangesView(undefined)}
-          >
-            {changesView === "history" ? (
-              <VersionHistory
-                entries={project.trace}
-                words={words}
-                onSee={project.oldVersions ? (entry) => void seeVersion(entry) : undefined}
-                onApply={
-                  project.oldVersions && project.revision
-                    ? (entry) => {
-                        if (project.revision) void checkVersion(entry.id, project.revision);
-                      }
-                    : undefined
-                }
-              />
-            ) : (
-              changeTrace()
-            )}
-            {project.trace.length > 0 && (
-              <div className="sticky bottom-0 border-t border-line bg-panel px-2 py-1">
-                <Button
-                  variant="ghost"
-                  onClick={() =>
-                    changesView === "history" ? showChanges() : setChangesView("history")
-                  }
-                >
-                  {changesView === "history" ? "Change details" : "Version history"}
-                </Button>
-              </div>
-            )}
-          </StudioOverlay>
-        )}
-        {fixLine && (
-          <p
-            role="status"
-            className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs whitespace-pre-wrap"
-          >
-            {fixLine}
-          </p>
-        )}
-        {wakingNow && (
-          // A hosted workspace waking (B 58): a bar that goes by itself once it answers.
-          <div role="status" className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs">
-            <div className="mb-1 h-1 overflow-hidden rounded bg-panel">
-              <div className="h-full w-1/3 animate-pulse rounded bg-accent" />
-            </div>
-            {wakingNow === "busy"
-              ? "Every workspace is busy; yours starts as soon as one is free."
-              : wakingNow === "preparing"
-                ? "Your workspace is starting; its packages are installed first, which takes about half a minute."
-                : "Your workspace is starting…"}
-          </div>
-        )}
-        {validationErrors.length > 0 && (
-          <ValidationNotice
-            diagnostics={validationErrors}
-            code={manual === "code"}
-            onDismiss={messageErrors.length ? () => setMessage(undefined) : undefined}
-            onOpen={(diagnostic) => {
-              if (!diagnostic.plain?.path.length) return;
-              pauseGuide();
-              setPartToOpen({ file: diagnostic.file, path: diagnostic.plain.path });
-              if (narrow) showWindow("nocode");
-              else workIn("nocode");
-            }}
-          />
-        )}
-        {project.lookProject &&
-          project.revision &&
-          !project.making &&
-          spec.ux?.pictures?.style === "ink-wash" && (
-            <InkWashNotice
-              key={project.revision}
-              project={project.lookProject}
-              revision={project.revision}
-              onApplied={() => void refresh()}
+              {...(!guideOff() &&
+                parts.length > 0 && {
+                  onPresent: () => {
+                    setHelp(false);
+                    presentAgain();
+                  },
+                })}
+              onResetHints={() => {
+                hint.reset();
+                setHelp(false);
+              }}
+              onFeedback={() => {
+                setHelp(false);
+                setFeedback("");
+              }}
             />
           )}
-        {(message || pending) && (!validationErrors.length || pending || !messageErrors.length) && (
-          // Hovering or focusing the notice keeps it while it is read.
-          // biome-ignore lint/a11y/noStaticElementInteractions: a status or alert, which pauses its fading
-          <div
-            role={message?.ok === false || pending ? "alert" : "status"}
-            onMouseEnter={() => setHolding(true)}
-            onMouseLeave={() => setHolding(false)}
-            onFocus={() => setHolding(true)}
-            onBlur={() => setHolding(false)}
-            className={cx(
-              "flex items-center gap-3 border-b px-4 py-2 text-sm",
-              pending
-                ? "border-amber-200 bg-amber-50"
-                : message?.ok
-                  ? "border-green-200 bg-green-50"
-                  : "border-red-200 bg-red-50",
-            )}
-          >
-            <span className="min-w-0 flex-1 whitespace-pre-wrap">
-              {pending ? pending.impact : message?.text}
-            </span>
-            {pending ? (
-              <>
-                <Button
-                  variant="danger"
-                  disabled={busy}
-                  onClick={() =>
-                    pending.undo
-                      ? undoChanges(pending.undo, true, pending.undoConfirmation)
-                      : pending.undoConfirmation
-                        ? undo(pending.undoConfirmation)
-                        : run(pending.name, pending.args, true)
-                  }
-                >
-                  Apply anyway
-                </Button>
-                <Button variant="ghost" onClick={() => setPending(undefined)}>
-                  Cancel
-                </Button>
-              </>
-            ) : message?.change ? (
-              // The change is the latest one, so undo takes back exactly it.
-              <Button variant="ghost" disabled={busy} onClick={() => void undo()}>
-                Undo this change
-              </Button>
-            ) : (
-              <>
-                {message?.failure && (
-                  <Button variant="ghost" onClick={() => setTroubleshooting(true)}>
-                    Troubleshoot
-                  </Button>
-                )}
-                <Button variant="ghost" onClick={() => setMessage(undefined)}>
-                  Dismiss
-                </Button>
-              </>
-            )}
-          </div>
-        )}
-        {reporting && <ReportDialog onClose={() => setReporting(false)} />}
-        {feedback !== undefined && (
-          <FeedbackDialog
-            prefill={feedback}
-            changes={grouped(
-              project.trace.filter((t) => Date.parse(t.at) >= Date.parse(sessionStart)),
-            )
-              .reverse()
-              .map((g) => line(g, words))}
-            onClose={() => setFeedback(undefined)}
-          />
-        )}
-        {troubleshooting && message && (
-          <TroubleshootDialog
-            error={message.text}
-            canUndo={project.trace.some((t) => !t.undone && !t.isUndo)}
-            onReport={() => setReporting(true)}
-            onUndo={() => void undo()}
-            onClose={() => setTroubleshooting(false)}
-          />
-        )}
-        {outbox && (
-          <OutboxDialog
-            narrow={narrow}
-            templates={mailTemplates(spec.ir).map((entry) => entry.name)}
-            editTemplate={(entry, onBack) =>
-              spec.ir && (
-                <OutgoingTemplate
-                  entry={entry}
-                  ir={spec.ir}
-                  auth={spec.auth}
-                  contentText={project.files.content}
-                  samples={project.samples ?? {}}
-                  run={run}
-                  onClose={onBack}
-                  fromOutbox
-                />
-              )
-            }
-            onClose={() => setOutbox(false)}
-          />
-        )}
-        {peopleOpen && (
-          <PeoplePanel
-            state={people}
-            auth={spec.auth}
-            onState={setPeople}
-            followed={previewingAs?.id}
-            onFollow={(id) => {
-              setFollowed(id);
-              setGo((g) => ({
-                path: `/sign-in?as=${encodeURIComponent(id)}&redirect=/`,
-                key: (g?.key ?? 0) + 1,
-              }));
-            }}
-            onClose={() => setPeopleOpen(false)}
-          />
-        )}
-        {guideStarted && !project.making && (
-          // Made again for the other way's tour, which finds its own places.
-          <Suspense fallback={null}>
-            <Guide
-              key={touring}
-              app={project.name}
-              active={guiding && !guideBlocked}
-              stops={TOURS[touring]}
-              onEnd={() => {
-                setGuiding(false);
-                setGuideStarted(false);
-                setGuided(true);
-                if (beforeGuide.current) {
-                  setSettingsOpen(beforeGuide.current.settingsOpen);
-                  setLeftClosed(beforeGuide.current.leftClosed);
-                  setChangesBeside(beforeGuide.current.changesBeside);
-                  setManual(beforeGuide.current.manual);
-                }
-                beforeGuide.current = undefined;
-                setLit(undefined);
-                if (narrow) showWindow("smith");
-              }}
-              onStop={guideStop}
-              onPlace={(anchor, box) => setLit({ anchor, box })}
-              cards={!guideInSmith}
-              {...(showing ? { shown: showing } : {})}
-              asLine={smithSays ? setGuideLine : undefined}
-            />
-          </Suspense>
-        )}
-        {project.making ? (
-          // Until the described app is in place: what is being made, not the placeholder.
-          <main className="min-h-0 flex-1 overflow-auto">
-            <Making making={project.making} project={project} />
-          </main>
-        ) : (
-          // The windows in one grid (studio-v3.md §1, §8). The preview is always its first child
-          // and only placed, so its frame is made once and keeps its page whatever moves; a window
-          // in no slot shown is not drawn, except the preview, hidden.
-          <PhoneRow narrow={narrow} pan={rowPan.handlers}>
-            <main
-              className={cx(
-                "relative grid min-h-0 flex-1 divide-line *:min-h-0 *:min-w-0",
-                narrow && "h-full",
-              )}
-              style={
-                narrow
-                  ? {
-                      gridTemplateAreas: `"${slots.map((_, i) => area(i)).join(" ")}"`,
-                      gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))`,
-                      gridTemplateRows: "minmax(0, 1fr)",
-                      width: `${slots.length * 100}%`,
-                      transform: `translateX(calc(${(-phoneIndex * 100) / slots.length}% + ${rowPan.dx}px))`,
-                      transition: rowPan.dx ? "none" : "transform 250ms ease-out",
-                    }
-                  : {
-                      ...gridOf(lookAlone ? [1] : shown, slots),
-                      // The windows make room for Look beside them (T1145).
-                      ...(lookOpen && spec.ux
-                        ? { [lookRight ? "marginRight" : "marginLeft"]: "var(--look-width)" }
-                        : {}),
-                    }
-              }
+          {changesView && (
+            <StudioOverlay
+              name="changes"
+              title="Changes"
+              narrow={narrow}
+              onClose={() => setChangesView(undefined)}
             >
-              <div
-                key="preview"
-                ref={setPreviewBox}
-                data-guide-view
-                className={cx(
-                  "relative flex flex-col border-line bg-panel",
-                  placed("preview") === undefined && "hidden",
-                )}
-                style={{ gridArea: area(placed("preview")) }}
-              >
-                <Preview
-                  url={project.preview}
-                  version={version}
-                  updating={updating || busy}
-                  selecting={selecting}
-                  shiftSelecting={shiftSelect}
-                  inCode={selectingCode}
-                  addressHost={addressHost}
-                  onShowPage={openPreviewWindow}
-                  highlight={highlight}
-                  pages={pages}
-                  go={go}
-                  previewingAs={previewingAs}
-                  following={following}
-                  onFollowing={
-                    // Behavior and Layout follow the preview; Who can and Content have no page
-                    // to follow, so the link is not offered then (T907).
-                    slotOf("nocode") !== undefined &&
-                    ["behavior", "layout", "look", undefined].includes(place.nocode.sub)
-                      ? setFollowing
+              {changesView === "history" ? (
+                <VersionHistory
+                  entries={project.trace}
+                  words={words}
+                  onSee={project.oldVersions ? (entry) => void seeVersion(entry) : undefined}
+                  onApply={
+                    project.oldVersions && project.revision
+                      ? (entry) => {
+                          if (project.revision) void checkVersion(entry.id, project.revision);
+                        }
                       : undefined
                   }
                 />
-                {!narrow && !lookAlone && (
-                  <PreviewArrows
-                    left={{
-                      hidden: !leftVisible,
-                      toggle: () => {
-                        if (leftVisible) {
-                          setLeftClosed(true);
-                          if (!floating && !smithHidden) hint.reveal("smith-hidden");
-                        } else workIn(floating ? "changes" : "smith");
-                      },
-                    }}
-                    right={{
-                      hidden: !settingsOpen,
-                      toggle: openSettings,
-                    }}
-                  />
+              ) : (
+                changeTrace()
+              )}
+              {project.trace.length > 0 && (
+                <div className="sticky bottom-0 border-t border-line bg-panel px-2 py-1">
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      changesView === "history" ? showChanges() : setChangesView("history")
+                    }
+                  >
+                    {changesView === "history" ? "Change details" : "Version history"}
+                  </Button>
+                </div>
+              )}
+            </StudioOverlay>
+          )}
+          {fixLine && (
+            <p
+              role="status"
+              className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs whitespace-pre-wrap"
+            >
+              {fixLine}
+            </p>
+          )}
+          {wakingNow && (
+            // A hosted workspace waking (B 58): a bar that goes by itself once it answers.
+            <div role="status" className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs">
+              <div className="mb-1 h-1 overflow-hidden rounded bg-panel">
+                <div className="h-full w-1/3 animate-pulse rounded bg-accent" />
+              </div>
+              {wakingNow === "busy"
+                ? "Every workspace is busy; yours starts as soon as one is free."
+                : wakingNow === "preparing"
+                  ? "Your workspace is starting; its packages are installed first, which takes about half a minute."
+                  : "Your workspace is starting…"}
+            </div>
+          )}
+          {validationErrors.length > 0 && (
+            <ValidationNotice
+              diagnostics={validationErrors}
+              code={manual === "code"}
+              onDismiss={messageErrors.length ? () => setMessage(undefined) : undefined}
+              onOpen={(diagnostic) => {
+                if (!diagnostic.plain?.path.length) return;
+                pauseGuide();
+                setPartToOpen({ file: diagnostic.file, path: diagnostic.plain.path });
+                if (narrow) showWindow("nocode");
+                else workIn("nocode");
+              }}
+            />
+          )}
+          {project.lookProject &&
+            project.revision &&
+            !project.making &&
+            spec.ux?.pictures?.style === "ink-wash" && (
+              <InkWashNotice
+                key={project.revision}
+                project={project.lookProject}
+                revision={project.revision}
+                onApplied={() => void refresh()}
+              />
+            )}
+          {(message || pending) &&
+            (!validationErrors.length || pending || !messageErrors.length) && (
+              // Hovering or focusing the notice keeps it while it is read.
+              // biome-ignore lint/a11y/noStaticElementInteractions: a status or alert, which pauses its fading
+              <div
+                role={message?.ok === false || pending ? "alert" : "status"}
+                onMouseEnter={() => setHolding(true)}
+                onMouseLeave={() => setHolding(false)}
+                onFocus={() => setHolding(true)}
+                onBlur={() => setHolding(false)}
+                className={cx(
+                  "flex items-center gap-3 border-b px-4 py-2 text-sm",
+                  pending
+                    ? "border-amber-200 bg-amber-50"
+                    : message?.ok
+                      ? "border-green-200 bg-green-50"
+                      : "border-red-200 bg-red-50",
+                )}
+              >
+                <span className="min-w-0 flex-1 whitespace-pre-wrap">
+                  {pending ? pending.impact : message?.text}
+                </span>
+                {pending ? (
+                  <>
+                    <Button
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() =>
+                        pending.undo
+                          ? undoChanges(pending.undo, true, pending.undoConfirmation)
+                          : pending.undoConfirmation
+                            ? undo(pending.undoConfirmation)
+                            : run(pending.name, pending.args, true, pending.file, pending.envelope)
+                      }
+                    >
+                      Apply anyway
+                    </Button>
+                    <Button variant="ghost" onClick={() => setPending(undefined)}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : message?.change ? (
+                  // The change is the latest one, so undo takes back exactly it.
+                  <Button variant="ghost" disabled={busy} onClick={() => void undo()}>
+                    Undo this change
+                  </Button>
+                ) : (
+                  <>
+                    {message?.failure && (
+                      <Button variant="ghost" onClick={() => setTroubleshooting(true)}>
+                        Troubleshoot
+                      </Button>
+                    )}
+                    <Button variant="ghost" onClick={() => setMessage(undefined)}>
+                      Dismiss
+                    </Button>
+                  </>
                 )}
               </div>
-              {mountedSlots.map((s) => {
-                const content = slots[s] as SlotContent;
-                const windows = windowsIn(content, manual);
-                const first = windows[0] as WindowId;
-                const slot = !narrow && first === "smith" ? 0 : placed(first);
-                if (content === "preview" || slot !== s) return null;
-                const smithSheet = narrow && phoneSmithSheet && first === "smith";
-                return (
-                  <div
-                    key={s}
-                    data-window={content}
-                    data-phone-sheet={smithSheet ? "smith" : undefined}
-                    className={cx(
-                      "flex flex-col border-line",
-                      !narrow && s === 0 && !leftVisible && "hidden",
-                      s > 0 && "border-l",
-                      smithSheet &&
-                        "z-40 mx-1.5 mb-1.5 h-[min(68dvh,36rem)] self-end overflow-hidden rounded-2xl border bg-panel shadow-2xl",
-                      // Docked Smith stays above the guide's dimming (smith-first.md §12.4).
-                      guiding &&
-                        !narrow &&
-                        (content === "smith" || content === "smith+changes") &&
-                        "relative z-50 bg-panel",
-                    )}
-                    style={{
-                      gridArea: area(smithSheet ? placed("preview") : s),
-                      display:
-                        (!narrow && smithHidden && content === "smith") ||
-                        (lookAlone && (!narrow || smithSheet))
-                          ? "none"
-                          : undefined,
-                    }}
-                  >
-                    {smithSheet && (
-                      <div
-                        aria-hidden="true"
-                        className="mx-auto mt-3 h-1 w-9 shrink-0 rounded-full bg-line-strong"
-                      />
-                    )}
-                    {narrow && !smithSheet && content === "smith+changes" && (
-                      // A phone: Smith or Changes, by these tabs or a swipe in the window.
-                      <div
-                        data-subtabs
-                        className="shrink-0 border-b border-line bg-panel px-3 py-1.5"
-                      >
-                        <Tabs
-                          tabs={[
-                            ["smith", WINDOW_NAMES.smith],
-                            ["changes", "Changes"],
-                          ]}
-                          value={phoneSub}
-                          onChange={setPhoneSub}
+            )}
+          {reporting && <ReportDialog onClose={() => setReporting(false)} />}
+          {labOpen && project.admin && (
+            <ContentLab version={project.revision} onClose={() => setLabOpen(false)} />
+          )}
+          {feedback !== undefined && (
+            <FeedbackDialog
+              prefill={feedback}
+              changes={grouped(
+                project.trace.filter((t) => Date.parse(t.at) >= Date.parse(sessionStart)),
+              )
+                .reverse()
+                .map((g) => line(g, words))}
+              onClose={() => setFeedback(undefined)}
+            />
+          )}
+          {troubleshooting && message && (
+            <TroubleshootDialog
+              error={message.text}
+              canUndo={project.trace.some((t) => !t.undone && !t.isUndo)}
+              onReport={() => setReporting(true)}
+              onUndo={() => void undo()}
+              onClose={() => setTroubleshooting(false)}
+            />
+          )}
+          {outbox && (
+            <OutboxDialog
+              narrow={narrow}
+              templates={mailTemplates(spec.ir).map((entry) => entry.name)}
+              editTemplate={(entry, onBack) =>
+                spec.ir && (
+                  <OutgoingTemplate
+                    entry={entry}
+                    ir={spec.ir}
+                    auth={spec.auth}
+                    contentText={project.files.content}
+                    samples={project.samples ?? {}}
+                    run={run}
+                    onClose={onBack}
+                    fromOutbox
+                  />
+                )
+              }
+              onClose={() => setOutbox(false)}
+            />
+          )}
+          {peopleOpen && (
+            <PeoplePanel
+              state={people}
+              auth={spec.auth}
+              onState={setPeople}
+              followed={previewingAs?.id}
+              onFollow={(id) => {
+                setFollowed(id);
+                setGo((g) => ({
+                  path: `/sign-in?as=${encodeURIComponent(id)}&redirect=/`,
+                  key: (g?.key ?? 0) + 1,
+                }));
+              }}
+              onClose={() => setPeopleOpen(false)}
+            />
+          )}
+          {guideStarted && !project.making && (
+            // Made again for the other way's tour, which finds its own places.
+            <Suspense fallback={null}>
+              <Guide
+                key={touring}
+                app={project.name}
+                active={guiding && !guideBlocked}
+                stops={TOURS[touring]}
+                onEnd={() => {
+                  setGuiding(false);
+                  setGuideStarted(false);
+                  setGuided(true);
+                  if (beforeGuide.current) {
+                    setSettingsOpen(beforeGuide.current.settingsOpen);
+                    setLeftClosed(beforeGuide.current.leftClosed);
+                    setChangesBeside(beforeGuide.current.changesBeside);
+                    setManual(beforeGuide.current.manual);
+                  }
+                  beforeGuide.current = undefined;
+                  setLit(undefined);
+                  if (narrow) showWindow("smith");
+                }}
+                onStop={guideStop}
+                onPlace={(anchor, box) => setLit({ anchor, box })}
+                cards={!guideInSmith}
+                {...(showing ? { shown: showing } : {})}
+                asLine={smithSays ? setGuideLine : undefined}
+              />
+            </Suspense>
+          )}
+          {project.making ? (
+            // Until the described app is in place: what is being made, not the placeholder.
+            <main className="min-h-0 flex-1 overflow-auto">
+              <Making making={project.making} project={project} />
+            </main>
+          ) : (
+            // The windows in one grid (studio-v3.md §1, §8). The preview is always its first child
+            // and only placed, so its frame is made once and keeps its page whatever moves; a window
+            // in no slot shown is not drawn, except the preview, hidden.
+            <PhoneRow narrow={narrow} pan={rowPan.handlers}>
+              <main
+                className={cx(
+                  "relative grid min-h-0 flex-1 divide-line *:min-h-0 *:min-w-0",
+                  narrow && "h-full",
+                )}
+                style={
+                  narrow
+                    ? {
+                        gridTemplateAreas: `"${slots.map((_, i) => area(i)).join(" ")}"`,
+                        gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))`,
+                        gridTemplateRows: "minmax(0, 1fr)",
+                        width: `${slots.length * 100}%`,
+                        transform: `translateX(calc(${(-phoneIndex * 100) / slots.length}% + ${rowPan.dx}px))`,
+                        transition: rowPan.dx ? "none" : "transform 250ms ease-out",
+                      }
+                    : {
+                        ...gridOf(lookAlone ? [1] : shown, slots),
+                        // The windows make room for Look beside them (T1145).
+                        ...(lookOpen && spec.ux
+                          ? { [lookRight ? "marginRight" : "marginLeft"]: "var(--look-width)" }
+                          : {}),
+                      }
+                }
+              >
+                <div
+                  key="preview"
+                  ref={setPreviewBox}
+                  data-guide-view
+                  className={cx(
+                    "relative flex flex-col border-line bg-panel",
+                    placed("preview") === undefined && "hidden",
+                  )}
+                  style={{ gridArea: area(placed("preview")) }}
+                >
+                  <Preview
+                    url={project.preview}
+                    version={version}
+                    updating={updating || busy}
+                    selecting={selecting}
+                    shiftSelecting={shiftSelect}
+                    inCode={selectingCode}
+                    addressHost={addressHost}
+                    onShowPage={openPreviewWindow}
+                    highlight={highlight}
+                    pages={pages}
+                    go={go}
+                    previewingAs={previewingAs}
+                    following={following}
+                    onFollowing={
+                      // Behavior and Layout follow the preview; Who can and Content have no page
+                      // to follow, so the link is not offered then (T907).
+                      slotOf("nocode") !== undefined &&
+                      ["behavior", "layout", "look", undefined].includes(place.nocode.sub)
+                        ? setFollowing
+                        : undefined
+                    }
+                  />
+                  {!narrow && !lookAlone && (
+                    <PreviewArrows
+                      left={{
+                        hidden: !leftVisible,
+                        toggle: () => {
+                          if (leftVisible) {
+                            setLeftClosed(true);
+                            if (!floating && !smithHidden) hint.reveal("smith-hidden");
+                          } else workIn(floating ? "changes" : "smith");
+                        },
+                      }}
+                      right={{
+                        hidden: !settingsOpen,
+                        toggle: openSettings,
+                      }}
+                    />
+                  )}
+                </div>
+                {mountedSlots.map((s) => {
+                  const content = slots[s] as SlotContent;
+                  const windows = windowsIn(content, manual);
+                  const first = windows[0] as WindowId;
+                  const slot = !narrow && first === "smith" ? 0 : placed(first);
+                  if (content === "preview" || slot !== s) return null;
+                  const smithSheet = narrow && phoneSmithSheet && first === "smith";
+                  return (
+                    <div
+                      key={s}
+                      data-window={content}
+                      data-phone-sheet={smithSheet ? "smith" : undefined}
+                      className={cx(
+                        "flex flex-col border-line",
+                        !narrow && s === 0 && !leftVisible && "hidden",
+                        s > 0 && "border-l",
+                        smithSheet &&
+                          "z-40 mx-1.5 mb-1.5 h-[min(68dvh,36rem)] self-end overflow-hidden rounded-2xl border bg-panel shadow-2xl",
+                        // Docked Smith stays above the guide's dimming (smith-first.md §12.4).
+                        guiding &&
+                          !narrow &&
+                          (content === "smith" || content === "smith+changes") &&
+                          "relative z-50 bg-panel",
+                      )}
+                      style={{
+                        gridArea: area(smithSheet ? placed("preview") : s),
+                        display:
+                          (!narrow && smithHidden && content === "smith") ||
+                          (lookAlone && (!narrow || smithSheet))
+                            ? "none"
+                            : undefined,
+                      }}
+                    >
+                      {smithSheet && (
+                        <div
+                          aria-hidden="true"
+                          className="mx-auto mt-3 h-1 w-9 shrink-0 rounded-full bg-line-strong"
                         />
-                      </div>
-                    )}
-                    {content === "manual" && (
-                      // No code and Code: the view's two sub-tabs (smith-first.md §6).
-                      <div
-                        data-studio-hint-anchor
-                        data-subtabs
-                        className="shrink-0 border-b border-line bg-panel px-3 py-1.5"
-                      >
-                        <Tabs
-                          tabs={[
-                            ["nocode", WINDOW_NAMES.nocode],
-                            ["code", WINDOW_NAMES.code],
-                          ]}
-                          value={manual}
-                          onChange={setManual}
-                        />
-                        {slotOf(manual) !== undefined && (
-                          <div className="relative z-40">
-                            <div className="absolute top-2 left-0">{hintAt("settings-opened")}</div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {windows.map((w) => {
-                      const made =
-                        w === "nocode" ? (
-                          <NoCode
-                            key={w}
-                            project={project}
-                            spec={spec}
-                            run={run}
-                            place={place.nocode}
-                            onPlace={nocodePlace}
-                            target={partToOpen}
-                            onTargetOpened={() => setPartToOpen(undefined)}
-                            onLook={(target) =>
-                              setEditingLook({
-                                project,
-                                path: keptPage(),
-                                ...(target ? { target } : {}),
-                              })
-                            }
-                            followingBlocked={
-                              busy || guideStarted || Boolean(editingLook) || show.going
-                            }
-                            following={following}
+                      )}
+                      {narrow && !smithSheet && content === "smith+changes" && (
+                        // A phone: Smith or Changes, by these tabs or a swipe in the window.
+                        <div
+                          data-subtabs
+                          className="shrink-0 border-b border-line bg-panel px-3 py-1.5"
+                        >
+                          <Tabs
+                            tabs={[
+                              ["smith", WINDOW_NAMES.smith],
+                              ["changes", "Changes"],
+                            ]}
+                            value={phoneSub}
+                            onChange={setPhoneSub}
                           />
-                        ) : w === "code" ? (
-                          <Suspense
-                            key={w}
-                            fallback={<p className="p-3 text-sm text-quiet">Opening Code…</p>}
-                          >
-                            <Code
+                        </div>
+                      )}
+                      {content === "manual" && (
+                        // No code and Code: the view's two sub-tabs (smith-first.md §6).
+                        <div
+                          data-studio-hint-anchor
+                          data-subtabs
+                          className="shrink-0 border-b border-line bg-panel px-3 py-1.5"
+                        >
+                          <div className="flex items-center gap-3">
+                            {codeMode && (
+                              <Tabs
+                                tabs={[
+                                  ["nocode", WINDOW_NAMES.nocode],
+                                  ["code", WINDOW_NAMES.code],
+                                ]}
+                                value={manual}
+                                onChange={setManual}
+                              />
+                            )}
+                            <label className="ml-auto flex items-center gap-1.5 text-xs text-quiet">
+                              <input
+                                type="checkbox"
+                                data-part="code-mode"
+                                checked={codeMode}
+                                onChange={(event) => setCodeMode(event.target.checked)}
+                              />
+                              Code mode, for developers
+                            </label>
+                          </div>
+                          {slotOf(manual) !== undefined && (
+                            <div className="relative z-40">
+                              <div className="absolute top-2 left-0">
+                                {hintAt("settings-opened")}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {windows.map((w) => {
+                        const made =
+                          w === "nocode" ? (
+                            <NoCode
+                              key={w}
                               project={project}
                               spec={spec}
                               run={run}
-                              place={place.code}
-                              onPlace={codePlace}
-                              jumpTo={codeJump}
-                              onJumped={forgetJump}
-                              onLook={() => {
-                                setEditingLook({ project, path: keptPage() });
-                              }}
+                              place={place.nocode}
+                              onPlace={nocodePlace}
+                              target={partToOpen}
+                              onTargetOpened={() => setPartToOpen(undefined)}
+                              onLook={(target) =>
+                                setEditingLook({
+                                  project,
+                                  path: keptPage(),
+                                  ...(target ? { target } : {}),
+                                })
+                              }
+                              followingBlocked={
+                                busy || guideStarted || Boolean(editingLook) || show.going
+                              }
+                              following={following}
                             />
-                          </Suspense>
-                        ) : w === "smith" ? (
-                          <Panel
-                            key={w}
-                            title="Ask Smith"
-                            className={cx("min-h-0 flex-[3]", !narrow && smithHidden && "hidden")}
-                            scroll={false}
-                            actions={
-                              <div className="flex items-center gap-2">
-                                {!narrow && (
-                                  <ToolbarButton label="Undock Smith" onClick={undock}>
-                                    <path d="M14 4h6v6m0-6-8 8m7 1v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
-                                  </ToolbarButton>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={hideSmith}
-                                  aria-label="Close Smith"
-                                  className="size-6 rounded text-muted hover:bg-subtle hover:text-fg"
-                                >
-                                  ×
-                                </button>
-                              </div>
-                            }
-                          >
-                            {/* While the overlay is on, the thread is there; this is where it comes. */}
-                            {layerOn ? <div data-smith-dock className="h-full" /> : smith("window")}
-                          </Panel>
+                          ) : w === "code" ? (
+                            <Suspense
+                              key={w}
+                              fallback={<p className="p-3 text-sm text-quiet">Opening Code…</p>}
+                            >
+                              <Code
+                                project={project}
+                                spec={spec}
+                                run={run}
+                                place={place.code}
+                                onPlace={codePlace}
+                                jumpTo={codeJump}
+                                onJumped={forgetJump}
+                                refresh={refresh}
+                                onLook={() => {
+                                  setEditingLook({ project, path: keptPage() });
+                                }}
+                              />
+                            </Suspense>
+                          ) : w === "smith" ? (
+                            <Panel
+                              key={w}
+                              title="Ask Smith"
+                              className={cx("min-h-0 flex-[3]", !narrow && smithHidden && "hidden")}
+                              scroll={false}
+                              actions={
+                                <div className="flex items-center gap-2">
+                                  {!narrow && (
+                                    <ToolbarButton label="Undock Smith" onClick={undock}>
+                                      <path d="M14 4h6v6m0-6-8 8m7 1v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
+                                    </ToolbarButton>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={hideSmith}
+                                    aria-label="Close Smith"
+                                    className="size-6 rounded text-muted hover:bg-subtle hover:text-fg"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              }
+                            >
+                              {/* While the overlay is on, the thread is there; this is where it comes. */}
+                              {layerOn ? (
+                                <div data-smith-dock className="h-full" />
+                              ) : (
+                                smith("window")
+                              )}
+                            </Panel>
+                          ) : (
+                            <Panel
+                              key={w}
+                              title="Changes"
+                              actions={
+                                !narrow && (
+                                  <Button
+                                    variant="ghost"
+                                    aria-label="Close Changes"
+                                    onClick={() => setChangesBeside(false)}
+                                  >
+                                    ×
+                                  </Button>
+                                )
+                              }
+                              className={cx(
+                                "min-h-0",
+                                content === "smith+changes" ? "flex-[2] border-t" : "flex-1",
+                                Boolean(changesView) && "hidden",
+                              )}
+                            >
+                              {changeTrace()}
+                            </Panel>
+                          );
+                        // On a phone Smith and Changes share a window: the one not shown stays,
+                        // hidden, so Smith's presentation and the guide's line go on.
+                        return narrow && content === "smith+changes" ? (
+                          <div key={w} className={w === phoneSub ? "contents" : "hidden"}>
+                            {made}
+                          </div>
                         ) : (
-                          <Panel
-                            key={w}
-                            title="Changes"
-                            actions={
-                              !narrow && (
-                                <Button
-                                  variant="ghost"
-                                  aria-label="Close Changes"
-                                  onClick={() => setChangesBeside(false)}
-                                >
-                                  ×
-                                </Button>
-                              )
-                            }
-                            className={cx(
-                              "min-h-0",
-                              content === "smith+changes" ? "flex-[2] border-t" : "flex-1",
-                              Boolean(changesView) && "hidden",
-                            )}
-                          >
-                            {changeTrace()}
-                          </Panel>
+                          made
                         );
-                      // On a phone Smith and Changes share a window: the one not shown stays,
-                      // hidden, so Smith's presentation and the guide's line go on.
-                      return narrow && content === "smith+changes" ? (
-                        <div key={w} className={w === phoneSub ? "contents" : "hidden"}>
-                          {made}
-                        </div>
-                      ) : (
-                        made
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </main>
-            {narrow && !lookAlone && (
-              <>
-                <PhoneArrow side="left" window={phoneNeighbor(-1)} show={showPhonePane} />
-                <PhoneArrow side="right" window={phoneNeighbor(1)} show={showPhonePane} />
-              </>
-            )}
-            {narrow && guiding && !guideBlocked && guideLine && phoneWindow !== "smith" && (
-              // The guide's line where Smith's thread is not on screen: at the window's foot, its
-              // text whole and its chips under it (A 172; cut short, it hid what the stop says).
-              <div
-                data-guide-card={guideLine.stop.anchor}
-                className="absolute inset-x-0 bottom-0 z-30 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-panel px-3 py-2 text-sm"
-              >
-                <span className="min-w-0 basis-full">
-                  {guideLine.stop.title}: {guideLine.stop.text}
-                </span>
-                {guideLine.chips.map((chip) => (
-                  <Button
-                    key={chip.label}
-                    variant={chip.main ? undefined : "ghost"}
-                    onClick={chip.act}
-                  >
-                    {chip.label}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </PhoneRow>
-        )}
-      </div>
-      {viewingOld && (
-        <OldVersion
-          description={old?.description ?? opening ?? ""}
-          open={old}
-          closing={closingOld}
-          error={oldCloseError}
-          onBack={() => void backToCurrent()}
-          onOpenAgain={showOldTab}
-          onApply={
-            old?.revision && !closingOld
-              ? () => {
-                  if (old.revision) void checkVersion(old.commit, old.revision);
-                }
-              : undefined
-          }
-        />
-      )}
-      {versionApply && (
-        <ApplyVersionDialog
-          result={versionApply.result}
-          applying={applyingVersion}
-          onClose={() => setVersionApply(undefined)}
-          onApply={(plan) => {
-            setApplyingVersion(true);
-            void applyVersion(versionApply.commit, versionApply.revision, plan);
-          }}
-        />
-      )}
-      {pickingLook && (
-        <FirstLook
-          project={pickingLook.project}
-          spec={spec}
-          preset={pickingLook.preset}
-          aiBadge={spec.ux?.aiBadge}
-          onRefresh={refreshLook}
-          onClose={({ error, kept }) => {
-            const finishedApp = pickingLook.project.localDir ?? pickingLook.project.name;
-            try {
-              localStorage.setItem(lookSeenKey(finishedApp), "1");
-            } catch {}
-            setLookFinished(finishedApp);
-            setPickingLook(undefined);
-            if (kept) setLookWasKept(true);
-            if (error) setMessage({ ok: false, text: error });
-          }}
-        />
-      )}
-      {lookOpen && spec.ux && (
-        <LookPanel
-          key={project.lookProject}
-          project={project}
-          spec={spec}
-          place={narrow ? "sheet" : lookRight ? "right" : "left"}
-          onRefresh={refreshLook}
-          onClose={({ error, customize, kept }) => {
-            setLookOpen(false);
-            if (kept) {
-              if (customize) setLookWasKept(true);
-              else reveal("look-kept");
+                      })}
+                    </div>
+                  );
+                })}
+              </main>
+              {narrow && !lookAlone && (
+                <>
+                  <PhoneArrow side="left" window={phoneNeighbor(-1)} show={showPhonePane} />
+                  <PhoneArrow side="right" window={phoneNeighbor(1)} show={showPhonePane} />
+                </>
+              )}
+              {narrow && guiding && !guideBlocked && guideLine && phoneWindow !== "smith" && (
+                // The guide's line where Smith's thread is not on screen: at the window's foot, its
+                // text whole and its chips under it (A 172; cut short, it hid what the stop says).
+                <div
+                  data-guide-card={guideLine.stop.anchor}
+                  className="absolute inset-x-0 bottom-0 z-30 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-panel px-3 py-2 text-sm"
+                >
+                  <span className="min-w-0 basis-full">
+                    {guideLine.stop.title}: {guideLine.stop.text}
+                  </span>
+                  {guideLine.chips.map((chip) => (
+                    <Button
+                      key={chip.label}
+                      variant={chip.main ? undefined : "ghost"}
+                      onClick={chip.act}
+                    >
+                      {chip.label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </PhoneRow>
+          )}
+        </div>
+        {viewingOld && (
+          <OldVersion
+            description={old?.description ?? opening ?? ""}
+            open={old}
+            closing={closingOld}
+            error={oldCloseError}
+            onBack={() => void backToCurrent()}
+            onOpenAgain={showOldTab}
+            onApply={
+              old?.revision && !closingOld
+                ? () => {
+                    if (old.revision) void checkVersion(old.commit, old.revision);
+                  }
+                : undefined
             }
-            if (error) setMessage({ ok: false, text: error });
-            if (customize) setEditingLook({ project, path: keptPage(), fromLook: customize });
-          }}
-        />
-      )}
-      {editingLook && (
-        <Suspense fallback={<p role="status">Opening look editor…</p>}>
-          <LookEditorDialog
-            project={editingLook.project}
-            liveProject={project}
-            spec={spec}
-            run={run}
-            liveBusy={busy}
-            initialTarget={editingLook.target}
-            path={editingLook.path}
-            {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
-            onClose={(result) => {
-              setEditingLook(undefined);
-              if (result?.undone) void refreshLook();
-              if (result?.error) setMessage({ ok: false, text: result.error });
+          />
+        )}
+        {versionApply && (
+          <ApplyVersionDialog
+            result={versionApply.result}
+            applying={applyingVersion}
+            onClose={() => setVersionApply(undefined)}
+            onApply={(plan) => {
+              setApplyingVersion(true);
+              void applyVersion(versionApply.commit, versionApply.revision, plan);
             }}
           />
-        </Suspense>
-      )}
-      {layerOn && (
-        // Hidden, not taken away, while the look picker is open (T1163): his thread stays.
-        <div className={lookAlone ? "hidden" : "contents"}>
-          <SmithLayer
-            mode={layer ?? "panel"}
-            appName={project.name}
-            lighter={previewRuns}
-            phone={narrow}
-            motion={motion}
-            movable={floating && !guiding}
-            open={panelOpen && side !== "fold"}
-            {...(over ? { over } : {})}
-            side={side === "left" ? "left" : "right"}
-            {...(layer === "closing" && !floating
-              ? { target: narrow ? undefined : dockedAt() }
-              : {})}
-            {...(guided && !guiding && !show.going ? { foldAfter: 90_000 } : {})}
-            activity={project.trace.length}
-            onNext={() => (show.said >= parts.length ? previewRuns && closeOverlay() : show.next())}
-            onSkip={closeOverlay}
-            onClosed={() => {
-              setLayer(floating ? "panel" : undefined);
-              setPresented(true);
-              if (narrow) showWindow("smith");
+        )}
+        {pickingLook && (
+          <FirstLook
+            // The project as it is now, not as it was when the picker opened: its revision and
+            // look project move with the app, and a Keep refused on old ones is refused for good.
+            project={project?.name === pickingLook.project.name ? project : pickingLook.project}
+            spec={spec}
+            preset={pickingLook.preset}
+            aiBadge={spec.ux?.aiBadge}
+            onRefresh={refreshLook}
+            onClose={({ error, kept }) => {
+              const finishedApp = pickingLook.project.localDir ?? pickingLook.project.name;
+              try {
+                localStorage.setItem(lookSeenKey(finishedApp), "1");
+              } catch {}
+              setLookFinished(finishedApp);
+              setPickingLook(undefined);
+              if (kept) setLookWasKept(true);
+              if (error) setMessage({ ok: false, text: error });
             }}
-            onFold={() => setPanelOpen(false)}
-            onHide={hideSmith}
-            onDock={dock}
-          >
-            {smith(layer === "overlay" ? "overlay" : "panel")}
-          </SmithLayer>
-        </div>
-      )}
-      {releaseView === "review" && (
-        <ReleaseReview
-          review={release.review}
-          error={release.error}
-          loading={release.loading}
-          reload={release.reload}
-          home={project.home}
-          notice={releaseNotice}
-          publishHint={publishHint}
-          onClose={closeRelease}
-          summary={
-            <SummaryTab
-              sections={sections}
-              onOpen={(link) => {
-                closeRelease();
-                pauseGuide();
-                if (link.in === "code") {
-                  window.dispatchEvent(
-                    new CustomEvent(SHOW_CODE, { detail: { file: link.file, path: link.path } }),
+          />
+        )}
+        {lookOpen && spec.ux && (
+          <LookPanel
+            key={project.lookProject}
+            project={project}
+            spec={spec}
+            place={narrow ? "sheet" : lookRight ? "right" : "left"}
+            onRefresh={refreshLook}
+            onClose={({ error, customize, kept }) => {
+              setLookOpen(false);
+              if (kept) {
+                if (customize) setLookWasKept(true);
+                else reveal("look-kept");
+              }
+              if (error) setMessage({ ok: false, text: error });
+              if (customize) setEditingLook({ project, path: keptPage(), fromLook: customize });
+            }}
+          />
+        )}
+        {editingLook && (
+          <Suspense fallback={<p role="status">Opening look editor…</p>}>
+            <LookEditorDialog
+              project={editingLook.project}
+              liveProject={project}
+              spec={spec}
+              run={run}
+              liveBusy={busy}
+              initialTarget={editingLook.target}
+              path={editingLook.path}
+              {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
+              onClose={(result) => {
+                setEditingLook(undefined);
+                if (result?.undone) void refreshLook();
+                if (result?.error) setMessage({ ok: false, text: result.error });
+              }}
+            />
+          </Suspense>
+        )}
+        {layerOn && (
+          // Hidden, not taken away, while the look picker is open (T1163): his thread stays.
+          <div className={lookAlone ? "hidden" : "contents"}>
+            <SmithLayer
+              mode={layer ?? "panel"}
+              appName={project.name}
+              lighter={previewRuns}
+              phone={narrow}
+              motion={motion}
+              movable={floating && !guiding}
+              open={panelOpen && side !== "fold"}
+              {...(over ? { over } : {})}
+              side={side === "left" ? "left" : "right"}
+              {...(layer === "closing" && !floating
+                ? { target: narrow ? undefined : dockedAt() }
+                : {})}
+              {...(guided && !guiding && !show.going ? { foldAfter: 90_000 } : {})}
+              activity={project.trace.length}
+              onNext={() =>
+                show.said >= parts.length ? previewRuns && closeOverlay() : show.next()
+              }
+              onSkip={closeOverlay}
+              onClosed={() => {
+                setLayer(floating ? "panel" : undefined);
+                setPresented(true);
+                if (narrow) showWindow("smith");
+              }}
+              onFold={() => setPanelOpen(false)}
+              onHide={hideSmith}
+              onDock={dock}
+            >
+              {smith(layer === "overlay" ? "overlay" : "panel")}
+            </SmithLayer>
+          </div>
+        )}
+        {releaseView === "review" && (
+          <ReleaseReview
+            review={release.review}
+            error={release.error}
+            loading={release.loading}
+            reload={release.reload}
+            home={project.home}
+            notice={releaseNotice}
+            publishHint={publishHint}
+            onClose={closeRelease}
+            summary={
+              <SummaryTab
+                sections={sections}
+                onOpen={(link) => {
+                  closeRelease();
+                  pauseGuide();
+                  if (link.in === "code") {
+                    window.dispatchEvent(
+                      new CustomEvent(SHOW_CODE, { detail: { file: link.file, path: link.path } }),
+                    );
+                    return;
+                  }
+                  setPartToOpen(link.part);
+                  if (narrow) showWindow("nocode");
+                  else workIn("nocode");
+                }}
+              />
+            }
+            map={
+              <Visualize
+                ir={spec.ir}
+                auth={spec.auth}
+                onOpen={(concept) => {
+                  closeRelease();
+                  if (narrow) showWindow("nocode");
+                  else workIn("nocode");
+                  setTimeout(() =>
+                    window.dispatchEvent(new CustomEvent(OPEN_PART, { detail: concept })),
                   );
-                  return;
-                }
-                setPartToOpen(link.part);
-                if (narrow) showWindow("nocode");
-                else workIn("nocode");
-              }}
-            />
-          }
-          map={
-            <Visualize
-              ir={spec.ir}
-              auth={spec.auth}
-              onOpen={(concept) => {
-                closeRelease();
-                if (narrow) showWindow("nocode");
-                else workIn("nocode");
-                setTimeout(() =>
-                  window.dispatchEvent(new CustomEvent(OPEN_PART, { detail: concept })),
-                );
-              }}
-            />
-          }
-        />
-      )}
-      {releaseView && releaseView !== "review" && (
-        <PublishConfirmation
-          project={project.name}
-          hosted={Boolean(project.home)}
-          testHosting={Boolean(project.home) && project.beta?.data === "test"}
-          busy={checkingPublish}
-          progress={releaseStep ? releaseProgress(releaseStep).line : undefined}
-          publishHint={publishHint}
-          onConfirm={() => void checkPublish(releaseView)}
-          onClose={closeRelease}
-        />
-      )}
-      {section && (
-        <SelectedSection
-          key={selectedPart?.concept}
-          section={section}
-          project={project}
-          refresh={refreshLook}
-          close={clearSelection}
-          atPicture={selectedPart?.part === "picture"}
-          ask={() => workIn("smith")}
-          position={sectionPosition}
-          measured={setSectionHeight}
-          reveal={revealSelection}
-        />
-      )}
-      {button && (
-        <SelectedButton
-          key={selectedPart?.concept}
-          button={button}
-          run={run}
-          close={clearSelection}
-          host={smithVisible && !overlaid ? selectionHost : undefined}
-          position={narrow ? undefined : selectionPosition}
-          reveal={revealSelection}
-        />
-      )}
-      {navigation && (
-        <SelectedNavigation
-          key={selectedNavigationKey(selectedPart?.concept, navigation)}
-          part={navigation}
-          run={run}
-          close={clearSelection}
-          position={narrow ? undefined : selectionPosition}
-          go={(path) => {
-            clearSelection();
-            openPreviewWindow();
-            setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }));
-          }}
-        />
-      )}
-    </div>
+                }}
+              />
+            }
+          />
+        )}
+        {releaseView && releaseView !== "review" && (
+          <PublishConfirmation
+            project={project.name}
+            hosted={Boolean(project.home)}
+            testHosting={Boolean(project.home) && project.beta?.data === "test"}
+            busy={checkingPublish}
+            progress={releaseStep ? releaseProgress(releaseStep).line : undefined}
+            publishHint={publishHint}
+            onConfirm={() => void checkPublish(releaseView)}
+            onClose={closeRelease}
+          />
+        )}
+        {section && (
+          <SelectedSection
+            key={selectedPart?.concept}
+            section={section}
+            project={project}
+            refresh={refreshLook}
+            close={clearSelection}
+            atPicture={selectedPart?.part === "picture"}
+            ask={() => workIn("smith")}
+            position={sectionPosition}
+            measured={setSectionHeight}
+            reveal={revealSelection}
+          />
+        )}
+        {button && (
+          <SelectedButton
+            key={selectedPart?.concept}
+            button={button}
+            run={run}
+            close={clearSelection}
+            host={smithVisible && !overlaid ? selectionHost : undefined}
+            position={narrow ? undefined : selectionPosition}
+            reveal={revealSelection}
+          />
+        )}
+        {navigation && (
+          <SelectedNavigation
+            key={selectedNavigationKey(selectedPart?.concept, navigation)}
+            part={navigation}
+            run={run}
+            close={clearSelection}
+            position={narrow ? undefined : selectionPosition}
+            go={(path) => {
+              clearSelection();
+              openPreviewWindow();
+              setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }));
+            }}
+          />
+        )}
+      </div>
+    </CodeModeContext.Provider>
   );
 }
 

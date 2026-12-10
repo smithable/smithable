@@ -10,6 +10,8 @@ import {
   typeKey,
 } from "@smithable/core";
 import { useState } from "react";
+import type { OperationEnvelope } from "../api";
+import { useCodeModeOn } from "../code-jump";
 import type { Spec } from "../engine";
 import { Button, Check, Input, Label, Select } from "../ui";
 import { usePendingEdit } from "./pending-edit";
@@ -25,6 +27,7 @@ export type Run = (
   args: Record<string, unknown>,
   confirm?: boolean,
   file?: { path: string; data: string },
+  envelope?: OperationEnvelope,
 ) => Promise<boolean>;
 
 const KINDS: [string, string][] = [
@@ -206,17 +209,13 @@ function FieldShapeControls({
 
 /** A note under a form: the change it will make, or (in Studio) what it writes in the spec. */
 function SpecNote({ label, text }: { label: string; text: string }) {
-  return text ? (
+  const codeMode = useCodeModeOn();
+  return text && codeMode ? (
     <p className="text-xs text-quiet">
       {label} <code className="rounded bg-subtle px-1">{text}</code>
     </p>
   ) : null;
 }
-
-/** Operations whose form can hold everything a proposal gives them (the change box → the Change tab). */
-export const PREFILLED = ["addField", "changeField", "renameField", "removeField", "addPage"];
-
-export type Prefill = { op: string; args: Record<string, unknown> };
 
 function Submit({ label, disabled }: { label: string; disabled?: boolean }) {
   return (

@@ -913,6 +913,7 @@ interface DevServer {
 /** A connect middleware, as Vite's dev server takes them: every request, before Vite's own. */
 /** What the guard reads and strips of a request: its headers, parsed and raw. */
 export interface GuardedRequest {
+  url?: string;
   headers: Record<string, string | string[] | undefined>;
   rawHeaders?: string[];
   /** Node's per-name lists of the same headers (headersDistinct), kept apart from `headers`. */
@@ -942,6 +943,22 @@ export const framedLocally: Middleware = (req, res, next) => {
       "Content-Security-Policy",
       "frame-ancestors 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*",
     );
+  next();
+};
+
+/**
+ * A picture opened on its own runs nothing (as the app's own server, server.mjs): an SVG with a
+ * script in it is only a picture, and none is read as anything but its type.
+ */
+export const picturesSandboxed: Middleware = (req, res, next) => {
+  const path = (req.url ?? "").split("?")[0] ?? "";
+  if (/^\/(images|media|uploads)\//.test(path) || path.endsWith(".svg")) {
+    res.setHeader(
+      "Content-Security-Policy",
+      "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
+    );
+    res.setHeader("X-Content-Type-Options", "nosniff");
+  }
   next();
 };
 
@@ -1067,6 +1084,14 @@ export function smithableEditor(
   const boot = randomUUID();
   const look = options.look;
   const dir = process.cwd();
+  // In Studio: each source file the server loaded, with its stamp taken before the read, kept
+  // from the first load until the file is dropped (a later variant's load never hides an older
+  // one). A write the watcher reports drops the file (Vite takes it in); one still here with
+  // another stamp at settled is a write the watcher missed or has not reached yet (T2369).
+  // Paths with forward slashes, as Vite's module ids are.
+  const compiled = new Map<string, string>();
+  const slashes = (path: string) => path.replaceAll("\\", "/");
+  const source = `${slashes(join(dir, "src"))}/`;
   return {
     name: "smithable-editor",
     apply: "serve",
@@ -1129,6 +1154,8 @@ export function smithableEditor(
           lookPreviewHandler(look, dir, boot, process.env.SMITHABLE_LOOK_KEY ?? ""),
         );
       }
+      // Last of the headers, so a picture's policy is the one sent.
+      server.middlewares.use(picturesSandboxed);
       if (options.holdUpdates) holdFullReloads(server);
       let changed = 0;
       let tree: string | undefined;
@@ -1144,6 +1171,7 @@ export function smithableEditor(
       for (const event of ["add", "change", "unlink"])
         server.watcher.on(event, (file) => {
           changed = Date.now();
+          compiled.delete(slashes(resolve(dir, file)));
           if (
             options.holdUpdates &&
             settling === 0 &&
@@ -1168,7 +1196,10 @@ export function smithableEditor(
           // The change may still be on its way to the watcher.
           while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
           while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
-          if (options.holdUpdates) fresh();
+          if (options.holdUpdates) {
+            fresh();
+            unseen(server, compiled);
+          }
         } finally {
           settling--;
         }
@@ -1176,14 +1207,17 @@ export function smithableEditor(
       });
     },
     resolveId: (id: string) => (id === ID ? `\0${ID}` : undefined),
-    load: (id: string) =>
-      id === `\0${ID}`
+    load: (id: string) => {
+      const file = slashes(id.split("?")[0] ?? "");
+      if (options.holdUpdates && file.startsWith(source) && !compiled.has(file))
+        compiled.set(file, fileStamp(file));
+      return id === `\0${ID}`
         ? RUNTIME +
-          (look
-            ? `\nglobalThis.__smithableStudioOrigins=${JSON.stringify(look.parentOrigins)};\n`
-            : "") +
-          (look
-            ? `
+            (look
+              ? `\nglobalThis.__smithableStudioOrigins=${JSON.stringify(look.parentOrigins)};\n`
+              : "") +
+            (look
+              ? `
 if (typeof window !== "undefined") {
   let lookStarted = false;
   const startLook = () => {
@@ -1207,8 +1241,9 @@ if (typeof window !== "undefined") {
   window.addEventListener("popstate", startLook);
   startLook();
 }`
-            : "")
-        : undefined,
+              : "")
+        : undefined;
+    },
     transform: (code: string, id: string) => {
       if (id.split("?")[0]?.endsWith("/src/styles.css") && !id.includes("?url"))
         return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${lookGeneration(dir, boot)}"; }\n` : ""}`;
@@ -1258,6 +1293,24 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
     if (environment.runner) environment.runner.evaluatedModules.clear();
     else environment.hot.send({ type: "full-reload", path: "*" });
   }
+}
+
+/**
+ * Writes the dev server's watcher has not reported (T2369): a compiled file whose stamp moved.
+ * Its modules are dropped in the browser's environments, and the server side starts again from
+ * the files, so the reload that follows renders what is on disk.
+ */
+export function unseen(server: Pick<DevServer, "environments">, compiled: Map<string, string>) {
+  const moved = [...compiled].filter(([file, stamp]) => fileStamp(file) !== stamp);
+  if (!moved.length) return;
+  for (const [file] of moved) {
+    compiled.delete(file);
+    for (const [name, environment] of Object.entries(server.environments ?? {}))
+      if (browser(name, environment))
+        for (const module of environment.moduleGraph?.getModulesByFile(file) ?? [])
+          environment.moduleGraph?.invalidateModule(module);
+  }
+  reloadServer(server);
 }
 
 /** A file's identity and last write (inode, size, modified time), or "none". */

@@ -50,7 +50,17 @@ export function occupying(model: ModelIR, ir: SpecIR): Occupying | undefined {
 }
 
 /** The drizzle functions the data module's parts use. */
-export const OCCUPIES_DRIZZLE = ["and", "asc", "eq", "gt", "gte", "inArray", "lt", "ne"];
+/** gt only reads the days off (`away`); without them it would be imported unused (T2727). */
+export const occupiesDrizzle = (away: boolean) => [
+  "and",
+  "asc",
+  "eq",
+  ...(away ? ["gt"] : []),
+  "gte",
+  "inArray",
+  "lt",
+  "ne",
+];
 
 /** The data module's imports for the parts. */
 export const occupiesImports = () =>

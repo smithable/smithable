@@ -19,9 +19,10 @@ import { rejectUnsafeText } from "./text-safety.js";
 export type { Condition } from "./ir.js";
 
 import { capitalize, plural } from "./naming.js";
-import { patternInfo } from "./patterns.js";
+import { pageModel, patternInfo } from "./patterns.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./sections/names.js";
 import { didYouMean } from "./suggest.js";
+import { visitorChoiceReads } from "./visitor-choices.js";
 
 /**
  * Who signs in, the roles, the default access and everything public, from
@@ -1085,6 +1086,55 @@ function checkAgainstSpec(
           "contact-form-closed",
           `The ${what} on the ${name} page adds a ${form}, but visitors may not add one, so nobody without an account can send it.`,
           `Add ${form} to "create" under "public".`,
+        );
+    }
+  }
+  // A model visitors may add needs a way for them to add it: a public page's form (a contact
+  // section's, an order page's) or its own public page, or the API (T2587). Without one, its
+  // record pages offer visitors no Add button, and nothing else does either.
+  const publicPages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
+  // Offered by the API, the model is reached without a key too: a program with none is a visitor,
+  // which adds what public.create allows (api in docs/spec/v0.1.md).
+  const offered = (name: string) =>
+    auth.api !== undefined &&
+    (auth.api.models === "all" ? !auth.api.except.includes(name) : auth.api.models.includes(name));
+  if (auth.signIn !== "none")
+    for (const { name, at } of publicNodes.create ?? []) {
+      const reached = publicPages.some(
+        (p) => patternInfo(p).forms().includes(name) || pageModel(p) === name,
+      );
+      if (!reached && !offered(name))
+        ctx.warning(
+          at,
+          "public-create-unreached",
+          `Visitors may add a ${name}, but no public page has a form for it, so they have nowhere to add one.`,
+          `Add a contact section with "form: ${name}" or an order page into ${name} to a public page, or take ${name} out of "create".`,
+        );
+    }
+  // A choice visitors pick that the app reads (T2459): one that decides what people may do is
+  // the app's to set, one that only sorts lists is named.
+  for (const { name, at } of publicNodes.create ?? []) {
+    for (const [field, how] of visitorChoiceReads(ir, auth, name)) {
+      const first = ir.models
+        .find((m) => m.name === name)
+        ?.fields.find((f) => f.name === field)?.type;
+      const start = first?.kind === "choice" ? first.values[0] : undefined;
+      const hand = `setFieldRules ${name} ${field} --by app and setFieldDefault ${name} ${field} ${start}`;
+      const keep = `setFieldRules ${name} ${field} --by person`;
+      if (how === "decides")
+        ctx.warning(
+          at,
+          "public-create-stage",
+          `Visitors pick ${name}.${field} when they add one, and the app decides by it what people may do (an action, a rule or what visitors may read).`,
+          `Give it to the app, starting at ${start}: ${hand}. If the visitor really picks it: ${keep}.`,
+        );
+      else
+        ctx.note(
+          at,
+          "public-create-choice",
+          `Visitors pick ${name}.${field} when they add one, and lists, tiles or messages sort by it.`,
+          { op: "setFieldRules", args: { model: name, field, by: "person" } },
+          `Fine for a real choice (a topic); Apply keeps it asked and says so. If it is a stage staff move it through: ${hand}.`,
         );
     }
   }

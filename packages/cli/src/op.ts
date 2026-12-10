@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
@@ -115,6 +116,16 @@ export interface OpFlags {
   requestId?: string;
   /** Confirms a destructive operation. */
   yes: boolean;
+  /** Studio binds a confirmation to the operation, project revision and impact it showed. */
+  confirmation?: {
+    project: string;
+    digest?: string;
+    /** A direct media choice in Look already showed the affected slots at this revision. */
+    mediaChoice: boolean;
+    offer: (digest: string, impact: string) => void;
+  };
+  /** Studio's formatting-only check runs on the same revision as a text save. */
+  skipUnchanged?: (root: string) => boolean;
   /** Called through MCP: messages name the tools instead of CLI commands. */
   mcp?: boolean;
   /**
@@ -151,6 +162,8 @@ export interface OpFlags {
   where?: Where;
   /** Given the change's result (`--json`), kept or not, whenever the change got as far as one. */
   onResult?: (result: OperationResult) => void;
+  /** The revision after a successful operation, while it still holds the mutation lock. */
+  onSuccessRevision?: (revision: string) => void;
 }
 
 /** `smithable op <name> [args…]`: applies an operation, regenerates, migrates and checkpoints. */
@@ -250,19 +263,17 @@ export async function runFilesChange(
   io: Io,
   plan: FilesPlan | { op: string; build: PlanBuilder },
   flags: OpFlags,
+  run: LockedOperation = (name, args, opFlags, filesPlan) =>
+    runOperation(dir, io, name, args, opFlags, filesPlan),
 ): Promise<number> {
   if ("build" in plan)
-    return runOperation(
-      dir,
-      io,
+    return run(
       plan.op,
       {},
       { ...flags, expectedRevision: flags.expectedRevision ?? projectRevision(dir) },
       plan.build,
     );
-  return runOperation(
-    dir,
-    io,
+  return run(
     plan.recorded.op,
     plan.recorded.args,
     { ...flags, expectedRevision: flags.expectedRevision ?? projectRevision(dir) },
@@ -307,6 +318,43 @@ export async function runOperation(
   flags: OpFlags,
   plan?: FilesPlan | PlanBuilder,
 ): Promise<number> {
+  return withOperationMutation(dir, io, (_root, run) => run(name, args, flags, plan));
+}
+
+export type LockedOperation = (
+  name: string,
+  args: OperationArgs,
+  flags: OpFlags,
+  plan?: FilesPlan | PlanBuilder,
+) => Promise<number>;
+
+/** Lets a caller select and apply an operation under the same project mutation lock. */
+export async function withOperationMutation(
+  dir: string,
+  io: Io,
+  work: (root: string, run: LockedOperation) => Promise<number>,
+): Promise<number> {
+  try {
+    return await withProjectMutation(dir, (root) =>
+      work(root, (name, args, flags, plan) =>
+        runOperationLocked(root, io, name, args, flags, plan),
+      ),
+    );
+  } catch (error) {
+    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
+    io.err(`${error.message}\n`);
+    return 1;
+  }
+}
+
+async function runOperationLocked(
+  dir: string,
+  io: Io,
+  name: string,
+  args: OperationArgs,
+  flags: OpFlags,
+  plan?: FilesPlan | PlanBuilder,
+): Promise<number> {
   // A theme Apply's envelope given among the arguments, as callers before the flags sent it (an
   // MCP client, an older host): it is the envelope when the flags have none, and never an argument
   // of the operation (its schema takes none, and the record stays clean of it).
@@ -324,25 +372,6 @@ export async function runOperation(
           },
         }
       : { args, flags };
-  try {
-    return await withProjectMutation(dir, (root) =>
-      runOperationLocked(root, io, name, given.args, given.flags, plan),
-    );
-  } catch (error) {
-    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
-    io.err(`${error.message}\n`);
-    return 1;
-  }
-}
-
-async function runOperationLocked(
-  dir: string,
-  io: Io,
-  name: string,
-  args: OperationArgs,
-  flags: OpFlags,
-  plan?: FilesPlan | PlanBuilder,
-): Promise<number> {
   // What it says is kept, so that a failure can be reported (report.ts).
   const said: string[] = [];
   const kept: Io = {
@@ -356,7 +385,8 @@ async function runOperationLocked(
     },
   };
   const result: { r?: OperationResult } = {};
-  const code = await applyAndCheckpoint(dir, kept, name, args, flags, plan, result);
+  const code = await applyAndCheckpoint(dir, kept, name, given.args, given.flags, plan, result);
+  if (code === 0 && flags.onSuccessRevision) flags.onSuccessRevision(projectRevision(dir));
   if (result.r) flags.onResult?.(result.r);
   if (code !== FAILED) return code;
   recordFailure(dir, name, args, said.join(""), flags.trace);
@@ -387,6 +417,15 @@ async function applyAndCheckpoint(
   if (batch !== undefined && !Array.isArray(batch)) {
     io.err("batch needs operations: a list of { op, args }.\n");
     return 2;
+  }
+  const wholeFile = (op: string, input: OperationArgs) =>
+    op === "editSpec" && typeof input?.text === "string";
+  const replacesFile =
+    !!flags.confirmation &&
+    (wholeFile(name, args) || !!batch?.some((step) => wholeFile(step?.op, step?.args)));
+  if (replacesFile && !flags.expectedRevision) {
+    io.err("Saving a whole file requires the project revision the draft was opened on.\n");
+    return 1;
   }
   let operation = given || batch ? undefined : findOperation(name, plugins);
   if (!given && !batch && !operation) {
@@ -464,6 +503,10 @@ async function applyAndCheckpoint(
     );
     return 1;
   }
+  if (flags.skipUnchanged?.(dir)) {
+    io.out("Nothing to change.\n");
+    return 0;
+  }
   if (typeof given === "function") {
     const built = given(dir);
     if (typeof built === "string") {
@@ -480,6 +523,10 @@ async function applyAndCheckpoint(
   // first, so the person may see that conflict before this recovery's message: retrying works.
   const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
   if (recovered) io.err(recovered);
+  if (replacesFile && recovered && projectRevision(dir) !== flags.expectedRevision) {
+    io.err("The project changed during recovery. Reload the file before saving.\n");
+    return 1;
+  }
   const own = ownRepository(dir);
   const refused = own
     ? uncommittedRefusal(dir, "so the operation can be undone on its own")
@@ -574,12 +621,17 @@ async function applyAndCheckpoint(
     .ir as SpecIR;
   const v = verifyBefore();
   result.verification = v;
+  const consequences = flags.confirmation ? v.consequences.map((entry) => ({ ...entry })) : [];
   countConsequences(dir, before, result.effects, v.consequences);
 
   lap("apply and validate");
   // A plan's data loss: the stored fields the files no longer have.
   const lost = plan ? (plan.lost ?? lostFields(before, after)) : [];
   const destructive = plan ? lost.length > 0 : result.destructive;
+  const reviewedRevision =
+    flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
+      ? projectRevision(dir)
+      : undefined;
   const required = requiredButEmpty(dir, before, after, result.effects);
   // A required field over empty values is a consequence too, still refused (§4).
   if (required) v.consequences.push({ about: "records", says: required, undo: "full" });
@@ -666,7 +718,14 @@ async function applyAndCheckpoint(
     io.err(`${AI_BADGE_OFF_REFUSAL}\n`);
     return 1;
   }
-  if (destructive && !flags.yes) {
+  const confirmation = flags.confirmation;
+  if (reviewedRevision && projectRevision(dir) !== reviewedRevision) {
+    io.err(
+      "The project changed while this change was prepared. Review the current project before retrying.\n",
+    );
+    return 1;
+  }
+  if ((destructive && (confirmation || !flags.yes)) || confirmation?.digest !== undefined) {
     // A stored file taken out of its place (media-storage.md §2): each place named; the photo
     // library keeps the file, and undo puts it back.
     const places = (result.lostMedia ?? []).map(slotName);
@@ -675,10 +734,55 @@ async function applyAndCheckpoint(
       : "";
     // The operation's own loss is said whenever it has one, a stored file's beside it.
     const data = plan || !result.mediaOnly;
-    io.err(
-      `${result.description}: ${[data ? (plan ? `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.` : dataImpact(dir, result.effects, args)) : "", media].filter(Boolean).join(" ")}\nRun again with ${flags.mcp ? "confirm: true" : "--yes"} to apply it.\n`,
-    );
-    return 1;
+    const effect = destructive
+      ? [
+          data
+            ? plan
+              ? `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`
+              : dataImpact(dir, result.effects, args)
+            : "",
+          media,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
+    const impact = effect ? `${result.description}: ${effect}` : result.description;
+    const pictureChoice =
+      name === "setSectionPicture" || batch?.every((step) => step.op === "setSectionPicture");
+    const alreadyShown =
+      flags.yes &&
+      confirmation?.digest === undefined &&
+      confirmation?.mediaChoice &&
+      result.mediaOnly &&
+      pictureChoice &&
+      !plan;
+    if (confirmation && !alreadyShown) {
+      countConsequences(dir, before, result.effects, consequences);
+      const shown = [impact, ...consequences.map((entry) => entry.says)].join("\n");
+      const digest = createHash("sha256")
+        .update(
+          JSON.stringify([
+            confirmation.project,
+            reviewedRevision,
+            name,
+            canonical(args),
+            shown,
+            (flags.files ?? []).map(({ path, bytes }) => [
+              path,
+              createHash("sha256").update(bytes).digest("hex"),
+            ]),
+          ]),
+        )
+        .digest("hex");
+      if (!flags.yes || digest !== confirmation.digest) {
+        confirmation.offer(digest, shown);
+        io.err(`${shown}\n`);
+        return 1;
+      }
+    } else if (!flags.yes) {
+      io.err(`${impact}\nRun again with ${flags.mcp ? "confirm: true" : "--yes"} to apply it.\n`);
+      return 1;
+    }
   }
 
   if (flags.projectCheck && !flags.projectCheck()) {
@@ -935,7 +1039,8 @@ async function applyAndCheckpoint(
     if (data.state === "failed") return fail(`The data check failed: ${data.says}`);
     // The app's own code failing its type check is the person's to fix, not a failure to report.
     if (depth !== "change" && !typecheckCheck(dir, v)) {
-      fail("The app's type check failed.");
+      const setup = checkOf(v, "dependencies");
+      fail(setup.state === "failed" ? setup.says : "The app's type check failed.");
       return 1;
     }
     lap("data and type check");
@@ -1218,8 +1323,8 @@ function migrationName(description: string): string {
 
 /**
  * Stops changes the migration could not apply to existing rows: a field becoming required
- * while some rows have no value, or a new required field without a default on a table that
- * already has rows.
+ * while some rows have no value, or a new required column without a default on a table that
+ * already has rows (including a field whose storage changes).
  */
 export function requiredButEmpty(
   dir: string,
@@ -1235,22 +1340,26 @@ export function requiredButEmpty(
   );
   for (const model of after.models) {
     for (const field of model.fields) {
-      if (!field.required || field.default !== undefined || storageOf(field) === "none") continue;
+      const storage = storageOf(field);
+      if (!field.required || field.default !== undefined || storage === "none") continue;
       const name = oldName.get(`${model.name}.${field.name}`) ?? field.name;
       const old = before.models
         .find((m) => m.name === model.name)
         ?.fields.find((f) => f.name === name);
-      if (old?.required) continue;
-      const reference = storageOf(field) === "reference";
+      const reference = storage === "reference";
       const noun = (n: number) =>
         n === 1 ? model.name.toLowerCase() : plural(model.name).toLowerCase();
-      if (!old) {
+      if (!old || storageOf(old) !== storage) {
         const rows = countValues(dir, columnOf(model.name, "id").table, "id")?.total ?? 0;
         if (rows > 0) {
-          return `There ${rows === 1 ? "is" : "are"} already ${rows} ${noun(rows)}, and a new required field needs a value for each. Add ${field.name} as optional first (without "!"), fill it in, then make it required${reference ? "" : ", or give it a default"}.`;
+          const change = old
+            ? `Change ${field.name} to optional first`
+            : `Add ${field.name} as optional first`;
+          return `There ${rows === 1 ? "is" : "are"} already ${rows} ${noun(rows)}, and a new required column needs a value for each. ${change} (without "!"), fill it in, then make it required${reference ? "" : ", or give it a default"}.`;
         }
         continue;
       }
+      if (old.required) continue;
       const { table, column } = columnOf(model.name, name, reference);
       const counts = countValues(dir, table, column);
       const empty = counts ? counts.total - counts.filled : 0;

@@ -9,6 +9,7 @@ export {
   starterScore,
 } from "./draft.js";
 export {
+  appStages,
   BLANK,
   closeShared,
   type DraftHarness,
@@ -64,6 +65,7 @@ export {
   type Question as ReadQuestion,
   type Reading,
   readDescription,
+  readSharing,
 } from "./read-description.js";
 export { chooseMove, type MoveChoice, type OpenMove } from "./sample-move.js";
 export { type DraftedSamples, draftSamples, sampledModels } from "./samples.js";

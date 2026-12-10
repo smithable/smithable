@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { receipt } from "./receipt.mjs";
 import { toolbarAction } from "./studio-form-checks.mjs";
 
 export function stubPictureCatalogue(context) {
@@ -54,6 +55,21 @@ export async function asNewApp(target) {
 }
 
 /**
+ * A new app opens on Smith's overlay, and the first look picker comes once it is closed
+ * (T2465). For a check about the picker alone: skip the overlay when it comes first.
+ */
+export async function pastOverlay(page) {
+  const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+  const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
+  await overlay.or(picker).first().waitFor();
+  if (await overlay.count()) {
+    assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
+    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
+    await overlay.waitFor({ state: "detached" });
+  }
+}
+
+/**
  * While the picker is open only the preview and the picker show; closing brings back the rest.
  * A theme card is only tried on in the preview (T1164): no operation, and Cancel takes it off.
  */
@@ -73,6 +89,7 @@ async function checkPickerAlone(browser, base) {
     page.locator("[data-window]:visible").evaluateAll((all) => all.map((w) => w.dataset.window));
   try {
     await page.goto(base);
+    await pastOverlay(page);
     const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
     await picker.waitFor();
     // The preview is its own box, not a [data-window]: beside the picker it is all that shows.
@@ -122,13 +139,14 @@ export async function checkFirstLook(browser, base) {
     );
   const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
   const panel = page.getByRole("complementary", { name: "Look", exact: true });
-  const waitChoice = async (button, settled = ".first-look") => {
-    const response = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/op" && response.request().method() === "POST",
+  // Only the choice's own operation, not another one Studio sends meanwhile.
+  const waitChoice = async (button, settled = ".first-look", name = "setTheme") => {
+    const { body: result } = await receipt(
+      page,
+      "/api/op",
+      () => button.click(),
+      (sent) => sent?.name === name,
     );
-    await button.click();
-    const result = await (await response).json();
     assert.ok(result.ok, result.output);
     assert.match(result.change, /^[a-f0-9]{40}$/);
     assert.match(result.revision, /^[a-f0-9]{64}$/);
@@ -172,7 +190,23 @@ export async function checkFirstLook(browser, base) {
       await asNewApp(context);
       await page.goto(base);
     }
+    // Smith presents the new app first; the picker waits until the overlay is closed (T2465).
+    const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+    await overlay.waitFor();
+    const openedOn = (await project()).revision;
+    assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
+    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
+    await overlay.waitFor({ state: "detached" });
     await picker.waitFor();
+    // A change while the picker is open (as the build's own later writes, pictures and starter
+    // content, made in T2465's case) moves the revision the page opened on.
+    // Studio reads the project again on the change's event, as it does for any change.
+    const reread = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/project" && r.request().method() === "GET",
+    );
+    const moved = await write("setApp", { timezone: "Europe/Mariehamn" });
+    assert.ok(moved.ok, moved.output);
+    await reread;
     await picker.getByText("Hi, I’m Smith. Let’s give your app a look.", { exact: true }).waitFor();
     await picker.getByRole("heading", { name: "Which look feels right?", exact: true }).waitFor();
     assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
@@ -187,11 +221,29 @@ export async function checkFirstLook(browser, base) {
     await alternative.click();
     await picker.getByRole("button", { name: alternativeName, pressed: true }).waitFor();
     assert.deepEqual(sent, [], "a tried theme wrote something");
-    await picker.getByRole("button", { name: "Keep this look", exact: true }).click();
+    // The app changed while the picker waited, so the revision moved: Keep
+    // sends the moved one, never the one the page opened on, and is accepted (T2465's 409).
+    const now = (await project()).revision;
+    assert.notEqual(now, openedOn, "the change did not move the revision: nothing is proved");
+    let keptRevision;
+    const { status: keptStatus, body: keptResult } = await receipt(
+      page,
+      "/api/op",
+      () => picker.getByRole("button", { name: "Keep this look", exact: true }).click(),
+      (body) => {
+        if (body?.name !== "setTheme") return false;
+        keptRevision = body.expectedRevision;
+        return true;
+      },
+    );
+    assert.equal(keptRevision, now, "Keep sent a revision older than the app's");
+    assert.equal(keptStatus, 200, `Keep was refused: ${JSON.stringify(keptResult).slice(0, 200)}`);
+    assert.ok(keptResult.ok, keptResult.output);
     await picker.waitFor({ state: "detached" });
     assert.deepEqual(sent, ["setTheme"], "Keep made other changes than one setTheme");
     const kept = await project();
-    await page.getByRole("dialog", { name: /^Smith presents / }).waitFor();
+    // Keep applied (one setTheme, accepted above): the overlay does not come back after it.
+    assert.equal(await overlay.count(), 0, "Smith's overlay came back after the picker");
     // Look in the toolbar opens the panel beside the preview, independent of the presentation.
     await page.goto(`${base}/?guide=off`);
     const look = page.getByRole("button", { name: "Look", exact: true });

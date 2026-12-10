@@ -27,3 +27,12 @@ test("every kit component's hooks, as they are", () => {
   ])
     expect(hooks[`src/kit/${file}.tsx`]).toContain(`data-kit="${kit}"`);
 });
+
+test("the app shell is a screen less Ask's row, which pads the body: a short page does not scroll", () => {
+  const shell = TEMPLATES["src/kit/AppShell.tsx"] ?? "";
+  expect(shell).not.toContain("min-h-screen");
+  expect(shell.match(/min-h-\[calc\(100dvh-var\(--ask-lane,0px\)\)\]/g)).toHaveLength(2);
+  expect(TEMPLATES["src/styles.css"]).toMatch(
+    /body:has\(\[data-kit="ask-launch"\]\) \{\s*padding-bottom: var\(--ask-lane\);/,
+  );
+});

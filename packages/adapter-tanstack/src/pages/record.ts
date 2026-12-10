@@ -124,34 +124,39 @@ const ${fn} = createServerFn().handler(async () => {
   const optionImports = options ? `${options.imports.join("\n")}\n` : "";
   if (pattern.kind === "settings") {
     imports
-      .add("@tanstack/react-router", "useRouter")
+      .add("@tanstack/react-router", "useRouter", "useRouterState")
       .add("react", "useState")
       .add(n.module, n.update);
     imports.add("#/kit/AppShell", "PageHeader");
     return `${HEADER}${imports.render()}${optionImports}${server}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () => ${fn}(),
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
+  loader: () => ${fn}(),
   component: ${component},
 });
 
 function ${component}() {
   const { row, canSave${options ? ", options" : ""} } = Route.useLoaderData();
   const router = useRouter();
+  const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
   const [saved, setSaved] = useState(false);
   return (
     <>
       <PageHeader page=${attr(page.id)} ${t.pageHeader(page.id)} />
       <ModelForm
-        key={row?.id ?? "new"}
+        key={row ? \`\${row.id}-\${new Date(row.updatedAt).getTime()}\` : "new"}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}
         initial={row ?? undefined}
-        readOnly={!canSave}${options ? "\n        options={options}" : ""}
+        readOnly={!canSave}
+        hold={fetching}${options ? "\n        options={options}" : ""}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           setSaved(false);
-          if (row) await ${n.update}({ data: { id: row.id, values } });
+          if (row) await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
           else await ${n.create}({ data: values });
           await router.invalidate();
           setSaved(true);
@@ -543,6 +548,7 @@ export function detailRoute(
   const rowOptions: string[] = [];
   // A thread the page leads with (record.first, A 215): drawn before the form, not after it.
   const leading = new Set<number>();
+  let gated = false;
   const sections = lists(model).map((field, i) => {
     const target = modelNamed(ir, field.type.model);
     const tn = names(target, t);
@@ -564,13 +570,43 @@ export function detailRoute(
     // in. Without it, the list says only that there are none.
     const add = adds.find((a) => a.list === field);
     // A list shown as a thread may have no page of its own to add on: then no Add button.
-    const button = add?.route
-      ? `canAdd?.${field.name} && (
-              <Link to=${attr(join(add.route, "new"))} search={{ ${add.ref.name}: row.id }} className={buttonVariants({ variant: "outline" })}>
+    // Shown only to whoever may also open the page it links to: a visitor allowed to create
+    // (public.create) is not sent to a form behind sign-in (T2587).
+    const addPage = add?.route ? ir.pages.find((p) => p.route === add.route) : undefined;
+    const opens =
+      addPage && auth && hasSignIn(auth)
+        ? ` && allows(pageAccess[${JSON.stringify(addPage.id)}], viewer)`
+        : "";
+    if (opens) gated = true;
+    // Whoever may not open it, a visitor above all, goes to the public order page that adds the
+    // same record from this one (order: { from: this model, into: the related one }), if any.
+    const order = opens
+      ? ir.pages.find(
+          (p) =>
+            p.pattern.kind === "order" &&
+            p.pattern.from === model.name &&
+            p.pattern.into === target.name &&
+            auth?.public.pages.includes(p.id),
+        )
+      : undefined;
+    const addLink = add?.route
+      ? `<Link to=${attr(join(add.route, "new"))} search={{ ${add.ref.name}: row.id }} className={buttonVariants({ variant: "outline" })}>
+                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+              </Link>`
+      : "";
+    const button = !add?.route
+      ? ""
+      : order
+        ? `canAdd?.${field.name} && (allows(pageAccess[${JSON.stringify(addPage?.id)}], viewer) ? (
+              ${addLink}
+            ) : (
+              <Link to=${attr(order.route)} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
               </Link>
-            )`
-      : "";
+            ))`
+        : `canAdd?.${field.name}${opens} && (
+              ${addLink}
+            )`;
     // A conversation (docs/design/conversation.md): read from the related model by rule, with a
     // reply box when the box can fill every required field.
     const thread = threadFor(field);
@@ -735,7 +771,13 @@ export function detailRoute(
   const history = Boolean(auth && hasSignIn(auth) && !within);
   const keys = history && auth ? hasKeys(ir, auth) : false;
   const viewer =
-    contact || favorite || sided || offered.length > 0 || merges.length > 0 || splits.length > 0;
+    contact ||
+    favorite ||
+    sided ||
+    gated ||
+    offered.length > 0 ||
+    merges.length > 0 ||
+    splits.length > 0;
   const buttons = [
     ...offered.map(
       (a) =>
@@ -788,7 +830,7 @@ export function detailRoute(
         ]
       : []),
   ];
-  return `${HEADER}import { createFileRoute, ${links || document ? "Link, " : ""}notFound, useNavigate${router ? ", useRouter" : ""} } from "@tanstack/react-router";
+  return `${HEADER}import { createFileRoute, ${links || document ? "Link, " : ""}notFound, useNavigate${router ? ", useRouter" : ""}, useRouterState } from "@tanstack/react-router";
 ${
   // The contact block imports some of the same: each name once.
   history
@@ -803,7 +845,7 @@ ${
 }import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 ${[...imports].map(([module, fns]) => `import { ${[...new Set(fns)].sort().join(", ")} } from "${module}";`).join("\n")}
-${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
+${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length || gated ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
 ${history ? 'import { ActivityLog } from "#/kit/ActivityLog";\n' : ""}import { ${within ? "" : "BackTo, "}LastChange, PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 ${paid ? `import { payRecord, refundPayment } from "#/generated/payments";\nimport { RecordPayments } from "#/kit/RecordPayments";\n` : ""}${buttons.length > 3 ? 'import { Overflow } from "#/kit/Overflow";\n' : ""}import { w } from "#/kit/words";
@@ -844,7 +886,10 @@ const getHistory = createServerFn()
 `
     : ""
 }export const Route = createFileRoute(${JSON.stringify(join(page.route, "$id"))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  loader: async ({ params }) => {
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earlier visit's copy: a save or a delete sends the time of the row it shows,
+  // and an older one is refused as changed since.
+  gcTime: 0,
+  loader: async ({ params }) => {
     const found = await ${n.get}({ data: Number(params.id) });
     if (!found) throw notFound();
     return { ...found${options ? `, options: ${options.expr}` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: Number(params.id) })" : ""} };
@@ -859,6 +904,8 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  loader: async ({ params }) =
 function ${component}() {
   const { row, canWrite, canDelete${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}
+  // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
+  const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
   const back = () => navigate({ to: ${JSON.stringify(page.route)} });${
     favorite
       ? `
@@ -978,22 +1025,23 @@ ${sections
       `
       : ""
   }<ModelForm
-        key={String(row.updatedAt)}${trash ? "\n        trash" : ""}
+        key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}${trash ? "\n        trash" : ""}
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}
         initial={row}
-        readOnly={!canWrite}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
+        readOnly={!canWrite}
+        hold={fetching}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
-          await ${n.update}({ data: { id: row.id, values } });
+          await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
           await back();
         }}
         onCancel={back}
         onDelete={
           canDelete
             ? async (together?: boolean) => {
-                await ${n.remove}({ data: { id: row.id, together } });${trash ? `\n                rememberTrashed(${JSON.stringify(model.name)}, row.id, String(${heading}));` : ""}
+                await ${n.remove}({ data: { id: row.id, together, seen: new Date(row.updatedAt).getTime() } });${trash ? `\n                rememberTrashed(${JSON.stringify(model.name)}, row.id, String(${heading}));` : ""}
                 await back();
               }
             : undefined

@@ -1,11 +1,12 @@
 // Describe a change in your own words: a model proposes operations, and every proposal is shown
 // first, in the summary's words, and waits for Apply (Johan, 2026-10-11: one click more is the
-// design); Discard, Change it in the forms, or Refine it in a few more words (ARCHITECTURE §9.4).
+// design); Discard, or Refine it in a few more words (ARCHITECTURE §9.4).
 
 import type { Diagnostic } from "@smithable/core";
 import type { Part, SummarySection } from "@smithable/index";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { type Assumption, api, type Proposal, type TraceEntry } from "../api";
+import { ChatNotice } from "../chat/Chat";
 import type { GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -14,7 +15,6 @@ import { type Speech, useSpeech } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx, Input } from "../ui";
 import { useVerified, Verified } from "../Verified";
-import { PREFILLED, type Prefill } from "./ChangeForms";
 import { CHIP, CHIP_MAIN, MINE, SMITHS } from "./chat-style";
 import { CustomCode, customFile } from "./custom-code";
 import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
@@ -25,9 +25,7 @@ import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
 
 /**
- * Smith's box and thread (docs/design/studio-v3.md §2). `onEdit`, where given, opens a proposed
- * operation in a form with its values filled in. While the
- * app is being made (`making`), a request is kept for later instead (`waiting`, in Studio's
+ * Smith's box and thread (docs/design/studio-v3.md §2). While the app is being made (`making`), a request is kept for later instead (`waiting`, in Studio's
  * server); once the app is in place each is taken in turn, as if typed then.
  */
 /** Where the words box keeps a request not yet sent. */
@@ -64,7 +62,6 @@ export function Ask({
   onBeginChange,
   studioQuestion,
   questionVisible = true,
-  onEdit,
   words,
   showMe,
   making = false,
@@ -125,7 +122,6 @@ export function Ask({
   /** A change was made. */
   onDone?: () => void;
   onChangeApplied?: () => void;
-  onEdit?: (prefill: Prefill) => void;
   words?: Words;
   /** Opens the page where a change shows, when it shows on one (the receipt's Show me). */
   showMe?: ShowMe;
@@ -390,6 +386,7 @@ export function Ask({
   const speechNow = useRef(speech);
   speechNow.current = speech;
   const { call, listening, speaking } = speech;
+  const askingNow = useRef<string>(undefined);
   useEffect(() => {
     onAudioActivity?.({
       call,
@@ -485,6 +482,30 @@ export function Ask({
   const quiet = overlay || presenting || guiding || Boolean(guide);
   const optionalQuestion = !quiet && !busy && !proposal ? studioQuestion : undefined;
   const leftOpen = !quiet && partsSaid >= parts.length ? (show?.leftOpen ?? []) : [];
+  // The box is shown exactly when what is typed or said would be used (T2467, Johan
+  // 2026-12-06). The presentation's open question and one Smith asks again take only one of
+  // their answers: while one waits, the box and the mic are gone, the call stays, and what is
+  // said must answer it, else Smith asks again. Studio's own card (time zone, admins) may stay
+  // unanswered and lets a request through, so the box stays beside it.
+  const shown = presenting ? parts[partsSaid - 1] : undefined;
+  const assumed =
+    (shown && assumptions.find((a) => a.part === shown.part && !show?.settled.has(a.question))) ||
+    reasked;
+  const asking: { line: string; take: (text: string) => boolean } | undefined = assumed
+    ? {
+        line: [assumed.question, ...assumed.options].join(". "),
+        take: (text) => {
+          const option = answerOf(assumed, text);
+          if (option === undefined) return false;
+          if (option !== assumed.chosen) answer(assumed, option);
+          else {
+            show?.settle(assumed, assumed.chosen);
+            setReasked(undefined);
+          }
+          return true;
+        },
+      }
+    : undefined;
   // The preview started to run during the presentation: said with the next part, or at once
   // after the last (smith-first.md §12.1).
   const runsAt = show?.runsAt;
@@ -549,32 +570,18 @@ export function Ask({
       answerQuestion(request.trim());
       return;
     }
+    // Smith's question is answered before anything else: words that answer nothing are not
+    // dropped in silence, Smith asks for the answer and puts the question again (T2467).
+    if (asking) {
+      const text = request.trim();
+      setRequest("");
+      if (asking.take(text)) setOutput("");
+      else setOutput(answerFirst(asking.line));
+      return;
+    }
     if (questionVisible && optionalQuestion?.answer(request.trim())) {
       setRequest("");
       return;
-    }
-    // Only a question explicitly reopened for an answer owns the input. Passing presentation
-    // cards remain optional and never consume an unrelated request as they advance.
-    const optional = reasked;
-    if (optional) {
-      const normalized = request
-        .trim()
-        .toLowerCase()
-        .replace(/[.!?]+$/, "");
-      const option = [optional.chosen, ...optional.options].find(
-        (o) => o.toLowerCase() === normalized,
-      );
-      if (normalized === "keep it" || option === optional.chosen) {
-        show?.settle(optional, optional.chosen);
-        setReasked(undefined);
-        setRequest("");
-        return;
-      }
-      if (option) {
-        setRequest("");
-        answer(optional, option);
-        return;
-      }
     }
     setJustApplied(false);
     // "I want to leave feedback", "feedback: <words>": the feedback panel, by rule (A 242).
@@ -663,6 +670,12 @@ export function Ask({
   useEffect(() => {
     if (output) speech.speak(output);
   }, [output]);
+  askingNow.current = asking?.line;
+  // A call started while a question waits: Smith says hi and puts it again, then listens (T2467).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the call's start is the signal
+  useEffect(() => {
+    if (call === "active" && askingNow.current) speech.speak(`Hi. ${askingNow.current}`);
+  }, [call]);
 
   // A new stop replaces the previous one. Re-rendering the same line never queues it again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: stop identity, not chip callback identities
@@ -789,7 +802,6 @@ export function Ask({
                 } else if (trace) say(request.trim(), "Discarded.");
                 setProposal(undefined);
               }}
-              onEdit={onEdit}
               onOption={answerQuestion}
               onRefine={(more) => {
                 const detailed = `${request.trim()} (${more})`;
@@ -875,33 +887,41 @@ export function Ask({
         <div className="flex items-end gap-2">
           {/* Made anew when the face changes, so it bounces (smith-first.md §12.2). */}
           <SmithFace key={mood} mood={mood} />
-          <textarea
-            ref={box}
-            aria-label="Describe a change, or ask a question"
-            value={request}
-            disabled={guiding}
-            aria-describedby={guiding ? guidingHint : undefined}
-            onChange={(e) => {
-              // Any touch of the box keeps a spoken message from going by itself.
-              clearTimeout(sendLater.current);
-              setRequest(e.target.value);
-            }}
-            onPointerDown={() => clearTimeout(sendLater.current)}
-            // Enter sends, as in any chat; Shift-Enter starts a new line.
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-              e.preventDefault();
-              if (!busy) send();
-            }}
-            rows={2}
-            className="block min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-          />
-          <Button type="submit" disabled={guiding || busy || !request.trim()}>
-            {making ? "Make it once the app is there" : busy && !proposal ? "Working…" : "Send"}
-          </Button>
+          {asking ? (
+            <p data-answer-first className="min-w-0 flex-1 text-xs text-muted">
+              Answer Smith's question above to go on.
+            </p>
+          ) : (
+            <>
+              <textarea
+                ref={box}
+                aria-label="Describe a change, or ask a question"
+                value={request}
+                disabled={guiding}
+                aria-describedby={guiding ? guidingHint : undefined}
+                onChange={(e) => {
+                  // Any touch of the box keeps a spoken message from going by itself.
+                  clearTimeout(sendLater.current);
+                  setRequest(e.target.value);
+                }}
+                onPointerDown={() => clearTimeout(sendLater.current)}
+                // Enter sends, as in any chat; Shift-Enter starts a new line.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  if (!busy) send();
+                }}
+                rows={2}
+                className="block min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+              />
+              <Button type="submit" disabled={guiding || busy || !request.trim()}>
+                {making ? "Make it once the app is there" : busy && !proposal ? "Working…" : "Send"}
+              </Button>
+            </>
+          )}
         </div>
         {helpRequest === undefined && (speechProviders.length > 0 || speech.why) ? (
-          <SpeechControls speech={speech} inputDisabled={guiding} />
+          <SpeechControls speech={speech} inputDisabled={guiding} noMic={Boolean(asking)} />
         ) : null}
         {overlay || presenting
           ? parts.length > 1 && <PartDots at={partsSaid} count={parts.length} />
@@ -1011,25 +1031,33 @@ function Thread({
   );
 }
 
-/** The thread's lines, oldest first: the change log's latest with what left no change. */
-function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
+/**
+ * The thread's lines, oldest first: the change log's latest with what left no change. Only what
+ * was asked of Smith is answered here; a change made with Studio's own controls (a panel, the
+ * template editor, Look) and its undo stay in the history alone (T2367).
+ */
+export function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
+  const asked = new Set(trace.flatMap((t) => (t.request && t.number ? [t.number] : [])));
   return [
-    ...trace.slice(0, 30).map((t) => {
-      const plain = t.operation && words?.(t.operation.op, t.operation.args);
-      const what = plain ?? t.description;
-      return {
-        id: t.id,
-        at: t.at,
-        request: t.request,
-        reply: t.isUndo
-          ? what.startsWith("Undid: ")
-            ? what
-            : `Undid: ${what}`
-          : t.undone
-            ? `${what} (undone)`
-            : `Done: ${what}`,
-      };
-    }),
+    ...trace
+      .filter((t) => (t.isUndo ? t.undoes !== undefined && asked.has(t.undoes) : !!t.request))
+      .slice(0, 30)
+      .map((t) => {
+        const plain = t.operation && words?.(t.operation.op, t.operation.args);
+        const what = plain ?? t.description;
+        return {
+          id: t.id,
+          at: t.at,
+          request: t.request,
+          reply: t.isUndo
+            ? what.startsWith("Undid: ")
+              ? what
+              : `Undid: ${what}`
+            : t.undone
+              ? `${what} (undone)`
+              : `Done: ${what}`,
+        };
+      }),
     ...said,
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
@@ -1193,9 +1221,11 @@ function Presentation({
                 <p>{p.text}</p>
                 {current && !overlay && (
                   <div className="flex flex-wrap gap-1.5">
-                    <button type="button" onClick={onNext} className={CHIP_MAIN}>
-                      Next
-                    </button>
+                    {!open && (
+                      <button type="button" onClick={onNext} className={CHIP_MAIN}>
+                        Next
+                      </button>
+                    )}
                     <button type="button" onClick={onSkip} className={CHIP}>
                       Skip
                     </button>
@@ -1322,6 +1352,21 @@ function AssumptionLine({
   );
 }
 
+/** The option words answer, the draft's own for "keep it"; none when they answer nothing. */
+export function answerOf(a: Assumption, text: string): string | undefined {
+  const plain = (words: string) =>
+    words
+      .trim()
+      .toLowerCase()
+      .replace(/[.!?]+$/, "");
+  const said = plain(text);
+  if (said === "keep it") return a.chosen;
+  return [a.chosen, ...a.options].find((o) => plain(o) === said);
+}
+
+/** Smith's word when what was said answers nothing: the answer first, and the question again. */
+export const answerFirst = (question: string) => `Please answer my question first. ${question}`;
+
 /** Smith's presentation as Studio holds it (usePresentation). */
 export interface Showing {
   parts: Part[];
@@ -1348,9 +1393,9 @@ export interface Showing {
 /**
  * The presentation's state, held by Studio so the thread can move between the overlay, the
  * floating panel and the window without losing it (smith-first.md §12.3). A part follows after a
- * moment. Its assumptions already have a chosen answer and may stay unanswered; on the overlay
- * the last part waits for the person's
- * word (`hold`), elsewhere the presentation ends after it.
+ * moment. A part with a question waits until it is answered (Keep it is an answer): Johan's
+ * words of 2026-12-06 replaced the earlier rule that left it optional (T2467). On the overlay the
+ * last part waits for the person's word (`hold`), elsewhere the presentation ends after it.
  */
 export function usePresentation(parts: Part[], assumptions: Assumption[], hold: boolean): Showing {
   const [said, setSaid] = useState(0);
@@ -1362,12 +1407,14 @@ export function usePresentation(parts: Part[], assumptions: Assumption[], hold: 
     if (said < parts.length) setSaid(said + 1);
     else setGoing(false);
   };
+  const part = parts[said - 1]?.part;
+  const open = assumptions.some((a) => a.part === part && !settled.has(a.question));
   // biome-ignore lint/correctness/useExhaustiveDependencies: each part once
   useEffect(() => {
-    if (!going || (hold && said >= parts.length)) return;
+    if (!going || open || (hold && said >= parts.length)) return;
     const later = setTimeout(next, 4000);
     return () => clearTimeout(later);
-  }, [going, said, hold]);
+  }, [going, said, hold, open]);
   return {
     parts,
     said,
@@ -1615,70 +1662,29 @@ function AiNotice({
   eu: boolean;
   privacy?: string | undefined;
 }) {
-  const [which, setWhich] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const overlay = useId();
-  const close = () => {
-    setWhich(false);
-    trigger.current?.focus();
-  };
   if (!to.length)
     return (
       <p data-part="ai-notice" className="rounded-md bg-subtle px-3 py-2 text-xs text-muted">
         No AI model is in use here: Smith answers by rule, and nothing you type leaves Studio.
       </p>
     );
+  // The shared chat's notice (chat/Chat.tsx): the first sentence, the whole of it under "?".
   return (
-    <div
-      data-part="ai-notice"
-      className="relative rounded-md bg-subtle px-3 py-2 text-xs text-muted"
+    <ChatNotice
+      text={`AI assistant — answers may be wrong. What you ask, with the app's files and this conversation, may be sent to an AI service${eu ? " and processed in the EU" : ""}. Do not include prohibited sensitive information.`}
+      label="Which AI?"
+      close="Close"
     >
-      <p>
-        {`AI assistant — answers may be wrong. What you ask, with the app's files and this conversation, may be sent to an AI service${eu ? " and processed in the EU" : ""}. Do not include prohibited sensitive information.`}{" "}
-        <button
-          type="button"
-          ref={trigger}
-          data-part="which-ai"
-          aria-expanded={which}
-          className="cursor-pointer text-accent underline"
-          aria-controls={overlay}
-          onClick={() => setWhich((shown) => !shown)}
-        >
-          Which AI?
-        </button>
-      </p>
-      {which && (
-        <div
-          role="dialog"
-          aria-label="Which AI?"
-          id={overlay}
-          data-part="which-ai-overlay"
-          className="absolute inset-x-0 top-full z-10 mt-1 space-y-1 rounded-md border border-line bg-surface p-3 text-fg shadow-lg"
-          onKeyDown={(e) => {
-            // Escape closes the overlay, not the conversation around it.
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-          }}
-        >
-          <p>{`Sent to ${to.join(" or ")}.`}</p>
-          <p>
-            What is sent: your question, this conversation, and the app's files the answer needs.
-          </p>
-          {privacy && (
-            <p>
-              <a href={privacy} target="_blank" rel="noreferrer" className="text-accent underline">
-                Privacy
-              </a>
-            </p>
-          )}
-          <button type="button" className="cursor-pointer underline" onClick={close}>
-            Close
-          </button>
-        </div>
+      <p>{`Sent to ${to.join(" or ")}.`}</p>
+      <p>What is sent: your question, this conversation, and the app's files the answer needs.</p>
+      {privacy && (
+        <p>
+          <a href={privacy} target="_blank" rel="noreferrer" className="text-accent underline">
+            Privacy
+          </a>
+        </p>
       )}
-    </div>
+    </ChatNotice>
   );
 }
 
@@ -1719,7 +1725,6 @@ export function ProposalView({
   busy,
   onApply,
   onCancel,
-  onEdit,
   onOption,
   onRefine,
 }: {
@@ -1728,16 +1733,11 @@ export function ProposalView({
   busy: boolean;
   onApply: () => void;
   onCancel: () => void;
-  onEdit?: (prefill: Prefill) => void;
   onOption?: (option: string) => void;
   /** The proposal asked again with a few more words, as the model's question does. */
   onRefine?: (more: string) => void;
 }) {
   const [more, setMore] = useState("");
-  const editable =
-    proposal.kind === "change"
-      ? proposal.operations.find((o) => PREFILLED.includes(o.op) && o.args.route === undefined)
-      : undefined;
   const custom =
     proposal.kind === "change" ? proposal.operations.flatMap((o) => customFile(o.op, o.args)) : [];
   return (
@@ -1780,15 +1780,6 @@ export function ProposalView({
               <li key={o.description}>
                 {words?.(o.op, o.args) ?? o.description}
                 {o.destructive && <span className="text-red-700"> (loses data)</span>}
-                {onEdit && PREFILLED.includes(o.op) && o.args.route === undefined && (
-                  <button
-                    type="button"
-                    className="ml-2 text-xs text-accent underline"
-                    onClick={() => onEdit({ op: o.op, args: o.args })}
-                  >
-                    Edit in a form
-                  </button>
-                )}
               </li>
             ))}
           </ol>
@@ -1814,15 +1805,6 @@ export function ProposalView({
             <Button variant="ghost" onClick={onCancel} disabled={busy}>
               Discard
             </Button>
-            {onEdit && editable && (
-              <Button
-                variant="ghost"
-                onClick={() => onEdit({ op: editable.op, args: editable.args })}
-                disabled={busy}
-              >
-                Change it
-              </Button>
-            )}
           </div>
           {onRefine && (
             <form

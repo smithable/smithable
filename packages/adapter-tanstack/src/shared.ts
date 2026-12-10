@@ -7,7 +7,6 @@ import {
   type FieldIR,
   humanize,
   kebab,
-  type MapSetting,
   type ModelIR,
   modelAccess,
   type PageIR,
@@ -86,8 +85,6 @@ export interface GenerateOptions {
   analytics?: AnalyticsSetting;
   /** The payment provider smithable.context.yml names (docs/design/payments.md §3.5); the fake unsaid. */
   paymentProvider?: "stripe" | "mollie" | "fake";
-  /** The provider's map smithable.context.yml names (docs/design/contact-map.md §2.1). */
-  map?: MapSetting;
   /** The project's sample records (samples/<Model>.yml), seeded instead of generated ones. */
   samples?: SamplesIR;
   /** The project's sample users (samples/people.yml): development users the door acts as. */
@@ -715,7 +712,13 @@ export function optionsFor(
   if (owner) {
     const n = names(model, t);
     modules.set(n.module, [...(modules.get(n.module) ?? []), n.ownerOptions]);
-    entries.push(`${dataKey(owner)}: await ${n.ownerOptions}()`);
+    // An address owner's answer is null (left out) or undefined (written in): Options holds
+    // choices or null, so the key is there only when it is null (T2727).
+    entries.push(
+      addressOwned(model)
+        ? `...((await ${n.ownerOptions}()) === null ? { ${dataKey(owner)}: null } : {})`
+        : `${dataKey(owner)}: await ${n.ownerOptions}()`,
+    );
   }
   return {
     imports: [...modules].map(([module, fns]) => `import { ${fns.join(", ")} } from "${module}";`),
@@ -808,9 +811,13 @@ export function mergeActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
  * A new record's numbers counting up (`sequence: true`, orders.md §4), as entries of its insert:
  * each from its counter through the kit's nextInSequence, in the change's transaction (`tx`), kept
  * ahead of the records' highest; one counter per owner where unique fields are per owner, `owner`
- * being the code of the record's owner. The module needs `max` (and `eq` per owner) from
+ * being the code of the record's owner. The module needs `max` (and `eq` and `isNull` per owner) from
  * drizzle-orm and nextInSequence from the kit when the list is not empty.
  */
+/** Whether a model counts a sequence per owner: its module then needs eq and isNull. */
+export const sequencePerOwner = (model: ModelIR, auth: AuthIR): boolean =>
+  model.fields.some((f) => f.sequence && uniqueScope(f.unique || true, model, auth) === "owner");
+
 export function sequenceEntries(
   model: ModelIR,
   auth: AuthIR,
@@ -825,7 +832,10 @@ export function sequenceEntries(
       const key = perOwner
         ? `\`${model.name}.${f.name}:\${${owner}}\``
         : JSON.stringify(`${model.name}.${f.name}`);
-      const top = `tx.select({ n: max(${table}.${dataKey(f)}) }).from(${table})${perOwner ? `.where(eq(${table}.${ownerKey(model)}, ${owner}))` : ""}.get()?.n ?? 0`;
+      // The owner may be nobody (a visitor's record, an address not given): NULL never equals,
+      // so those records are counted with isNull, and the types take a possibly-null owner (T2727).
+      const col = `${table}.${ownerKey(model)}`;
+      const top = `tx.select({ n: max(${table}.${dataKey(f)}) }).from(${table})${perOwner ? `.where(((o) => (o == null ? isNull(${col}) : eq(${col}, o)))(${owner}))` : ""}.get()?.n ?? 0`;
       return `${dataKey(f)}: nextInSequence(tx, ${key}, ${top})`;
     });
 }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   copyKeptColumns,
   dropTakenColumn,
@@ -14,14 +14,17 @@ import {
   renameModelSql,
   STACK_PROFILE,
 } from "@smithable/adapter-tanstack";
-import { mapProblemIn, YamlEditor } from "@smithable/core";
+import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
+import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { templateKitRevision } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
+import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
+import type { ProjectWrites } from "./project-writes.js";
 import { treeText } from "./secrets.js";
 import { valueSql } from "./tool-steps.js";
 import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
@@ -37,6 +40,8 @@ interface FileRecord {
 }
 
 export interface GenerateFlags {
+  /** Files to include in a caller's scoped checkpoint. */
+  writes?: ProjectWrites;
   /** Install dependencies and run the app's own generators (migrations, route tree). */
   tools: boolean;
   /** Overwrite hand-edited Smithable-owned files. */
@@ -62,12 +67,8 @@ export interface GenerateFlags {
 
 /** The stack profile the project was last generated with, from smithable.lock. */
 export function projectProfile(dir: string): string | undefined {
-  try {
-    return (JSON.parse(treeText(join(dir, "smithable.lock"))) as { stackProfile?: string })
-      .stackProfile;
-  } catch {
-    return undefined;
-  }
+  const profile = readGenerationLock(dir)?.stackProfile;
+  return typeof profile === "string" ? profile : undefined;
 }
 
 export interface MigrationPlan {
@@ -86,11 +87,19 @@ export interface MigrationPlan {
 }
 
 /** `smithable generate [dir]`: writes the app for the spec in `dir`. */
+export function generateProject(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
+  return projectCommand(dir, io, (root) => generate(root, io, flags));
+}
+
+/** Regenerates in an isolated tree or under the project's mutation lock. */
 export async function generate(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
   // A new stack profile changes libraries and the kit under custom code: only through
   // `smithable upgrade`, which checks the app and can be undone as one change.
-  const profile = projectProfile(dir);
-  if (profile && profile !== STACK_PROFILE.id && !flags.upgrade) {
+  const lock = readGenerationLock(dir);
+  const profile = lock?.stackProfile;
+  const notice = stackPinsNotice(recordedStackPins(lock));
+  if (notice) io.out(`${notice}\n`);
+  if (typeof profile === "string" && profile && profile !== STACK_PROFILE.id && !flags.upgrade) {
     io.err(
       `This app uses stack profile ${profile}; this Smithable generates ${STACK_PROFILE.id}. Run "smithable upgrade" to move it: it checks the app and can be undone.\n`,
     );
@@ -105,12 +114,6 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   }
   const contextPath = join(dir, "smithable.context.yml");
   const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
-  // A map that is not valid stops here with validate's words, rather than vanishing from the app.
-  const mapProblem = mapProblemIn(contextText);
-  if (mapProblem) {
-    io.err(`smithable.context.yml: ${mapProblem}\n`);
-    return 1;
-  }
   const files = generateApp(ir, {
     smithableVersion: VERSION,
     kitRevision: templateKitRevision,
@@ -191,8 +194,9 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   for (const path of removed) changes.push({ path: join(dir, path), data: null });
   changes.push({ path: join(dir, RECORD), data: serializeRecord(next) });
   // One child for all of them where the project has its own user.
-  changeTree(changes);
-  if (applyOverrides(dir)) changed.push("pnpm-workspace.yaml");
+  if (flags.writes) flags.writes.change(changes);
+  else changeTree(changes);
+  if (applyOverrides(dir, flags.writes)) changed.push("pnpm-workspace.yaml");
   io.out(`Generated ${files.length} files (${written} changed, ${removed.length} removed).\n`);
 
   if (!flags.tools) return 0;
@@ -202,6 +206,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     flags.migration,
     flags.onlyChanged ? [...changed, ...removed] : undefined,
     flags.installed,
+    flags.writes,
   );
 }
 
@@ -209,7 +214,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
  * Keeps the stack profile's security overrides in pnpm-workspace.yaml. The file belongs to
  * the project (pnpm edits it too): only these entries are Smithable's, the rest is left alone.
  */
-function applyOverrides(dir: string): boolean {
+function applyOverrides(dir: string, writes?: ProjectWrites): boolean {
   const path = join(dir, "pnpm-workspace.yaml");
   if (!existsSync(path)) return false;
   const workspace = new YamlEditor(treeText(path));
@@ -223,7 +228,8 @@ function applyOverrides(dir: string): boolean {
     else workspace.add([], "overrides", { [dependency]: version });
   }
   if (workspace.text === treeText(path)) return false;
-  writeTreeFile(path, workspace.text);
+  if (writes) writes.change([{ path, data: workspace.text }]);
+  else writeTreeFile(path, workspace.text);
   return true;
 }
 
@@ -252,6 +258,7 @@ export async function runTools(
   migration?: MigrationPlan,
   changed?: string[],
   installed = false,
+  writes?: ProjectWrites,
 ): Promise<number> {
   const needs = (test: (path: string) => boolean) => !changed || changed.some(test);
   const reason = installed
@@ -280,16 +287,38 @@ export async function runTools(
     installBecause(reason);
   }
   // A failed install is timed too: the change that is put back says how long it tried.
-  const ok = !install || installing(dir, () => run(["install", "--silent"]));
+  const finishInstall =
+    install && writes ? writes.watch(() => [join(dir, "pnpm-lock.yaml")]) : undefined;
+  let ok: boolean;
+  try {
+    ok = !install || installing(dir, () => run(["install", "--silent"]));
+  } finally {
+    finishInstall?.();
+  }
   lap("install");
   if (!ok) return 1;
   if (schema) {
-    const made = await steps.createMigration(migration);
-    if (made === undefined && !migrate(dir, migration, run)) return 1;
+    const journal = join(dir, "drizzle", "meta", "_journal.json");
+    const existing = writes ? new Set(migrationOutputs(dir, journal)) : undefined;
+    const finish = writes?.watch(() => [
+      journal,
+      ...migrationOutputs(dir, journal).filter((path) => !existing?.has(path)),
+    ]);
+    try {
+      const made = await steps.createMigration(migration);
+      if (made === undefined && !migrate(dir, migration, run)) return 1;
+    } finally {
+      finish?.();
+    }
   }
   lap("drizzle-kit");
   // In this process it costs well under 0.1 s.
-  if (!(await steps.routeTree()) && !run(["exec", "tsr", "generate"])) return 1;
+  const finishRoutes = writes?.watch(() => [join(dir, "src/routeTree.gen.ts")]);
+  try {
+    if (!(await steps.routeTree()) && !run(["exec", "tsr", "generate"])) return 1;
+  } finally {
+    finishRoutes?.();
+  }
   lap("route generator");
   if (schema && migration?.apply) {
     // Here, or (undefined) by the app's own database module, in a process of its own.
@@ -299,6 +328,23 @@ export async function runTools(
     lap("migration");
   }
   return 0;
+}
+
+function migrationOutputs(dir: string, journal: string): string[] {
+  try {
+    const entries = (JSON.parse(treeText(journal)) as { entries: { tag: string; idx: number }[] })
+      .entries;
+    return entries.flatMap(({ tag, idx }) =>
+      /^\d+_[\w-]+$/.test(tag) && Number.isSafeInteger(idx) && idx >= 0
+        ? [
+            join(dir, "drizzle", `${tag}.sql`),
+            join(dir, "drizzle", "meta", `${String(idx).padStart(4, "0")}_snapshot.json`),
+          ]
+        : [],
+    );
+  } catch {
+    return [];
+  }
 }
 
 /**

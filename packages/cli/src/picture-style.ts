@@ -73,6 +73,11 @@ export interface PictureRecord {
   source?: string;
   colours?: InkWashColours;
   rule?: "ink-wash-b90" | "none";
+  /** How many times Studio's content view reloaded this slot (T2344); none when it never did. */
+  seed?: number;
+  /** A reloaded picture's words and the tags it was picked for, for the content view. */
+  alt?: string;
+  why?: string[];
   fallback?: "theme" | "picture" | "codec";
 }
 
@@ -727,28 +732,43 @@ export function creditsText(records: PictureRecords): string {
  * The content file with the new hero's words and `generated` (and no `width` or `widths`) wherever an image
  * names images/hero.webp; undefined when nothing names it. Other images are the owner's.
  */
-function heroWords(dir: string, entry: VersionEntry): string | undefined {
-  const path = join(dir, "smithable.content.yml");
+export function heroWords(
+  dir: string,
+  entry: Pick<VersionEntry, "alt" | "generated">,
+): string | undefined {
+  return pictureWords(join(dir, "smithable.content.yml"), "src", "images/hero.webp", entry);
+}
+
+/**
+ * A YAML file's words for a placed picture that is now another one: every object whose `key`
+ * names it (the content's `src: images/logo.webp`, a sample record's `file: dish-1.webp`, in
+ * any YAML form) takes the new one's alt and provenance, and loses the old one's width and copies
+ * (picture-kinds.md §6: the release review asks again). None when nothing names it.
+ */
+export function pictureWords(
+  path: string,
+  key: "src" | "file",
+  name: string,
+  entry: Pick<VersionEntry, "alt" | "generated">,
+): string | undefined {
   if (!existsSync(path)) return undefined;
   const editor = new YamlEditor(treeText(path));
+  // A list's item is named by its index as text, as the editor's paths are.
   const found: string[][] = [];
   const walk = (value: unknown, at: string[]) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return;
-    for (const [key, v] of Object.entries(value)) {
-      if (key === "image" && (v as { src?: unknown })?.src === "images/hero.webp")
-        found.push([...at, key]);
-      else walk(v, [...at, key]);
-    }
+    if (!value || typeof value !== "object") return;
+    if (!Array.isArray(value) && (value as Record<string, unknown>)[key] === name) found.push(at);
+    for (const [k, v] of Object.entries(value)) walk(v, [...at, k]);
   };
   walk(editor.get([]), []);
   if (!found.length) return undefined;
   for (const at of found) {
-    editor.set([...at, "alt"], entry.alt);
-    editor.set([...at, "generated"], entry.generated ?? true);
-    // Its width and copies were the old picture's, and the owner kept the old picture, not this
-    // one (picture-kinds.md §6): the release review asks again.
-    for (const key of ["width", "widths", "kept"])
-      if (editor.has([...at, key])) editor.remove([...at, key]);
+    const put = (k: string, v: string | boolean) =>
+      editor.has([...at, k]) ? editor.set([...at, k], v) : editor.add(at, k, v);
+    put("alt", entry.alt);
+    put("generated", entry.generated ?? true);
+    for (const k of ["width", "widths", "kept"])
+      if (editor.has([...at, k])) editor.remove([...at, k]);
   }
   return editor.text;
 }

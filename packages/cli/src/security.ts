@@ -11,9 +11,11 @@ import {
 } from "./advisories.js";
 import { appName } from "./build.js";
 import { generate } from "./generate.js";
-import { discardChanges, ensureRepository, git, uncommitted, uncommittedRefusal } from "./git.js";
+import { ensureRepository, uncommittedRefusal } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
 import type { Io } from "./io.js";
+import { projectCommand } from "./project-command.js";
+import { withProjectWrites } from "./project-writes.js";
 import { beginChecks, projectRevision, recordChecks } from "./release-review.js";
 import { childOptions } from "./secrets.js";
 import { loadSpec } from "./validate.js";
@@ -652,34 +654,36 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
  * profile's overrides and versions), reinstalls, and keeps them only when the type check,
  * the tests and the normal security checks pass. One commit, undoable.
  */
-export async function updateSecurity(dir: string, io: Io): Promise<number> {
+export function updateSecurity(dir: string, io: Io): Promise<number> {
+  return projectCommand(dir, io, (root) => updateSecurityLocked(root, io));
+}
+
+async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
   ensureRepository(dir);
   const refused = uncommittedRefusal(dir, "so the update can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
   }
-  if ((await generate(dir, io, { tools: true, force: false })) !== 0) {
-    discardChanges(dir);
-    return 1;
-  }
-  const code = report(io, "normal", await checks(dir, "normal"));
-  if (code !== 0) {
-    discardChanges(dir);
-    io.err("The update was undone: fix the findings above, or update the dependency by hand.\n");
-    return 1;
-  }
-  if (uncommitted(dir).length === 0) {
-    io.out("Already up to date.\n");
+  return withProjectWrites(dir, io, async (writes) => {
+    if ((await generate(dir, io, { tools: true, force: false, writes })) !== 0) return 1;
+    const code = report(io, "normal", await checks(dir, "normal"));
+    if (code !== 0) {
+      io.err("Fix the findings above, or update the dependency by hand.\n");
+      return 1;
+    }
+    if (!writes.changed) {
+      io.out("Already up to date.\n");
+      return 0;
+    }
+    const commit = writes.commit(
+      "smithable: Apply security updates\n\nSmithable-Update: security\n",
+    );
+    if (!commit.ok) {
+      io.err(`Could not checkpoint the update: ${commit.out}\n`);
+      return 1;
+    }
+    io.out("Applied the security updates. Undo with: smithable undo\n");
     return 0;
-  }
-  git(dir, ["add", "-A"]);
-  git(dir, [
-    "commit",
-    "-q",
-    "-m",
-    "smithable: Apply security updates\n\nSmithable-Update: security\n",
-  ]);
-  io.out("Applied the security updates. Undo with: smithable undo\n");
-  return 0;
+  });
 }

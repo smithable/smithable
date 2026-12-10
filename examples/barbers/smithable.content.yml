@@ -23,9 +23,6 @@ pages:
     services:
       eyebrow: What we do
       title: Services
-    barbers:
-      eyebrow: Meet the team
-      title: The barbers
     contact:
       title: Contact the shop
       email: hello@harbourcuts.example

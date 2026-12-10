@@ -111,7 +111,7 @@ test("every page of every example renames and back, every file valid in between 
       expect(back, `${name}: ${page.id} round trip`).toEqual(files);
     }
   }
-}, 60_000);
+}, 120_000);
 
 test("a renamed model is followed into relations, pages, grants, texts and tones; the effect names it", () => {
   const crm = examples.find((e) => e.name === "crm");

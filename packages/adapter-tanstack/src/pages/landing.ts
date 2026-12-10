@@ -7,13 +7,10 @@ import {
   camel,
   cardLine,
   filmFiles,
-  frameAddress,
-  frameHost,
   humanize,
   isPictures,
   kebab,
   type LandingSection,
-  type MapSetting,
   type PageIR,
   pageIcon,
   pageModel,
@@ -22,7 +19,6 @@ import {
   pictureFile,
   plural,
   SECTION_LOOKS,
-  type SectionContent,
   type SpecIR,
   stagePage,
   storesPictures,
@@ -31,9 +27,11 @@ import {
 } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
 import { calculatorModel } from "../calculators.js";
+import { nameFunction } from "../names.js";
 import {
   attr,
   code,
+  composedName,
   guard,
   HEADER,
   importList,
@@ -112,8 +110,6 @@ export function landingRoute(
   framed: boolean | "parts" = true,
   /** The page's theme bands its sections (surfaces.sections: banded): every second one is muted. */
   banded = false,
-  /** The provider's map smithable.context.yml names (docs/design/contact-map.md §2.1). */
-  map?: MapSetting,
 ): string {
   const text = (name: string) => t.section(page.id, name);
   const component = `${pascal(page.id)}Page`;
@@ -143,10 +139,28 @@ export function landingRoute(
     .find((p) => p && p.pattern.kind !== "landing");
   const start = sections.map((s) => routeOf(s.button)).find(Boolean) ?? appPage?.route;
   /** A link as a prop; the label is a literal, or an expression such as `w.openApp(app.name)`. */
-  const link = (to: string | undefined, label: string, expression = false) =>
+  const link = (to: string | undefined, label: string, expression = false, hash?: string) =>
     to
-      ? `{{ to: ${JSON.stringify(to)}, label: ${expression ? label : JSON.stringify(label)} }}`
+      ? `{{ to: ${JSON.stringify(to)}${hash ? `, hash: ${JSON.stringify(hash)}` : ""}, label: ${expression ? label : JSON.stringify(label)} }}`
       : "{undefined}";
+  // A public page whose hero would lead visitors to a page they cannot open (only sign-in), while
+  // it holds a form they can send: the hero's button leads to that form instead (T2093). Read
+  // from the spec's shape (which pages are public, which section holds a form), never from names.
+  const startPage = ir.pages.find((p) => p.route === start);
+  const visitorForm =
+    hasSignIn(auth) &&
+    auth.public.pages.includes(page.id) &&
+    startPage !== undefined &&
+    !auth.public.pages.includes(startPage.id) &&
+    sections.some((s) => s.kind === "contact" && s.form);
+  /** A hero's or call to action's button: its page, else the start, else (see above) the page's own form. */
+  const heroLink = (button: string | undefined, label: string | undefined) => {
+    const own = routeOf(button);
+    if (own || !visitorForm) return link(own ?? start, label ?? "Get started");
+    if (label) return link(page.route, label, false, "contact");
+    imports.add("#/kit/words", "w");
+    return link(page.route, "w.contactUs", true, "contact");
+  };
   // A kind's own part (its list) is the kind's page, which loads its own records.
   const records = sections.filter((s) => s.model && !s.own);
   // Each model's list read once; the page gets each section's rows already filtered and cut to
@@ -233,8 +247,7 @@ export function landingRoute(
           key !== "line" &&
           key !== "rhythm" &&
           key !== "measure" &&
-          key !== "mark" &&
-          key !== "map",
+          key !== "mark",
       )
       // The hero's "image" (which side) is imageSide: its image is the picture itself.
       .map(
@@ -271,7 +284,7 @@ export function landingRoute(
           subtitle=${attr((own.subtitle ?? ir.app.description) as string)}`
               : ""
           }
-          link=${link(routeOf(section.button) ?? start, own.button ?? "Get started")}${
+          link=${heroLink(section.button, own.button)}${
             section.secondButton
               ? `
           secondLink=${
@@ -355,6 +368,9 @@ export function landingRoute(
         const n = names(model, t);
         imports.add("#/kit/Landing", "RecordCards");
         const title = titleField(model);
+        // A name made of parts (record-names.md) by its function, as the record page has it (T2586).
+        const named = composedName(model);
+        if (named) imports.add(`${n.module}.name`, nameFunction(model));
         const summary = model.fields.find(
           (f) => f.type.kind === "scalar" && f.type.name === "text",
         );
@@ -454,7 +470,7 @@ export function landingRoute(
           }
           cards={data[${JSON.stringify(section.name)}].map((row) => ({
             key: row.id,
-            title: String(row.${title}),${
+            title: ${named ? `${nameFunction(model)}(row as Record<string, unknown>)` : `String(row.${title})`},${
               line
                 ? line.type.kind === "choice"
                   ? `
@@ -519,15 +535,14 @@ export function landingRoute(
           .filter((k) => own[k])
           .map((k) => `\n          ${k}=${attr(own[k] as string)}`)
           .join("");
-        const frame = given.map === true && map ? contactFrame(map, own, ir, imports) : "";
-        if (!section.form) return [`${open("Contact")}${props}${frame}\n        />`];
+        if (!section.form) return [`${open("Contact")}${props}\n        />`];
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
         const n = names(model, t);
         imports.add(n.module, n.create).add(`${n.module}.schema`, n.schema).add(n.module, n.ui);
         imports.add("#/generated/app", "app").add("#/kit/ModelForm", "ModelForm");
         return [
-          `${open("Contact")}${props}${frame}
+          `${open("Contact")}${props}
           form={(sent, human) => (
             <ModelForm
               ui={${n.ui}}
@@ -626,7 +641,7 @@ export function landingRoute(
           text=${attr(own.text)}`
               : ""
           }
-          link=${link(routeOf(section.button) ?? start, own.button ?? "Get started")}
+          link=${heroLink(section.button, own.button)}
         />`,
         ];
       default: {
@@ -758,11 +773,27 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
   // "over: none" is the file's explicit choice (it masks a theme's over: hero) and draws nothing.
   const headerLook = Object.entries(ux.pages[page.id]?.header ?? {})
     .filter(([key, value]) => !(key === "over" && value === "none"))
+    // A compact bar that never draws in is drawn as nothing.
+    .filter(([key, value]) => !(key === "compact" && value === "none"))
     .map(([key, value]) =>
       key === "over"
-        ? [key, heroLook?.overlay ?? (heroLook?.layout === "cover" ? "brand" : "dark")]
+        ? [
+            key,
+            heroLook?.overlay ??
+              (heroLook?.layout === "cover"
+                ? "brand"
+                : // A plain hero on its field: the bar on the field.
+                  heroLook?.field === "aurora"
+                  ? "field"
+                  : "dark"),
+          ]
         : [key, value],
     );
+  // A public page without a hero is headed by its title for screen readers and the smoke test;
+  // seen, its first section leads, as the page was laid out. A custom section first, in the
+  // hero's place, brings its own heading.
+  const unheaded = !sections.some((s) => s.kind === "hero") && sections[0]?.kind !== "custom";
+  if (unheaded) imports.add("#/generated/pages", "pageUi").add("#/kit/words", "tx");
   const headerProp = headerLook.length
     ? ` header={{ ${headerLook.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(", ")} }}`
     : "";
@@ -786,7 +817,7 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${
 `
     : ""
 }  return (
-    <LandingLayout appName={app.name}${t.logo} page=${attr(page.id)} link={${header}}${headerProp}${widthProp}${footer} site={site}${hasSignIn(auth) ? " viewer={viewer} onSignOut={viewer ? signOut : undefined}" : ""}>
+    <LandingLayout appName={app.name}${t.logo} page=${attr(page.id)} link={${header}}${headerProp}${widthProp}${footer} site={site}${hasSignIn(auth) ? " viewer={viewer} onSignOut={viewer ? signOut : undefined}" : ""}>${unheaded ? `\n      <h1 className="sr-only">{tx(pageUi[${JSON.stringify(page.id)}].title)}</h1>` : ""}
       ${parts.join("\n      ")}
     </LandingLayout>
   );
@@ -910,30 +941,3 @@ function kept(where: Condition | undefined): string {
 
 /** Whether the parts read the viewer (a shortcut shown only to those who may open its page). */
 const needsViewer = (parts: string[]) => parts.some((p) => p.includes("viewer)"));
-
-/**
- * A contact section's map (docs/design/contact-map.md §2.1): the provider's page, filled in with
- * the place at generation; a key, where the address takes one, comes from the server's setting
- * when the visitor asks for the map, so it is never in the app's files.
- */
-function contactFrame(
-  map: MapSetting,
-  own: SectionContent,
-  ir: SpecIR,
-  imports: ReturnType<typeof importList>,
-): string {
-  imports.add("#/kit/ContactFrame", "ContactFrame");
-  const privacy = (
-    ir.pages.find((p) => p.id === "privacy") ?? ir.pages.find((p) => p.pattern.kind === "legal")
-  )?.route;
-  const words = (["mapNotice", "mapShow", "mapSkip", "mapHide"] as const)
-    .filter((k) => own[k])
-    .map((k) => ` ${k.slice(3).toLowerCase()}=${attr(own[k] ?? "")}`)
-    .join("");
-  if (map.key) imports.add("#/generated/map-key", "mapKey");
-  const keyed = map.key ? ` keyed={() => mapKey()}` : "";
-  return `
-          map={
-            <ContactFrame src=${attr(frameAddress(map, own))} host=${attr(frameHost(map).slice("https://".length))} place=${attr((own.address ?? own.title ?? "").split("\n").join(", "))}${privacy ? ` privacy=${attr(privacy)}` : ""}${keyed}${words} />
-          }`;
-}

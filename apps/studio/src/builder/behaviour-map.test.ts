@@ -51,11 +51,11 @@ test("a custom action is a box of its own, its code not read; Mermaid draws it a
       id: "action:mergeCustomers",
       kind: "custom",
       title: "mergeCustomers",
-      lines: ["custom code"],
+      lines: ["made for this app"],
     },
   ]);
   expect(behaviourMermaid(map)).toContain(
-    'b_action_mergeCustomers[["mergeCustomers<br/>custom code"]]',
+    'b_action_mergeCustomers[["mergeCustomers<br/>made for this app"]]',
   );
 });
 
@@ -93,7 +93,7 @@ actions:
   reconcilePayments:
     custom: true
     input: { statement: file!, note: string }
-    output: { matched: int! }
+    output: { matchedCount: int! }
     intent: Match a bank statement's lines to open invoices.
     touches: { reads: [Invoice, Payment, Client], writes: [Payment, Invoice.status] }
     triggers: [paymentBooked, paymentLogged]
@@ -112,9 +112,9 @@ outgoing:
   expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   const { nodes, edges } = behaviourOf(ir);
   expect(nodes.find((n) => n.id === "action:reconcilePayments")?.lines).toEqual([
-    "custom code",
+    "made for this app",
     "Match a bank statement's lines to open invoices.",
-    "gives matched",
+    "gives matched count",
   ]);
   const of = (id: string) => edges.filter((e) => e.source === id || e.target === id);
   expect(of("action:reconcilePayments").map((e) => [e.source, e.target, e.label])).toEqual(

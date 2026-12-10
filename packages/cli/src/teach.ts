@@ -1,11 +1,13 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REFERENCE } from "@smithable/ai";
 import { SECTIONS, YamlEditor } from "@smithable/core";
-import { type Coder, coderFromEnv, runCoder } from "./code.js";
+import { type Coder, coderFromEnv, runCoderLocked } from "./code.js";
 import { generate } from "./generate.js";
 import { exec, type Io, tool } from "./io.js";
 import { declaredPlugins, NO_PLUGINS_HERE, PLUGIN_NAME, pluginPath } from "./plugins.js";
+import { projectCommand } from "./project-command.js";
+import type { ProjectWrites } from "./project-writes.js";
 import { loadsNoProjectCode } from "./secrets.js";
 
 /**
@@ -13,11 +15,20 @@ import { loadsNoProjectCode } from "./secrets.js";
  * plugin handles, a coder writes a project plugin once, in smithable/plugins/<section>/. It
  * expands the section into ordinary spec, so regenerating afterwards needs no AI at all.
  */
-export async function teach(
+export function teach(
   dir: string,
   io: Io,
   key: string | undefined,
   coder: Coder | undefined = coderFromEnv(),
+): Promise<number> {
+  return projectCommand(dir, io, (root) => teachLocked(root, io, key, coder));
+}
+
+async function teachLocked(
+  dir: string,
+  io: Io,
+  key: string | undefined,
+  coder: Coder | undefined,
 ): Promise<number> {
   if (loadsNoProjectCode()) {
     io.err(`${NO_PLUGINS_HERE}\n`);
@@ -88,21 +99,22 @@ ${REFERENCE["smithable.yml"]}\`\`\`
 The app's smithable.yml:
 \`\`\`yaml
 ${specText}\`\`\``;
-  const code = await runCoder(dir, io, coder, {
+  const code = await runCoderLocked(dir, io, coder, {
     prompt,
     area,
     request: `Teach Smithable "${key}"`,
     subject: `Teach Smithable the ${key} section`,
     // Smithable's own part: declare the plugin, then check and regenerate the app with it.
-    after: async () => {
+    after: async (writes) => {
       if (!existsSync(pluginPath(dir, key))) {
         io.err(`The coder did not write ${pluginPath(dir, key)}.\n`);
         return 1;
       }
-      declare(dir, key);
+      declare(dir, key, writes);
       return generate(dir, io, {
         tools: true,
         force: false,
+        writes,
         migration: { name: `teach_${key}`, renames: [], apply: false },
       });
     },
@@ -113,17 +125,19 @@ ${specText}\`\`\``;
 }
 
 /** Adds the plugin to smithable.context.yml, creating the file when there is none. */
-function declare(dir: string, key: string): void {
+function declare(dir: string, key: string, writes: ProjectWrites): void {
   const path = join(dir, "smithable.context.yml");
   if (!existsSync(path)) {
-    writeFileSync(
-      path,
-      `# How the app is built: implementation choices, the only file that may name technologies.\nsmithableContext: 0.1\n\n# Project plugins in smithable/plugins/<name>/plugin.mjs, for sections Smithable does not know.\nplugins: [${key}]\n`,
-    );
+    writes.change([
+      {
+        path,
+        data: `# How the app is built: implementation choices, the only file that may name technologies.\nsmithableContext: 0.1\n\n# Project plugins in smithable/plugins/<name>/plugin.mjs, for sections Smithable does not know.\nplugins: [${key}]\n`,
+      },
+    ]);
     return;
   }
   const context = new YamlEditor(readFileSync(path, "utf8"));
   if (context.has(["plugins"])) context.set(["plugins"], [...declaredPlugins(dir), key]);
   else context.add([], "plugins", [key]);
-  writeFileSync(path, context.text);
+  writes.change([{ path, data: context.text }]);
 }

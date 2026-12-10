@@ -1,9 +1,28 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
+
+/** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
+const made = [];
+function scratchDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
 
 // A stand-in for gh, replaying cloud #587 (2026-11-24): the pull request is behind, the branch
 // update gives it a new head, `gh pr checks` lists the old head's green checks once more and then
@@ -13,7 +32,7 @@ import { test } from "node:test";
 const fakeGh = `#!/usr/bin/env bash
 d="$FAKE_GH"; a="$*"
 echo "$a" >> "$d/calls"
-head() { [ -e "$d/updated" ] && echo new || echo old; }
+head() { [ -n "$EMPTY_AFTER_ARM" ] && [ -e "$d/armed" ] && return 1; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && echo pushed; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && return; [ -e "$d/updated" ] && echo new || echo old; }
 case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
@@ -30,6 +49,9 @@ case "$a" in
     [ "$n" = 0 ] || [ -n "$STATUS_ONLY" ] && echo 0 || echo 1 ;;
   "api repos/o/r/commits/new/status -q .total_count")
     [ -n "$STATUS_ONLY" ] && [ "$(cat "$d/asked")" != 1 ] && echo 1 || echo 0 ;;
+  "api repos/o/r/commits/new --jq .commit"*) echo "\${MADE-noreply@github.com true}" ;;
+  "api repos/o/r/commits/new --jq"*) echo "$PARENTS" ;;
+  "api repos/o/r/compare/main..."*) echo "\${COMPARE:-behind}" ;;
   "api repos/o/r/commits/old/"*) echo 1 ;;
   *"--watch"*)
     if [ -n "$HOLD_WATCH" ]; then
@@ -41,9 +63,18 @@ case "$a" in
     [ -e "$d/listed" ] && exit 1
     touch "$d/listed"; printf 'check\\tpass\\t1m\\thttps://example.invalid\\n' ;;
   "run list"*) echo 1 ;;
+  *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
+  "workflow run"*) touch "$d/dispatched" ;;
   *"--json statusCheckRollup"*) printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
+  *"--json baseRefName -q"*) echo main ;;
+  # The sensitive list (T2529): none on main unless the test gives one.
+  "api -H "*"/contents/scripts/sensitive-paths.txt"*)
+    [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+  "api --paginate repos/o/r/pulls/587/files"*previous_filename*) printf '%s\\n%s\\n' "\${CHANGED:-docs/a.md}" "\${PREV:-}" ;;
+  "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
+  "api --paginate repos/o/r/pulls/587/commits"*) printf 'x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\\n' ;;
   "pr list"*) ;;
   *"--auto"*) touch "$d/armed" ;;
   *"--disable-auto"*) touch "$d/disarmed" ;;
@@ -56,15 +87,31 @@ const fakeEnv = (dir) => ({
   PATH: `${dir}:${process.env.PATH}`,
   FAKE_GH: dir,
   MERGE_LOCK: join(dir, "lock"),
+  SMITHABLE_READS: join(dir, "reads"),
   SESSION: "test",
 });
+// The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
+const withRead = (dir, head = "old") => {
+  mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+  writeFileSync(
+    join(dir, "reads", "o__r", head),
+    `o/r #587 ${head} reader1 2026-12-04T00:00:00Z verdict=none no findings\n`,
+  );
+  // The map of readers to model families lives beside the records (T2529).
+  writeFileSync(
+    join(dir, "reads", "reader-families"),
+    "reader1 q\nfable p\n@approver fable\n@default p\n",
+  );
+};
 
 function mergeGreen(env = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "merge-green-"));
+  const dir = scratchDir("merge-green-");
   writeFileSync(join(dir, "gh"), fakeGh);
   // The script's sleeps (and the lock's refresher) take no time here.
   writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexec /bin/sleep 0.01\n");
   for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
+  if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
+  delete env.NO_READ;
   if (env.NOT_RUN) return { dir };
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
@@ -177,7 +224,7 @@ test("no merge passes the checks by: a failed check never reaches --admin, a gre
 // ("beyond"), or has a push the origin rejects ("rejected"). #1369 (2026-11-24): a finished rebase
 // was taken for unfinished, and a rebase needed a force push.
 function mergeMain(mode) {
-  const dir = mkdtempSync(join(tmpdir(), "merge-main-"));
+  const dir = scratchDir("merge-main-");
   const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
     /^merge_generated\(\) \{[\s\S]*?^\}$/m,
   )[0];
@@ -257,4 +304,308 @@ test("a rejected push puts the branch back where it was", () => {
   const run = mergeMain("rejected");
   assert.match(run.stdout, /the push of the merge failed/);
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
+});
+
+test("a merged pull request labelled release-fix starts main's full check once; an unlabelled one starts nothing (T2132)", () => {
+  const labelled = mergeGreen({ LABELS: "release-fix,full-ci" });
+  assert.equal(labelled.run.status, 0, labelled.run.stdout + labelled.run.stderr);
+  assert.match(labelled.run.stdout, /Started main's full check/);
+  const calls = readFileSync(join(labelled.dir, "calls"), "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("workflow run"));
+  assert.deepEqual(calls, ["workflow run ci.yml --repo o/r --ref main"]);
+  const plain = mergeGreen({ LABELS: "full-ci" });
+  assert.equal(plain.run.status, 0, plain.run.stdout + plain.run.stderr);
+  assert.ok(!existsSync(join(plain.dir, "dispatched")));
+  const spaced = mergeGreen({ LABELS: "defer release-fix,full-ci" });
+  assert.equal(spaced.run.status, 0, spaced.run.stdout + spaced.run.stderr);
+  assert.ok(
+    !existsSync(join(spaced.dir, "dispatched")),
+    "a label that only contains the words is no release-fix",
+  );
+  const other = mergeGreen({ LABELS: "release-fix", BASE_REF: "other" });
+  assert.equal(other.run.status, 0, other.run.stdout + other.run.stderr);
+  assert.match(other.run.stdout, /not main: no full check started/);
+  assert.ok(!existsSync(join(other.dir, "dispatched")));
+});
+
+// T2231: no merge without a recorded read of the exact head, and no override; a head this script makes itself inherits the read.
+test("a sensitive path needs a fable approve or two other families' approving reads (T2529)", () => {
+  const sens = { SENSITIVE: "LICENSE\nscripts/*.sh", CHANGED: "a.md\nscripts/gate.sh" };
+  // One read is enough elsewhere, not here: the path that matched is named.
+  const one = mergeGreen(sens);
+  assert.notEqual(one.run.status, 0);
+  assert.match(one.run.stdout + one.run.stderr, /scripts\/gate\.sh is on the sensitive list/);
+  assert.ok(!existsSync(join(one.dir, "armed")), "nothing is armed");
+  // A fable approve on the head carries it.
+  const f = mergeGreen({ ...sens, NO_READ: 1, NOT_RUN: 1 });
+  mkdirSync(join(f.dir, "reads", "o__r"), { recursive: true });
+  writeFileSync(join(f.dir, "reads", "reader-families"), "fable p\n@approver fable\n@default p\n");
+  for (const h of ["old", "new"])
+    writeFileSync(
+      join(f.dir, "reads", "o__r", h),
+      `o/r #587 ${h} fable 2026-12-07T00:00:00Z verdict=approve\n`,
+      { flag: "a" },
+    );
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(f.dir), ...sens },
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  // A rename out of a listed path shows its old name too, and that counts.
+  const moved = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "docs/x.md", PREV: "LICENSE" });
+  assert.notEqual(moved.run.status, 0);
+  assert.match(moved.run.stdout + moved.run.stderr, /LICENSE is on the sensitive list/);
+  // A check that prints nothing (it did not run) is no pass.
+  const mute = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md", NO_READ: 1, NOT_RUN: 1 });
+  mkdirSync(join(mute.dir, "reads", "o__r"), { recursive: true });
+  writeFileSync(join(mute.dir, "node"), "#!/usr/bin/env bash\nexit 0\n");
+  chmodSync(join(mute.dir, "node"), 0o755);
+  writeFileSync(
+    join(mute.dir, "reads", "reader-families"),
+    "fable p\n@approver fable\n@default p\n",
+  );
+  for (const h of ["old", "new"])
+    writeFileSync(
+      join(mute.dir, "reads", "o__r", h),
+      `o/r #587 ${h} fable 2026-12-07T00:00:00Z verdict=approve\n`,
+    );
+  const silent = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(mute.dir), SENSITIVE: "LICENSE", CHANGED: "a.md" },
+  });
+  assert.notEqual(silent.status, 0);
+  assert.match(silent.stdout + silent.stderr, /printed nothing/);
+  // A change off the list is as before.
+  assert.equal(mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md" }).run.status, 0);
+});
+
+test("a pull request with no recorded read of its head is refused, and nothing is armed (T2231)", () => {
+  const { run, dir } = mergeGreen({ NO_READ: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /no second reviewer has read head old/);
+  assert.match(run.stdout + run.stderr, /read-record\.sh/);
+  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+});
+
+test("a head merge-green did not see read is refused: the update of the branch brings a new head that needs its own read (T2231)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  withRead(dir, "old");
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: fakeEnv(dir),
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /no second reviewer has read head new/);
+  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+});
+
+test("the merge is armed for the read head only (T2231)", () => {
+  const { run, dir } = mergeGreen();
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(join(dir, "calls"), "utf8"), /--auto --merge --match-head-commit new/);
+});
+
+test("a push while the merge is armed and the checks run disarms it and refuses (T2231)", () => {
+  const { run, dir } = mergeGreen({ PUSH_AFTER_ARM: "1", HOLD_WATCH: "1", FAIL_WATCH: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /the head moved from new to pushed while waiting/);
+  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
+});
+
+test("the read is asked for after the plain-documents path, which needs none (T2231)", () => {
+  const src = readFileSync("scripts/merge-green.sh", "utf8");
+  const loop = src.indexOf("for attempt in");
+  assert.ok(src.indexOf("if plain_docs; then") < loop);
+  assert.ok(loop < src.indexOf("  need_read\n", loop));
+  assert.ok(src.indexOf("  need_read\n", loop) < src.indexOf("--auto --merge"));
+  // After the branch is updated, the new head is asked about again before anything is armed.
+  assert.ok(src.indexOf("    need_read\n  fi") < src.indexOf("--auto --merge"));
+});
+
+// T2240: the read of the head before the branch update carries to the head GitHub made only for a merge of main.
+const onlyOld = (env) => {
+  const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  withRead(dir, "old");
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(dir), ...env },
+  });
+  return { run, dir };
+};
+
+test("a read carries across the update of the branch when the new head merges main into the read head (T2240)", () => {
+  const { run, dir } = onlyOld({ PARENTS: "old abc123", COMPARE: "behind" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(join(dir, "calls"), "utf8"), /--auto --merge --match-head-commit new/);
+  assert.match(readFileSync(join(dir, "reads", "o__r", "new"), "utf8"), /carried from old/);
+});
+
+test("a read does not carry when the new head is not a merge of the read head with main (T2240)", () => {
+  for (const env of [
+    { PARENTS: "other abc123", COMPARE: "behind" },
+    { PARENTS: "old abc123", COMPARE: "ahead" },
+    { PARENTS: "old", COMPARE: "behind" },
+    { PARENTS: "old abc123 def456", COMPARE: "behind" },
+    { PARENTS: "", COMPARE: "behind" },
+    // A parent list binds no tree: a head GitHub did not make and sign is no carried read.
+    { PARENTS: "old abc123", COMPARE: "behind", MADE: "someone@example.invalid false" },
+    { PARENTS: "old abc123", COMPARE: "behind", MADE: "noreply@github.com false" },
+  ]) {
+    const { run, dir } = onlyOld(env);
+    assert.equal(run.status, 1, JSON.stringify(env) + run.stdout + run.stderr);
+    assert.match(run.stdout + run.stderr, /no second reviewer has read head new/);
+    assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+  }
+});
+
+test("three failed head lookups in a row while waiting refuse and disarm (T2240)", () => {
+  const { run, dir } = mergeGreen({ EMPTY_AFTER_ARM: "1", HOLD_WATCH: "1", FAIL_WATCH: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout + run.stderr, /could not be looked up three times/);
+  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
+});
+
+test("a pull request merged with a head pushed after the read is reported as such, never as a clean merge (T2240)", () => {
+  const { run } = mergeGreen({ PUSH_AFTER_ARM: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(
+    run.stdout + run.stderr,
+    /merged with head pushed, which nobody read|it is merged, but with head pushed/,
+  );
+  assert.doesNotMatch(run.stdout, /^Merged #587/m);
+});
+
+test("a merged pull request whose head cannot be looked up is not reported as merged (T2240)", () => {
+  const { run } = mergeGreen({ EMPTY_AFTER_ARM: "1" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.doesNotMatch(run.stdout, /^Merged #587/m);
+});
+
+// T2372: the read says what it found.
+const found = (lines) => {
+  const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+  for (const head of ["old", "new"])
+    writeFileSync(
+      join(dir, "reads", "o__r", head),
+      lines.map((l) => `o/r #587 ${head} ${l}\n`).join(""),
+    );
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: fakeEnv(dir),
+  });
+  return {
+    run,
+    calls: existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : "",
+  };
+};
+const medium = "one 2026-12-04T00:00:00Z verdict=medium loses the draft";
+const clean = "two 2026-12-04T01:00:00Z verdict=approve";
+const weighed = "weighed 2026-12-04T02:00:00Z one@2026-12-04T00:00:00Z saved first";
+
+for (const [how, lines, says] of [
+  ["a read with no verdict", ["one 2026-12-04T00:00:00Z"], /records a verdict/],
+  [
+    "an open medium, though a later read approves",
+    [medium, clean],
+    /open finding, read one@2026-12-04T00:00:00Z: .*loses the draft/,
+  ],
+  ["a high", ["one 2026-12-04T00:00:00Z verdict=high drops rows"], /drops rows/],
+  ["a rejection", ["one 2026-12-04T00:00:00Z verdict=reject not safe"], /not safe/],
+  [
+    "a weighed line for another read",
+    [medium, "weighed 2026-12-04T02:00:00Z two@2026-12-04T00:00:00Z x"],
+    /loses the draft/,
+  ],
+]) {
+  test(`a head is refused, and nothing armed, with ${how} (T2372)`, () => {
+    const { run, calls } = found(lines);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, says);
+    assert.doesNotMatch(calls, /--auto/);
+  });
+}
+
+for (const [how, lines] of [
+  ["a low", ["one 2026-12-04T00:00:00Z verdict=low a nit"]],
+  ["a medium weighed by name", [medium, weighed]],
+]) {
+  test(`a head is merged with ${how} (T2372)`, () => {
+    const { run, calls } = found(lines);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(calls, /--auto --merge/);
+  });
+}
+
+test("a carried read keeps its findings and its weighed lines (T2372)", () => {
+  for (const [lines, status] of [
+    [[medium, weighed], 0],
+    [["one 2026-12-04T00:00:00Z verdict=none"], 0],
+  ]) {
+    const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+    mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+    writeFileSync(
+      join(dir, "reads", "o__r", "old"),
+      lines.map((l) => `o/r #587 old ${l}\n`).join(""),
+    );
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: { ...fakeEnv(dir), PARENTS: "old abc123", COMPARE: "behind" },
+    });
+    assert.equal(run.status, status, run.stdout + run.stderr);
+    const carried = readFileSync(join(dir, "reads", "o__r", "new"), "utf8");
+    for (const line of lines) assert.ok(carried.includes(line), carried);
+  }
+});
+
+test("a finding recorded while the merge waits disarms it and refuses (T2372)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const adds = ["old", "new"]
+    .map(
+      (h) =>
+        `echo "o/r #587 ${h} late 2026-12-04T03:00:00Z verdict=high found late" >> "$FAKE_GH/reads/o__r/${h}"`,
+    )
+    .join("; ");
+  const sh = `bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
+for _ in $(seq 200); do [ -s "$FAKE_GH/watching" ] && break; /bin/sleep 0.05; done
+${adds}
+wait $pid; echo $?`;
+  const run = spawnSync("bash", ["-c", sh], {
+    encoding: "utf8",
+    timeout: 30_000,
+    env: { ...fakeEnv(dir), HOLD_WATCH: "1", FAIL_WATCH: "1" },
+  });
+  const out = readFileSync(join(dir, "out"), "utf8");
+  assert.equal(run.stdout.trim().split("\n").at(-1), "1", out);
+  assert.match(out, /found late/);
+  assert.ok(existsSync(join(dir, "disarmed")), out);
+});
+
+test("a read without a verdict counts only when older than verdict-since (T2372)", () => {
+  for (const [since, status] of [
+    ["2027-01-01T00:00:00Z", 0],
+    ["2026-01-01T00:00:00Z", 1],
+  ]) {
+    const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+    mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+    writeFileSync(join(dir, "reads", "verdict-since"), `${since}\n`);
+    for (const head of ["old", "new"])
+      writeFileSync(
+        join(dir, "reads", "o__r", head),
+        `o/r #587 ${head} one 2026-12-04T00:00:00Z\n`,
+      );
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: fakeEnv(dir),
+    });
+    assert.equal(run.status, status, run.stdout + run.stderr);
+  }
 });
