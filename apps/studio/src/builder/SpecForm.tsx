@@ -41,7 +41,7 @@ import { type CreateReference, ReferenceCreation } from "./reference-creation";
 export type { CreateReference } from "./reference-creation";
 
 import { useCodeModeOn } from "../code-jump";
-import type { ReferenceOption } from "./reference-options";
+import { ReferenceKeyAdd } from "./ReferenceKeyAdd";
 import {
   referenceAt,
   referenceControl,
@@ -1039,82 +1039,6 @@ function ReferenceVariant({
       ) : (
         <Value schema={schema} value={value} path={path} variants={false} />
       )}
-    </fieldset>
-  );
-}
-
-/** Mapping keys refer to existing fields; the value remains the call's template or plain value. */
-function ReferenceKeyAdd({
-  label,
-  options,
-  onAdd,
-  valueOptions,
-}: {
-  label: string;
-  options: ReferenceOption[];
-  onAdd: (name: string, value: unknown) => Promise<boolean>;
-  valueOptions?: (name: string) => ReferenceOption[];
-}) {
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  usePendingEdit(Boolean(name || value) || busy);
-  return (
-    <fieldset disabled={busy} className="space-y-2">
-      <ReferencePicker
-        label={`Field in ${label}`}
-        options={options}
-        value={name || undefined}
-        onChange={async (value) => {
-          setName(String(value ?? ""));
-          setValue("");
-          return true;
-        }}
-      />
-      {valueOptions ? (
-        <ReferencePicker
-          label={`Date for ${name || label}`}
-          options={valueOptions(name)}
-          value={value || undefined}
-          onChange={async (value) => {
-            setValue(String(value ?? ""));
-            return true;
-          }}
-        />
-      ) : (
-        <input
-          aria-label={`Value in ${label}`}
-          className={box}
-          value={value}
-          placeholder="Value or {path}"
-          onChange={(event) => setValue(event.target.value)}
-        />
-      )}
-      <button
-        type="button"
-        disabled={busy || !options.some((option) => option.value === name) || !value.trim()}
-        className="text-xs underline"
-        onClick={async () => {
-          if (busy) return;
-          setBusy(true);
-          let next: unknown = value;
-          try {
-            next = JSON.parse(value);
-          } catch {
-            /* A template or ordinary string stays text. */
-          }
-          try {
-            if (await onAdd(name, next)) {
-              setName("");
-              setValue("");
-            }
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        Add {label}
-      </button>
     </fieldset>
   );
 }
