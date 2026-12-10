@@ -1,7 +1,8 @@
 // The landing page's spec-to-app hero (smithable.ai): for each starter a few real lines of its
 // smithable.yml ("Code") or of its plain-language summary ("No code"), and the app they make,
 // photographed at the hero's size at 2×. Writes docs/site/brand/hero/pairs.json (starter, tag,
-// lines, caption, picture) and docs/site/brand/hero/<starter>.webp, with a copy in --copy.
+// lines, caption, picture) and docs/site/brand/hero/<starter>.webp, with a copy in --copy when it is
+// given. No model is called.
 // Run after `pnpm build`: `node scripts/hero-pairs.mjs [starter…] [--copy <dir>]`. Not part of `check`.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +19,7 @@ walkGuard();
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    copy: { type: "string", default: "/mnt/c/Users/johan/Pictures/claude/hero" },
+    copy: { type: "string" },
     port: { type: "string", default: process.env.STARTER_SHOTS_PORT ?? "8403" },
   },
 });
@@ -148,7 +149,7 @@ const port = Number(opts.port);
 const base = `http://localhost:${port}`;
 const out = join(repo, "docs/site/brand/hero");
 mkdirSync(out, { recursive: true });
-mkdirSync(opts.copy, { recursive: true });
+if (opts.copy) mkdirSync(opts.copy, { recursive: true });
 const jsonFile = join(out, "pairs.json");
 const written = existsSync(jsonFile) ? JSON.parse(readFileSync(jsonFile, "utf8")) : [];
 
@@ -174,12 +175,12 @@ try {
         colorScheme: "light",
       });
       const page = await context.newPage();
-      if (who !== "visitor") await signIn(page, base, who);
+      if (who !== "visitor") await signIn(page, base, who, dir);
       await open(page, `${base}${path}`);
       await page.waitForTimeout(500); // pictures and fonts settle
       const file = join(out, `${pair.starter}.webp`);
       writeFileSync(file, await webp(browser, await page.screenshot({ animations: "disabled" })));
-      copyFileSync(file, join(opts.copy, `${pair.starter}.webp`));
+      if (opts.copy) copyFileSync(file, join(opts.copy, `${pair.starter}.webp`));
       console.log(`${file}  (${path} as ${who}, ${lines.length} lines)`);
       await context.close();
     } finally {
@@ -202,4 +203,4 @@ try {
 const order = (w) => PAIRS.findIndex((p) => p.starter === w.starter);
 written.sort((a, b) => order(a) - order(b));
 writeFileSync(jsonFile, `${JSON.stringify(written, null, 2)}\n`);
-copyFileSync(jsonFile, join(opts.copy, "pairs.json"));
+if (opts.copy) copyFileSync(jsonFile, join(opts.copy, "pairs.json"));

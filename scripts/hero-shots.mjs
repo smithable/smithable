@@ -2,7 +2,7 @@
 // in Studio (Smith, the No code view, the line in smithable.yml) and the record's form before
 // and after it. Takes the changes from scripts/hero-shots.json; writes
 // docs/site/brand/hero/<starter>/{prompt,nocode,code,before,after}.webp and deck.json, with a copy
-// in --copy for review. The sentences are read by the wording rules, so no model runs and the
+// in --copy for review when it is given. The sentences are read by the wording rules, so no model runs and the
 // pictures are the same on every run; a sentence they do not read stops the script.
 // Run after `pnpm build`: `node scripts/hero-shots.mjs [starter…] [--copy <dir>]`. Not part of `check`.
 
@@ -28,7 +28,7 @@ walkGuard();
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    copy: { type: "string", default: "/mnt/c/Users/johan/Pictures/claude/hero" },
+    copy: { type: "string" },
     port: { type: "string", default: process.env.HERO_SHOTS_PORT ?? "8404" },
   },
 });
@@ -114,7 +114,7 @@ async function shoot(browser, starter, change) {
   const save = async (name, png, frame) => {
     const file = join(files, `${name}.webp`);
     writeFileSync(file, await webp(browser, png, frame));
-    copyFileSync(file, join(opts.copy, `${starter}-${name}.webp`));
+    if (opts.copy) copyFileSync(file, join(opts.copy, `${starter}-${name}.webp`));
     console.log(file);
   };
   const dir = newApp(starter, `hero-${starter}`);
@@ -373,7 +373,7 @@ async function shoot(browser, starter, change) {
   if (change.values) deck[starter].form.Values = change.values;
 }
 
-mkdirSync(opts.copy, { recursive: true });
+if (opts.copy) mkdirSync(opts.copy, { recursive: true });
 const browser = await chromium.launch();
 try {
   for (const starter of starters) {
