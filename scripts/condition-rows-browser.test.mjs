@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../apps/studio/package.json", import.meta.url))("yaml");
@@ -20,17 +21,10 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     cli = join(repo, "packages/cli/dist/bin.js");
   const port = Number(process.env.CONDITION_TEST_PORT ?? 5860),
     base = `http://localhost:${port}`;
-  const env = { ...process.env };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
-  env.XDG_CONFIG_HOME = join(root, "config");
-  let server,
+  const env = studioEnv(root);
+  let studio,
     browser,
     page,
-    log = "",
     passed = false;
   try {
     execFileSync(
@@ -38,49 +32,14 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       [cli, "new", dir, "--starter", "crm", "--admin", "studio-test@example.invalid"],
       { cwd: repo, env, timeout: 120000, stdio: "pipe" },
     );
-    server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
-      cwd: repo,
-      env,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (chunk) => {
-        log = (log + chunk).slice(-15000);
-      });
-    const until = Date.now() + 120000;
-    while (true) {
-      try {
-        if (
-          (await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) })).ok &&
-          (
-            await (
-              await fetch(`${base}/api/preview/answers`, { signal: AbortSignal.timeout(5000) })
-            ).json()
-          ).ok
-        )
-          break;
-      } catch {}
-      if (server.exitCode !== null || Date.now() > until)
-        throw Error(`Studio did not start: ${log}`);
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    const prepare = async (name, args) => {
-      const response = await fetch(`${base}/api/op`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-smithable": "1" },
-        body: JSON.stringify({ name, args }),
-      });
-      const result = await response.json();
-      assert.ok(result.ok, result.output);
-    };
+    studio = await startStudio({ dir, port, env });
     for (const [field, type] of [
       ["active", "bool"],
       ["assignee", "User"],
       ["conditionStarts", "datetime"],
       ["conditionMinutes", "int"],
     ])
-      await prepare("addField", { model: "Order", field, type });
+      await op(base, "addField", { model: "Order", field, type });
     for (const [path, value] of [
       [["models", "Order", "fields", "conditionNote"], { type: "text" }],
       [["models", "Order", "fields", "derivedLabel"], { type: "string", formula: "number" }],
@@ -98,27 +57,27 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         },
       ],
     ])
-      await prepare("editSpec", { file: "smithable.yml", path, value });
-    await prepare("setCapacity", { model: "Order", per: "customer", max: "3" });
-    await prepare("addPayment", {
+      await op(base, "editSpec", { file: "smithable.yml", path, value });
+    await op(base, "setCapacity", { model: "Order", per: "customer", max: "3" });
+    await op(base, "addPayment", {
       name: "conditionPay",
       on: "Order",
       amount: "total",
       when: "created",
     });
-    await prepare("editSpec", {
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["payments", "conditionPay", "refund"],
       value: { by: ["admin"], when: { status: "draft" } },
     });
-    await prepare("addOutgoing", {
+    await op(base, "addOutgoing", {
       outgoing: "conditionNotice",
       when: "Order created",
       to: "mail",
       recipient: "owner",
     });
-    await prepare("addTimer", { name: "conditionDaily", every: "day", at: "09:00" });
-    await prepare("editSpec", {
+    await op(base, "addTimer", { name: "conditionDaily", every: "day", at: "09:00" });
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["outgoing", "conditionList"],
       value: {
@@ -128,17 +87,17 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         list: { model: "Order", columns: ["number"], where: { status: "draft" } },
       },
     });
-    await prepare("addLandingPage", {
+    await op(base, "addLandingPage", {
       page: "conditionHome",
       route: "/condition-home",
       public: false,
     });
-    await prepare("editSpec", {
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["pages", "conditionHome", "landing", "records"],
       value: { records: "Order", where: { status: "draft" } },
     });
-    await prepare("editSpec", {
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["pages", "conditionStats"],
       value: {
@@ -146,7 +105,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         dashboard: { orders: { count: "Order", where: { status: "draft" } } },
       },
     });
-    await prepare("addAction", {
+    await op(base, "addAction", {
       action: "conditionAction",
       on: "Order",
       when: { derivedLabel: "", derivedList: ["a", "b"], active: true },
@@ -156,9 +115,8 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     browser = await chromium.launch();
     page = await browser.newPage({ viewport: { width: 1920, height: 1100 } });
     page.setDefaultTimeout(15000);
-    await page.addInitScript((name) => {
-      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
-        localStorage.setItem(`${key}:${name}`, "1");
+    await seenPage(page, project.name);
+    await page.addInitScript(() => {
       localStorage.setItem(
         "smithable:windows",
         JSON.stringify({
@@ -173,7 +131,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         if (event.data?.source === "smithable-preview" && event.data.type === "navigated")
           window.followReports.push(event.data);
       });
-    }, project.name);
+    });
     const operations = [];
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/op") operations.push(request.postDataJSON());
@@ -595,21 +553,11 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       );
     if (page)
       await page.screenshot({ path: join(root, "failure.png"), fullPage: true }).catch(() => {});
-    console.error(`Fixture retained: ${root}\n${log}`);
+    console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
     await browser?.close();
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
-    }
+    await stop(studio);
     if (passed) rmSync(root, { recursive: true, force: true });
   }
 });
