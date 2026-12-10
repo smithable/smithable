@@ -130,7 +130,7 @@ commit either way.
 5. **An original missing (no network, not cached):**
    - For `setTheme`: the theme alone is changed and committed; every picture, `pictures.json` and the
      sample copies stay as they were, none half done. A theme change is never refused for want of the
-     pictures. The result says so in a line, and `smithable check` says it too: the recorded `colours`
+     pictures. The result says so in a line, and `smithable validate` says it too: the recorded `colours`
      differ from the theme's. It names `setPictureStyle` with the app's present style, which runs even
      when the style key already says that style, and places and recolours.
    - For `setPictureStyle`: refused and nothing changed, as today.
