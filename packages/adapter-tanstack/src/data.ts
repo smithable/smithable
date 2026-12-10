@@ -749,10 +749,6 @@ export function dataModule(
     ir.pages.some(
       (p) => p.contact?.to === "owner" && "model" in p.pattern && p.pattern.model === model.name,
     );
-  // Related records shown on a record's page, each as its own model shows it to the viewer.
-  const ownedLists = signedIn
-    ? lists(model).filter((f) => !modelNamed(ir, f.type.model).ownedBy)
-    : [];
   // What a program or an assistant may filter, search and sort these records by (assistant.md §3).
   const stored = model.fields.filter(
     (f) => !f.formula && !isUpload(f) && !(f.type.kind === "relation" && f.type.many),
@@ -877,22 +873,6 @@ export function dataModule(
       return `${f.name}: { ${where}${nested.length ? `, with: { ${nested.join(", ")} }` : ""} }`;
     }),
   ];
-  // Totals over lists the viewer may not read in full (another's bookings): a record's page
-  // must count them all, as lists do.
-  const everyone = (m: ModelIR) => {
-    const read = modelAccess(m, auth).read;
-    return (
-      auth.signIn === "none" ||
-      read.public ||
-      (!modelAccess(model, auth).read.public &&
-        !read.owner &&
-        read.roles.length >= auth.roles.length)
-    );
-  };
-  const hiddenTotals = aggregatedLists(model).filter((list) => {
-    const f = model.fields.find((x) => x.name === list);
-    return f?.type.kind === "relation" && !everyone(modelNamed(ir, f.type.model));
-  });
   const refs = references(model);
   // A related record's title only for who may read that record (its read rule, ownership, the
   // trash, review holds): each reference the viewer may not read is shown as nothing.
@@ -1619,34 +1599,6 @@ ${roots
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  const getMember = (
-    sync: boolean,
-  ) => `${sync ? '\n  /** As get, at once on the connection given: a document read in an action\'s transaction (record-documents.md §5). */\n  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number)' : "  async get(viewer: Viewer | null, id: number)"} {
-    const fetched = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({
-      where: and(eq(${n.table}.id, id), ${self}.readable(viewer)),${withClause(getWith, "      ")}
-    })${sync ? ".sync()" : ""};
-    const ${ownedAuto || ownedLists.length ? "found" : "row"} = fetched && ${shownOne("fetched")};${
-      !ownedLists.length
-        ? ownedAuto
-          ? "\n    const row = found && shownTo(viewer, found);"
-          : ""
-        : `\n    const row = found && { ...${ownedAuto ? "shownTo(viewer, found)" : "found"}${ownedLists
-            .map(
-              (f) =>
-                `, ${f.name}: found.${f.name}.map((r) => ${names(modelNamed(ir, f.type.model), t).data}.shownTo(viewer, r))`,
-            )
-            .join("")} };`
-    }
-${
-  hiddenTotals.length
-    ? `    if (!row) return null;
-    // Totals count every related record, as in lists; the related records shown are the viewer's.
-    const all = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, id), with: { ${hiddenTotals.map(liveList).join(", ")} } })${sync ? ".sync()" : ""};
-    return { ...${compute(`{ ...${veils.length ? "veiled(viewer, [row])[0]" : "row"}, ${hiddenTotals.map((l) => `${l}: all?.${l} ?? []`).join(", ")} }`)}, ${hiddenTotals.map((l) => `${l}: row.${l}`).join(", ")} };`
-    : `    return row ? ${compute(veils.length ? "veiled(viewer, [row])[0]" : "row")} : null;`
-}
-  },
-`;
   const firstMember = (sync: boolean) => `
   /** The viewer's ${inert(n.label.toLowerCase())} for a settings page: the first one they may read, or null. */
   ${sync ? 'firstIn(q: Pick<typeof db, "query">, viewer: Viewer | null)' : "async first(viewer: Viewer | null)"} {
@@ -1827,7 +1779,7 @@ ${
 
 `
     : ""
-}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getMember(false)}${read ? getMember(true) : ""}
+}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${
   mailsOwner
     ? `  /** Who owns a ${inert(n.label.toLowerCase())} the viewer may read, for the server only (a message to its owner). */
@@ -3267,6 +3219,89 @@ function reviewNotesFunction(c: ReviewNotesBlock): string {
   },
 
 `;
+}
+
+/** What a record's get reads of its model. */
+interface GetBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  auth: AuthIR;
+  read: boolean;
+  getWith: string[];
+  ownedAuto: boolean;
+  shownOne: (v: string) => string;
+  liveList: (list: string) => string;
+  compute: (expr: string) => string;
+  veils: string[];
+}
+
+/** get, and getIn for a model a document reads: one record as the viewer may read it, with its related records. */
+function getFunctions(c: GetBlock): string {
+  const {
+    model,
+    n,
+    signedIn,
+    ir,
+    t,
+    auth,
+    read,
+    getWith,
+    ownedAuto,
+    shownOne,
+    liveList,
+    compute,
+    veils,
+  } = c;
+  const self = n.data;
+  // Related records shown on a record's page, each as its own model shows it to the viewer.
+  const ownedLists = signedIn
+    ? lists(model).filter((f) => !modelNamed(ir, f.type.model).ownedBy)
+    : [];
+  // Totals over lists the viewer may not read in full (another's bookings): a record's page
+  // must count them all, as lists do.
+  const everyone = (m: ModelIR) => {
+    const read = modelAccess(m, auth).read;
+    return (
+      auth.signIn === "none" ||
+      read.public ||
+      (!modelAccess(model, auth).read.public &&
+        !read.owner &&
+        read.roles.length >= auth.roles.length)
+    );
+  };
+  const hiddenTotals = aggregatedLists(model).filter((list) => {
+    const f = model.fields.find((x) => x.name === list);
+    return f?.type.kind === "relation" && !everyone(modelNamed(ir, f.type.model));
+  });
+  const member = (
+    sync: boolean,
+  ) => `${sync ? '\n  /** As get, at once on the connection given: a document read in an action\'s transaction (record-documents.md §5). */\n  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number)' : "  async get(viewer: Viewer | null, id: number)"} {
+    const fetched = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({
+      where: and(eq(${n.table}.id, id), ${self}.readable(viewer)),${withClause(getWith, "      ")}
+    })${sync ? ".sync()" : ""};
+    const ${ownedAuto || ownedLists.length ? "found" : "row"} = fetched && ${shownOne("fetched")};${
+      !ownedLists.length
+        ? ownedAuto
+          ? "\n    const row = found && shownTo(viewer, found);"
+          : ""
+        : `\n    const row = found && { ...${ownedAuto ? "shownTo(viewer, found)" : "found"}${ownedLists
+            .map(
+              (f) =>
+                `, ${f.name}: found.${f.name}.map((r) => ${names(modelNamed(ir, f.type.model), t).data}.shownTo(viewer, r))`,
+            )
+            .join("")} };`
+    }
+${
+  hiddenTotals.length
+    ? `    if (!row) return null;
+    // Totals count every related record, as in lists; the related records shown are the viewer's.
+    const all = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, id), with: { ${hiddenTotals.map(liveList).join(", ")} } })${sync ? ".sync()" : ""};
+    return { ...${compute(`{ ...${veils.length ? "veiled(viewer, [row])[0]" : "row"}, ${hiddenTotals.map((l) => `${l}: all?.${l} ?? []`).join(", ")} }`)}, ${hiddenTotals.map((l) => `${l}: row.${l}`).join(", ")} };`
+    : `    return row ? ${compute(veils.length ? "veiled(viewer, [row])[0]" : "row")} : null;`
+}
+  },
+`;
+  return `${member(false)}${read ? member(true) : ""}`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
