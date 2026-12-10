@@ -167,6 +167,33 @@ test("latest undo without added rows does not ask, and --yes accepts a reported 
   expect(await undoLatest(later.dir, io, { yes: true })).toBe(0);
 });
 
+test("latest undo counts records edited since, and says when a reshaped table hides them", async () => {
+  const { dir, sql } = snapshotHistory();
+  sql(`UPDATE customers SET name = 'renamed' WHERE id = 1;
+       INSERT INTO customers VALUES (3, 'new');
+       ALTER TABLE "two""keys" ADD COLUMN c TEXT;`);
+  let preview: UndoPreview | undefined;
+  const io = captureIo();
+  expect(
+    await undoLatest(dir, io, {
+      check: true,
+      onPreview: (value) => {
+        preview = value;
+      },
+    }),
+  ).toBe(0);
+  expect(preview).toMatchObject({
+    added: 1,
+    changed: 1,
+    tables: [{ table: "customers", added: 1, changed: 1 }],
+    reshaped: ['two"keys'],
+  });
+  expect(io.stdout).toContain(
+    "It puts back the earlier values of 1 record edited since (customers: 1).",
+  );
+  expect(io.stdout).toContain('Edits since to two"keys are undone too.');
+});
+
 test("the changes that can be undone, newest first, without the start of history", () => {
   const { dir, shas } = history([base, withOrder, withOrderPage]);
   dirs.push(dir);

@@ -283,9 +283,11 @@ export interface Result {
   undoPreview?: {
     change: string;
     subject: string;
-    tables: { table: string; added: number }[];
+    tables: { table: string; added: number; changed: number }[];
     unknown: string[];
+    reshaped: string[];
     added: number;
+    changed: number;
     confirmation: string;
     warning: string;
   };

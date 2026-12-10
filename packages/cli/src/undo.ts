@@ -43,6 +43,7 @@ export interface UndoPreview extends SnapshotRows {
   change: string;
   subject: string;
   added: number;
+  changed: number;
   confirmation: string;
   warning: string;
 }
@@ -409,15 +410,26 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
   let preview: UndoPreview | undefined;
   try {
     const rows = target.snapshot ? snapshotRows(dir, target.snapshot) : undefined;
-    if (rows && (rows.tables.length || rows.unknown.length)) {
+    if (rows && (rows.tables.length || rows.unknown.length || rows.reshaped.length)) {
       const added = rows.tables.reduce((total, table) => total + table.added, 0);
+      const changed = rows.tables.reduce((total, table) => total + table.changed, 0);
+      const records = (n: number) => `${n} ${n === 1 ? "record" : "records"}`;
+      const per = (key: "added" | "changed") =>
+        rows.tables
+          .filter((t) => t[key])
+          .map((t) => `${t.table}: ${t[key]}`)
+          .join(", ");
       const confirmation = createHash("sha256")
         .update(JSON.stringify([target.sha, target.snapshot, rows]))
         .digest("hex");
       const warning = [
         added
-          ? `Undo also drops ${added} ${added === 1 ? "record" : "records"} added since the snapshot (${rows.tables.map(({ table, added }) => `${table}: ${added}`).join(", ")}).`
+          ? `Undo also drops ${records(added)} added since the snapshot (${per("added")}).`
           : "",
+        changed
+          ? `It puts back the earlier values of ${records(changed)} edited since (${per("changed")}).`
+          : "",
+        rows.reshaped.length ? `Edits since to ${rows.reshaped.join(", ")} are undone too.` : "",
         rows.unknown.length ? `Could not count added records in ${rows.unknown.join(", ")}.` : "",
       ]
         .filter(Boolean)
@@ -427,6 +439,7 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
         change: target.sha,
         subject: target.subject,
         added,
+        changed,
         confirmation,
         warning,
       };
