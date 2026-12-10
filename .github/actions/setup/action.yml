@@ -30,10 +30,11 @@ runs:
         key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
     # A runner image (ubuntu26/20261207.23, T2815) came with only Microsoft's apt source, so the
     # browser's font packages were missing and apt exited 100 on every retry. Add Ubuntu's archive
-    # when no source names it; an image that has one is left as it is.
+    # when no active source carries universe; an image that has one is left as it is.
     - if: inputs.browser == 'true'
       run: |
-        if ! grep -rqsE 'ubuntu\.com/ubuntu|apt-mirrors' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+        # apt's own list of active sources: a commented or disabled one does not count.
+        if ! apt-get indextargets --format '$(COMPONENT)' | grep -qx universe; then
           . /etc/os-release
           echo "::warning::The runner image lists no Ubuntu archive; adding it (T2815)."
           printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
