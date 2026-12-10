@@ -573,7 +573,10 @@ ${tests.join("\n\n")}
     const before = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowFrom: later });
     const inside = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowFrom: earlier, windowUntil: later });
     const after = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowUntil: earlier });
-    expect([await reads(${data}, viewer, before.id), await reads(${data}, viewer, inside.id), await reads(${data}, viewer, after.id)]).toEqual(${JSON.stringify(e.changeOthers ? [true, true, true] : [false, true, false])});`
+    expect([await reads(${data}, viewer, before.id), await reads(${data}, viewer, inside.id), await reads(${data}, viewer, after.id)]).toEqual(${JSON.stringify(e.changeOthers ? [true, true, true] : [false, true, false])});
+    // A reading page shows what is on show now, to everyone, the crew too (show-window.md §5).
+    const reading = (await ${data}.list(viewer as never, ${data}.reading(viewer as never))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => reading.includes(id))).toEqual([false, true, false]);`
         : "";
       const own =
         role !== null && e.readOwn

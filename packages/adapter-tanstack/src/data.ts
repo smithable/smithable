@@ -429,10 +429,23 @@ export const ${n.ui}: RecordUi<${model.name}Row> = ${uiSource};
 export const ${n.deleteRule}: Rule = ${literal(modelAccess(model, auth).delete)};
 
 
-export const ${n.list} = createServerFn().handler(async () => {
+${
+  model.window
+    ? `/**
+ * The records the viewer may read, for a list page; \`reading\` for a reading page's section, which
+ * shows only what is on show now (show-window.md §5). It only ever takes records away.
+ */
+export const ${n.list} = createServerFn()
+  .validator(z.object({ reading: z.boolean().optional() }).optional())
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer) : undefined), canCreate: allows(${n.access}.create, viewer) };
+  });`
+    : `export const ${n.list} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   return { rows: await ${n.data}.list(viewer), canCreate: allows(${n.access}.create, viewer) };
-});
+});`
+}
 
 export const ${n.get} = createServerFn()
   .validator(z.number().int())
@@ -2459,12 +2472,27 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
   shown(viewer: Viewer | null) {
     const change = readScope(${n.access}.write, viewer);
     if (change === "all") return undefined;
+    const onShow = ${self}.onShow();
+    return change === "own" && viewer ? or(onShow, ${ownCondition(model, n)}) : onShow;
+  },
+
+  /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
+  onShow() {
     const at = requestNow();
-    const onShow = and(
+    return and(
       or(isNull(${n.table}.windowFrom), lte(${n.table}.windowFrom, at)),
       or(isNull(${n.table}.windowUntil), gt(${n.table}.windowUntil, at)),
     );
-    return change === "own" && viewer ? or(onShow, ${ownCondition(model, n)}) : onShow;
+  },
+
+  /**
+   * The reading pages' read (the public pages, sections, articles, the calendar): what is on show
+   * now, for the people who keep the records too, so a page looks to its owner as to a guest.
+   * \`crewSeesAll\` is each person's own choice on their profile page (show-window.md §5): true
+   * gives the keeping read. Never taken from a request; off until the profile page offers it.
+   */
+  reading(_viewer: Viewer | null, crewSeesAll = false) {
+    return crewSeesAll ? undefined : ${self}.onShow();
   },`
       : ""
   }${
@@ -2635,7 +2663,7 @@ ${
   async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      where: and(${self}.readable(viewer), ${model.window ? `${self}.reading(viewer), ` : ""}where),${withClause(listWith, "      ")}
       orderBy: (t, { asc, desc }) => {
         const o = newest ? desc : asc;
         return [${byDate.length ? "...(by ? [o(t[by])] : []), " : ""}o(t.id)];
