@@ -248,15 +248,57 @@ export function withoutFragmentLinks(value: unknown): unknown {
   );
 }
 
-function describeOperations(operations: AnyOperation[]): string {
-  return operations
-    .map(
-      (op) => `- ${op.name}: ${op.summary}\n  arguments: ${JSON.stringify(plainSchema(op.schema))}`,
-    )
-    .join("\n");
+/** How the landing page's texts are written: the source's own, or the draft's words. */
+const SOURCE_COPY =
+  "use setText for source headings, labels and descriptions verbatim in their original language, including the hero and section copy; use addSection with kind features and setItems for public menus, portfolios and other lists, with each source entry, its description and its stated price as text; split longer lists into sections of at most 12 items, preserving order";
+const OWN_WORDS =
+  "setItems gives a features, faq or testimonials section its items, three to six written for this app, or the page's own items when the description is a page's, each rewritten in your own words, never its sentences";
+
+/** What a round about a valid draft's flaws for visitors asks for. */
+const REMEDY =
+  "Answer with only the operations that put this right for what the description wants (usually setPublic with the whole list; removeSection for a landing section that shows what visitors may not read), or with no operations if it is as intended.";
+
+/** The landing page's notes in the request, one of which a website draft gets. */
+const FULL_LANDING =
+  "\nThe result needs a landing page with the source home page's content. Start it with addLandingPage.";
+const HERO_TARGET =
+  "\nGive the home hero an explicit local target for the primary visitor action. Use setHeroButtons to point to a public page that serves that purpose.";
+
+/**
+ * The operations a draft is given with their whole arguments: those the guidance, the landing
+ * notes and the remedy round name, and those it cannot do without (T2499). The others are listed by name and
+ * summary only: their argument schemas were most of the ~42k tokens every draft's first call
+ * wrote to the prompt cache. One the model uses and gets refused is sent again with its
+ * arguments. Fixed for every draft, so the prefix stays one block the cache keeps.
+ */
+export function detailedOperations(operations: AnyOperation[], guidance: string): Set<string> {
+  const text = `${guidance}${FULL_LANDING}${HERO_TARGET}${REMEDY}`;
+  return new Set(
+    operations
+      .map((op) => op.name)
+      .filter((name) => ESSENTIAL.has(name) || new RegExp(`\\b${name}\\b`).test(text)),
+  );
 }
 
-function answerSchema(operations: AnyOperation[]): object {
+const argumentsOf = (op: AnyOperation) => JSON.stringify(plainSchema(op.schema));
+
+function describeOperations(operations: AnyOperation[], detailed: Set<string>): string {
+  const others = operations.filter((op) => !detailed.has(op.name));
+  return [
+    ...operations
+      .filter((op) => detailed.has(op.name))
+      .map((op) => `- ${op.name}: ${op.summary}\n  arguments: ${argumentsOf(op)}`),
+    ...(others.length
+      ? [
+          "\nMore operations, for what the description asks that the ones above cannot do (if one is refused, its arguments are sent with the reason):",
+          ...others.map((op) => `- ${op.name}: ${op.summary}`),
+        ]
+      : []),
+  ].join("\n");
+}
+
+function answerSchema(operations: AnyOperation[], detailed: Set<string>): object {
+  const others = operations.filter((op) => !detailed.has(op.name)).map((op) => op.name);
   return {
     type: "object",
     required: ["operations"],
@@ -265,12 +307,27 @@ function answerSchema(operations: AnyOperation[]): object {
       operations: {
         type: "array",
         items: {
-          anyOf: operations.map((op) => ({
-            type: "object",
-            required: ["op", "args"],
-            additionalProperties: false,
-            properties: { op: { const: op.name }, args: plainSchema(op.schema) },
-          })),
+          anyOf: [
+            ...operations
+              .filter((op) => detailed.has(op.name))
+              .map((op) => ({
+                type: "object",
+                required: ["op", "args"],
+                additionalProperties: false,
+                properties: { op: { const: op.name }, args: plainSchema(op.schema) },
+              })),
+            // The others by name: their arguments are checked when they are applied.
+            ...(others.length
+              ? [
+                  {
+                    type: "object",
+                    required: ["op", "args"],
+                    additionalProperties: false,
+                    properties: { op: { enum: others }, args: { type: "object" } },
+                  },
+                ]
+              : []),
+          ],
         },
       },
       // The choices made where the description left the shape open (smith-first.md §4).
@@ -927,11 +984,16 @@ export async function draftProjectByOperations(options: {
   if (options.providers.length === 0)
     return { kind: "failed", message: "No model is available under the AI policy.", usage };
   const operations = options.operations ?? draftOperations();
-  const sourceWording = options.preserveSourceCopy
-    ? "use setText for source headings, labels and descriptions verbatim in their original language, including the hero and section copy; use addSection with kind features and setItems for public menus, portfolios and other lists, with each source entry, its description and its stated price as text; split longer lists into sections of at most 12 items, preserving order"
-    : "setItems gives a features, faq or testimonials section its items, three to six written for this app, or the page's own items when the description is a page's, each rewritten in your own words, never its sentences";
-  const system = `${draftGuidance(sourceWording)}\n\nOperations:\n${describeOperations(operations)}\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
-  const schema = answerSchema(operations);
+  const sourceWording = options.preserveSourceCopy ? SOURCE_COPY : OWN_WORDS;
+  // The same for every draft, whatever its wording: the cached prefix does not change.
+  const detailed = detailedOperations(
+    operations,
+    draftGuidance(SOURCE_COPY) + draftGuidance(OWN_WORDS),
+  );
+  const system = `${draftGuidance(sourceWording)}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
+  const schema = answerSchema(operations, detailed);
+  /** The listed-only operations whose arguments a correction round has already sent. */
+  const shown = new Set<string>();
   let problem = "";
   // The starter's spec and its auth file (roles, default access, what is public), as the example.
   const fence = (name: string) => {
@@ -952,9 +1014,9 @@ export async function draftProjectByOperations(options: {
       files = applyAll(files, done, [{ op: "setLanguage", args: { language } }]).files;
     const wording = languageNote(options.description, language, options.preserveSourceCopy);
     const landing = options.fullWebsiteImport
-      ? "\nThe result needs a landing page with the source home page's content. Start it with addLandingPage."
+      ? FULL_LANDING
       : options.requireHeroTarget
-        ? "\nGive the home hero an explicit local target for the primary visitor action. Use setHeroButtons to point to a public page that serves that purpose."
+        ? HERO_TARGET
         : "";
     let prompt = `${options.attempt ? `(${options.attempt}.) ` : ""}Description: ${options.description}${wording}${landing}${done.length ? `\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}` : ""}${shape}`;
     let round = 0;
@@ -1039,9 +1101,23 @@ export async function draftProjectByOperations(options: {
       refused = outcome.refused;
       const last = round === MAX_ROUNDS;
       // After the flaws went back, the draft was already valid: a refused remedy is left out.
+      // A listed-only operation refused is asked for once more, now with its arguments.
+      const unshown = last
+        ? []
+        : [
+            ...new Set(
+              refused
+                .map((r) => r.step.op)
+                .filter((name) => !detailed.has(name) && !shown.has(name)),
+            ),
+          ].flatMap((name) => operations.filter((op) => op.name === name));
       const essential = told.size
         ? []
-        : refused.filter((r) => ESSENTIAL.has(r.step.op) && !(last && lastRoundDrops(r.step)));
+        : refused.filter(
+            (r) =>
+              (ESSENTIAL.has(r.step.op) && !(last && lastRoundDrops(r.step))) ||
+              unshown.some((op) => op.name === r.step.op),
+          );
       if (essential.length === 0) {
         // Refused extras (a text, a color) are left out rather than failing the draft, and an
         // action or formula field still refused after the last round is named.
@@ -1080,7 +1156,7 @@ export async function draftProjectByOperations(options: {
           for (const f of flaws) told.add(f);
           droppedBefore = dropped;
           refused = [];
-          prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but a visitor would find it broken or too open:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\nAnswer with only the operations that put this right for what the description wants (usually setPublic with the whole list; removeSection for a landing section that shows what visitors may not read), or with no operations if it is as intended.`;
+          prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but a visitor would find it broken or too open:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\n${REMEDY}`;
           continue;
         }
         problem =
@@ -1092,7 +1168,8 @@ export async function draftProjectByOperations(options: {
         problem = essential.map((r) => `${r.step.op}: ${r.message}`).join("\n");
         break;
       }
-      prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThese operations were refused:\n${refused.map((r) => `${JSON.stringify(r.step)}\n  Reason: ${r.message}`).join("\n")}\n\nAnswer with corrected versions of the refused operations only (leave out any that are not needed), in order.`;
+      prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThese operations were refused:\n${refused.map((r) => `${JSON.stringify(r.step)}\n  Reason: ${r.message}`).join("\n")}${unshown.length ? `\n\nTheir arguments:\n${unshown.map((op) => `- ${op.name}: ${argumentsOf(op)}`).join("\n")}` : ""}\n\nAnswer with corrected versions of the refused operations only (leave out any that are not needed), in order.`;
+      for (const op of unshown) shown.add(op.name);
     }
   }
   return { kind: "failed", message: `No model drafted a valid project.\n${problem}`, usage };

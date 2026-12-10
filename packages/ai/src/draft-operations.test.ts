@@ -1280,3 +1280,79 @@ pages:
   );
   expect(visitorFlaws(lessons("courses, home")).join("\n")).not.toContain("Visitors may add");
 });
+
+test("every draft is sent the same operations: the guidance's with their arguments, the others by name and summary (T2499)", async () => {
+  const sent: { system: string; schema: unknown }[] = [];
+  const provider = answering({ operations: [{ op: "setApp", args: { name: "Talks" } }] });
+  for (const preserveSourceCopy of [false, true])
+    await draftProjectByOperations({
+      description: "event registration",
+      preserveSourceCopy,
+      providers: [
+        {
+          ...provider,
+          complete(request) {
+            sent.push({ system: request.system, schema: request.schema });
+            return provider.complete(request);
+          },
+        },
+      ],
+    });
+  const listed = (system: string) => system.slice(system.indexOf("\n\nOperations:\n"));
+  // The cached prefix's list is one block, whatever the wording of the landing page's texts.
+  expect(listed(sent[0]?.system ?? "")).toBe(listed(sent[1]?.system ?? ""));
+  const system = sent[0]?.system ?? "";
+  expect(system).toMatch(/- addModel: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- addField: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- setHeroButtons: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- removeSection: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- addTimer: [^\n]*\n- /);
+  // Every operation stays on offer, with fewer than half of the arguments it had.
+  for (const op of draftOperations()) expect(system).toContain(`- ${op.name}: `);
+  expect(listed(system).length).toBeLessThan(70_000);
+  const items = (
+    sent[0] as { schema: { properties: { operations: { items: { anyOf: unknown[] } } } } }
+  ).schema.properties.operations.items.anyOf;
+  expect(items).toContainEqual(
+    expect.objectContaining({
+      properties: {
+        op: { enum: expect.arrayContaining(["addTimer"]) },
+        args: { type: "object" },
+      },
+    }),
+  );
+});
+
+test("an operation listed by name only and refused goes back once, with its arguments (T2499)", async () => {
+  const prompts: string[] = [];
+  const answers = [
+    {
+      operations: [
+        { op: "setApp", args: { name: "Events" } },
+        { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+        { op: "addPage", args: { page: "talks", model: "Talk" } },
+        { op: "addTimer", args: {} },
+      ],
+    },
+    // The same slip again is not asked about a second time: the draft is made without it.
+    { operations: [{ op: "addTimer", args: {} }] },
+  ];
+  const draft = await draftProjectByOperations({
+    description: "event registration, with a reminder the day before each talk",
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = answers[prompts.length - 1] ?? { operations: [] };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(draft.kind).toBe("draft");
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("These operations were refused");
+  expect(prompts[1]).toMatch(/Their arguments:\n- addTimer: \{/);
+  expect(prompts[0]).not.toContain("Their arguments");
+});
