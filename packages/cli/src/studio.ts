@@ -59,6 +59,7 @@ import { type Io, lapFrom, tool } from "./io.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, hostRecord, mediaSyncer } from "./media-cache.js";
 import { milestones, nameMilestone } from "./milestones.js";
+import type { ModelProgress } from "./model-progress.js";
 import { modelUsage } from "./model-usage.js";
 import { openQuestions } from "./new.js";
 import {
@@ -1058,6 +1059,8 @@ export async function studio(
         since: string;
         usual?: number;
         files?: { spec?: string; auth?: string; content?: string; ux?: string; context?: string };
+        /** While a local model reads or drafts: which, how long so far, how much it wrote (T2913). */
+        model?: ModelProgress;
         error?: string;
       }
     | undefined;
@@ -1226,6 +1229,13 @@ export async function studio(
   /** What the person typed while their app was being made, to be made once it is in place. */
   let waiting: string[] = [];
   let asked: Asked | undefined;
+  /** A local model's progress, while its call runs: the making's stage stays as it is (T2913). */
+  const showModel = (model?: ModelProgress) => {
+    if (!making || making.stage === "failed") return;
+    const { model: _, ...was } = making;
+    making = { ...was, ...(model ? { model } : {}) };
+    send("making", making);
+  };
   const replaceWith = async (to: Asked) => {
     // The notice file comes and goes with the app's other files (replace.ts writes the new app's
     // tree whole): an app that came in brings its own or none, and a replace refused or failed
@@ -1234,26 +1244,33 @@ export async function studio(
     // then the file may be the new app's.
     replacing = true;
     const result = await capture((io) =>
-      replaceProject(dir, io, to, (stage, draft, assumptions) => {
-        if (!making) return;
-        making = {
-          ...making,
-          stage,
-          ...(assumptions?.length ? { assumptions } : {}),
-          ...(draft
-            ? {
-                files: {
-                  spec: draft["smithable.yml"],
-                  auth: draft["smithable.auth.yml"],
-                  content: draft["smithable.content.yml"],
-                  ux: draft["smithable.ux.yml"],
-                  context: draft["smithable.context.yml"],
-                },
-              }
-            : {}),
-        };
-        send("making", making);
-      }),
+      replaceProject(
+        dir,
+        io,
+        to,
+        (stage, draft, assumptions) => {
+          if (!making) return;
+          making = {
+            ...making,
+            stage,
+            ...(assumptions?.length ? { assumptions } : {}),
+            ...(draft
+              ? {
+                  files: {
+                    spec: draft["smithable.yml"],
+                    auth: draft["smithable.auth.yml"],
+                    content: draft["smithable.content.yml"],
+                    ux: draft["smithable.ux.yml"],
+                    context: draft["smithable.context.yml"],
+                  },
+                }
+              : {}),
+          };
+          send("making", making);
+        },
+        undefined,
+        showModel,
+      ),
     ).finally(() => {
       replacing = false;
     });
@@ -1296,7 +1313,7 @@ export async function studio(
   const settle = async (to: Asked): Promise<Asked> => {
     const description = (to.describe ?? "").trim();
     if (!to.ask || to.answers?.trim()) return to;
-    const open = await openQuestions(description);
+    const open = await openQuestions(description, showModel);
     const starter = to.starter ?? open.starter;
     if (open.questions.length === 0) return { ...to, ...(starter ? { starter } : {}) };
     if (making) making = { ...making, stage: "asking", questions: open.questions };
