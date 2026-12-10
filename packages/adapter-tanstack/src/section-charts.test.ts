@@ -55,8 +55,9 @@ test("a page of sections draws its chart from numbers the server works out", () 
   expect(route).not.toContain("listSamples");
   // The chart kit comes with the app that draws one.
   expect(file("src/kit/Chart.tsx")).toContain("export function Chart(");
-  expect(file("src/components/ui/chart.tsx")).toContain("function ChartContainer(");
-  expect(JSON.parse(file("package.json") ?? "{}").dependencies.recharts).toBe("3.11.3");
+  // Drawn as the kit's own SVG: no chart library in the app (Fable, 2026-12-10, T2908).
+  expect(file("src/kit/Chart.tsx")).not.toMatch(/from "recharts"/);
+  expect(JSON.parse(file("package.json") ?? "{}").dependencies.recharts).toBeUndefined();
 });
 
 test("a landing page's chart is left out for a visitor who may not read its model", () => {
@@ -86,7 +87,6 @@ test("bars stay the dashboard's own, and an app with no line, pie or donut gets 
   );
   expect(file("src/kit/Dashboard.tsx")).toBeDefined();
   expect(file("src/kit/Chart.tsx")).toBeUndefined();
-  expect(file("src/components/ui/chart.tsx")).toBeUndefined();
 });
 
 test("a dashboard tile takes a view; one without draws bars as before", () => {

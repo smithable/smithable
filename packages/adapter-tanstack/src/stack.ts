@@ -24,11 +24,6 @@ export const STACK_INSTALL_INPUTS = {
   /** For Markdown fields (MIT). In every app, like the fonts: see packageJson in generate.ts. */
   markdown: { "react-markdown": "10.1.0" },
   /**
-   * For charts drawn as a line, pie or donut (MIT; Fable, 2026-12-10, T2908): shadcn/ui's chart
-   * draws with Recharts, which asks for react-is beside React. In every app, like the fonts.
-   */
-  charts: { recharts: "3.11.3", "react-is": "19.3.1" },
-  /**
    * Self-hosted fonts, every one under the SIL Open Font License 1.1 (OFL-1.1): every app has
    * the twenty, and imports the ones its theme uses (body, headings and labels).
    */

@@ -1,26 +1,27 @@
 // Smithable app kit: a line, pie or donut chart.
-// Drawn with shadcn/ui's chart and Recharts (docs/design/dashboard-and-section-charts.md); bars are Dashboard.tsx's.
+// Drawn as plain SVG, as the bars are (docs/design/dashboard-and-section-charts.md): no chart library.
 // To change one, copy this file into src/custom/components/ and edit the copy.
 
-import { CartesianGrid, Cell, Line, LineChart, Pie, PieChart, XAxis, YAxis } from "recharts";
 import { Card } from "#/components/ui/card";
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "#/components/ui/chart";
 import type { Bucket } from "./aggregate";
 import { bucketName, formatNumber } from "./Dashboard";
 import type { AppUi } from "./model";
 import { w } from "./words";
 
 type Kind = "money" | "int" | "decimal";
-const COLORS = ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5"];
+const color = (i: number) => `var(--chart-${(i % 5) + 1})`;
+// The drawing's own units; the SVG scales to its box.
+const W = 320;
+const H = 160;
+const PAD = 12;
+
+/** Where a value falls on a span of the drawing, 0 at its start. */
+const scale = (value: number, max: number, span: number) => (max > 0 ? (value / max) * span : 0);
 
 /**
- * A line over periods, or the shares of a choice's values as a pie or a donut. The exact numbers
- * are always in a table under it, so the chart reads without a pointer or color.
+ * A line over periods, or the shares of a choice's values as a pie or a donut. Each mark names
+ * its number on hover (its title), and the exact numbers are always in a table under it, so the
+ * chart reads without a pointer or color.
  */
 export function Chart({
   view,
@@ -42,71 +43,27 @@ export function Chart({
   /** A choice's values: each one's label. */
   labels?: Record<string, string>;
 }) {
-  const rows = buckets.map((b, i) => ({
+  const rows = buckets.map((b) => ({
     key: b.key,
     name: bucketName(b.key, period, labels),
     value: b.value,
-    fill: `var(${COLORS[i % COLORS.length]})`,
   }));
-  const shown = (value: unknown) =>
-    formatNumber(kind, typeof value === "number" ? value : null, app);
-  const config: ChartConfig = {
-    value: { label, color: "var(--chart-1)" },
-    ...Object.fromEntries(rows.map((r) => [r.key, { label: r.name, color: r.fill }])),
-  };
+  const shown = (value: number | null) => formatNumber(kind, value, app);
   // A pie leaves out what has nothing to share; a line keeps a gap where a number is missing.
-  const slices = rows.filter((r) => (r.value ?? 0) > 0);
+  const total = rows.reduce((sum, r) => sum + Math.max(r.value ?? 0, 0), 0);
+  const empty = rows.length === 0 || (view !== "line" && total === 0);
   return (
     <Card data-kit="tile" data-chart={view} className="p-card">
       <h2 className="font-semibold">{label}</h2>
-      {buckets.length === 0 || (view !== "line" && slices.length === 0) ? (
+      {empty ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
         <>
-          <ChartContainer config={config} className="mt-6 h-56 w-full">
-            {view === "line" ? (
-              <LineChart data={rows} accessibilityLayer>
-                <CartesianGrid vertical={false} />
-                <XAxis dataKey="name" tickLine={false} axisLine={false} />
-                <YAxis
-                  width="auto"
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(v: number) => formatNumber(kind, v, app, true)}
-                />
-                <ChartTooltip
-                  content={<ChartTooltipContent formatter={(value) => shown(value)} />}
-                />
-                <Line
-                  dataKey="value"
-                  stroke="var(--color-value)"
-                  strokeWidth={2}
-                  dot={{ r: 3 }}
-                  connectNulls={false}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            ) : (
-              <PieChart>
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent nameKey="key" formatter={(value) => shown(value)} />
-                  }
-                />
-                <Pie
-                  data={slices}
-                  dataKey="value"
-                  nameKey="key"
-                  innerRadius={view === "donut" ? "55%" : 0}
-                  isAnimationActive={false}
-                >
-                  {slices.map((s) => (
-                    <Cell key={s.key} fill={s.fill} />
-                  ))}
-                </Pie>
-              </PieChart>
-            )}
-          </ChartContainer>
+          {view === "line" ? (
+            <LineMarks rows={rows} shown={shown} />
+          ) : (
+            <Shares rows={rows} total={total} donut={view === "donut"} shown={shown} />
+          )}
           <details className="mt-4 text-sm">
             <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
             <table className="mt-2 w-full">
@@ -125,5 +82,110 @@ export function Chart({
         </>
       )}
     </Card>
+  );
+}
+
+type Row = { key: string; name: string; value: number | null };
+
+/** The line: a point per period, broken where a period has no number, its names under it. */
+function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => string }) {
+  const max = Math.max(...rows.map((r) => r.value ?? 0), 0);
+  const x = (i: number) =>
+    PAD + (rows.length > 1 ? scale(i, rows.length - 1, W - 2 * PAD) : (W - 2 * PAD) / 2);
+  const y = (v: number) => H - PAD - scale(v, max, H - 2 * PAD);
+  let d = "";
+  let moved = false;
+  rows.forEach((r, i) => {
+    if (r.value === null) moved = false;
+    else {
+      d += `${moved ? "L" : "M"}${x(i).toFixed(1)} ${y(r.value).toFixed(1)}`;
+      moved = true;
+    }
+  });
+  return (
+    <div className="mt-6">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-48 w-full"
+        role="img"
+        aria-label={rows.map((r) => `${r.name}: ${shown(r.value)}`).join(", ")}
+      >
+        <line x1={PAD} x2={W - PAD} y1={H - PAD} y2={H - PAD} className="stroke-border" />
+        <path d={d} fill="none" stroke={color(0)} strokeWidth={2} strokeLinejoin="round" />
+        {rows.map((r, i) =>
+          r.value === null ? null : (
+            <circle key={r.key} cx={x(i)} cy={y(r.value)} r={3.5} fill={color(0)}>
+              <title>{`${r.name}: ${shown(r.value)}`}</title>
+            </circle>
+          ),
+        )}
+      </svg>
+      <ol aria-hidden className="mt-1 flex justify-between gap-1 text-xs text-muted-foreground">
+        {rows.map((r) => (
+          <li key={r.key} className="min-w-0 truncate">
+            {r.name}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** A pie or a donut: each share an arc of one circle's stroke, with its color named beside it. */
+function Shares({
+  rows,
+  total,
+  donut,
+  shown,
+}: {
+  rows: Row[];
+  total: number;
+  donut: boolean;
+  shown: (v: number | null) => string;
+}) {
+  const r = donut ? 36 : 25;
+  const width = donut ? 24 : 50;
+  let start = 0;
+  const arcs = rows.flatMap((row, i) => {
+    const share = scale(Math.max(row.value ?? 0, 0), total, 100);
+    if (share === 0) return [];
+    const arc = { row, i, share, start };
+    start += share;
+    return [arc];
+  });
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-6">
+      <svg
+        viewBox="0 0 100 100"
+        className="size-40 shrink-0 -rotate-90"
+        role="img"
+        aria-label={arcs.map((a) => `${a.row.name}: ${shown(a.row.value)}`).join(", ")}
+      >
+        {arcs.map((a) => (
+          <circle
+            key={a.row.key}
+            cx={50}
+            cy={50}
+            r={r}
+            fill="none"
+            stroke={color(a.i)}
+            strokeWidth={width}
+            pathLength={100}
+            strokeDasharray={`${a.share} ${100 - a.share}`}
+            strokeDashoffset={-a.start}
+          >
+            <title>{`${a.row.name}: ${shown(a.row.value)}`}</title>
+          </circle>
+        ))}
+      </svg>
+      <ul aria-hidden className="space-y-1 text-sm">
+        {arcs.map((a) => (
+          <li key={a.row.key} className="flex items-center gap-2">
+            <span className="size-3 shrink-0 rounded-sm" style={{ background: color(a.i) }} />
+            {a.row.name}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

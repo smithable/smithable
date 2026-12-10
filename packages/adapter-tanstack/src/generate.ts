@@ -643,7 +643,6 @@ function packageJson(ir: SpecIR, packages: Record<string, string> = {}): string 
         ...STACK_INSTALL_INPUTS.dependencies,
         ...STACK_INSTALL_INPUTS.fonts,
         ...STACK_INSTALL_INPUTS.markdown,
-        ...STACK_INSTALL_INPUTS.charts,
         ...packages,
       }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     ),
@@ -1466,7 +1465,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       // Lines, pies and donuts: only in an app that draws one.
       {
-        files: ["src/kit/Chart.tsx", "src/components/ui/chart.tsx"],
+        files: ["src/kit/Chart.tsx"],
         used: ({ ir }: GenContext) =>
           ir.pages.some(
             (p) =>

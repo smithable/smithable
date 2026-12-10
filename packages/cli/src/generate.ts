@@ -463,7 +463,6 @@ function declaredPackages(dir: string): Record<string, string> | string {
     ...Object.keys(STACK_PROFILE.devDependencies),
     ...Object.keys(STACK_PROFILE.fonts),
     ...Object.keys(STACK_PROFILE.markdown),
-    ...Object.keys(STACK_PROFILE.charts),
   ]);
   for (const name of Object.keys(packages))
     if (managed.has(name))
