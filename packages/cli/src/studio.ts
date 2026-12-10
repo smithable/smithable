@@ -53,7 +53,6 @@ import {
   SUPERSEDED,
 } from "./old-version.js";
 import { projectFiles } from "./op.js";
-import { readOutbox } from "./outbox.js";
 import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -68,7 +67,6 @@ import { ProjectBusyError } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
 import { redoTarget } from "./redo.js";
-import { releaseReview } from "./release-review.js";
 import {
   type AskingStage,
   type MakingStage,
@@ -97,6 +95,7 @@ import { contentRoutes } from "./studio-routes-content.js";
 import { fixRoute } from "./studio-routes-fix.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { opRoute } from "./studio-routes-op.js";
+import { panelRoutes, peopleRoute } from "./studio-routes-panels.js";
 import { projectRoutes } from "./studio-routes-project.js";
 import { reportRoutes } from "./studio-routes-report.js";
 import { redoRoute, undoRoute } from "./studio-routes-undo.js";
@@ -1175,6 +1174,8 @@ export async function studio(
     undoResult,
     state,
     tell,
+    home: options.home,
+    people,
   };
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -1213,17 +1214,7 @@ export async function studio(
       if (await lookRoutes(ctx, exchange)) return;
       if (await projectRoutes(ctx, exchange)) return;
       if (await versionRoutes(ctx, exchange)) return;
-      if (url.pathname === "/api/release-review" && req.method === "GET")
-        return json(releaseReview(dir, { hosted: Boolean(options.home || hostedLevel()) }));
-      if (url.pathname === "/api/logs") return json(logs);
-      // What the preview kept instead of sending: invitations, sign-in codes, notifications.
-      if (url.pathname === "/api/outbox") return json(readOutbox(dir));
-      // The sample users, what they did and whether they run (Studio's People panel).
-      if (url.pathname === "/api/people" && req.method === "GET") {
-        // Watching them is using Studio: an open panel keeps them going.
-        people.touch();
-        return json(people.state());
-      }
+      if (await panelRoutes(ctx, exchange)) return;
       // Ink wash, the image catalog, the picture styles and the project's pictures (studio-routes-look.ts).
       if (await pictureRoutes(ctx, exchange)) return;
       const plugin = /^\/api\/plugins\/([\w-]+)\.mjs$/.exec(url.pathname)?.[1];
@@ -1249,21 +1240,7 @@ export async function studio(
         res.once("close", () => clients.delete(res));
         return;
       }
-      // The sample users act in the preview, not on the spec: they may be paused at any time.
-      if (req.method === "POST" && url.pathname === "/api/people") {
-        const { do: what, mode } = await body();
-        if (what === "run") people.start();
-        else if (what === "fast") people.start(true);
-        // Trying everything (sample-users.md §3a): the coverage walk, in the preview only.
-        else if (what === "everything") people.start(true, "everything");
-        else if (what === "pause") people.pause();
-        else if (what === "step")
-          await people.step(mode === "everything" ? "everything" : "sensible");
-        else if (what === "clear") people.clear();
-        else
-          return json({ ok: false, output: "Run, fast, everything, pause, step or clear." }, 400);
-        return json(people.state());
-      }
+      if (await peopleRoute(ctx, exchange)) return;
       // While a described app is being made, the project here is not the person's yet:
       // nothing else changes it (what they type waits on the page until it is in place).
       if (

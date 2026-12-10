@@ -5,6 +5,7 @@ import type { ChangeTiming } from "./change-timing.js";
 import type { Io } from "./io.js";
 import type { MediaSource } from "./media-cache.js";
 import type { LibraryVersion } from "./picture-style.js";
+import type { sampleRunner } from "./sample-run.js";
 import type { StudioInkWash } from "./studio-ink-wash.js";
 
 /** A picture style offer Look holds for ten minutes: the version and pictures it was made from. */
@@ -79,6 +80,10 @@ export interface StudioContext {
   state: () => Record<string, unknown>;
   /** Says a notice to the page on its next read. */
   tell: (text: string) => void;
+  /** The hosted service's page for the person, when Studio runs in a workspace (--home). */
+  home: string | undefined;
+  /** The sample users, acting in the preview. */
+  people: ReturnType<typeof sampleRunner>;
 }
 
 /** One request as a route group answers it. */
