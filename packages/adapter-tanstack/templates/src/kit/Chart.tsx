@@ -1,5 +1,5 @@
-// Smithable app kit: a chart drawn as a line, a pie or a donut (docs/design/dashboard-and-section-charts.md),
-// with shadcn/ui's chart and Recharts. Bars are the dashboard's own (Dashboard.tsx).
+// Smithable app kit: a line, pie or donut chart.
+// Drawn with shadcn/ui's chart and Recharts (docs/design/dashboard-and-section-charts.md); bars are Dashboard.tsx's.
 // To change one, copy this file into src/custom/components/ and edit the copy.
 
 import { CartesianGrid, Cell, Line, LineChart, Pie, PieChart, XAxis, YAxis } from "recharts";

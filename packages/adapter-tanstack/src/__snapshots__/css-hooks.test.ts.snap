@@ -59,6 +59,9 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-kit="calendar"",
     "data-part="time-of-day"",
   ],
+  "src/kit/Chart.tsx": [
+    "data-kit="tile"",
+  ],
   "src/kit/Chat.tsx": [
     "data-part="ai-notice"",
     "data-part="which-ai"",
