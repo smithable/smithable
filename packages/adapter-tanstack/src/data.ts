@@ -2251,211 +2251,7 @@ ${
   },
 `
     : ""
-}${
-  paged
-    ? `
-  /**
-   * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\` and \`search\`, in \`sort\`'s order (else newest
-   * first), a page of them and how many there are: for the API and the assistants' tools.
-   */
-  async find(
-    viewer: Viewer | null,
-    options: { where?: unknown; search?: string; sort?: string; limit?: number; offset?: number } = {},
-  ) {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const condition = ${self}.fitting(viewer, options.where, options.search);
-    const order = sortOf(SORTABLE, options.sort);
-    const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: condition,${withClause(listWith, "      ")}
-      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
-      limit: options.limit ?? 100,
-      offset: options.offset ?? 0,
-    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return { items: ", ", total }")}
-  },
-
-  /**
-   * A number from the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`: how many, or the sum,
-   * average, smallest or largest of a number field.
-   */
-  async measure(
-    viewer: Viewer | null,
-    how: "count" | "sum" | "average" | "smallest" | "largest",
-    options: { field?: string; where?: unknown; search?: string } = {},
-  ): Promise<number | null> {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const condition = ${self}.fitting(viewer, options.where, options.search);
-    if (how === "count")
-      return db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;
-    const field = options.field ?? "";
-    const money = MONEY.includes(field);
-    if (COMPUTED.includes(field)) {
-      const rows = await ${self}.computedRows(condition);
-      const value = aggregate(rows.map((row) => row[field]), how);
-      return value === null ? null : money ? value / 100 : value;
-    }
-    const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
-    if (!column)
-      throw new BadInput(
-        \`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`,
-      );
-    const pick = { sum, average: avg, smallest: min, largest: max }[how];
-    const value = db.select({ v: pick(column) }).from(${n.table}).where(condition).get()?.v;
-    if (value === null || value === undefined) return null;
-    return money ? Number(value) / 100 : Number(value);
-  },
-
-  /** Which record holds the smallest or largest value of a number field (the first of a tie). */
-  async holder(
-    viewer: Viewer | null,
-    how: "smallest" | "largest",
-    options: { field?: string; where?: unknown; search?: string } = {},
-  ): Promise<{ id: number; title: string } | null> {
-    const condition = ${self}.fitting(viewer, options.where, options.search);
-    const field = options.field ?? "";
-    if (COMPUTED.includes(field)) {
-      let best: Record<string, unknown> | undefined;
-      for (const row of await ${self}.computedRows(condition)) {
-        const v = row[field];
-        if (typeof v !== "number") continue;
-        if (!best || (how === "largest" ? v > (best[field] as number) : v < (best[field] as number))) best = row;
-      }
-      return best ? { id: best.id as number, title: ${shownTitle(model, `best.${titleColumn}`)} } : null;
-    }
-    const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
-    if (!column) return null;
-    const row = db
-      .select({ id: ${n.table}.id, title: ${n.table}.${titleColumn} })
-      .from(${n.table})
-      .where(and(condition, isNotNull(column)))
-      .orderBy(how === "largest" ? desc(column) : asc(column), asc(${n.table}.id))
-      .limit(1)
-      .get();
-    return row ? { id: row.id, title: ${shownTitle(model, "row.title")} } : null;
-  },
-
-  /**
-   * The same number per value of a field (a choice, yes/no, a reference) or per month of a date:
-   * \`[{ value, number }]\`, the most first.
-   */
-  async measureBy(
-    viewer: Viewer | null,
-    how: "count" | "sum" | "average" | "smallest" | "largest",
-    by: string,
-    options: { field?: string; where?: unknown; search?: string } = {},
-  ): Promise<{ value: unknown; title?: string; number: number | null }[]> {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const split = Object.hasOwn(FILTERABLE, by) ? FILTERABLE[by] : undefined;
-    if (!split || split.kind === "text" || split.kind === "number" || split.kind === "money")
-      throw new BadInput(\`There is no field "\${by}" to split by. Fields: \${BY.join(", ")}.\`);
-    const field = options.field ?? "";
-    const money = MONEY.includes(field);
-    const condition = ${self}.fitting(viewer, options.where, options.search);
-    const amount = (n: number | null) => (n === null ? null : money ? n / 100 : n);
-    const most = (a: { number: number | null }, b: { number: number | null }) => (b.number ?? 0) - (a.number ?? 0);
-    // A reference's groups carry the referenced record's title beside its id.
-    const named = (rows: { value: unknown; number: number | null }[]) => {
-      if (split.kind !== "reference") return rows;
-      const titles = titlesOf(viewer, by, rows.map((r) => r.value).filter((v): v is number => typeof v === "number"));
-      return rows.map((r) => (titles.has(r.value) ? { value: r.value, title: titles.get(r.value), number: r.number } : r));
-    };
-    if (COMPUTED.includes(field)) {
-      // Each record's month or value, then the computed numbers added up per group.
-      const groups = new Map<unknown, unknown[]>();
-      for (const row of await ${self}.computedRows(condition)) {
-        const raw = row[split.kind === "reference" ? \`\${by}Id\` : by];
-        const value = split.kind === "date" ? String(raw ?? "").slice(0, 7) || null : split.kind === "instant" ? (raw instanceof Date ? raw.toISOString().slice(0, 7) : null) : raw;
-        groups.set(value, [...(groups.get(value) ?? []), row[field]]);
-      }
-      return named([...groups].map(([value, numbers]) => ({ value, number: amount(aggregate(numbers, how)) })).sort(most));
-    }
-    const key = split.kind === "date" ? sql<string>\`substr(\${split.column}, 1, 7)\` : split.kind === "instant" ? sql<string>\`strftime('%Y-%m', \${split.column} / 1000, 'unixepoch')\` : sql\`\${split.column}\`;
-    const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
-    if (how !== "count" && !column)
-      throw new BadInput(\`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`);
-    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](column);
-    return named(
-      db
-        .select({ value: key, number: pick })
-        .from(${n.table})
-        .where(condition)
-        .groupBy(key)
-        .all()
-        .map((r) => ({ value: r.value, number: r.number === null ? null : amount(Number(r.number)) }))
-        .sort(most),
-    );
-  },
-
-  /**
-   * The records that fit, with their computed fields worked out: for adding those up. At most
-   * ${COMPUTED_ROWS.toLocaleString("en")}, so one call never reads a whole large table; more are refused with how to narrow them.
-   */
-  async computedRows(condition: SQL | undefined): Promise<Record<string, unknown>[]> {
-    const rows = await db.query.${n.tableKey}.findMany({ where: condition,${withClause(listWith, " ").replace(/\n/g, "")} limit: ${COMPUTED_ROWS + 1} });
-    if (rows.length > ${COMPUTED_ROWS})
-      throw new BadInput("More than ${COMPUTED_ROWS.toLocaleString("en")} records to add up a computed field over: narrow them with where.");
-    return rows.map((row) => ${formulas ? `${withFormulasName(model)}(row as never)` : "row"} as Record<string, unknown>);
-  },
-
-${
-  titleColumn !== "id"
-    ? `  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read whose ${titleColumn} has the text: a few, for naming one. */
-  named(viewer: Viewer | null, text: string): { id: number; title: string }[] {
-    return db
-      .select({ id: ${n.table}.id, title: ${n.table}.${titleColumn} })
-      .from(${n.table})
-      .where(and(${self}.readable(viewer), contains([${n.table}.${titleColumn}], text)))
-      .limit(6)
-      .all()
-      .map((row) => ({ id: row.id, title: ${shownTitle(model, "row.title")} }));
-  },
-
-  /** Every ${titleColumn} the viewer may read (at most 2,000): the nearest when a name fits none. */
-  titles(viewer: Viewer | null): string[] {
-    return db
-      .select({ title: ${n.table}.${titleColumn} })
-      .from(${n.table})
-      .where(${self}.readable(viewer))
-      .limit(2000)
-      .all()
-      .map((row) => ${shownTitle(model, "row.title")});
-  },
-
-`
-    : ""
-}  /** Why \`where\` found none when it names a text no record has: the field's nearest values. */
-  whyNone(viewer: Viewer | null, where: unknown): string | undefined {
-    if (!where || typeof where !== "object") return undefined;
-    for (const [name, v] of Object.entries(where)) {
-      const field = Object.hasOwn(FILTERABLE, name) ? FILTERABLE[name] : undefined;
-      if (field?.kind !== "text" || (typeof v !== "string" && typeof v !== "number")) continue;
-      const values = db
-        .selectDistinct({ v: sql<string>\`\${field.column}\` })
-        .from(${n.table})
-        .where(and(${self}.readable(viewer), isNotNull(field.column)))
-        .limit(2000)
-        .all()
-        .map((row) => String(row.v));
-      const asked = String(v);
-      if (values.length && !values.some((x) => x.toLowerCase().includes(asked.toLowerCase())))
-        return \`No ${templateText(n.label.toLowerCase())} has "\${asked}" in \${name}; the nearest: \${nearest(asked, values).join(", ")}.\`;
-    }
-    return undefined;
-  },
-
-  /** The condition for records the viewer may read that fit \`where\` and \`search\`. */
-  fitting(viewer: Viewer | null, where?: unknown, search?: string) {
-    return and(
-      ${self}.readable(viewer),
-      whereOf(FILTERABLE, where, ${signedIn ? `viewer ? ${ownCondition(model, n)} : undefined, viewer?.id` : "undefined, undefined"}, {${namedRefs.join(", ")}}),
-      // Every word somewhere in the texts ("ship lamp" finds "ship's lamp").
-      ...wordsOf(search).map(${wordCode}),
-    );
-  },
-`
-    : ""
-}
+}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
 ${
   filteredBy
     ? `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a list's filter on them (A 208), without listing them. */
@@ -3080,6 +2876,235 @@ function orderLines(c: OrderLinesBlock): string {
             .join("")} }).returning().get();
           audit(tx, viewer, { action: "created", model: ${JSON.stringify(line.name)}, record: added.id });
         }`;
+}
+
+/** What a model's API functions read of it (assistant.md §3). */
+interface ApiBlock extends DataBlock {
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+  titleColumn: string;
+  formulas: boolean;
+  namedRefs: string[];
+  wordCode: string;
+}
+
+/** The functions on the data object of a model read a page at a time: find, measure and what they need. */
+function apiFunctions(c: ApiBlock): string {
+  const {
+    model,
+    n,
+    signedIn,
+    ownedAuto,
+    listWith,
+    asListed,
+    titleColumn,
+    formulas,
+    namedRefs,
+    wordCode,
+  } = c;
+  const self = n.data;
+  return `
+  /**
+   * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\` and \`search\`, in \`sort\`'s order (else newest
+   * first), a page of them and how many there are: for the API and the assistants' tools.
+   */
+  async find(
+    viewer: Viewer | null,
+    options: { where?: unknown; search?: string; sort?: string; limit?: number; offset?: number } = {},
+  ) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const condition = ${self}.fitting(viewer, options.where, options.search);
+    const order = sortOf(SORTABLE, options.sort);
+    const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: condition,${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit: options.limit ?? 100,
+      offset: options.offset ?? 0,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return { items: ", ", total }")}
+  },
+
+  /**
+   * A number from the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`: how many, or the sum,
+   * average, smallest or largest of a number field.
+   */
+  async measure(
+    viewer: Viewer | null,
+    how: "count" | "sum" | "average" | "smallest" | "largest",
+    options: { field?: string; where?: unknown; search?: string } = {},
+  ): Promise<number | null> {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const condition = ${self}.fitting(viewer, options.where, options.search);
+    if (how === "count")
+      return db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;
+    const field = options.field ?? "";
+    const money = MONEY.includes(field);
+    if (COMPUTED.includes(field)) {
+      const rows = await ${self}.computedRows(condition);
+      const value = aggregate(rows.map((row) => row[field]), how);
+      return value === null ? null : money ? value / 100 : value;
+    }
+    const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
+    if (!column)
+      throw new BadInput(
+        \`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`,
+      );
+    const pick = { sum, average: avg, smallest: min, largest: max }[how];
+    const value = db.select({ v: pick(column) }).from(${n.table}).where(condition).get()?.v;
+    if (value === null || value === undefined) return null;
+    return money ? Number(value) / 100 : Number(value);
+  },
+
+  /** Which record holds the smallest or largest value of a number field (the first of a tie). */
+  async holder(
+    viewer: Viewer | null,
+    how: "smallest" | "largest",
+    options: { field?: string; where?: unknown; search?: string } = {},
+  ): Promise<{ id: number; title: string } | null> {
+    const condition = ${self}.fitting(viewer, options.where, options.search);
+    const field = options.field ?? "";
+    if (COMPUTED.includes(field)) {
+      let best: Record<string, unknown> | undefined;
+      for (const row of await ${self}.computedRows(condition)) {
+        const v = row[field];
+        if (typeof v !== "number") continue;
+        if (!best || (how === "largest" ? v > (best[field] as number) : v < (best[field] as number))) best = row;
+      }
+      return best ? { id: best.id as number, title: ${shownTitle(model, `best.${titleColumn}`)} } : null;
+    }
+    const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
+    if (!column) return null;
+    const row = db
+      .select({ id: ${n.table}.id, title: ${n.table}.${titleColumn} })
+      .from(${n.table})
+      .where(and(condition, isNotNull(column)))
+      .orderBy(how === "largest" ? desc(column) : asc(column), asc(${n.table}.id))
+      .limit(1)
+      .get();
+    return row ? { id: row.id, title: ${shownTitle(model, "row.title")} } : null;
+  },
+
+  /**
+   * The same number per value of a field (a choice, yes/no, a reference) or per month of a date:
+   * \`[{ value, number }]\`, the most first.
+   */
+  async measureBy(
+    viewer: Viewer | null,
+    how: "count" | "sum" | "average" | "smallest" | "largest",
+    by: string,
+    options: { field?: string; where?: unknown; search?: string } = {},
+  ): Promise<{ value: unknown; title?: string; number: number | null }[]> {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const split = Object.hasOwn(FILTERABLE, by) ? FILTERABLE[by] : undefined;
+    if (!split || split.kind === "text" || split.kind === "number" || split.kind === "money")
+      throw new BadInput(\`There is no field "\${by}" to split by. Fields: \${BY.join(", ")}.\`);
+    const field = options.field ?? "";
+    const money = MONEY.includes(field);
+    const condition = ${self}.fitting(viewer, options.where, options.search);
+    const amount = (n: number | null) => (n === null ? null : money ? n / 100 : n);
+    const most = (a: { number: number | null }, b: { number: number | null }) => (b.number ?? 0) - (a.number ?? 0);
+    // A reference's groups carry the referenced record's title beside its id.
+    const named = (rows: { value: unknown; number: number | null }[]) => {
+      if (split.kind !== "reference") return rows;
+      const titles = titlesOf(viewer, by, rows.map((r) => r.value).filter((v): v is number => typeof v === "number"));
+      return rows.map((r) => (titles.has(r.value) ? { value: r.value, title: titles.get(r.value), number: r.number } : r));
+    };
+    if (COMPUTED.includes(field)) {
+      // Each record's month or value, then the computed numbers added up per group.
+      const groups = new Map<unknown, unknown[]>();
+      for (const row of await ${self}.computedRows(condition)) {
+        const raw = row[split.kind === "reference" ? \`\${by}Id\` : by];
+        const value = split.kind === "date" ? String(raw ?? "").slice(0, 7) || null : split.kind === "instant" ? (raw instanceof Date ? raw.toISOString().slice(0, 7) : null) : raw;
+        groups.set(value, [...(groups.get(value) ?? []), row[field]]);
+      }
+      return named([...groups].map(([value, numbers]) => ({ value, number: amount(aggregate(numbers, how)) })).sort(most));
+    }
+    const key = split.kind === "date" ? sql<string>\`substr(\${split.column}, 1, 7)\` : split.kind === "instant" ? sql<string>\`strftime('%Y-%m', \${split.column} / 1000, 'unixepoch')\` : sql\`\${split.column}\`;
+    const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
+    if (how !== "count" && !column)
+      throw new BadInput(\`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`);
+    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](column);
+    return named(
+      db
+        .select({ value: key, number: pick })
+        .from(${n.table})
+        .where(condition)
+        .groupBy(key)
+        .all()
+        .map((r) => ({ value: r.value, number: r.number === null ? null : amount(Number(r.number)) }))
+        .sort(most),
+    );
+  },
+
+  /**
+   * The records that fit, with their computed fields worked out: for adding those up. At most
+   * ${COMPUTED_ROWS.toLocaleString("en")}, so one call never reads a whole large table; more are refused with how to narrow them.
+   */
+  async computedRows(condition: SQL | undefined): Promise<Record<string, unknown>[]> {
+    const rows = await db.query.${n.tableKey}.findMany({ where: condition,${withClause(listWith, " ").replace(/\n/g, "")} limit: ${COMPUTED_ROWS + 1} });
+    if (rows.length > ${COMPUTED_ROWS})
+      throw new BadInput("More than ${COMPUTED_ROWS.toLocaleString("en")} records to add up a computed field over: narrow them with where.");
+    return rows.map((row) => ${formulas ? `${withFormulasName(model)}(row as never)` : "row"} as Record<string, unknown>);
+  },
+
+${
+  titleColumn !== "id"
+    ? `  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read whose ${titleColumn} has the text: a few, for naming one. */
+  named(viewer: Viewer | null, text: string): { id: number; title: string }[] {
+    return db
+      .select({ id: ${n.table}.id, title: ${n.table}.${titleColumn} })
+      .from(${n.table})
+      .where(and(${self}.readable(viewer), contains([${n.table}.${titleColumn}], text)))
+      .limit(6)
+      .all()
+      .map((row) => ({ id: row.id, title: ${shownTitle(model, "row.title")} }));
+  },
+
+  /** Every ${titleColumn} the viewer may read (at most 2,000): the nearest when a name fits none. */
+  titles(viewer: Viewer | null): string[] {
+    return db
+      .select({ title: ${n.table}.${titleColumn} })
+      .from(${n.table})
+      .where(${self}.readable(viewer))
+      .limit(2000)
+      .all()
+      .map((row) => ${shownTitle(model, "row.title")});
+  },
+
+`
+    : ""
+}  /** Why \`where\` found none when it names a text no record has: the field's nearest values. */
+  whyNone(viewer: Viewer | null, where: unknown): string | undefined {
+    if (!where || typeof where !== "object") return undefined;
+    for (const [name, v] of Object.entries(where)) {
+      const field = Object.hasOwn(FILTERABLE, name) ? FILTERABLE[name] : undefined;
+      if (field?.kind !== "text" || (typeof v !== "string" && typeof v !== "number")) continue;
+      const values = db
+        .selectDistinct({ v: sql<string>\`\${field.column}\` })
+        .from(${n.table})
+        .where(and(${self}.readable(viewer), isNotNull(field.column)))
+        .limit(2000)
+        .all()
+        .map((row) => String(row.v));
+      const asked = String(v);
+      if (values.length && !values.some((x) => x.toLowerCase().includes(asked.toLowerCase())))
+        return \`No ${templateText(n.label.toLowerCase())} has "\${asked}" in \${name}; the nearest: \${nearest(asked, values).join(", ")}.\`;
+    }
+    return undefined;
+  },
+
+  /** The condition for records the viewer may read that fit \`where\` and \`search\`. */
+  fitting(viewer: Viewer | null, where?: unknown, search?: string) {
+    return and(
+      ${self}.readable(viewer),
+      whereOf(FILTERABLE, where, ${signedIn ? `viewer ? ${ownCondition(model, n)} : undefined, viewer?.id` : "undefined, undefined"}, {${namedRefs.join(", ")}}),
+      // Every word somewhere in the texts ("ship lamp" finds "ship's lamp").
+      ...wordsOf(search).map(${wordCode}),
+    );
+  },
+`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
