@@ -108,8 +108,14 @@ vi.mock("../templates/src/kit/mail", () => ({ mailMode: () => undefined }));
 
 type Answer = Plan & { count: number; digest?: string; undo?: number };
 const serverPath: string = "../templates/src/kit/import.server.ts";
-const { importRows } = (await import(serverPath)) as {
+const { importRows, importItems } = (await import(serverPath)) as {
   importRows: (o: Record<string, unknown>) => Promise<Answer>;
+  importItems: (
+    viewer: unknown,
+    model: string,
+    items: unknown[],
+    create: (item: unknown) => Promise<{ id: number }>,
+  ) => Promise<unknown>;
 };
 const admin = { id: "u1", role: "admin" };
 const run = (made: unknown[], o: Record<string, unknown>) =>
@@ -206,4 +212,12 @@ test("a visitor imports nothing, even where anyone may add the records one at a 
     run(made, { viewer: null, access: { roles: [], public: true }, rows, dryRun: true }),
   ).rejects.toThrow();
   expect(made).toEqual([]);
+});
+
+test("a visitor imports no list through the API either", async () => {
+  let made = 0;
+  await expect(
+    importItems(null, "Order", [{ number: "A-1" }], async () => ({ id: ++made })),
+  ).rejects.toThrow();
+  expect(made).toBe(0);
 });

@@ -227,6 +227,8 @@ export async function importItems(
   items: unknown[],
   create: (item: unknown) => Promise<{ id: number }>,
 ): Promise<{ results: ({ id: number } | { error: string })[]; undo?: number }> {
+  // A list is imported by a key or a signed-in person, never by a visitor (as importRows).
+  if (!viewer) throw new AccessDenied(false);
   if (items.length > 1000) throw new BadInput(w.importListTooLong(1000));
   if (!items.length) throw new BadInput(w.importListEmpty);
   const results: ({ id: number } | { error: string })[] = [];
