@@ -49,17 +49,21 @@ for (const [at, content] of Object.entries(files)) {
     const listed = texts(shown).filter(
       ([path]) => !/^smithableContent$|\.(src|asset|kind)$/.test(path),
     );
-    // Each text in a control of its own (an input, a text area, a list's item): two fields with
-    // the same words need two holding them, not one match for both (T2822).
-    // A select holds only its chosen option's text, and that once, not in value and label (T2877).
-    const controls = html
-      .replace(/<option(?![^>]*selected)[^>]*>[^<]*<\/option>/g, "")
-      .replace(/<option[^>]*>/g, "<option>");
-    const holding = (text: string) =>
-      controls.split(`value="${escaped(text)}"`).length -
-      1 +
-      controls.split(`>${escaped(text)}<`).length -
-      1;
+    // Each text in a control of its own (an input, a text area, a select's chosen option, a list's item): two
+    // fields with the same words need two holding them, not one match for both (T2822). Only
+    // controls count, not a label or an option not chosen (T2877).
+    const held = [
+      ...[...html.matchAll(/<input\b[^>]*?\svalue="([^"]*)"/g)].map((m) => m[1]),
+      ...[...html.matchAll(/<textarea\b[^>]*>([^<]*)<\/textarea>/g)].map((m) => m[1]),
+      ...[...html.matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)]
+        .filter((m) => /\sselected(=""|\s|$)/.test(m[1] ?? ""))
+        .map((m) => m[2]),
+      // A list's item: its words with the button that removes it.
+      ...[...html.matchAll(/>([^<]*)<button type="button" aria-label="Remove ([^"]*)"/g)]
+        .filter((m) => m[1] === m[2])
+        .map((m) => m[1]),
+    ];
+    const holding = (text: string) => held.filter((h) => h === escaped(text)).length;
     const missing = listed
       .filter(([, text]) => holding(text) < listed.filter(([, other]) => other === text).length)
       .map(([path]) => path);
