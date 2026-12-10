@@ -20,6 +20,8 @@ export interface ImportPlan {
   columns: { column: string; field: FieldUi; at: number }[];
   ignored: string[];
   refusals: ImportRefusal[];
+  /** The field each column fills, by its place in the file, or null where it is left out. */
+  mapping: (string | null)[];
 }
 
 const loose = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -33,14 +35,34 @@ export function importable(field: FieldUi): boolean {
   );
 }
 
-/** Which column fills which field, the columns left out, and what makes the file unusable. */
-export function planImport(model: ModelUi, header: string[], rows: number): ImportPlan {
-  const plan: ImportPlan = { columns: [], ignored: [], refusals: [] };
+/**
+ * Which column fills which field, the columns left out, and what makes the file unusable. Without
+ * a mapping each column fills the field its header names; with one (the person's choice in the
+ * Import panel, a field's name or null per column, by place), each column fills the field it
+ * names, and the server checks that choice as it checks a header's.
+ */
+export function planImport(
+  model: ModelUi,
+  header: string[],
+  rows: number,
+  mapping?: (string | null)[],
+): ImportPlan {
+  const plan: ImportPlan = { columns: [], ignored: [], refusals: [], mapping: [] };
+  if (mapping && mapping.length !== header.length) {
+    plan.refusals.push({ line: 1, message: w.importChooseAgain });
+    return plan;
+  }
   header.forEach((raw, at) => {
     const column = raw.trim();
-    const field = model.fields.find((f) =>
-      [f.label, f.name].some((n) => n && loose(n) === loose(column)),
-    );
+    const chosen = mapping?.[at];
+    const field = mapping
+      ? model.fields.find((f) => f.name === chosen)
+      : model.fields.find((f) => [f.label, f.name].some((n) => n && loose(n) === loose(column)));
+    plan.mapping.push(null);
+    if (mapping && chosen !== null && !field) {
+      plan.refusals.push({ line: 1, column, message: w.importNoSuchField });
+      return;
+    }
     if (!field) {
       if (column) plan.ignored.push(column);
       return;
@@ -54,6 +76,7 @@ export function planImport(model: ModelUi, header: string[], rows: number): Impo
       return;
     }
     plan.columns.push({ column, field, at });
+    plan.mapping[at] = field.name;
   });
   for (const field of model.fields.filter(importable))
     if (

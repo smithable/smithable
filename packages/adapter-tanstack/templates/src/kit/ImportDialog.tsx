@@ -1,13 +1,14 @@
 // Smithable app kit: Import on a list page (A 238), for the roles that may add. The person picks a
-// CSV file (a spreadsheet saves one); the panel shows which column fills which field, the columns
-// left out and every row that would be refused with its line and column, before anything is
-// added. Then the rows that fit go in, and for a day "Undo the import" takes them back.
+// CSV file (a spreadsheet saves one); the panel shows which field each column fills, as its header
+// suggests, and the person may choose another field or Ignore for any column. Every row that would
+// be refused is listed with its line and column before anything is added. Then the rows that fit
+// go in, as previewed, and for a day "Undo the import" takes them back.
 import { useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { parseCsv } from "./csv-read";
-import type { ImportRefusal } from "./import";
+import { type ImportRefusal, importable } from "./import";
 import type { ModelUi } from "./model";
 import { tx, w } from "./words";
 
@@ -15,6 +16,8 @@ export interface ImportAnswer {
   columns: { column: string; field: string }[];
   ignored: string[];
   refusals: ImportRefusal[];
+  mapping: (string | null)[];
+  digest?: string;
   count: number;
   undo?: number;
   mail?: "held" | "testers" | "all";
@@ -29,13 +32,21 @@ export function ImportDialog({
   undo,
 }: {
   ui: ModelUi;
-  run: (data: { file: string; rows: string[][]; dryRun: boolean }) => Promise<ImportAnswer>;
+  run: (data: {
+    file: string;
+    rows: string[][];
+    dryRun: boolean;
+    mapping?: (string | null)[];
+    digest?: string;
+  }) => Promise<ImportAnswer>;
   undo: (id: number) => Promise<{ undone: number; changed: number; kept: string[] }>;
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [file, setFile] = useState<{ name: string; rows: string[][] }>();
   const [preview, setPreview] = useState<ImportAnswer>();
+  /** The field each column fills, by place, as the person chose (null: Ignore). */
+  const [mapping, setMapping] = useState<(string | null)[]>();
   const [done, setDone] = useState<ImportAnswer>();
   const [undone, setUndone] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -43,6 +54,7 @@ export function ImportDialog({
   const reset = () => {
     setFile(undefined);
     setPreview(undefined);
+    setMapping(undefined);
     setDone(undefined);
     setUndone(undefined);
     setFailure(undefined);
@@ -63,8 +75,23 @@ export function ImportDialog({
     step(async () => {
       const rows = parseCsv(await picked.text());
       setFile({ name: picked.name, rows });
-      setPreview(await run({ file: picked.name, rows, dryRun: true }));
+      setMapping(undefined);
+      const answer = await run({ file: picked.name, rows, dryRun: true });
+      setPreview(answer);
+      setMapping(answer.mapping);
     });
+  /** Another field, or Ignore, for the column at `at`: previewed again with the whole choice. */
+  const pick = (at: number, field: string | null) =>
+    file &&
+    mapping &&
+    step(async () => {
+      const next = mapping.map((m, i) => (i === at ? field : m));
+      setMapping(next);
+      setPreview(undefined);
+      setPreview(await run({ file: file.name, rows: file.rows, dryRun: true, mapping: next }));
+    });
+  const fields = ui.fields.filter(importable);
+  const header = file?.rows[0] ?? [];
   const shown = done ?? preview;
   return (
     <>
@@ -100,15 +127,54 @@ export function ImportDialog({
               <p className="text-sm text-muted-foreground">{w.importHint}</p>
             </div>
           )}
+          {!done && mapping && mapping.length === header.length && (
+            <table data-kit="import-columns" className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-muted-foreground">
+                  <th className="py-1 pr-2 font-normal">{w.importColumnHeader}</th>
+                  <th className="py-1 font-normal">{w.importFieldHeader}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {header.map((raw, at) => {
+                  const column = raw.trim() || `#${at + 1}`;
+                  return (
+                    // A file's columns keep their places while the panel is open.
+                    <tr key={at}>
+                      <td className="py-1 pr-2">{column}</td>
+                      <td className="py-1">
+                        <select
+                          aria-label={w.importFieldFor(column)}
+                          value={mapping[at] ?? ""}
+                          disabled={busy}
+                          onChange={(e) => void pick(at, e.target.value || null)}
+                          className="w-full rounded-md border bg-background px-2 py-1"
+                        >
+                          <option value="">{w.importIgnore}</option>
+                          {fields.map((f) => (
+                            <option key={f.name} value={f.name}>
+                              {tx(f.label)}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
           {shown && (
             <div className="space-y-2 text-sm">
-              {shown.columns.length > 0 && (
+              {done && shown.columns.length > 0 && (
                 <p>
                   {w.importColumns}{" "}
                   {shown.columns.map((c) => `${c.column} → ${tx(c.field)}`).join(", ")}
                 </p>
               )}
-              {shown.ignored.length > 0 && <p>{w.importIgnored(shown.ignored.join(", "))}</p>}
+              {done && shown.ignored.length > 0 && (
+                <p>{w.importIgnored(shown.ignored.join(", "))}</p>
+              )}
               <p role="status" className="font-medium">
                 {done ? w.importAdded(done.count) : w.importWillAdd(shown.count)}
               </p>
@@ -165,8 +231,17 @@ export function ImportDialog({
                 disabled={busy || !file || !preview?.count}
                 onClick={() =>
                   file &&
+                  preview &&
                   void step(async () =>
-                    setDone(await run({ file: file.name, rows: file.rows, dryRun: false })),
+                    setDone(
+                      await run({
+                        file: file.name,
+                        rows: file.rows,
+                        dryRun: false,
+                        mapping: preview.mapping,
+                        ...(preview.digest ? { digest: preview.digest } : {}),
+                      }),
+                    ),
                   )
                 }
               >
