@@ -81,7 +81,7 @@ lint() {
     gently pnpm lint
     return
   fi
-  gently pnpm exec biome check --changed --since=origin/main && gently sh -c "$rest"
+  gently pnpm exec biome check --changed --since=origin/main --no-errors-on-unmatched && gently sh -c "$rest"
 }
 if [ "${1:-}" = --lint ]; then lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).

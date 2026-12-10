@@ -260,12 +260,21 @@ test("--lint's Biome reads only the files changed against origin/main (T2821)", 
   const clean = run("new.js", { ...opts, text: "export const a = 1;\n" });
   assert.equal(clean.status, 0, "a fault in an unchanged file does not stop it");
   assert.ok(
-    clean.calls.includes("exec biome check --changed --since=origin/main"),
+    clean.calls.includes("exec biome check --changed --since=origin/main --no-errors-on-unmatched"),
     clean.calls.join("|"),
   );
   assert.ok(!clean.calls.includes("lint"));
   const faulty = run("new.js", { ...opts, text: bad });
   assert.notEqual(faulty.status, 0, "a fault in a changed file stops it");
+});
+
+test("--lint passes when no changed file is one Biome reads (T2821)", () => {
+  const r = run("docs/a.md", { biome: true, base: lintBase, commit: true, text: "# a\n" });
+  assert.equal(r.status, 0);
+  assert.ok(
+    r.calls.includes("exec biome check --changed --since=origin/main --no-errors-on-unmatched"),
+    r.calls.join("|"),
+  );
 });
 
 test("--lint runs the whole of pnpm lint, and says so, when origin/main is not there (T2821)", () => {
