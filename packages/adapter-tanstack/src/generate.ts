@@ -105,6 +105,10 @@ import { rolesModule, usersReadme, usersServerModule, usersTestSource } from "./
 
 export { privacyReviews } from "./generate/privacy.js";
 
+// The parts load after the modules above, which load in the order they always have: the adapter's
+// modules import one another, and a part loaded first would reach them in another order.
+import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
+
 const SCAFFOLD = new Set([
   "pnpm-workspace.yaml",
   ".gitignore",
@@ -116,19 +120,6 @@ const SCAFFOLD = new Set([
 /** The kit's words, one file per language (docs/design/language.md). */
 const WORDS_DIR = "src/kit/words/";
 const WORDS_FILE = "src/kit/words.ts";
-
-const WORDS_IMPORT = 'import { w } from "#/kit/words";\n';
-/**
- * A generated file imports the words where it says one; a module whose fields have no message
- * to give (no required text, no email) would import them unused, which the app's type check
- * refuses.
- */
-function wordsIfUsed(content: string): string {
-  if (!content.includes(WORDS_IMPORT)) return content;
-  return /\bw\./.test(content.replace(WORDS_IMPORT, ""))
-    ? content
-    : content.replace(WORDS_IMPORT, "");
-}
 
 /** Generates a complete TanStack Start app from the IR. Pure and deterministic. */
 /** The app's name as a package, an image and a volume are named: letters, digits and hyphens. */
@@ -214,35 +205,6 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
   }
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
-
-const PAGES_IMPORT = /^import \{ ([^}]*) \} from "#\/generated\/pages";$/m;
-
-/** A file that reads a page's words (`pageUi`, `pageHead`) imports them from src/generated/pages.ts. */
-function pagesImported(content: string): string {
-  const used = ["pageUi", "pageHead"].filter((name) => new RegExp(`\\b${name}\\b`).test(content));
-  if (!used.length || content.includes("export const pageUi")) return content;
-  const line = content.match(PAGES_IMPORT);
-  if (!line)
-    return content.replace(
-      /^import /m,
-      `import { ${used.join(", ")} } from "#/generated/pages";\nimport `,
-    );
-  const names = (line[1] as string).split(", ");
-  const all = [...names, ...used.filter((name) => !names.includes(name))];
-  return content.replace(PAGES_IMPORT, `import { ${all.join(", ")} } from "#/generated/pages";`);
-}
-
-/** Whether a file's imports from the kit's words name tx (one import a line, as generated). */
-const importsTx = (content: string) =>
-  content.split("\n").some(
-    (line) =>
-      line.startsWith("import {") &&
-      line.endsWith('} from "#/kit/words";') &&
-      line
-        .slice(8, line.indexOf("}"))
-        .split(",")
-        .some((name) => name.trim() === "tx"),
-  );
 
 /**
  * A person's own time zone and clock (A 220): the save, checked against the runtime's zones and
