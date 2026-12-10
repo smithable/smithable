@@ -125,6 +125,7 @@ import { StudioInkWash } from "./studio-ink-wash.js";
 import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-checks.js";
 import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
+import { versionRoutes } from "./studio-routes-versions.js";
 import { translate } from "./translate.js";
 import { changeTree } from "./tree-files.js";
 import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
@@ -718,20 +719,6 @@ export async function studio(
   const previewHeaders: Record<string, string> = previewToken
     ? { [PREVIEW_TOKEN_HEADER]: previewToken }
     : {};
-  // What the route groups in their own files share (studio-context.ts).
-  const ctx: StudioContext = {
-    dir,
-    localPreview,
-    preview,
-    previewHeaders,
-    previewId,
-    lookProject: randomUUID(),
-    lookKey,
-    lookOrigins,
-    inkWash: new StudioInkWash(),
-    catalogPreviews: new Set(),
-    pictureOffers: new Map(),
-  };
   // Neither Studio's token nor the model key: the app's code runs in this process (secrets.ts).
   const previewEnv = childOptions().env;
   if (previewToken) previewEnv[PREVIEW_TOKEN_DIGEST] = tokenDigest(previewToken);
@@ -1089,6 +1076,27 @@ export async function studio(
     return { ok: code === 0, output: output.trim() };
   };
 
+  // What the route groups in their own files share (studio-context.ts).
+  const ctx: StudioContext = {
+    dir,
+    localPreview,
+    preview,
+    previewHeaders,
+    previewId,
+    lookProject: randomUUID(),
+    lookKey,
+    lookOrigins,
+    inkWash: new StudioInkWash(),
+    catalogPreviews: new Set(),
+    pictureOffers: new Map(),
+    oldVersions,
+    log,
+    previewClosed: previewServer.closed,
+    installed,
+    capture,
+    restored,
+  };
+
   // A message for the first to open Studio, left by whoever made the project (a hosted
   // workspace says why a description could not be used), shown once.
   const noticeFile = join(dir, NOTICE);
@@ -1393,92 +1401,7 @@ export async function studio(
       }
       // The app card, written from the spec files as `smithable card` writes it (A 233).
       if (url.pathname === "/api/card" && req.method === "GET") return json(cardTexts(dir));
-      // An old version, as a copy (old-version-preview.md): open one, close it, or say which is.
-      // Its writing methods pass refusal() above like every other route: Studio's header, JSON,
-      // its own origin, and the token behind a proxy.
-      if (url.pathname === "/api/old-version") {
-        if (req.method === "DELETE") {
-          closeOldVersion(dir);
-          return json({ ok: true });
-        }
-        if (req.method === "GET") {
-          const open = openVersion(dir);
-          return json(open ? { ...open, url: `http://${OLD_HOST}:${open.port}` } : {});
-        }
-        if (req.method === "POST") {
-          if (!oldVersions)
-            return json(
-              {
-                ok: false,
-                message: "An old version cannot be opened in a hosted workspace yet.",
-              },
-              409,
-            );
-          const { commit } = await body();
-          if (typeof commit !== "string" || !/^[0-9a-f]{7,40}$/.test(commit))
-            return json({ ok: false, message: "There is no such change." }, 400);
-          let open: Awaited<ReturnType<typeof openOldVersion>>;
-          try {
-            // A newer request, or closing, stops this one's commands and removes its folders.
-            open = await openOldVersion(dir, commit, {
-              lookKey,
-              log,
-              studioOrigin: new URL(req.headers.origin ?? `http://${req.headers.host}`).origin,
-            });
-          } catch (error) {
-            const message = (error as Error).message;
-            return json({ ok: false, message }, message === SUPERSEDED ? 409 : 500);
-          }
-          try {
-            const address = open.url;
-            await warmPreview(address, log, undefined, undefined, previewServer.closed);
-            // Another was asked for, or it was closed, while it started: not what is waited for.
-            const gone = open.child.exitCode !== null || open.child.signalCode !== null;
-            if (openVersion(dir)?.commit !== open.commit || gone)
-              return json({ ok: false, message: SUPERSEDED }, 409);
-            return json({
-              ok: true,
-              commit: open.commit,
-              url: address,
-              data: open.data,
-              pictures: open.pictures,
-              closeKey: open.closeKey,
-            });
-          } catch (error) {
-            return json({ ok: false, message: (error as Error).message }, 500);
-          }
-        }
-      }
-      if (req.method === "POST" && url.pathname === "/api/apply-version") {
-        if (!oldVersions)
-          return json({ ok: false, output: "Studio cannot apply an old version here." }, 409);
-        const { commit, revision, confirm, plan } = await body();
-        if (
-          typeof commit !== "string" ||
-          !/^[0-9a-f]{40}$/.test(commit) ||
-          typeof revision !== "string" ||
-          !/^[0-9a-f]{64}$/.test(revision) ||
-          typeof confirm !== "boolean" ||
-          (confirm && (typeof plan !== "string" || !/^[0-9a-f]{12}$/.test(plan)))
-        )
-          return json({ ok: false, output: "Review the version's plan before applying it." }, 400);
-        let review: { output: string; plan?: string } | undefined;
-        const packages = installed();
-        const result = await capture((io) =>
-          restore(dir, io, commit, {
-            check: !confirm,
-            yes: confirm,
-            expectedRevision: revision,
-            ...(confirm && typeof plan === "string" ? { plan } : {}),
-            studio: (value) => {
-              review = value;
-            },
-          }),
-        );
-        if (review) return json({ ok: false, ...review, changed: confirm });
-        if (result.ok && confirm) restored(packages);
-        return json(result);
-      }
+      if (await versionRoutes(ctx, exchange)) return;
       if (url.pathname === "/api/release-review" && req.method === "GET")
         return json(releaseReview(dir, { hosted: Boolean(options.home || hostedLevel()) }));
       if (url.pathname === "/api/logs") return json(logs);
