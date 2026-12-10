@@ -30,6 +30,7 @@ import { LookGallery } from "./LookGallery";
 import { Notes } from "./Notes";
 import { PreviewUnavailable } from "./PreviewUnavailable";
 import { openProjectLook, previewProjectLook } from "./project-look";
+import { StageBar } from "./StageBar";
 import { ThemeFile } from "./ThemeFile";
 import {
   changeModes,
@@ -98,14 +99,6 @@ export interface LookEditorHost {
   /** Explicitly leave this project's draft and open the host's current project. */
   onReopenProject?(): Promise<boolean>;
 }
-
-/** The common widths; the frame's edge drags to any width between them. */
-const SIZES = [
-  ["Phone", 390],
-  ["Tablet", 820],
-  ["Laptop", 1280],
-  ["Desktop", 1600],
-] as const;
 
 export function LookEditor({
   host,
@@ -1139,61 +1132,22 @@ export function LookEditor({
               startFrom={startFrom}
             />
           )}
-          <div className="bar">
-            <fieldset aria-label="Page" data-guide="page">
-              {start?.frames.map((f) => (
-                <button
-                  type="button"
-                  key={f.id ?? f.label}
-                  aria-pressed={f === onStage}
-                  onClick={() => setPage(f.id ?? f.label)}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </fieldset>
-            <fieldset aria-label="Mode" data-guide="mode">
-              {(["light", "dark"] as const).map((m) => (
-                <button
-                  type="button"
-                  key={m}
-                  aria-pressed={mode === m}
-                  disabled={shown?.modes !== "both" && shown?.modes !== m}
-                  onClick={() => setMode(m)}
-                >
-                  {m === "light" ? "Light" : "Dark"}
-                </button>
-              ))}
-            </fieldset>
-            <fieldset aria-label="Width" data-guide="width">
-              {SIZES.map(([label, w]) => (
-                <button
-                  type="button"
-                  key={label}
-                  aria-pressed={width === w}
-                  onClick={() => setWidth(w)}
-                >
-                  {label} {w}
-                </button>
-              ))}
-            </fieldset>
-            <span data-width>
-              {width} px{scale < 1 && `, shown at ${Math.round(scale * 100)} %`}
-            </span>
-            <label>
-              <input
-                type="checkbox"
-                checked={beside}
-                disabled={gallery}
-                onChange={(e) => setBeside(e.target.checked)}
-              />{" "}
-              Phone beside
-            </label>
-            <label>
-              <input type="checkbox" checked={grey} onChange={(e) => setGrey(e.target.checked)} />{" "}
-              Greyscale
-            </label>
-          </div>
+          <StageBar
+            start={start}
+            onStage={onStage}
+            setPage={setPage}
+            mode={mode}
+            shown={shown}
+            setMode={setMode}
+            width={width}
+            setWidth={setWidth}
+            scale={scale}
+            beside={beside}
+            gallery={gallery}
+            setBeside={setBeside}
+            grey={grey}
+            setGrey={setGrey}
+          />
           <div
             ref={stage}
             className={grey ? "stage grey" : "stage"}
