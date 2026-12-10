@@ -849,37 +849,6 @@ export function dataModule(
   // the viewer may read, after the others are hidden, so a hidden one names nothing.
   const composedRefs = refs.filter((f) => composedName(modelNamed(ir, f.type.model)));
   const lined = linesParts(ir, ux, model).length > 0;
-  const namedRows = (rows: string) =>
-    composedName(model) || composedRefs.length || lined
-      ? `${rows}.map((row) => {
-      // A referenced record named by its parts is shown as its own model shows it: its parts
-      // the viewer may not read hidden too, one reference further.
-      const shown = { ...row${composedRefs
-        .map((f) => {
-          const target = modelNamed(ir, f.type.model);
-          const data = target === model ? self : names(target, t).data;
-          return `, ${f.name}: row.${f.name} ? ${data}.shownRefs(viewer, [row.${f.name} as Record<string, unknown>])[0] : row.${f.name}`;
-        })
-        .join("")} };
-      return { ...shown${composedName(model) ? `, $name: ${nameFunction(model)}(shown)` : ""}${lined ? `, $lines: ${linesFunction(model)}(shown)` : ""} } as R;
-    })`
-      : rows;
-  const shownRefsMethod = () => `
-  /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
-  shownRefs<R extends Record<string, unknown>>(${refs.length ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
-    return ${namedRows(
-      refs.reduce((rows, f) => {
-        const target = modelNamed(ir, f.type.model);
-        const table = tableRef(target);
-        const readable =
-          target === model
-            ? `${self}.readable(viewer)`
-            : `${names(target, t).data}.readable(viewer)`;
-        return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
-      }, "rows"),
-    )};
-  },
-`;
   const shownOne = (v: string) => {
     const nested = lists(model)
       .filter((f) => withReferences(modelNamed(ir, f.type.model), model.name).length)
@@ -1660,7 +1629,7 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
 
 `
     : ""
-}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsMethod()}${
+}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${
     pictures.length
       ? `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`
       : ""
@@ -3410,6 +3379,54 @@ function ownFunctions(c: OwnBlock): string {
   },
 `
       : "";
+}
+
+/** What shownRefs reads of the model: its references, and how its records are named. */
+interface ShownRefsBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  t: Texts;
+  refs: ReturnType<typeof references>;
+  composedRefs: ReturnType<typeof references>;
+  lined: boolean;
+}
+
+/** shownRefs: rows with each reference the viewer may not read set to nothing, then named. */
+function shownRefsFunction(c: ShownRefsBlock): string {
+  const { model, n, ir, t, refs, composedRefs, lined } = c;
+  const self = n.data;
+  const namedRows = (rows: string) =>
+    composedName(model) || composedRefs.length || lined
+      ? `${rows}.map((row) => {
+      // A referenced record named by its parts is shown as its own model shows it: its parts
+      // the viewer may not read hidden too, one reference further.
+      const shown = { ...row${composedRefs
+        .map((f) => {
+          const target = modelNamed(ir, f.type.model);
+          const data = target === model ? self : names(target, t).data;
+          return `, ${f.name}: row.${f.name} ? ${data}.shownRefs(viewer, [row.${f.name} as Record<string, unknown>])[0] : row.${f.name}`;
+        })
+        .join("")} };
+      return { ...shown${composedName(model) ? `, $name: ${nameFunction(model)}(shown)` : ""}${lined ? `, $lines: ${linesFunction(model)}(shown)` : ""} } as R;
+    })`
+      : rows;
+  return `
+  /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
+  shownRefs<R extends Record<string, unknown>>(${refs.length ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
+    return ${namedRows(
+      refs.reduce((rows, f) => {
+        const target = modelNamed(ir, f.type.model);
+        const table = tableRef(target);
+        const readable =
+          target === model
+            ? `${self}.readable(viewer)`
+            : `${names(target, t).data}.readable(viewer)`;
+        return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
+      }, "rows"),
+    )};
+  },
+`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
