@@ -21,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { parse } from "yaml";
+import "yaml";
 import type { Project } from "../api";
 import { HelpMark, type HelpTopic } from "../help";
 import { cx } from "../ui";
@@ -54,7 +54,6 @@ import {
 import {
   alternativeFor,
   CREATE_WORDS,
-  choicesFor,
   controlOf,
   entryHeading,
   finiteAlternatives,
@@ -62,12 +61,11 @@ import {
   kindLabel,
   labelOf,
   numberLimits,
-  operationFor,
   PAGE_KINDS,
-  renameFor,
   semanticDraftReady,
   wordOrList,
 } from "./spec-form";
+import { choicesOf, type Path, read, renamerOf, writeKey } from "./spec-keys";
 import { TimerForm } from "./TimerForm";
 
 const FILES: [Exclude<keyof Project["files"], "translations">, EditableFile, string][] = [
@@ -78,15 +76,6 @@ const FILES: [Exclude<keyof Project["files"], "translations">, EditableFile, str
   ["context", "smithable.context.yml", "How it is built"],
 ];
 
-const read = (text: string | undefined): unknown => {
-  try {
-    return text ? parse(text) : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-type Path = (string | number)[];
 const References = createContext<
   | {
       document: unknown;
@@ -97,13 +86,6 @@ const References = createContext<
   | undefined
 >(undefined);
 
-/** Writes one key: through its own operation when it has one, else editSpec with its path. */
-const writeKey = (run: Run, file: EditableFile, path: Path, value: unknown, whole?: unknown) => {
-  const own = operationFor(file, path, value, whole);
-  return own
-    ? run(own[0], own[1])
-    : run("editSpec", { file, path, value: value === undefined ? null : value });
-};
 /** Writes a part of the file being shown: its path and the new value (undefined takes it away). */
 const Writer = createContext<(path: Path, value: unknown) => Promise<boolean>>(async () => false);
 const InDraft = createContext(false);
@@ -271,18 +253,8 @@ const shapeOf =
 const Renamer = createContext<(path: Path) => ((to: string) => Promise<boolean>) | undefined>(
   () => undefined,
 );
-const renamerOf = (run: Run, file: EditableFile) => (path: Path) => {
-  const op = (to: string) => renameFor(file, path, to);
-  return op(" ")
-    ? (to: string) => run(...(op(to) as [string, Record<string, unknown>]))
-    : undefined;
-};
 /** The names a list at a path offers (a role's pages, kinds of record, actions); none for most. */
 const Choices = createContext<(path: Path) => string[]>(() => []);
-const choicesOf = (files: Project["files"], file: EditableFile) => {
-  const spec = read(files.spec);
-  return (path: Path) => choicesFor(file, path, spec);
-};
 
 /** An area's own way of adding (the creation wizard), by its path; the plain name box for most. */
 const Adder = createContext<(path: Path) => React.ReactNode>(() => undefined);
