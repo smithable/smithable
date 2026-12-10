@@ -49,6 +49,9 @@ describe("describeChange", () => {
       "Messages: removed the sender",
       "Messages: remove the sender",
     ]);
+    const grant = both("grant", { role: "agent", what: "write", names: ["Message"] });
+    expect(grant[0]).toMatch(/ may /);
+    expect(grant[1]).toMatch(/^Let agent /);
     expect(both("addPage", { page: "inbox" })[1]).toBe("Add the Inbox page");
     const [done, will] = both("changeField", {
       model: "Message",

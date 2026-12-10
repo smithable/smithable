@@ -107,7 +107,11 @@ export function describeChange(
     case "grant": {
       // The operation's own words are plain ("sales may add orders"); the status shows them too.
       const operation = findOperation("grant");
-      return operation ? operation.describe(args as never, ir) : undefined;
+      const said = operation?.describe(args as never, ir);
+      // Not yet in effect: "Let sales add orders", not "sales may add orders".
+      return said && proposed && said.includes(" may ")
+        ? `Let ${said.replace(" may ", " ")}`
+        : said;
     }
     case "nameRecords": {
       const one = str("one").trim();
