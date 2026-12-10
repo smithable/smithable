@@ -1472,10 +1472,6 @@ ${
     labelledKinds.add(m);
     return names(m, t).ui;
   };
-  const missing = () =>
-    [...(trashing ? [] : [model]), ...members.filter((m) => !m.trash)].map(
-      (m) => `${uiOf(m)}.label`,
-    );
   // The roots whose group this model is in: a member comes back with its root, not alone.
   const roots = trashing
     ? ir.models.filter((r) => {
@@ -1499,25 +1495,6 @@ ${
     if (conditions.length > 1) usesOr = true;
     return conditions.length === 1 ? (conditions[0] as string) : `or(${conditions.join(", ")})`;
   };
-  // Only live records count: a condition to add for a model with a trash.
-  const liveIn = (m: ModelIR) => (m.trash ? `, isNull(${tableRef(m)}.deletedAt)` : "");
-  const labelled = (m: ModelIR) =>
-    `model: ${JSON.stringify(m.name)}, label: ${uiOf(m)}.label, plural: ${uiOf(m)}.pluralLabel`;
-  // How many live records of a member point to the root: directly, or through their parent
-  // (one join); deeper members are only named.
-  const countIn = (m: ModelIR) => {
-    const te = tableRef(m);
-    const depth = Math.min(...group.filter((e) => e.model === m.name).map((e) => e.depth));
-    const direct = group.filter((e) => e.model === m.name && e.depth === depth);
-    if (depth === 1)
-      return `tx.select({ n: count() }).from(${te}).where(and(${anyOf(direct.map((e) => `eq(${te}.${e.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0`;
-    if (depth > 2) return "null";
-    const parent = modelNamed(ir, (direct[0] as (typeof group)[number]).from);
-    const tp = tableRef(parent);
-    const via = direct.filter((e) => e.from === parent.name);
-    const up = group.filter((e) => e.model === parent.name && e.depth === 1);
-    return `tx.select({ n: count() }).from(${te}).innerJoin(${tp}, ${anyOf(via.map((e) => `eq(${te}.${e.via}Id, ${tp}.id)`))}).where(and(${anyOf(up.map((e) => `eq(${tp}.${e.via}Id, id)`))}${liveIn(parent)}${liveIn(m)})).get()?.n ?? 0`;
-  };
   // A refused add or change: the reference that names a record not there, by its label, so the
   // answer says which field to correct (the database says only that one is wrong).
   const pointers = model.fields.filter(
@@ -1540,41 +1517,7 @@ ${pointers
 `
     : "";
   const usedBy = group.length
-    ? `
-/**
- * What points to a ${inert(n.label.toLowerCase())} (docs/design/delete-together.md): the records that would go with it
- * to the trash, by model, and those that would show no ${inert(n.label.toLowerCase())}; nothing when nothing does.
- */
-function usedBy(tx: Tx, id: number, title: string) {
-  const pointing: { model: string; from: string; label: string; plural: string; depth: number; count: number | null }[] = [
-${members
-  .map((m) => {
-    const first = group.find((e) => e.model === m.name) as (typeof group)[number];
-    return `    { ${labelled(m)}, from: ${JSON.stringify(first.from)}, depth: ${first.depth}, count: ${countIn(m)} },`;
-  })
-  .join("\n")}
-  ];
-  // A deeper member is named when its parent has records ("and what belongs to them").
-  const with_: typeof pointing = [];
-  for (const e of pointing)
-    if (e.count === null ? with_.some((p) => p.model === e.from) : e.count > 0) with_.push(e);
-  if (!with_.length) return undefined;
-  const loose = [${
-    loose.length
-      ? `
-${loose
-  .map((m) => {
-    const te = tableRef(m);
-    const vias = looseReferrers(ir, model.name).filter((r) => r.model === m.name);
-    return `    { ${labelled(m)}, count: tx.select({ n: count() }).from(${te}).where(and(${anyOf(vias.map((r) => `eq(${te}.${r.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0 },`;
-  })
-  .join("\n")}
-  ].filter((e) => e.count > 0)`
-      : "] as { model: string; label: string; plural: string; count: number }[]"
-  };
-  return { id, title, ${labelled(model).replace(/, plural: .*$/, "")}, with: with_, loose, together: ${together}, missing: [${missing().join(", ")}] };
-}
-`
+    ? usedByFunction({ model, n, ir, group, members, loose, together, trashing, uiOf, anyOf })
     : "";
   // The records in the trash that point to the roots, through the group's chain of references.
   const pointsAt = (m: string, path: string[]): string =>
@@ -3215,6 +3158,83 @@ function pageFunction(c: PageBlock): string {
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
   },
+`;
+}
+
+/** What the facts of a refused or shared delete read of the model (docs/design/delete-together.md). */
+interface UsedByBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  group: GroupEdge[];
+  members: ModelIR[];
+  loose: ModelIR[];
+  together: boolean;
+  trashing: boolean;
+  uiOf: (m: ModelIR) => string;
+  anyOf: (conditions: string[]) => string;
+}
+
+/** usedBy: what points to a record, counted, for a delete to refuse or take along. */
+function usedByFunction(c: UsedByBlock): string {
+  const { model, n, ir, group, members, loose, together, trashing, uiOf, anyOf } = c;
+  const missing = () =>
+    [...(trashing ? [] : [model]), ...members.filter((m) => !m.trash)].map(
+      (m) => `${uiOf(m)}.label`,
+    );
+  // Only live records count: a condition to add for a model with a trash.
+  const liveIn = (m: ModelIR) => (m.trash ? `, isNull(${tableRef(m)}.deletedAt)` : "");
+  const labelled = (m: ModelIR) =>
+    `model: ${JSON.stringify(m.name)}, label: ${uiOf(m)}.label, plural: ${uiOf(m)}.pluralLabel`;
+  // How many live records of a member point to the root: directly, or through their parent
+  // (one join); deeper members are only named.
+  const countIn = (m: ModelIR) => {
+    const te = tableRef(m);
+    const depth = Math.min(...group.filter((e) => e.model === m.name).map((e) => e.depth));
+    const direct = group.filter((e) => e.model === m.name && e.depth === depth);
+    if (depth === 1)
+      return `tx.select({ n: count() }).from(${te}).where(and(${anyOf(direct.map((e) => `eq(${te}.${e.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0`;
+    if (depth > 2) return "null";
+    const parent = modelNamed(ir, (direct[0] as (typeof group)[number]).from);
+    const tp = tableRef(parent);
+    const via = direct.filter((e) => e.from === parent.name);
+    const up = group.filter((e) => e.model === parent.name && e.depth === 1);
+    return `tx.select({ n: count() }).from(${te}).innerJoin(${tp}, ${anyOf(via.map((e) => `eq(${te}.${e.via}Id, ${tp}.id)`))}).where(and(${anyOf(up.map((e) => `eq(${tp}.${e.via}Id, id)`))}${liveIn(parent)}${liveIn(m)})).get()?.n ?? 0`;
+  };
+  return `
+/**
+ * What points to a ${inert(n.label.toLowerCase())} (docs/design/delete-together.md): the records that would go with it
+ * to the trash, by model, and those that would show no ${inert(n.label.toLowerCase())}; nothing when nothing does.
+ */
+function usedBy(tx: Tx, id: number, title: string) {
+  const pointing: { model: string; from: string; label: string; plural: string; depth: number; count: number | null }[] = [
+${members
+  .map((m) => {
+    const first = group.find((e) => e.model === m.name) as (typeof group)[number];
+    return `    { ${labelled(m)}, from: ${JSON.stringify(first.from)}, depth: ${first.depth}, count: ${countIn(m)} },`;
+  })
+  .join("\n")}
+  ];
+  // A deeper member is named when its parent has records ("and what belongs to them").
+  const with_: typeof pointing = [];
+  for (const e of pointing)
+    if (e.count === null ? with_.some((p) => p.model === e.from) : e.count > 0) with_.push(e);
+  if (!with_.length) return undefined;
+  const loose = [${
+    loose.length
+      ? `
+${loose
+  .map((m) => {
+    const te = tableRef(m);
+    const vias = looseReferrers(ir, model.name).filter((r) => r.model === m.name);
+    return `    { ${labelled(m)}, count: tx.select({ n: count() }).from(${te}).where(and(${anyOf(vias.map((r) => `eq(${te}.${r.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0 },`;
+  })
+  .join("\n")}
+  ].filter((e) => e.count > 0)`
+      : "] as { model: string; label: string; plural: string; count: number }[]"
+  };
+  return { id, title, ${labelled(model).replace(/, plural: .*$/, "")}, with: with_, loose, together: ${together}, missing: [${missing().join(", ")}] };
+}
 `;
 }
 
