@@ -11,19 +11,15 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  type ApplyVersionResult,
   type Assumption,
   api,
   EXPECT_RELOAD,
   type Making as MakingState,
   type PeopleState,
   type Project,
-  type TraceEntry,
   waking,
 } from "./api";
 import { keepNewerBeta } from "./beta-read";
-import wordmark from "./brand/wordmark.svg";
-import wordmarkDark from "./brand/wordmark-dark.svg";
 import { Ask, type AudioActivity, usePresentation } from "./builder/Ask";
 import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
@@ -42,7 +38,6 @@ import {
   SelectedSection,
   selectedSection,
 } from "./builder/SelectedSection";
-import { SmithFace } from "./builder/SmithFace";
 import { SummaryTab } from "./builder/SummaryTab";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
@@ -53,14 +48,16 @@ import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import { type LookSession, lookSeenKey, seenLook } from "./first-look";
 import { doneKey, guideOff, presentedKey, TOURS } from "./guide";
-import { entryText, grouped, line } from "./history";
+import { grouped, line } from "./history";
 import { InkWashNotice } from "./InkWashNotice";
+import { keepWaiting } from "./keep-waiting";
 import { LookPanel } from "./LookPanel";
 import { logStore } from "./logs";
 import { Making } from "./Making";
 import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
-import { ApplyVersionDialog, OldVersion, type OpenOld, openOldTab } from "./OldVersion";
+import { ApplyVersionDialog, OldVersion } from "./OldVersion";
 import { OutboxDialog } from "./Outbox";
+import { useOldVersion } from "./old-version";
 import { PeoplePanel } from "./People";
 import { usePan } from "./pan";
 import {
@@ -74,7 +71,8 @@ import {
   touched,
   touchesPage,
 } from "./preview";
-import { PublishConfirmation, ReleaseReview, useReleaseReview } from "./ReleaseReview";
+import { usePublishCheck } from "./publish-check";
+import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { needsLook, releaseProgress, trustedRelease } from "./release-review";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
@@ -82,8 +80,8 @@ import { StudioHelp } from "./StudioHelp";
 import { type Hint, StudioHint, useStudioHint } from "./StudioHints";
 import { StudioOverlay } from "./StudioOverlay";
 import { keptPage, Preview, Trace } from "./shared";
-import { callStartingNote } from "./speech/call-audio";
 import { useStudioQuestion } from "./studio-questions";
+import { Toolbar, ToolbarButton } from "./Toolbar";
 import { TroubleshootDialog } from "./Troubleshoot";
 import { Button, cx, Panel, Tabs, useMedia } from "./ui";
 import { VersionHistory } from "./VersionHistory";
@@ -112,98 +110,20 @@ const Guide = lazy(() => import("./GuideTour").then((m) => ({ default: m.Guide }
 
 import type { GuideLine, ShownChange } from "./GuideTour";
 
-/**
- * A project fetched again, with the waiting requests as the page has them: those follow the
- * "waiting" events, and a fetch answered just before a request was taken would put it back.
- * What has not changed keeps its object, and a project that has not changed at all is the one
- * shown: the spec is not read again and nothing re-renders for a fetch that brought nothing new
- * (a change is fetched when it is made and again when the app has it, A 121).
- */
-function keepWaiting(shown: Project | undefined, next: Project): Project {
-  if (!shown) return next;
-  const merged = { ...next, waiting: shown.waiting } as Record<string, unknown>;
-  const before = shown as unknown as Record<string, unknown>;
-  // Over both projects' keys: one missing on a side is undefined there (the first project has no
-  // waiting key yet), which compares like any value.
-  let same = true;
-  for (const key of new Set([...Object.keys(merged), ...Object.keys(before)])) {
-    if (JSON.stringify(merged[key]) === JSON.stringify(before[key])) merged[key] = before[key];
-    else same = false;
-  }
-  return same ? shown : (merged as unknown as Project);
-}
-
 export function App() {
   const [project, setProject] = useState<Project>();
   const hint = useStudioHint();
   const { reveal } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
-  const [releaseView, setReleaseView] = useState<
-    "review" | { revision: string; projectId?: string }
-  >();
-  const [releaseNotice, setReleaseNotice] = useState<string>();
-  const [checkingPublish, setCheckingPublish] = useState(false);
-  const publishCheck = useRef(0);
-  const release = useReleaseReview(project, Boolean(project && !project.making));
-  const closeRelease = () => {
-    hint.dismiss("publish-opened");
-    publishCheck.current++;
-    setCheckingPublish(false);
-    setReleaseView(undefined);
-    setReleaseNotice(undefined);
-  };
-  const checkPublish = async (confirmed?: { revision: string; projectId?: string }) => {
-    if (checkingPublish) return;
-    const mine = ++publishCheck.current;
-    setCheckingPublish(true);
-    const backToReview = (notice: string) => {
-      setReleaseNotice(notice);
-      setReleaseView("review");
-      if (!confirmed) reveal("publish-opened");
-    };
-    try {
-      const before = await api.project();
-      if (mine !== publishCheck.current) return;
-      if (!before.revision)
-        return backToReview("The current revision could not be checked. Retry before publishing.");
-      if (
-        confirmed &&
-        (before.revision !== confirmed.revision || before.lookProject !== confirmed.projectId)
-      ) {
-        setProject((shown) => keepWaiting(shown, before));
-        void release.reload(true);
-        return backToReview(
-          "The app changed since this review. Check the current version before publishing.",
-        );
-      }
-      const evidence = await release.reload(true);
-      const after = await api.project();
-      if (mine !== publishCheck.current) return;
-      setProject((shown) => keepWaiting(shown, after));
-      if (!evidence) return backToReview("Check the review items before continuing to publishing.");
-      if (before.revision !== after.revision || before.lookProject !== after.lookProject)
-        return backToReview(
-          "The app changed during review. Check the current version before publishing.",
-        );
-      if (needsLook(evidence, { hosted: Boolean(after.home) }) > 0)
-        return backToReview("Look at the open items before publishing.");
-      if (!confirmed) {
-        setReleaseNotice(undefined);
-        setReleaseView({ revision: before.revision, projectId: before.lookProject });
-        reveal("publish-opened");
-        return;
-      }
-      const saved = trustedRelease(after.beta?.release, after.home);
-      const destination = saved?.url ?? after.home;
-      if (destination) window.location.assign(destination);
-      else backToReview("Review complete. Open the self-hosting guide to continue.");
-    } catch {
-      if (mine === publishCheck.current)
-        backToReview("The current version could not be checked. Retry before publishing.");
-    } finally {
-      if (mine === publishCheck.current) setCheckingPublish(false);
-    }
-  };
+  const {
+    releaseView,
+    setReleaseView,
+    releaseNotice,
+    checkingPublish,
+    release,
+    closeRelease,
+    checkPublish,
+  } = usePublishCheck({ project, hint, reveal, setProject });
   const [codeMode, setCodeMode] = useCodeMode();
   const [chosenManual, setManual] = useManualView();
   const manual = codeMode ? chosenManual : "nocode";
@@ -552,100 +472,25 @@ export function App() {
   // Smith's window on a phone: Smith or, under him, Changes, chosen by the tabs or a swipe.
   const [phoneSub, setPhoneSub] = useState<"smith" | "changes">("smith");
   const [changesAt, setChangesAt] = useState<{ id: string; at: number }>();
-  const [old, setOld] = useState<OpenOld>();
-  const [opening, setOpening] = useState<string>();
-  const [closingOld, setClosingOld] = useState(false);
-  const [oldCloseError, setOldCloseError] = useState<string>();
-  const [versionApply, setVersionApply] = useState<{
-    commit: string;
-    revision: string;
-    result?: ApplyVersionResult;
-  }>();
-  const [applyingVersion, setApplyingVersion] = useState(false);
-  const oldRequest = useRef<{
-    result: ReturnType<typeof api.openOldVersion>;
-    cancelled: boolean;
-  }>(undefined);
-  const oldTab = useRef<Window | null>(null);
-  const viewingOld = old !== undefined || opening !== undefined;
-  const seeVersion = async (entry: TraceEntry) => {
-    if (viewingOld) return;
-    const tab = openOldTab();
-    if (!tab) {
-      setMessage({ ok: false, text: "Allow Studio to open a tab to preview this version." });
-      return;
-    }
-    oldTab.current = tab;
-    const description = entryText(entry, words);
-    setOpening(description);
-    const request = {
-      result: api
-        .openOldVersion(entry.id)
-        .catch((e: Error) => ({ ok: false as const, message: e.message })),
-      cancelled: false,
-    };
-    oldRequest.current = request;
-    const result = await request.result;
-    if (request.cancelled) return;
-    oldRequest.current = undefined;
-    setOpening(undefined);
-    if (!result.ok) {
-      tab.close();
-      oldTab.current = null;
-      setMessage({ ok: false, text: result.message });
-      return;
-    }
-    if (!tab.closed) tab.location.href = result.url;
-    setOld({
-      commit: result.commit,
-      revision: project?.revision,
-      closeKey: result.closeKey,
-      url: result.url,
-      description,
-      at: entry.at,
-      data: result.data,
-      pictures: result.pictures,
-    });
-  };
-  const backToCurrent = async (closeTab = false) => {
-    if (closingOld) return;
-    const request = oldRequest.current;
-    if (request) request.cancelled = true;
-    setClosingOld(true);
-    setOldCloseError(undefined);
-    try {
-      if (closeTab && old?.closeKey) {
-        oldTab.current?.postMessage(
-          { type: "smithable:close-old-version", key: old.closeKey },
-          new URL(old.url).origin,
-        );
-      }
-      await api.closeOldVersion();
-      // The DELETE may have reached Studio before the opening request did.
-      if (request && (await request.result).ok) await api.closeOldVersion();
-      if (request || (closeTab && !old?.closeKey)) oldTab.current?.close();
-      oldTab.current = null;
-      oldRequest.current = undefined;
-      setOpening(undefined);
-      setOld(undefined);
-    } catch (error) {
-      setOldCloseError((error as Error).message);
-    } finally {
-      setClosingOld(false);
-    }
-  };
-  const showOldTab = () => {
-    if (!old) return;
-    if (oldTab.current && !oldTab.current.closed) {
-      oldTab.current.focus();
-      return;
-    }
-    const tab = openOldTab();
-    if (tab) {
-      oldTab.current = tab;
-      tab.location.href = old.url;
-    }
-  };
+  const {
+    old,
+    opening,
+    closingOld,
+    oldCloseError,
+    versionApply,
+    setVersionApply,
+    applyingVersion,
+    setApplyingVersion,
+    viewingOld,
+    seeVersion,
+    backToCurrent,
+    showOldTab,
+  } = useOldVersion({
+    project,
+    // Declared further down, with the spec.
+    words: (op, args, proposed) => words(op, args, proposed),
+    setMessage,
+  });
   const leftContent = floating ? "changes" : changesBeside ? "smith+changes" : "smith";
   const slots: SlotContent[] = narrow
     ? phoneList.map((window) =>
@@ -1564,44 +1409,6 @@ export function App() {
     else workIn("nocode");
     reveal("settings-opened");
   };
-  const undoArrow = <path d="M4 10a8 8 0 1 1 1 8M4 4v6h6" />;
-  const undoHistory = (
-    <>
-      <ToolbarButton
-        label="Undo"
-        hint={!narrow ? hintAt("change-applied") : undefined}
-        onClick={() => {
-          hint.dismiss("change-applied");
-          void undo();
-        }}
-        disabled={
-          busy || Boolean(project.making) || !project.trace.some((t) => !t.undone && !t.isUndo)
-        }
-        text={narrow}
-      >
-        {undoArrow}
-      </ToolbarButton>
-      <ToolbarButton
-        label="Changes"
-        pressed={Boolean(changesView)}
-        onClick={() => {
-          pauseGuide();
-          setChangesView(changesView ? undefined : "history");
-        }}
-        text={narrow}
-      >
-        <path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" />
-      </ToolbarButton>
-      <ToolbarButton
-        label="Redo"
-        onClick={() => void redo()}
-        disabled={busy || Boolean(project.making) || !project.canRedo}
-        text={narrow}
-      >
-        <path d="M20 10a8 8 0 1 0-1 8M20 4v6h-6" />
-      </ToolbarButton>
-    </>
-  );
   const changeTrace = () => (
     <div data-guide="changes" className="min-h-0 flex-1 overflow-auto">
       <Trace
@@ -1628,21 +1435,10 @@ export function App() {
       />
     </div>
   );
-  const outboxAction = (
-    <ToolbarButton label="Outbox" onClick={() => setOutbox(true)} text={narrow}>
-      <rect x="3" y="5" width="18" height="14" rx="2" />
-      <path d="m3 7 9 6 9-6" />
-    </ToolbarButton>
-  );
   const helpAction = (
     <ToolbarButton label="Help" pressed={help} onClick={() => setHelp(!help)} text={narrow}>
       <circle cx="12" cy="12" r="9" />
       <path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3h.01" />
-    </ToolbarButton>
-  );
-  const mediaAction = (
-    <ToolbarButton label="Media library" text={narrow} onClick={() => setMediaOpen(true)}>
-      <path d="M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01" />
     </ToolbarButton>
   );
   const settingsAction = (
@@ -1689,236 +1485,55 @@ export function App() {
           inert={overlaid || undefined}
           className={cx("flex h-full flex-col", pickingLook && "first-look-workspace")}
         >
-          <header
-            data-studio-header
-            className="relative shrink-0 border-b border-line bg-panel"
-            // A swipe across the toolbar still moves between the phone's windows.
-            style={narrow ? { touchAction: "pan-y" } : undefined}
-            {...rowPan.handlers}
-          >
-            {!project.making && <span className="sr-only">Studio for {project.name}</span>}
-            {busy && (
-              <span role="status" className="sr-only">
-                Working…
-              </span>
-            )}
-            <div className="flex min-h-12 min-w-0 items-center gap-1 px-2 py-1.5 md:gap-2 md:px-4">
-              <div
-                className={cx(
-                  "shrink-0 border-r border-line pr-4",
-                  narrow && !project.making && "hidden",
-                )}
-              >
-                {project.home ? (
-                  <a href={project.home}>
-                    <Wordmark />
-                  </a>
-                ) : (
-                  <Wordmark />
-                )}
-              </div>
-              <div ref={setAddressHost} className="min-w-0" />
-              {project.making ? (
-                <>
-                  <span className="text-sm text-quiet">Preparing the app…</span>
-                  <div className="ml-auto">
-                    <ToolbarButton label="Undo" onClick={() => void undo()} disabled>
-                      {undoArrow}
-                    </ToolbarButton>
-                  </div>
-                </>
-              ) : (
-                <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
-                  <ToolbarButton
-                    label="Select"
-                    pressed={selecting || shiftSelect}
-                    onClick={() => {
-                      openPreviewWindow();
-                      if (selecting) stopSelecting();
-                      else {
-                        setSelecting(true);
-                        requestAnimationFrame(() => previewFrame()?.focus());
-                      }
-                    }}
-                  >
-                    <path d="M11 20H4V4h16v7M12 11l8 4-4 1-1 4-3-9Z" />
-                  </ToolbarButton>
-                  {!narrow && (
-                    <>
-                      {undoHistory}
-                      {outboxAction}
-                      {settingsAction}
-                      {mediaAction}
-                      {lookAction}
-                    </>
-                  )}
-                  {/* Three groups (T1693): what acts on the app, then Review and Publish, then Help and More. */}
-                  <ToolbarDivider />
-                  <Button
-                    variant="ghost"
-                    data-review-launch
-                    aria-label={reviewLabel}
-                    title={reviewLabel}
-                    className="relative px-2"
-                    onClick={() => {
-                      closeRelease();
-                      void release.reload(true);
-                      setReleaseView("review");
-                    }}
-                  >
-                    <ToolbarGlyph>
-                      <path d="m3 7 2 2 3-4m-5 11 2 2 3-4m3-7h9m-9 9h9" />
-                    </ToolbarGlyph>
-                    {Boolean(reviewCount) && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -top-0.5 -right-0.5 rounded-full bg-accent px-1 text-[10px] text-panel"
-                      >
-                        {reviewCount}
-                      </span>
-                    )}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    aria-label="Publish"
-                    title="Publish"
-                    className="px-2"
-                    disabled={checkingPublish}
-                    onClick={() => void checkPublish()}
-                  >
-                    <ToolbarGlyph>
-                      <path d="M7 17H6a4 4 0 1 1 1-8 6 6 0 0 1 11-.5 4 4 0 0 1 0 8.5h-1M12 21V12m-3 3 3-3 3 3" />
-                    </ToolbarGlyph>
-                  </Button>
-                  <ToolbarDivider />
-                  {!narrow && helpAction}
-                  <ToolbarMore
-                    hint={narrow ? hintAt(["selection", "change-applied", "look-kept"]) : undefined}
-                  >
-                    {narrow && (
-                      <>
-                        {undoHistory}
-                        {outboxAction}
-                        {helpAction}
-                        {settingsAction}
-                        {mediaAction}
-                      </>
-                    )}
-                    {narrow && (
-                      <Button
-                        variant="ghost"
-                        className="justify-start"
-                        aria-pressed={phone.changesUnderSmith}
-                        onClick={() =>
-                          setPhone({ ...phone, changesUnderSmith: !phone.changesUnderSmith })
-                        }
-                      >
-                        Changes under Smith
-                      </Button>
-                    )}
-                    {narrow && lookAction}
-
-                    <Button
-                      variant="ghost"
-                      className="justify-start"
-                      onClick={() => setPeopleOpen(true)}
-                    >
-                      Sample users{people?.running ? " (running)" : ""}
-                    </Button>
-                    {project.admin && (
-                      <Button
-                        variant="ghost"
-                        className="justify-start"
-                        onClick={() => setLabOpen(true)}
-                      >
-                        Content lab
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      className="justify-start"
-                      onClick={() => setFeedback("")}
-                    >
-                      Leave feedback
-                    </Button>
-                  </ToolbarMore>
-                  <div className="relative shrink-0">
-                    <button
-                      type="button"
-                      ref={smithFace}
-                      aria-label={questionWaiting ? "Smith, a question is waiting" : "Smith"}
-                      aria-describedby={audioHidden ? "smith-hidden-audio" : undefined}
-                      aria-pressed={smithVisible}
-                      disabled={lookAlone}
-                      title={smithVisible ? "Hide Smith" : "Show Smith"}
-                      onClick={toggleSmith}
-                      className={cx(
-                        "smith-chip relative -my-1 flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border",
-                        smithVisible
-                          ? "border-accent bg-accent-soft"
-                          : speakingHidden
-                            ? "border-accent bg-accent-soft ring-2 ring-accent/40"
-                            : "border-line hover:border-accent",
-                      )}
-                    >
-                      <span className="scale-[0.8]">
-                        <SmithFace mood={guiding ? "pointing" : "waiting"} />
-                      </span>
-                      {questionWaiting && (
-                        <span
-                          data-question-waiting
-                          aria-hidden="true"
-                          className={cx(
-                            "absolute right-0 top-0 grid size-4 place-items-center rounded-full bg-accent text-xs text-panel",
-                            !onCall && "motion-safe:animate-[pulse_3s_infinite]",
-                          )}
-                        >
-                          ?
-                        </span>
-                      )}
-                    </button>
-                    <div className="absolute top-full right-0 z-[65] mt-2 w-max max-w-[80vw] space-y-1">
-                      {audioHidden && audio && (
-                        <div className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-sm shadow-lg">
-                          <span id="smith-hidden-audio" role="status">
-                            {speakingHidden
-                              ? "Smith is speaking"
-                              : audio.call === "starting"
-                                ? callStartingNote
-                                : "Listening"}
-                          </span>
-                          {(onCall || listening) && (
-                            <button
-                              type="button"
-                              className="shrink-0 rounded px-1 py-0.5 font-medium text-accent hover:bg-subtle"
-                              onClick={() => {
-                                if (onCall) audio.endCall();
-                                else audio.stopListening();
-                                hint.dismiss("smith-hidden");
-                                smithFace.current?.focus();
-                              }}
-                            >
-                              {audio.call === "starting"
-                                ? "Cancel call start"
-                                : onCall
-                                  ? "End call"
-                                  : "Stop listening"}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      <StudioHint
-                        at="smith-hidden"
-                        active={hint.active}
-                        dismiss={hint.dismiss}
-                        returnFocus={() => smithFace.current?.focus()}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </header>
+          <Toolbar
+            project={project}
+            rowPan={rowPan}
+            busy={busy}
+            narrow={narrow}
+            setAddressHost={setAddressHost}
+            undo={undo}
+            redo={redo}
+            selecting={selecting}
+            shiftSelect={shiftSelect}
+            openPreviewWindow={openPreviewWindow}
+            stopSelecting={stopSelecting}
+            setSelecting={setSelecting}
+            previewFrame={previewFrame}
+            settingsAction={settingsAction}
+            lookAction={lookAction}
+            helpAction={helpAction}
+            reviewLabel={reviewLabel}
+            reviewCount={reviewCount}
+            closeRelease={closeRelease}
+            release={release}
+            setReleaseView={setReleaseView}
+            checkingPublish={checkingPublish}
+            checkPublish={checkPublish}
+            hintAt={hintAt}
+            phone={phone}
+            setPhone={setPhone}
+            setPeopleOpen={setPeopleOpen}
+            people={people}
+            setLabOpen={setLabOpen}
+            setFeedback={setFeedback}
+            smithFace={smithFace}
+            questionWaiting={questionWaiting}
+            audioHidden={audioHidden}
+            smithVisible={smithVisible}
+            lookAlone={lookAlone}
+            toggleSmith={toggleSmith}
+            speakingHidden={speakingHidden}
+            guiding={guiding}
+            onCall={onCall}
+            audio={audio}
+            listening={listening}
+            hint={hint}
+            changesView={changesView}
+            setChangesView={setChangesView}
+            pauseGuide={pauseGuide}
+            setOutbox={setOutbox}
+            setMediaOpen={setMediaOpen}
+          />
           {help && (
             <StudioHelp
               narrow={narrow}
@@ -2720,139 +2335,6 @@ export function App() {
   );
 }
 
-function ToolbarGlyph({ children }: { children: React.ReactNode }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="size-4 shrink-0"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {children}
-    </svg>
-  );
-}
-
-function ToolbarButton({
-  label,
-  onClick,
-  children,
-  text,
-  disabled,
-  pressed,
-  hint,
-}: {
-  label: string;
-  onClick: () => void;
-  children: React.ReactNode;
-  text?: boolean;
-  disabled?: boolean;
-  pressed?: boolean;
-  hint?: React.ReactNode;
-}) {
-  const button = (
-    <Button
-      data-studio-hint-target={hint ? "" : undefined}
-      variant={pressed ? "primary" : "ghost"}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      className={text ? "justify-start" : "px-2"}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <ToolbarGlyph>{children}</ToolbarGlyph>
-      {text && label}
-    </Button>
-  );
-  return hint ? (
-    <div className="relative" data-studio-hint-anchor>
-      {button}
-      <div className="absolute top-full right-0 z-[65] mt-2">{hint}</div>
-    </div>
-  ) : (
-    button
-  );
-}
-
-/** A thin line between the top bar's groups (T1693). */
-function ToolbarDivider() {
-  return (
-    <span aria-hidden="true" data-toolbar-divider className="mx-1 h-5 w-px shrink-0 bg-line" />
-  );
-}
-
-function ToolbarMore({ children, hint }: { children: React.ReactNode; hint?: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLFieldSetElement>(null);
-  const panelId = "studio-toolbar-more";
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeWithEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    const picked = (event: MouseEvent) => {
-      if (!(event.target as Element).closest("button, a")) return;
-      trigger.current?.focus();
-      setOpen(false);
-    };
-    const group = panel.current;
-    group?.addEventListener("click", picked);
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", closeWithEscape);
-    return () => {
-      group?.removeEventListener("click", picked);
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", closeWithEscape);
-    };
-  }, [open]);
-  return (
-    <div ref={root} className="relative" data-studio-hint-anchor>
-      <button
-        ref={trigger}
-        type="button"
-        data-studio-hint-target
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen(!open)}
-        aria-label="More"
-        title="More"
-        className="flex size-8 items-center justify-center rounded-md hover:bg-subtle"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="currentColor">
-          <circle cx="5" cy="12" r="1.75" />
-          <circle cx="12" cy="12" r="1.75" />
-          <circle cx="19" cy="12" r="1.75" />
-        </svg>
-      </button>
-      <div className="absolute top-full right-0 z-[65] mt-2" hidden={open}>
-        {hint}
-      </div>
-      <fieldset
-        ref={panel}
-        id={panelId}
-        aria-label="More Studio controls"
-        hidden={!open}
-        className="absolute top-full right-0 z-[65] mt-2 w-max max-w-[85vw] rounded-md border border-line bg-panel p-1 shadow-lg [&>button]:flex [&>button]:w-full"
-      >
-        {children}
-      </fieldset>
-    </div>
-  );
-}
-
 /** The windows a slot holds (the view with No code and Code: the one it shows, chosen by the caller). */
 const windowsIn = (content: SlotContent, manual: ManualView = "nocode"): WindowId[] =>
   content === "smith+changes" ? ["smith", "changes"] : content === "manual" ? [manual] : [content];
@@ -2957,16 +2439,6 @@ function PreviewArrows({
       {left && arrow("left", left)}
       {right && arrow("right", right)}
     </>
-  );
-}
-
-/** The wordmark (docs/site/brand), 20 px tall; its light lettering on a dark page. */
-function Wordmark() {
-  return (
-    <picture className="shrink-0">
-      <source srcSet={wordmarkDark} media="(prefers-color-scheme: dark)" />
-      <img src={wordmark} alt="Smithable" className="h-5 w-auto" />
-    </picture>
   );
 }
 
