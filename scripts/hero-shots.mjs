@@ -13,13 +13,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { cli, newApp, repo } from "./dev-app.mjs";
-import {
-  codeModeOn,
-  openFormEntry,
-  openPreviewAddress,
-  openSettings,
-  openSmith,
-} from "./studio-form-checks.mjs";
+import { codeModeOn, openFormEntry, openPreviewAddress, openSmith } from "./studio-form-checks.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -331,8 +325,10 @@ async function shoot(browser, starter, change) {
     await save("after", await result(true));
 
     // Edit without code: the new field in No code's Data list, with its type.
+    // Studio opened anew is a new browser: Code mode (kept per person) is off, and with it the
+    // No code and Code tabs. On, as before the code picture.
     await page.setViewportSize({ width: 1280, height: 1100 });
-    await openSettings(page);
+    await codeModeOn(page);
     await page.getByRole("tab", { name: "No code", exact: true }).click();
     const data = page
       .getByRole("region", { name: "What the app does" })
