@@ -104,7 +104,6 @@ export function dashboardParts(
       };
     }
     const model = modelNamed(ir, item.model);
-    const field = model.fields.find((f) => f.name === item.field);
     const rows = item.kind === "list" && item.when ? rowsOf(item.model) : within(item.model);
     const filtered = whereRows(rows, item.where);
     const value = `(row) => row.${item.field}`;
