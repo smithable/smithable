@@ -9,18 +9,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Io } from "./io.js";
+import { SPEC_FILES } from "./managed.js";
 import { readTreeOrNone } from "./secrets.js";
 import { writeTreeFile } from "./tree-files.js";
 import { VERSION } from "./version.js";
 
 const FAILURE = join("data", ".smithable", "last-failure.json");
-const SPEC_FILES = [
-  "smithable.yml",
-  "smithable.auth.yml",
-  "smithable.content.yml",
-  "smithable.ux.yml",
-  "smithable.context.yml",
-];
 const ISSUES = "https://github.com/smithable/smithable/issues/new";
 
 export interface Report {
@@ -238,7 +232,7 @@ export function specFilesOf(dir: string): Record<string, string> {
     left -= bytes.length;
     files[name] = redact(bytes.toString("utf8"));
   };
-  for (const name of SPEC_FILES) add(name);
+  for (const name of Object.values(SPEC_FILES)) add(name);
   const themes = join(dir, "themes");
   if (existsSync(themes))
     for (const name of readdirSync(themes).filter((f) => f.endsWith(".yml"))) add(`themes/${name}`);

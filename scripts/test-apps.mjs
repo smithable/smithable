@@ -28,6 +28,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import fc from "fast-check";
 import { chromium } from "playwright";
 import { seeded, validateAuth, validateSpec, walk } from "../packages/core/dist/index.js";
+import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
@@ -134,18 +135,6 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
 process.on("exit", () => {
   for (const pid of live) killTree(pid);
 });
-
-/** Kills a process and everything it started (pnpm, then node, then Vite), children first. */
-export function killTree(pid, signal = "SIGTERM") {
-  const children = spawnSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" })
-    .stdout.split("\n")
-    .map((s) => Number(s.trim()))
-    .filter(Boolean);
-  for (const child of children) killTree(child, signal);
-  try {
-    process.kill(pid, signal);
-  } catch {}
-}
 
 /** Starts `pnpm start` (production) or the Vite dev server; returns a stop function. */
 async function serve(dir, port, mode, env = {}) {

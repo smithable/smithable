@@ -1,5 +1,6 @@
 import type { PictureKind, ThemeIR, Verification } from "@smithable/core";
 import type { ConceptInfo } from "@smithable/index";
+import type { Start } from "@smithable/look-editor";
 import { showCosts } from "./receipt";
 
 /** The change trace (ARCHITECTURE §9.7), as `smithable studio` reports it. */
@@ -419,14 +420,9 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
  * ("changed", a few seconds later): until then the preview is updating (see Preview).
  */
 export const EXPECT_RELOAD = "smithable:expect-reload";
-/** The change the last editSpec made or grew, as the server said. */
-let latestChange: string | undefined;
-export const lastChange = () => latestChange;
-
 const changing = async <R extends Result>(result: Promise<R>): Promise<R> => {
   const r = await result;
   if (r.ok) window.dispatchEvent(new Event(EXPECT_RELOAD));
-  latestChange = r.ok ? r.change : undefined;
   return r;
 };
 
@@ -544,6 +540,11 @@ export const api = {
     lookProject: string,
     envelope: { expectedRevision?: string; requestId?: string } = {},
   ) => changing(call<Result>("/api/op", { name, args, confirm: true, lookProject, ...envelope })),
+  /** The look editor's start for a preview path, with the project it is of. */
+  look: (path: string) =>
+    call<Start & { lookProject?: string }>(`/api/look?path=${encodeURIComponent(path)}`),
+  /** The preview's look generation, which the editor shows after an Apply. */
+  lookGeneration: () => call<{ generation?: unknown }>("/api/look-generation"),
   pictureStyles: (project: string) =>
     call<PictureStyles>(`/api/picture-styles?project=${encodeURIComponent(project)}&language=en`),
   inkWashOffer: (project: string, revision: string) =>

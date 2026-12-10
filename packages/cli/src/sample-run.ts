@@ -790,5 +790,3 @@ export function sampleRunner(options: {
     },
   };
 }
-
-export type SampleRunner = ReturnType<typeof sampleRunner>;
