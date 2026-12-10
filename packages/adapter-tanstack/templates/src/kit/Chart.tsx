@@ -1,4 +1,4 @@
-// Smithable app kit: a line, pie or donut chart, or bars split by a series, grouped or stacked.
+// Smithable app kit: line, pie, donut and split bar charts.
 // Drawn as plain SVG, as the bars are (docs/design/dashboard-and-section-charts.md): no chart library.
 // To change one, copy this file into src/custom/components/ and edit the copy.
 
