@@ -556,7 +556,7 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
       // new file in a reviewed field waits for review.
       if (changed.length) {
         const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, kept${checksLoaded(model) ? ", {}" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
-        const after = tx.update(${n.table}).set(checked as Partial<Raw>).where(eq(${n.table}.id, kept.id)).returning().get();${
+        ${model.review ? "const after = " : ""}tx.update(${n.table}).set(checked as Partial<Raw>).where(eq(${n.table}.id, kept.id)).returning().get();${
           model.review
             ? `
         ${n.data}.queueReviews(tx, viewer, kept.id, kept, after);`

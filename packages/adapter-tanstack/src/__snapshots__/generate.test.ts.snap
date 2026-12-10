@@ -53131,7 +53131,7 @@ export async function runMergeCustomers(viewer: Viewer | null, ids: number[], gi
       // new file in a reviewed field waits for review.
       if (changed.length) {
         const checked = customerData.checkUpdate(tx, viewer, kept.id, values as never, kept);
-        const after = tx.update(schema.customers).set(checked as Partial<Raw>).where(eq(schema.customers.id, kept.id)).returning().get();
+        tx.update(schema.customers).set(checked as Partial<Raw>).where(eq(schema.customers.id, kept.id)).returning().get();
       }
       audit(tx, viewer, { action: "mergeCustomers", model: "Customer", record: kept.id, fields: changed, details: { merged: others.map((o) => o.id) } });
     });
@@ -61919,7 +61919,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/db/schema.ts": "53da9b50 generated",
   "src/db/seed.ts": "962bef0c generated",
   "src/generated/access.test.ts": "0e8a6036 generated",
-  "src/generated/actions/merge-customers.server.ts": "780f1ba0 generated",
+  "src/generated/actions/merge-customers.server.ts": "f3a1a0ee generated",
   "src/generated/actions/merge-customers.ts": "68575f8a generated",
   "src/generated/actions/schedule-follow-ups.input.ts": "5ecb6336 generated",
   "src/generated/actions/schedule-follow-ups.server.ts": "b3847e01 generated",
