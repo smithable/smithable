@@ -89,6 +89,9 @@ test("field shorthand slips are mended", () => {
   expect(repairFieldShorthand("card | bank transfer = bank")).toBe("card | bankTransfer");
   expect(repairFieldShorthand("Open | Closed = Closed")).toBe("closed | open");
   expect(repairFieldShorthand("öppen | stängd")).toBe("öppen | stängd");
+  expect(repairFieldShorthand('Card | Bank transfer = "Bank transfer"')).toBe(
+    "bankTransfer | card",
+  );
 });
 
 test("a draft starts with the starter's access default and sees the starter as its example", async () => {
@@ -1421,4 +1424,36 @@ test("a refused step goes back with what is still wrong once its slips are mende
   expect(prompts[1]).toContain("These operations were refused");
   expect(prompts[1]).toContain("netTotal");
   expect(prompts[1]).not.toContain("must start with a lowercase letter");
+  // The step goes back as mended, so the model corrects what is left.
+  expect(prompts[1]).toContain("card | bankTransfer");
+});
+
+test("a listed-only operation's arguments go to the next model too when the first one fails (T2499)", async () => {
+  const first = {
+    operations: [
+      { op: "setApp", args: { name: "Events" } },
+      { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+      { op: "addPage", args: { page: "talks", model: "Talk" } },
+      { op: "addTimer", args: {} },
+    ],
+  };
+  const prompts: Record<string, string[]> = { a: [], b: [] };
+  const model = (name: "a" | "b"): Provider => ({
+    ...answering({}),
+    name,
+    async complete({ user }) {
+      prompts[name]?.push(user);
+      // The first model fails in its correction round; the next one is asked from the start.
+      if (name === "a" && prompts.a?.length === 2) throw new Error("unavailable");
+      const answer = prompts[name]?.length === 1 ? first : { operations: [] };
+      return { text: JSON.stringify(answer), model: name, inputTokens: 1, outputTokens: 1 };
+    },
+  });
+  // The last provider is asked first.
+  await draftProjectByOperations({
+    description: "event registration",
+    providers: [model("b"), model("a")],
+  });
+  expect(prompts.a?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
+  expect(prompts.b?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
 });

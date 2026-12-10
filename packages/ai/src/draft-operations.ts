@@ -118,7 +118,7 @@ export function repairFieldShorthand(text: string): string {
     .replace(/\s*unique!/g, "! unique")
     .replace(/!\s*!/g, "!");
   if (t.includes("|")) {
-    const m = /^(.*?)\s*=\s*["']?([A-Za-z0-9]+)["']?\s*$/.exec(t);
+    const m = /^(.*?)\s*=\s*["']?([A-Za-z0-9](?:[A-Za-z0-9 _-]*[A-Za-z0-9])?)["']?\s*$/.exec(t);
     const chosen = m?.[2] && choiceValue(m[2]);
     let values = (m?.[1] ?? t)
       .replace(/!|\bunique\b|["']/g, "")
@@ -285,7 +285,8 @@ const HERO_TARGET =
  * notes and the remedy round name, and those it cannot do without (T2499). The others are listed by name and
  * summary only: their argument schemas were most of the ~42k tokens every draft's first call
  * wrote to the prompt cache. One the model uses and gets refused is sent again with its
- * arguments. Fixed for every draft, so the prefix stays one block the cache keeps.
+ * arguments. The list is fixed for every draft, so a draft's calls share one cached prefix, and so
+ * do the drafts that word the landing page's texts alike.
  */
 export function detailedOperations(operations: AnyOperation[], guidance: string): Set<string> {
   const text = `${guidance}${FULL_LANDING}${HERO_TARGET}${REMEDY}`;
@@ -463,7 +464,11 @@ function applyAll(
         if (again.ok) {
           result = again;
           applied = mended;
-        } else result = again; // What is still wrong once the slips are mended is the reason.
+        } else {
+          // What is still wrong once the slips are mended goes back, with the mended step.
+          result = again;
+          applied = mended;
+        }
       }
     }
     if (!result.ok) {
@@ -603,7 +608,7 @@ function applyAll(
         queue.unshift(queue.splice(later, 1)[0] as Step, step);
         continue;
       }
-      refused.push({ step, message });
+      refused.push({ step: applied, message });
       continue;
     }
     // A capacity that can never fill (a unique reference on records not private to their
@@ -611,7 +616,7 @@ function applyAll(
     const next = { ...files, ...result.files };
     const never = neverFills(next);
     if (never) {
-      refused.push({ step, message: never });
+      refused.push({ step: applied, message: never });
       continue;
     }
     files = next;
@@ -1008,8 +1013,6 @@ export async function draftProjectByOperations(options: {
   );
   const system = `${draftGuidance(sourceWording)}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
   const schema = answerSchema(operations, detailed);
-  /** The listed-only operations whose arguments a correction round has already sent. */
-  const shown = new Set<string>();
   let problem = "";
   // The starter's spec and its auth file (roles, default access, what is public), as the example.
   const fence = (name: string) => {
@@ -1021,6 +1024,8 @@ export async function draftProjectByOperations(options: {
     ? `\n\nThe ${options.starter?.name} starter, the example for this kind of app:${example}${fence("smithable.auth.yml")}`
     : "";
   for (const provider of [...options.providers].reverse()) {
+    /** The listed-only operations whose arguments a correction round has sent this provider. */
+    const shown = new Set<string>();
     let files = toProject(blankFor(options.starter?.files));
     const done: Step[] = [];
     // A description in a language the kit has words in sets the app's language before the model
