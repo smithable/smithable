@@ -226,6 +226,7 @@ async function readAnswer(
   let afterCr = false;
   const take = () => {
     if (afterCr && pending.startsWith("\n")) pending = pending.slice(1);
+    afterCr = false;
     if (pending === "") return;
     afterCr = pending.endsWith("\r");
     const lines = pending.split(/\r\n|\r|\n/);
@@ -249,7 +250,16 @@ async function readAnswer(
     // A server that keeps the stream open after [DONE], or one left on an error: let it go.
     await reader.cancel().catch(() => {});
   }
-  if (!ended && !finish) throw new Error(`${name} stopped sending before its answer was finished.`);
+  // An event the stream ended inside is unfinished, even after a finish reason; a bare [DONE]
+  // without its blank line is only the end marker.
+  const partial = [...data, pending].join("\n").trim();
+  if (
+    !ended &&
+    (!finish ||
+      kind !== "" ||
+      (partial !== "" && partial !== "data: [DONE]" && partial !== "[DONE]"))
+  )
+    throw new Error(`${name} stopped sending before its answer was finished.`);
   return {
     ...(model ? { model } : {}),
     choices: [{ message: { content }, ...(finish ? { finish_reason: finish } : {}) }],
@@ -369,7 +379,13 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
   ): Promise<Completion> => {
     const post = (answerSchema: object) => {
       attempt.clock?.done();
-      attempt.clock = attemptClock(limits);
+      const clock = attemptClock(limits);
+      attempt.clock = clock;
+      // Silence counts from the headers on, once they come.
+      const heardHeaders = (response: Response) => {
+        clock.heard();
+        return response;
+      };
       return fetch(`${options.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         signal: attempt.clock.signal,
@@ -394,7 +410,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
           // and a slow model is not cut off while it still answers.
           ...(local ? { stream: true, stream_options: { include_usage: true } } : {}),
         }),
-      });
+      }).then(heardHeaders);
     };
     const postAgain = (answerSchema: object) => {
       beforeRetry?.();

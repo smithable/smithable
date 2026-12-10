@@ -617,3 +617,58 @@ test("lines may end in a lone CR, and a CRLF split between pieces is one line en
   );
   expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
 });
+
+test("a CRLF split between pieces leaves a following blank line a blank line", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse(
+      [
+        'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\n',
+        "data: [DONE]\r",
+        "\n",
+        "\n",
+      ],
+      false,
+    ),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
+test("an event the stream ends inside is unfinished, even after a finish reason", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\n',
+      "event: error\ndata: failed",
+    ]),
+  );
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "local stopped sending before its answer was finished.",
+  );
+});
+
+test("silence counts from the headers: headers at four minutes, a first piece at six, is no timeout", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("fetch", async () => {
+      await new Promise((r) => setTimeout(r, 240_000));
+      return new Response(
+        new ReadableStream({
+          async start(controller) {
+            await new Promise((r) => setTimeout(r, 120_000));
+            controller.enqueue(
+              new TextEncoder().encode(
+                'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+              ),
+            );
+            controller.close();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    });
+    const call = localModel().complete({ system: "s", user: "u", schema: {} });
+    await vi.advanceTimersByTimeAsync(400_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});
