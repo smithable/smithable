@@ -31,22 +31,6 @@ export interface Fix {
   migration: (typeof MIGRATIONS)[number];
 }
 
-/**
- * The features a fix can name, each a predicate on the spec files (§3). One that needs two
- * things together is written here as one predicate, so a fix never needs AND.
- */
-export const FEATURES: Record<string, string> = {
-  any: "every app",
-  "page:<kind>":
-    "a page of that kind (crud, landing, sections, dashboard, settings, onboarding, users, calendar, …)",
-  "field:<type>":
-    "a field of that type (a scalar such as file, files, picture, money, phone; choice; reference; list)",
-  "auth:<provider>": "sign-in with that provider (google, email, …)",
-  "section:<name>":
-    "a non-empty section: incoming, outgoing, timers, queries, actions, or a plugin's",
-  "theme:<preset>": "the app's theme preset",
-};
-
 const KEYS = [
   "id",
   "title",
@@ -192,6 +176,12 @@ const FEATURE_WORDS = (feature: string) => {
             : `the ${value} theme`;
 };
 
+/**
+ * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
+ * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider>,
+ * section:<name> (non-empty), theme:<preset>. One that needs two things together is written
+ * here as one predicate, so a fix never needs AND.
+ */
 function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
   const { ir, auth, ux } = spec;
   if (!ir || !auth) return false;

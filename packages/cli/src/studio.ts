@@ -1409,6 +1409,12 @@ export async function studio(
       res.end(preview.bytes);
     };
     const body = () => readJson(req, req.headers["content-length"]);
+    /** A change made by one command, answered with its output; the preview follows when it went through. */
+    const changeBy = async (fn: (io: Io) => number | Promise<number>) => {
+      const result = await capture(fn);
+      if (result.ok) changed({});
+      return json(result);
+    };
     try {
       const url = studioRequestUrl(req.url, json);
       if (!url) return;
@@ -2229,30 +2235,22 @@ export async function studio(
       }
       if (req.method === "POST" && url.pathname === "/api/customize") {
         const { page } = await body();
-        const result = await capture((io) => customize(dir, io, `page:${String(page)}`));
-        if (result.ok) changed({});
-        return json(result);
+        return changeBy((io) => customize(dir, io, `page:${String(page)}`));
       }
       // A language's empty texts drafted by the configured model, as one change.
       if (req.method === "POST" && url.pathname === "/api/translate") {
         const { language } = await body();
-        const result = await capture((io) => translate(dir, io, String(language)));
-        if (result.ok) changed({});
-        return json(result);
+        return changeBy((io) => translate(dir, io, String(language)));
       }
       // The content view (T2344): what the proposal placed, and a slot's next picture.
       if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
       if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
         const { file } = await body();
-        const result = await capture((io) => reloadPicture(dir, io, String(file)));
-        if (result.ok) changed({});
-        return json(result);
+        return changeBy((io) => reloadPicture(dir, io, String(file)));
       }
       if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
         const { model } = await body();
-        const result = await capture((io) => reloadSamples(dir, io, String(model)));
-        if (result.ok) changed({});
-        return json(result);
+        return changeBy((io) => reloadSamples(dir, io, String(model)));
       }
       // The content lab (T2471): administrators only, its endpoints refuse anyone else.
       if (url.pathname.startsWith("/api/lab")) {
@@ -2261,11 +2259,9 @@ export async function studio(
         if (req.method === "GET" && url.pathname === "/api/lab") return json(labOf(dir));
         if (req.method === "POST" && url.pathname === "/api/lab/texts") {
           const { page, section } = await body();
-          const result = await capture((io) =>
+          return changeBy((io) =>
             reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section)),
           );
-          if (result.ok) changed({});
-          return json(result);
         }
       }
       if (req.method === "POST" && url.pathname === "/api/redo") {

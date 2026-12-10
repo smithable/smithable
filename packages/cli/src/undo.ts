@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +9,14 @@ import {
   type SnapshotRows,
   snapshotRows,
 } from "./database.js";
-import { git, nextChangeNumber, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import {
+  git,
+  gitRead,
+  nextChangeNumber,
+  ownRepository,
+  trailer,
+  uncommittedRefusal,
+} from "./git.js";
 import { exec, type Io } from "./io.js";
 import { isManaged, showAt, validateManaged } from "./managed.js";
 import {
@@ -23,7 +29,7 @@ import {
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
-import { childOptions, scratchDir, treeText } from "./secrets.js";
+import { scratchDir, treeText } from "./secrets.js";
 import { projectThemes } from "./validate.js";
 import { installing } from "./vite-cache.js";
 
@@ -311,13 +317,9 @@ export function revertedFiles(
       writeFileSync(names[0] as string, ours, { flag: "wx" });
       writeFileSync(names[1] as string, base, { flag: "wx" });
       writeFileSync(names[2] as string, other, { flag: "wx" });
-      const merged = spawnSync("git", ["merge-file", "-p", ...names], {
-        ...childOptions(),
-        cwd: dir,
-        encoding: "utf8",
-      });
-      if (merged.status !== 0) return { conflict: path };
-      files[path] = merged.stdout;
+      const merged = gitRead(dir, ["merge-file", "-p", ...names]);
+      if (!merged.ok) return { conflict: path };
+      files[path] = merged.out;
     } finally {
       if (scratch) rmSync(scratch, { recursive: true, force: true });
     }

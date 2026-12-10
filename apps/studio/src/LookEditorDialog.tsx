@@ -1,4 +1,4 @@
-import { LookEditor, type LookEditorHost, type Start } from "@smithable/look-editor";
+import { LookEditor, type LookEditorHost } from "@smithable/look-editor";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Project, type Result } from "./api";
 import type { Run } from "./builder/ChangeForms";
@@ -149,10 +149,9 @@ export default function LookEditorDialog({
           let scope = draftTarget.current;
           let previewPath = draft?.path ?? path;
           if (scope) {
-            const response = await fetch(`/api/look?path=${encodeURIComponent(previewPath)}`);
-            if (!response.ok)
+            const context = await api.look(previewPath).catch(() => {
               throw new Error("The current project could not be opened. Retry its connection.");
-            const context = (await response.json()) as Start & { lookProject?: string };
+            });
             if (context.lookProject !== current.lookProject)
               throw new Error("The project changed again. Retry opening it.");
             const landing = context.look?.ir.pages.find(
@@ -242,7 +241,8 @@ export default function LookEditorDialog({
           const value = await fresh.json();
           const generation =
             route === "/api/apply"
-              ? await fetch("/api/look-generation").then((r) => r.json())
+              ? // Without one (the preview has none to give), the Apply still stands.
+                await api.lookGeneration().catch(() => undefined)
               : undefined;
           return route === "/api/apply"
             ? Response.json({ ...result, look: value.look, generation: generation?.generation })

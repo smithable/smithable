@@ -151,9 +151,6 @@ export function stashDraft(dir: string) {
   };
 }
 
-export const dropDraft = (dir: string) =>
-  rmSync(join(dir, ".smithable", "content"), { recursive: true, force: true });
-
 /**
  * `smithable content --restyle STYLE [dir]`: the draft's library pictures in another style,
  * through the operation (the ux key) and the library's own files; no model, nothing committed.
