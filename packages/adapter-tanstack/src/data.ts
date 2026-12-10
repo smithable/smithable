@@ -996,8 +996,8 @@ export function dataModule(
   const ownerValue = creatorOwned(model) ? "personOf(viewer)" : `ownerFor(viewer, values.${owner})`;
   const counted = sequenceEntries(model, auth, n.table, ownerValue);
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
-  // API or Ask (an action's set may change a locked field it names, which is how a case is
-  // reopened; `frees` lists them), and
+  // API or Ask (an action's set may change a locked field it names or asks for, which is how a
+  // case is reopened; `frees` lists them), and
   // a value required while the record fits a condition, on any change.
   const label = (f: FieldIR) => JSON.stringify(t.field(model, f).label ?? humanize(f.name));
   // The reference a record belongs through is locked once the record exists: a message is never
