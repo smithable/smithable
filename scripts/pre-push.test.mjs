@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -97,7 +97,7 @@ echo "$*" >> "$GH_LOG"
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
     git push -q origin main 2>&1 && git config core.hooksPath .githooks && git switch -q -c c/x`);
   assert.equal(r.status, 0, r.stderr);
-  return { work, run, dir, env };
+  return { work, run };
 }
 
 test("a code change is refused until lint and the units are marked on its tree", () => {
@@ -116,18 +116,13 @@ test("a code change is refused until lint and the units are marked on its tree",
   assert.equal(run("git push -q origin c/x").status, 0);
 });
 
-test("beside a heavy job the units are left to CI, and lint is still asked for (T2837)", (t) => {
-  const { run, dir, env } = scratch();
-  // The gate's lock file, held by nobody, and a real walk process, seen in /proc.
-  writeFileSync(join(dir, "gate", ".gate-lock"), "");
-  mkdirSync(join(dir, "w", "scripts"), { recursive: true });
-  writeFileSync(join(dir, "w", "scripts", "test-apps.mjs"), "setTimeout(() => {}, 60000);\n");
-  const walk = spawn("node", ["scripts/test-apps.mjs"], {
-    cwd: join(dir, "w"),
-    env,
-    stdio: "ignore",
-  });
-  t.after(() => walk.kill());
+test("beside a heavy job the units are left to CI, and lint is still asked for (T2837)", () => {
+  const { work, run } = scratch();
+  // The scratch copy of the check says a walk runs; no real process, which other pushes would see.
+  writeFileSync(
+    join(work, "scripts", "walk-guard.mjs"),
+    'export const fullRunRunning = () => "A full unit run does not start beside other heavy work (test-apps.mjs runs outside the queue (pid 41)). Never a second full suite.";\n',
+  );
   run("echo 'export const a = 3;' > code.ts && git commit -qam change");
   let r = run("git push -q origin c/x");
   assert.notEqual(r.status, 0);
