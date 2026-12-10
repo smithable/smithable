@@ -5,7 +5,7 @@ import type { FieldIR, ModelIR } from "../../ir.js";
 import { isUpload } from "../../ir.js";
 import { sensitiveKind } from "../../sensitive.js";
 import { didYouMean } from "../../suggest.js";
-import type { When } from "../outgoing.js";
+import type { When } from "./when.js";
 
 /**
  * `fields`: the stored fields of the model whose change counts, only for `<Model> changed`; says
