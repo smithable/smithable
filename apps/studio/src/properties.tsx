@@ -6,6 +6,7 @@ import {
   type AccessOperation,
   type EditableFile,
   type FieldIR,
+  formatFormula,
   humanize,
   identifier,
   isUpload,
@@ -16,7 +17,7 @@ import {
 } from "@smithable/core";
 import { useState } from "react";
 import type { Project } from "./api";
-import { listOf, type Run, shorthandOf } from "./builder/ChangeForms";
+import { defaultOf, listOf, type Run, shorthandOf } from "./builder/ChangeForms";
 import { SpecPart } from "./builder/SpecForm";
 import { PAGE_KINDS } from "./builder/spec-form";
 import { useCodeModeOn } from "./code-jump";
@@ -569,7 +570,15 @@ function FieldRules({
         />
         Filled by the app, not in the form
       </label>
-      {field.byApp && <FilledBy ir={ir} model={model} field={field} run={run} />}
+      {field.byApp && <FilledBy ir={ir} model={model} field={field} />}
+      {defaultable(field) && (
+        <DefaultBox
+          key={`${model.name}.${field.name}=${defaultOf(field)}`}
+          model={model}
+          field={field}
+          run={run}
+        />
+      )}
       <Label text="Can be changed">
         <Select
           aria-label="Can be changed"
@@ -615,7 +624,8 @@ export function fillSources(ir: SpecIR, model: string, field: FieldIR): string[]
   const sources: string[] = [];
   if (field.sequence) sources.push("the next number after the highest");
   if (field.defaultMe) sources.push("who makes the record");
-  else if (field.defaultFormula) sources.push("a formula, when the record is made");
+  else if (field.defaultFormula)
+    sources.push(`the formula ${formatFormula(field.defaultFormula)}, when the record is made`);
   else if (field.default !== undefined) sources.push(`its default, ${String(field.default)}`);
   const sets = (values: { field: string }[] | undefined) =>
     (values ?? []).some((v) => v.field === field.name);
@@ -639,51 +649,63 @@ export function fillSources(ir: SpecIR, model: string, field: FieldIR): string[]
   return sources;
 }
 
-function FilledBy({
-  ir,
-  model,
-  field,
-  run,
-}: {
-  ir: SpecIR;
-  model: ModelIR;
-  field: FieldIR;
-  run: Run;
-}) {
+function FilledBy({ ir, model, field }: { ir: SpecIR; model: ModelIR; field: FieldIR }) {
   const sources = fillSources(ir, model.name, field);
-  const [value, setValue] = useState(field.default === undefined ? "" : String(field.default));
-  // A default in the shorthand: a value of the field's own kind, not a link or a choice (their first value is theirs).
-  const defaultable =
-    field.type.kind === "scalar" && !field.defaultMe && !field.defaultFormula && !field.sequence;
-  const bare = shorthandOf({ ...field, default: undefined });
   return (
-    <div className="space-y-2 rounded-md bg-subtle p-2 text-xs">
-      <p data-part="filled-by">
-        {sources.length
-          ? `Its value comes from ${sources.join("; ")}.`
-          : "Nothing gives it a value yet: give it a default here, let an action set it, or let a step made for this app fill it."}
-      </p>
-      {defaultable && (
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run("changeField", {
-              model: model.name,
-              field: field.name,
-              type: value.trim() ? `${bare} = ${value.trim()}` : bare,
-            });
-          }}
-        >
-          <Label text="Default">
-            <Input aria-label="Default" value={value} onChange={(e) => setValue(e.target.value)} />
-          </Label>
-          <Button type="submit" variant="ghost" className="border border-line">
-            Set
-          </Button>
-        </form>
+    <p data-part="filled-by" className="rounded-md bg-subtle p-2 text-xs">
+      {sources.length
+        ? `Its value comes from ${sources.join("; ")}.`
+        : `Nothing gives it a value yet: ${defaultable(field) ? "give it a default below, " : ""}let an action set it, or let a step made for this app fill it.`}
+    </p>
+  );
+}
+
+/** A plain value (not a link, a choice, a counter or a stored file) can have a default. */
+export function defaultable(field: FieldIR): boolean {
+  return field.type.kind === "scalar" && !field.sequence && !field.formula && !isUpload(field);
+}
+
+/** The type a Default box sends: the field's shorthand with the new default, or none. */
+export function withDefault(field: FieldIR, value: string): string {
+  const bare = shorthandOf({
+    ...field,
+    default: undefined,
+    defaultFormula: undefined,
+    defaultMe: undefined,
+  });
+  return value.trim() ? `${bare} = ${value.trim()}` : bare;
+}
+
+/** A field's default, shown and changed through changeField; TODAY() is offered for a date. */
+function DefaultBox({ model, field, run }: { model: ModelIR; field: FieldIR; run: Run }) {
+  const [value, setValue] = useState(defaultOf(field));
+  const dated = field.type.kind === "scalar" && ["date", "datetime"].includes(field.type.name);
+  return (
+    <form
+      className="space-y-1 text-xs"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run("changeField", {
+          model: model.name,
+          field: field.name,
+          type: withDefault(field, value),
+        });
+      }}
+    >
+      <div className="flex items-end gap-2">
+        <Label text="Default">
+          <Input aria-label="Default" value={value} onChange={(e) => setValue(e.target.value)} />
+        </Label>
+        <Button type="submit" variant="ghost" className="border border-line">
+          Set
+        </Button>
+      </div>
+      {dated && (
+        <p className="text-quiet">
+          TODAY() gives the day the record is made; empty means no default.
+        </p>
       )}
-    </div>
+    </form>
   );
 }
 
