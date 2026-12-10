@@ -255,6 +255,7 @@ const SHOWN = [
   "smithable.yml:models.*.ownedBy",
   "smithable.yml:models.*.review",
   "smithable.yml:models.*.trash",
+  "smithable.yml:models.*.window",
   "smithable.yml:models.*.unique.**",
   "smithable.yml:models.*.rules.**",
   "smithable.yml:actions",
