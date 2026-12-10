@@ -21,6 +21,7 @@ const kit = (await import(uploadsPath)) as {
     kind: "picture" | "file",
     stored: unknown,
     everyone: boolean,
+    windowed?: boolean,
   ): Response;
 };
 const addressPath: string = "../templates/src/kit/file-address.ts";
@@ -162,4 +163,20 @@ test("an img's srcset lists each copy with its own tag and the picture at its wi
   ).toBe(
     `${base}?w=480&v=aaaaaaaaaaaaaaaaaaaaaaaa 480w, ${base}?w=960&v=bbbbbbbbbbbbbbbbbbbbbbbb 960w, ${base}?v=0123456789abcdef01234567 1200w`,
   );
+});
+
+test("a windowed record's file is kept by nobody, so after its window it is asked for again (T2917)", () => {
+  const copy = kit.saveSmaller("post", webp(480, 320, 20, 9), shape);
+  const tag = copy.file.slice(-29, -5);
+  const stored = { ...main, alt: "", smaller: [copy] };
+  // The same request a public cache may keep for a day, from a model without a window ...
+  expect(
+    kit.uploadResponse(at(`?w=480&v=${tag}`), "picture", stored, true).headers.get("cache-control"),
+  ).toBe("public, max-age=86400, immutable");
+  // ... from a windowed one is never stored, by its own tag or any width.
+  for (const query of [`?w=480&v=${tag}`, "?w=480", ""])
+    expect(
+      kit.uploadResponse(at(query), "picture", stored, true, true).headers.get("cache-control"),
+      query,
+    ).toBe("private, no-store");
 });
