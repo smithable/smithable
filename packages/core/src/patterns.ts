@@ -36,17 +36,17 @@ import {
 import { capitalize, kebab, plural } from "./naming.js";
 import type { AnyOperation, Effect, Note, Refusal } from "./operation.js";
 import { CALCULATOR_SCHEMA, calculator, readCalculator } from "./patterns/calculator.js";
+import { custom, readComponent } from "./patterns/custom.js";
 import { DATES, fieldEffect, followInList } from "./patterns/shared.js";
 import { titleField } from "./samples.js";
 import type { JsonSchema } from "./section.js";
 import { followDocument } from "./sections/document.js";
 import { checkFilterFields } from "./sections/list-keys.js";
-import { COMPONENT_PATTERN, FIELD_NAME_PATTERN } from "./sections/names.js";
+import { FIELD_NAME_PATTERN } from "./sections/names.js";
 import {
   articlesOperations,
   calendarOperations,
   crudOperations,
-  customOperations,
   dashboardOperations,
   dataOperations,
   landingOperations,
@@ -126,19 +126,6 @@ export const LANDING_SECTIONS: Record<
   text: {},
   mediaText: { button: true, pictures: true },
 };
-
-function readComponent(ctx: ParseContext, value: ParsedNode | null, where: string) {
-  const name = readString(ctx, value, `"custom" in ${where}`);
-  if (name !== undefined && !COMPONENT_PATTERN.test(name)) {
-    ctx.error(
-      value,
-      "invalid-value",
-      `"custom" in ${where} names a component, like Planner: a capital letter, then letters and digits.`,
-    );
-    return undefined;
-  }
-  return name;
-}
 
 const NUMBER_TYPES = ["int", "decimal", "money"];
 
@@ -689,24 +676,6 @@ const articles: PagePattern<"articles"> = {
     for (const key of keys) if (spec.has(path(key))) spec.set(path(key), f.to);
     return undefined;
   },
-};
-
-const custom: PagePattern<"custom"> = {
-  kind: "custom",
-  schema: {
-    type: "string",
-    description:
-      "A page of your own: the component in src/custom/pages/<Name>.tsx, created once as a stub; the route, access and menu entry stay Smithable's.",
-  },
-  example: "custom: <Component>",
-  parse(ctx, value, where) {
-    const component = readComponent(ctx, value, where);
-    return component ? { kind: "custom", component } : undefined;
-  },
-  models: () => [],
-  icon: "layers",
-  inMenu: true,
-  operations: customOperations,
 };
 
 /** The order page's keys besides from and into (docs/design/orders.md §2). */
