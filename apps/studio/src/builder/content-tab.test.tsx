@@ -51,10 +51,12 @@ for (const [at, content] of Object.entries(files)) {
     );
     // Each text in a control of its own (an input, a text area, a list's item): two fields with
     // the same words need two holding them, not one match for both (T2822).
+    // An <option> holds its text in its value and its label: count it once (T2877).
+    const controls = html.replace(/<option[^>]*>/g, "<option>");
     const holding = (text: string) =>
-      html.split(`value="${escaped(text)}"`).length -
+      controls.split(`value="${escaped(text)}"`).length -
       1 +
-      html.split(`>${escaped(text)}<`).length -
+      controls.split(`>${escaped(text)}<`).length -
       1;
     const missing = listed
       .filter(([, text]) => holding(text) < listed.filter(([, other]) => other === text).length)
