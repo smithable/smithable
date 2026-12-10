@@ -856,6 +856,11 @@ function Value({
       );
       const set = shown.filter(([key]) => own[key] !== undefined);
       const unset = shown.filter(([key]) => own[key] === undefined);
+      // Its own entries beside the named keys (a content page's sections), as the file has them.
+      const entry = control.entry;
+      const extra = entry
+        ? Object.keys(own).filter((key) => !control.keys.some(([named]) => named === key))
+        : [];
       // A group of kinds (a page) names the kind it is: chosen when it was added, then fixed.
       const kind = control.kinds?.find((k) => own[k] !== undefined);
       return (
@@ -875,6 +880,10 @@ function Value({
           {set.map(([key, s]) => (
             <Key key={key} name={key} schema={s} value={own[key]} path={[...path, key]} />
           ))}
+          {entry &&
+            extra.map((key) => (
+              <Key key={key} name={key} schema={entry} value={own[key]} path={[...path, key]} />
+            ))}
           {unset.length > 0 && (
             <details>
               <summary className="cursor-pointer text-xs text-quiet">
@@ -1531,7 +1540,7 @@ function schemaAt(root: JsonSchema, value: unknown, path: Path): JsonSchema | un
     }
     schema =
       control?.kind === "group"
-        ? control.keys.find(([key]) => key === step)?.[1]
+        ? (control.keys.find(([key]) => key === step)?.[1] ?? control.entry)
         : control?.kind === "entries"
           ? control.entry
           : control?.kind === "list"
