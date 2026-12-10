@@ -2,9 +2,12 @@
 // picture cannot say is saved beside failure.png: Studio's log, the dev server's own answer for
 // the page, the app's route tree and the machine's load, so the next one is read, not guessed.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, freemem, loadavg, totalmem } from "node:os";
 import { join } from "node:path";
+
+/** Each fetch, its body included, ends within this: a stalled server must not hold the walk. */
+const DEADLINE = 5000;
 
 /** The preview frame showing Not found, if one does. */
 async function notFoundFrame(page) {
@@ -23,7 +26,7 @@ async function notFoundFrame(page) {
  * Saves the trace when the page shows a preview answering Not found, and names the files saved
  * (none when it does not). Each part is saved on its own: one that fails is written as its error.
  */
-export async function saveNotFoundTrace({ page, studio, appDir, into }) {
+export async function saveNotFoundTrace({ page, studio, appDir, into, deadline = DEADLINE }) {
   const frame = await notFoundFrame(page).catch(() => null);
   if (!frame) return [];
   const saved = [];
@@ -38,21 +41,29 @@ export async function saveNotFoundTrace({ page, studio, appDir, into }) {
   };
   const address = new URL(frame.url(), studio).href;
   await save("not-found-logs.json", async () =>
-    JSON.stringify(await (await fetch(`${studio}/api/logs`)).json(), null, 2),
+    JSON.stringify(
+      await (await fetch(`${studio}/api/logs`, { signal: AbortSignal.timeout(deadline) })).json(),
+      null,
+      2,
+    ),
   );
   // Asked again outside the frame: the dev server's answer now, its status and headers first.
   await save("not-found-answer.txt", async () => {
-    const answer = await fetch(address, { headers: { accept: "text/html" } });
-    const headers = [...answer.headers].map(([k, v]) => `${k}: ${v}`).join("\n");
+    const answer = await fetch(address, {
+      headers: { accept: "text/html" },
+      signal: AbortSignal.timeout(deadline),
+    });
+    // A cookie the app sets is a session: it stays out of a file CI keeps.
+    const headers = [...answer.headers]
+      .map(([k, v]) => `${k}: ${k === "set-cookie" ? "(left out)" : v}`)
+      .join("\n");
     return `GET ${address}\n${answer.status} ${answer.statusText}\n${headers}\n\n${await answer.text()}`;
   });
   const tree = join(appDir, "src/routeTree.gen.ts");
-  if (existsSync(tree)) {
-    copyFileSync(tree, join(into, "not-found-routeTree.gen.ts"));
-    saved.push(join(into, "not-found-routeTree.gen.ts"));
-  }
+  if (existsSync(tree)) await save("not-found-routeTree.gen.ts", async () => readFileSync(tree));
+  // Process names only: a command line may carry a key.
   await save("not-found-load.txt", async () => {
-    const top = spawnSync("ps", ["-eo", "pcpu,pmem,etimes,args", "--sort=-pcpu"], {
+    const top = spawnSync("ps", ["-eo", "pcpu,pmem,etimes,comm", "--sort=-pcpu"], {
       encoding: "utf8",
     });
     return [

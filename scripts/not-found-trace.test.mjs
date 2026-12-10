@@ -20,7 +20,7 @@ const pageShowing = (text, url) => {
 test("a preview answering Not found leaves the log, the answer, the route tree and the load", async (t) => {
   const server = createServer((req, res) => {
     if (req.url === "/api/logs") return res.end(JSON.stringify([{ line: "regenerated" }]));
-    res.writeHead(404, { "x-from": "dev" }).end("<p>Not Found</p>");
+    res.writeHead(404, { "x-from": "dev", "set-cookie": "session=s3cret" }).end("<p>Not Found</p>");
   });
   await new Promise((done) => server.listen(0, done));
   t.after(() => server.close());
@@ -41,6 +41,8 @@ test("a preview answering Not found leaves the log, the answer, the route tree a
   const answer = readFileSync(join(into, "not-found-answer.txt"), "utf8");
   assert.match(answer, /^GET http:\/\/localhost:\d+\/preview\/customers\/new\n404 /);
   assert.match(answer, /x-from: dev/);
+  assert.match(answer, /set-cookie: \(left out\)/);
+  assert.doesNotMatch(answer, /s3cret/);
   assert.match(answer, /<p>Not Found<\/p>/);
   assert.equal(readFileSync(join(into, "not-found-routeTree.gen.ts"), "utf8"), "// the tree\n");
   assert.match(readFileSync(join(into, "not-found-load.txt"), "utf8"), /^at .*\nload [\d.]+ /);
@@ -55,4 +57,26 @@ test("a preview showing its page leaves nothing", async () => {
     into,
   });
   assert.deepEqual(saved, []);
+});
+
+test("a server that never answers costs the deadline, and its parts say so", async (t) => {
+  const server = createServer(() => {});
+  await new Promise((done) => server.listen(0, done));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const into = mkdtempSync(join(tmpdir(), "not-found-"));
+  const started = Date.now();
+  const saved = await saveNotFoundTrace({
+    page: pageShowing("Not Found", "/preview/x"),
+    studio: `http://localhost:${server.address().port}`,
+    appDir: into,
+    into,
+    deadline: 200,
+  });
+  assert.ok(Date.now() - started < 3000);
+  assert.equal(saved.length, 3);
+  assert.match(readFileSync(join(into, "not-found-logs.json"), "utf8"), /^could not be read: /);
+  assert.match(readFileSync(join(into, "not-found-answer.txt"), "utf8"), /^could not be read: /);
 });
