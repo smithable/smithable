@@ -176,7 +176,7 @@ export const iconResponse = (path: string) =>
 export const iconRoute = (
   path: string,
 ): string => `${HEADER}import { createFileRoute } from "@tanstack/react-router";
-import { iconResponse } from "#/generated/icons";
+import { iconResponse } from "#/generated/icons.png";
 
 export const Route = createFileRoute("${path}")({
   server: { handlers: { GET: () => iconResponse("${path}") } },

@@ -82,7 +82,9 @@ export function PushChoices({ api }: { api: PushApi }) {
     if (ready === "none") return setProblem(on ? w.pushUnavailable : undefined);
     try {
       // Before any await: the ask belongs to this tap.
-      const sub = on ? await askInTheTap(ready) : ready.kept;
+      const sub = on
+        ? await askInTheTap(ready)
+        : await ready.registration.pushManager.getSubscription();
       if (on && !sub) return setProblem(w.pushRefused);
       const { on: left } = await api.set({
         entry,
@@ -90,7 +92,6 @@ export function PushChoices({ api }: { api: PushApi }) {
         ...(sub ? { browser: asBrowser(sub) } : {}),
       });
       if (!left.length) await sub?.unsubscribe();
-      setReady({ ...ready, kept: left.length ? sub : null });
       setList({
         ...list,
         entries: list.entries.map((e) => ({ ...e, on: left.includes(e.entry) })),

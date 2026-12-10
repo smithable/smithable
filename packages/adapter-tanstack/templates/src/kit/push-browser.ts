@@ -39,7 +39,9 @@ const b64 = (buffer: ArrayBuffer | null) =>
 
 /** This browser made ready: never asks it anything. */
 export async function prepare(publicKey: string): Promise<Prepared> {
-  const registration = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.register("/sw.js");
+  // Active before any tap: a worker still installing cannot be subscribed through.
+  const registration = await navigator.serviceWorker.ready;
   if (!registration?.pushManager) throw new Error("no push here");
   let kept = await registration.pushManager.getSubscription();
   // Made with an earlier key pair of the app's: no longer good, so made again on the next tap.
@@ -53,10 +55,15 @@ export async function prepare(publicKey: string): Promise<Prepared> {
   return { registration, key, kept };
 }
 
-/** In a tap: the kept subscription, or the browser asked at once and a new one made. */
+/**
+ * In a tap: this browser's subscription as it is now (another tab may have ended the kept one),
+ * asking the browser first, at once, when it has not allowed notifications yet.
+ */
 export function askInTheTap(ready: Prepared): Promise<PushSubscription | null> {
-  if (ready.kept) return Promise.resolve(ready.kept);
-  const asked = Notification.requestPermission();
+  const asked =
+    Notification.permission === "granted"
+      ? Promise.resolve<NotificationPermission>("granted")
+      : Notification.requestPermission();
   return asked.then((answer) =>
     answer === "granted"
       ? ready.registration.pushManager.subscribe({

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { drawable, ICON_SIZES, iconRoute, iconsModule, png, tilePixels } from "./icons.js";
 
 // The test runs in Node; the engine itself imports nothing of it.
-const { inflateSync } = process.getBuiltinModule("node:zlib");
+const { crc32, inflateSync } = process.getBuiltinModule("node:zlib");
 
 /** A PNG read back: its chunks checked, its pixels unpacked. */
 function read(bytes: Uint8Array) {
@@ -13,6 +13,8 @@ function read(bytes: Uint8Array) {
     const length = view.getUint32(at);
     const type = String.fromCharCode(...bytes.slice(at + 4, at + 8));
     chunks[type] = bytes.slice(at + 8, at + 8 + length);
+    // Each chunk's CRC, checked by Node's own.
+    expect(view.getUint32(at + 8 + length)).toBe(crc32(bytes.slice(at + 4, at + 8 + length)));
     at += 12 + length;
   }
   const size = new DataView(chunks.IHDR?.buffer as ArrayBuffer).getUint32(0);
@@ -38,10 +40,13 @@ test("a tile PNG reads back as its size, colours and pixels, and is the same eac
   expect(png(180, tilePixels(180, "AB"), "#112233", "#ffffff")).toEqual(bytes);
 });
 
-test("the 512 icon spans more than one stored block and stays small", () => {
+test("the 512 icon stays small; a picture past one stored block reads back too", () => {
   const bytes = png(512, tilePixels(512, "Q"), "#000000", "#ffffff");
   expect(read(bytes).size).toBe(512);
   expect(bytes.length).toBeLessThan(34_000);
+  // 1100 rows of 139 bytes: 152,900 raw, three stored blocks.
+  const large = tilePixels(1100, "W8");
+  expect(read(png(1100, large, "#000000", "#ffffff")).pixels).toEqual([...large]);
 });
 
 test("only A to Z and 0 to 9 are drawn, marks dropped first; anything else is the plain tile", () => {

@@ -878,7 +878,8 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             generated("public/sw.js", SERVICE_WORKER),
             generated("public/manifest.webmanifest", manifest(ir, options.content)),
             generated("src/generated/push.ts", pushModule(ir, auth)),
-            generated("src/generated/icons.ts", appIcons(ir, options)),
+            // ".png.ts": no model's module is named so (a model Icons has icons.ts).
+            generated("src/generated/icons.png.ts", appIcons(ir, options)),
             ...Object.keys(ICON_SIZES).map((path) =>
               generated(`src/routes${path.replace(".png", "[.]png")}.ts`, iconRoute(path)),
             ),
