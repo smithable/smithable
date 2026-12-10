@@ -1306,10 +1306,17 @@ test("every draft is sent the same operations: the guidance's with their argumen
         },
       ],
     });
-  const listed = (system: string) => system.slice(system.indexOf("\n\nOperations:\n"));
-  // The cached prefix's list is one block, whatever the wording of the landing page's texts.
-  expect(listed(sent[0]?.system ?? "")).toBe(listed(sent[1]?.system ?? ""));
-  const system = sent[0]?.system ?? "";
+  // Everything up to the end of the operations list is one cached block, whatever the wording of
+  // the landing page's texts, which comes after it (T2936).
+  const prefix = (system: string) =>
+    system.slice(0, system.indexOf("\n\nThe landing page's texts: "));
+  const [own, copy] = [sent[0]?.system ?? "", sent[1]?.system ?? ""];
+  expect(prefix(own)).toBe(prefix(copy));
+  expect(prefix(own)).toMatch(/- \w+: [^\n]*$/);
+  expect(own).toContain("never its sentences");
+  expect(copy).toContain("verbatim in their original language");
+  expect(own.length - prefix(own).length).toBeLessThan(500);
+  const system = own;
   expect(system).toMatch(/- addModel: [^\n]*\n {2}arguments: \{/);
   expect(system).toMatch(/- addField: [^\n]*\n {2}arguments: \{/);
   expect(system).toMatch(/- setHeroButtons: [^\n]*\n {2}arguments: \{/);
@@ -1317,7 +1324,7 @@ test("every draft is sent the same operations: the guidance's with their argumen
   expect(system).toMatch(/- addTimer: [^\n]*\n- /);
   // Every operation stays on offer, with fewer than half of the arguments it had.
   for (const op of draftOperations()) expect(system).toContain(`- ${op.name}: `);
-  expect(listed(system).length).toBeLessThan(70_000);
+  expect(system.slice(system.indexOf("\n\nOperations:\n")).length).toBeLessThan(70_000);
   const items = (
     sent[0] as { schema: { properties: { operations: { items: { anyOf: unknown[] } } } } }
   ).schema.properties.operations.items.anyOf;
