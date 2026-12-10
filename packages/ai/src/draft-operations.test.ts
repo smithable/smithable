@@ -1312,7 +1312,7 @@ test("every draft is sent the same operations: the guidance's with their argumen
     system.slice(0, system.indexOf("\n\nThe landing page's texts: "));
   const [own, copy] = [sent[0]?.system ?? "", sent[1]?.system ?? ""];
   expect(prefix(own)).toBe(prefix(copy));
-  expect(prefix(own)).toMatch(/- \w+: [^\n]*$/);
+  for (const op of draftOperations()) expect(prefix(own)).toContain(`- ${op.name}: `);
   expect(own).toContain("never its sentences");
   expect(copy).toContain("verbatim in their original language");
   expect(own.length - prefix(own).length).toBeLessThan(500);
