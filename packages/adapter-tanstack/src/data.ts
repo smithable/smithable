@@ -1494,44 +1494,6 @@ ${
   // A new file in a reviewed field starts waiting, in the change's own transaction.
   const queue = (record: string, before: string, after: string) =>
     model.review ? `\n        queueReviews(tx, viewer, ${record}, ${before}, ${after});` : "";
-  // An order's lines, in its transaction: each chosen record read as the viewer may, refused when
-  // it is not available, its price copied (orders.md §3 items 1–2).
-  const orderLines = (() => {
-    if (!orderPage) return "";
-    const from = modelNamed(ir, orderPage.from);
-    const line = modelNamed(ir, orderPage.line);
-    const nf = names(from, t);
-    const nl = names(line, t);
-    const field = (m: ModelIR, name: string) =>
-      dataKey(m.fields.find((x) => x.name === name) as FieldIR);
-    const back = line.fields.find(
-      (x) => x.type.kind === "relation" && !x.type.many && x.type.model === model.name,
-    );
-    const title = titleField(from);
-    return `
-        for (const chosen of lines ?? []) {
-          const item = tx.select().from(${nf.table}).where(and(eq(${nf.table}.id, chosen.id), ${nf.data}.readable(viewer))).get();
-          if (!item) throw new BadInput("order-item");${
-            orderPage.available
-              ? `
-          if (item.${field(from, orderPage.available)} === false) throw new Conflict(\`sold-out:\${${title && title !== "id" ? `item.${title}` : "item.id"}}\`);`
-              : ""
-          }
-          // A line is a record of its own: its own checks, as any new one passes (its rules,
-          // references and capacity), its creator (also one owned through its order), its numbers
-          // counted up, and its line in the audit log.
-          const checked = ${nl.data}.checkCreate(tx, viewer, { ${back ? `${dataKey(back)}: made.id, ` : ""}${field(line, orderPage.item)}: item.id, ${orderPage.quantity ? `${field(line, orderPage.quantity)}: chosen.quantity, ` : ""}${field(line, orderPage.unitPrice)}: item.${field(from, orderPage.price)} } as never, ${literal([...(back ? [dataKey(back)] : []), field(line, orderPage.item)])});
-          const added = tx.insert(${nl.table}).values({ ...checked${signedIn && creatorOwned(line) ? ", ownerId: personOf(viewer)" : ""}${sequenceEntries(
-            line,
-            auth,
-            nl.table,
-            "personOf(viewer)",
-          )
-            .map((e) => `, ${e}`)
-            .join("")} }).returning().get();
-          audit(tx, viewer, { action: "created", model: ${JSON.stringify(line.name)}, record: added.id });
-        }`;
-  })();
   // Pay to create (payments.md §3.2, §4.1): the record is written held, with its pending Payment,
   // the amount read here on the server; its "created" waits for the payment. An amount of zero
   // needs none: the record is not held.
@@ -1555,7 +1517,7 @@ ${
           ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
         }`
       : "";
-  const insertAudited = `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines}
+  const insertAudited = `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines({ model, signedIn, ir, t, auth, orderPage })}
         audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
           payEntry && mails
             ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
@@ -3066,6 +3028,58 @@ function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[]
 `
       : ""
   }`;
+}
+
+/** What an order's lines read of the order's model (orders.md §3). */
+interface OrderLinesBlock {
+  model: ModelIR;
+  signedIn: boolean;
+  ir: SpecIR;
+  t: Texts;
+  auth: AuthIR;
+  orderPage: PatternOf<"order"> | undefined;
+}
+
+/**
+ * An order's lines, in its transaction: each chosen record read as the viewer may, refused when
+ * it is not available, its price copied (orders.md §3 items 1–2).
+ */
+function orderLines(c: OrderLinesBlock): string {
+  const { model, signedIn, ir, t, auth, orderPage } = c;
+  if (!orderPage) return "";
+  const from = modelNamed(ir, orderPage.from);
+  const line = modelNamed(ir, orderPage.line);
+  const nf = names(from, t);
+  const nl = names(line, t);
+  const field = (m: ModelIR, name: string) =>
+    dataKey(m.fields.find((x) => x.name === name) as FieldIR);
+  const back = line.fields.find(
+    (x) => x.type.kind === "relation" && !x.type.many && x.type.model === model.name,
+  );
+  const title = titleField(from);
+  return `
+        for (const chosen of lines ?? []) {
+          const item = tx.select().from(${nf.table}).where(and(eq(${nf.table}.id, chosen.id), ${nf.data}.readable(viewer))).get();
+          if (!item) throw new BadInput("order-item");${
+            orderPage.available
+              ? `
+          if (item.${field(from, orderPage.available)} === false) throw new Conflict(\`sold-out:\${${title && title !== "id" ? `item.${title}` : "item.id"}}\`);`
+              : ""
+          }
+          // A line is a record of its own: its own checks, as any new one passes (its rules,
+          // references and capacity), its creator (also one owned through its order), its numbers
+          // counted up, and its line in the audit log.
+          const checked = ${nl.data}.checkCreate(tx, viewer, { ${back ? `${dataKey(back)}: made.id, ` : ""}${field(line, orderPage.item)}: item.id, ${orderPage.quantity ? `${field(line, orderPage.quantity)}: chosen.quantity, ` : ""}${field(line, orderPage.unitPrice)}: item.${field(from, orderPage.price)} } as never, ${literal([...(back ? [dataKey(back)] : []), field(line, orderPage.item)])});
+          const added = tx.insert(${nl.table}).values({ ...checked${signedIn && creatorOwned(line) ? ", ownerId: personOf(viewer)" : ""}${sequenceEntries(
+            line,
+            auth,
+            nl.table,
+            "personOf(viewer)",
+          )
+            .map((e) => `, ${e}`)
+            .join("")} }).returning().get();
+          audit(tx, viewer, { action: "created", model: ${JSON.stringify(line.name)}, record: added.id });
+        }`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
