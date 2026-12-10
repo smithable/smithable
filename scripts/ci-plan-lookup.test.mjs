@@ -1,7 +1,8 @@
 // T2136: the scope job's plan step on a scheduled run reads earlier runs through `gh`. A lookup
 // that fails (a GitHub API error) is no check, so the full check runs; and the "last scheduled run
 // failed" rule reads only the full job's conclusion, so a run whose plan step failed does not keep
-// main's scheduled runs red until main moves. The step's own shell is taken from ci.yml and run
+// main's scheduled runs red until main moves. T2861: a run that is going without a full job is no
+// check, and the previous scheduled run is the newest with a lower run id. The step's own shell is taken from ci.yml and run
 // under `bash -e` (a step's default) with a fake `gh`.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -22,7 +23,7 @@ case "$*" in
   *"--branch main"*) [ "$FAKE_LIST" = fail ] && exit 1; printf '%s' "$FAKE_LIST" ;;
   *"--event schedule"*) [ "$FAKE_LAST" = fail ] && exit 1; printf '%s\\n' "$FAKE_LAST" ;;
   *"--json status,jobs"*) [ "$FAKE_STATE" = fail ] && exit 1; printf '%s\\n' "$FAKE_STATE" ;;
-  *"--json jobs"*) [ "$FAKE_RESULT" = fail ] && exit 1; printf '%s\\n' "$FAKE_RESULT" ;;
+  *"--json jobs"*) v="RESULT_$3"; r="\${!v-$FAKE_RESULT}"; [ "$r" = fail ] && exit 1; printf '%s\\n' "$r" ;;
   *) exit 2 ;;
 esac
 `;
@@ -116,4 +117,30 @@ test("a failed scheduled run of another head does not count", () => {
     status: 0,
     full: "true",
   });
+});
+
+test("a running run with no full job (yet, or at all) is no check: the full runs", () => {
+  assert.deepEqual(run({ FAKE_LIST: "7\n", FAKE_STATE: "none" }), { status: 0, full: "true" });
+});
+
+test("the previous scheduled run is the newest with a lower run id", () => {
+  // This run is 100. 101 started later (a rerun or a late start); 5 is the one before this one.
+  const runs = "101 abc\n100 abc\n5 abc";
+  assert.equal(
+    run({ FAKE_LAST: runs, RESULT_5: "failure", RESULT_100: "success", RESULT_101: "success" })
+      .status,
+    1,
+  );
+  assert.deepEqual(
+    run({ FAKE_LAST: runs, RESULT_5: "success", RESULT_100: "failure", RESULT_101: "failure" }),
+    { status: 0, full: "true" },
+  );
+});
+
+test("no earlier scheduled run: the full runs", () => {
+  assert.deepEqual(run({ FAKE_LAST: "101 abc\n100 abc", RESULT_100: "failure" }), {
+    status: 0,
+    full: "true",
+  });
+  assert.deepEqual(run({ FAKE_LAST: "" }), { status: 0, full: "true" });
 });
