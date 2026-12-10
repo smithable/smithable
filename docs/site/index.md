@@ -2,12 +2,14 @@
 
 *Soft to change. Hard as steel.*
 
-Smithable is the app builder that doesn't charge you for its own mistakes. It is for people who have never written code and for developers who want to move faster. You describe a web application in plain language or through a visual editor. Smithable turns it into a compact, technology-neutral specification, `smithable.yml`, and generates an ordinary full-stack web application from it.
+Smithable is the app builder that doesn't charge you for its own mistakes. Describe the app you want to **Smith**, its assistant, in your own words or by voice, or give it a website to start from, and a working app with sample records comes back. Tell Smith what to change: he says the change in plain words and makes it when you confirm. In the finished app, **[Ask](ask.md)** answers the people who use it about their records, and does only what their role allows; and an app can offer its records to AI assistants such as Claude Code through **[MCP](assistants.md)**, with a key whose role decides what the assistant may do.
 
-Routine changes are generated, not written by an AI: adding a phone number to customers takes a second or two, uses no AI model and costs nothing. A change is checked before it applies, so it can't break what already works, and a change that fails is rolled back, database included. The generated app is a normal TanStack Start app with React, Tailwind, shadcn/ui, Drizzle and SQLite. It has no dependency on Smithable at build time or run time, and a developer can take it over at any time.
+Routine changes use no AI model and cost nothing: adding a phone number to customers takes a second or two. Smithable keeps the app as a compact, technology-neutral specification, `smithable.yml`, and changes it with operations, not by an AI rewriting code. A change is checked before it applies, so it can't break what already works, and a change that fails is rolled back, database included.
 
-- **[Getting started](start.md)**: in the browser [on smithable.ai](start-hosted.md), with nothing to install, or [on your own machine](start-local.md) with the command line and Studio, the visual editor.
-- **[Starters](starters.md)**: the fourteen apps to begin from, with pictures: a CRM, a booking site, invoicing, a marketplace, records, a status page, tasks and notes an AI assistant keeps, a support desk fed by mail, a food truck with ordering, upcoming stops and catering enquiries, a barbershop booked by its barbers' time, a builder's past projects that visitors ask an estimate from, a painter's jobs shown by surface, a restaurant with seasonal menus, and a small business's own site with a contact form.
+The code is ordinary and yours: a normal TanStack Start app with React, Tailwind, shadcn/ui, Drizzle and SQLite, generated from the spec. It has no dependency on Smithable at build time or run time, and a developer can take it over at any time.
+
+- **[Getting started](start.md)**: in the browser [on smithable.ai](start-hosted.md), with nothing to install, within the beta's [limits](limits.md), or [on your own machine](start-local.md) with the command line and Studio, the visual editor.
+- **[Starters](starters.md)**: the fifteen apps to begin from, with pictures: a CRM, a booking site, invoicing, a marketplace, records, a status page, tasks and notes an AI assistant keeps, a support desk fed by mail, a food truck with ordering, upcoming stops and catering enquiries, a barbershop booked by its barbers' time, a builder's past projects that visitors ask an estimate from, a painter's jobs shown by surface, a restaurant with seasonal menus, a small business's own site with a contact form, and a product's page that explains a release-planning tool through one public sample.
 - **[Why Smithable](why.md)**: what is different about changes, cost, ownership, security and where things run, with the measurements.
 - **[Questions and answers](why.md#questions-and-answers)**, at the end of Why Smithable: how it compares, what it can build today, hosting, data, contributing.
 - **How-tos:**
@@ -22,8 +24,11 @@ Routine changes are generated, not written by an AI: adding a phone number to cu
   - [Your own code](code.md): custom actions and their tests, hooks, custom pages and sections, incoming calls and plugins, for what the spec cannot say.
   - [Where the pictures come from](pictures.md): the image library, pictures made with an AI and real photographs, each with its source.
   - [Mail and calls out](outgoing.md) and [in](incoming.md): an app that mails people and calls other systems when something happens, and turns mail and calls into records.
+  - [Integrations](integrations.md): the four ways an app works with other services, and recipes for one service at a time.
+  - [Bring records in from a spreadsheet](import.md): a list page's Import, and taking an import back.
   - [Sign in with Google](google-sign-in.md): offering Google beside the default sign-in, a code sent by email.
   - [Run an app on your own machine](self-host.md): deploying, backing up, restoring and updating.
+  - [Leaving, tried out](leave.md): a downloaded app run with Docker, changed and tested without Smithable.
 - **[The spec reference](../spec/v0.1.md)**: everything `smithable.yml` and its companion files can say, with examples.
 - **[AI setup](../ai.md)**: the models behind `smithable ask` and drafting an app from a sentence, local first.
 - **[JSON Schema](https://docs.smithable.ai/schema/smithable-0.1.json)** for `smithable.yml`, for autocomplete and checking in your editor, and one for each companion file: [auth](https://docs.smithable.ai/schema/smithable-auth-0.1.json), [ux](https://docs.smithable.ai/schema/smithable-ux-0.1.json), [content](https://docs.smithable.ai/schema/smithable-content-0.1.json), [context](https://docs.smithable.ai/schema/smithable-context-0.1.json).
