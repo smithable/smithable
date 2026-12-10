@@ -61,6 +61,8 @@ test("create/use is one checkpoint; retry, no-op and one-step undo preserve tran
     `Smithable-Apply: ${JSON.stringify({ requestId: "request_123", revision: envelope.expectedRevision })}`,
   );
   expect(body).toContain(`Smithable-Op: ${JSON.stringify({ op: "applyTheme", args: args(dir) })}`);
+  // A look never changes the data: its undo puts no database back (T2846).
+  expect(body).toContain("Smithable-Snapshot: none");
   expect(readFileSync(join(dir, ".smithable/oplog.jsonl"), "utf8")).not.toMatch(
     /requestId|expectedRevision/,
   );
@@ -352,4 +354,28 @@ test("a failed apply records the arguments it ran with, without the request's en
   const failure = JSON.parse(readFileSync(join(dir, "data/.smithable/last-failure.json"), "utf8"));
   expect(JSON.stringify(failure)).not.toMatch(/requestId|expectedRevision|request_9/);
   expect(failure.args).toEqual(args(dir));
+});
+
+test("a look's guarded undo goes through after a sign-in, and keeps the records added since (T2846)", async () => {
+  const dir = fixture();
+  mkdirSync(join(dir, "data", "db"), { recursive: true });
+  const path = join(dir, "data", "db", "app.db");
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TABLE sessions (id TEXT); INSERT INTO sessions VALUES ('before')");
+  db.close();
+  expect(await runOperation(dir, captureIo(), "applyTheme", args(dir), flags)).toBe(0);
+  expect(git(dir, ["log", "-1", "--format=%B"]).out).toContain("Smithable-Snapshot: none");
+  const signedIn = new DatabaseSync(path);
+  signedIn.exec("INSERT INTO sessions VALUES ('after')");
+  signedIn.close();
+  const io = captureIo();
+  const guard = { change: head(dir), revision: projectRevision(dir) };
+  expect(undo(dir, io, guard, { requirePreview: true }), io.stderr).toBe(0);
+  expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
+  const kept = new DatabaseSync(path);
+  expect(kept.prepare("SELECT id FROM sessions").all()).toEqual([
+    { id: "before" },
+    { id: "after" },
+  ]);
+  kept.close();
 });
