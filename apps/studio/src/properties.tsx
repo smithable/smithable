@@ -572,7 +572,12 @@ function FieldRules({
       </label>
       {field.byApp && <FilledBy ir={ir} model={model} field={field} />}
       {defaultable(field) && (
-        <DefaultBox key={`${model.name}.${field.name}`} model={model} field={field} run={run} />
+        <DefaultBox
+          key={`${model.name}.${field.name}=${defaultOf(field)}`}
+          model={model}
+          field={field}
+          run={run}
+        />
       )}
       <Label text="Can be changed">
         <Select
