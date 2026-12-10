@@ -1055,23 +1055,6 @@ export function dataModule(
   // anyone else, whatever was sent, as the app fills a `by: app` field. The model is a message
   // model when its thread says so, a page shows it as a conversation, or mail replies become it.
   const sided = isMessageModel(model, ir, ux) ? threadBindings(model).side : undefined;
-  const theirs =
-    sided?.field.type.kind === "choice"
-      ? sided.field.type.values.find((v) => v !== sided.ours)
-      : undefined;
-  const sideRule = (values: string) =>
-    sided && theirs
-      ? values === "updated"
-        ? `    // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
-    if (!ours(viewer)) {
-      if (before.${sided.field.name} === ${JSON.stringify(sided.ours)}) throw new AccessDenied(viewer !== null);
-      updated.${sided.field.name} = ${JSON.stringify(theirs)};
-    }
-`
-        : `    // The side of the thread (conversation.md §2): anyone else writes on the other side.
-    if (!ours(viewer)) values = { ...values, ${sided.field.name}: ${JSON.stringify(theirs)} };
-`
-      : "";
 
   // The record's title as the audit log keeps it, and a create with its line.
   const titleKey = titleField(model);
@@ -1249,7 +1232,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sideRule })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -3064,7 +3047,7 @@ interface WriteChecksBlock {
   closedCheck: string;
   capacityCheck: (except?: string) => string;
   deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
-  sideRule: (values: string) => string;
+  sided: ReturnType<typeof threadBindings>["side"];
 }
 
 /** checkCreate and checkUpdate: what a new record and a change must pass, in their transaction. */
@@ -3072,7 +3055,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const { model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks } =
     c;
   const { choiceDefaults, needs, namesComputed, ruled, holds, closedCheck } = c;
-  const { capacityCheck, deadlineOf, sideRule } = c;
+  const { capacityCheck, deadlineOf, sided } = c;
   // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
   // lock alone never reads `next` (a required field's rule does).
   const readsWas =
@@ -3114,6 +3097,23 @@ function writeChecksFunction(c: WriteChecksBlock): string {
         if (values.${field} < booked) throw new Conflict(\`booked:\${booked}\`);
       }`;
   });
+  const theirs =
+    sided?.field.type.kind === "choice"
+      ? sided.field.type.values.find((v) => v !== sided.ours)
+      : undefined;
+  const sideRule = (values: string) =>
+    sided && theirs
+      ? values === "updated"
+        ? `    // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
+    if (!ours(viewer)) {
+      if (before.${sided.field.name} === ${JSON.stringify(sided.ours)}) throw new AccessDenied(viewer !== null);
+      updated.${sided.field.name} = ${JSON.stringify(theirs)};
+    }
+`
+        : `    // The side of the thread (conversation.md §2): anyone else writes on the other side.
+    if (!ours(viewer)) values = { ...values, ${sided.field.name}: ${JSON.stringify(theirs)} };
+`
+      : "";
   /** Whether a row is counted by the capacity's `where`, as code over a row object. */
   const countedJs = capacity?.where
     ? Object.entries(capacity.where)
