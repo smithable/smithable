@@ -8,7 +8,6 @@ import {
   type AuthIR,
   identifier,
   isUpload,
-  kebab,
   PEOPLE_MAX,
   type SpecIR,
   THEME_PRESETS,
@@ -35,8 +34,9 @@ import { HEADER_RULES } from "./phrases/header.js";
 import { MENU_RULES } from "./phrases/menu.js";
 import { MODEL_RULES } from "./phrases/models.js";
 import { FEATURE_RULES } from "./phrases/page-features.js";
+import { PAGE_RULES } from "./phrases/pages.js";
 import type { PhraseOperation, Rule } from "./phrases/rule.js";
-import { normalize, plural } from "./phrases/words.js";
+import { normalize } from "./phrases/words.js";
 
 export interface PhraseMatch {
   operations: PhraseOperation[];
@@ -213,61 +213,7 @@ const RULES: Rule[] = [
       return [{ op: "setSignUp", args: { who: invited ? "invited" : "anyone" } }];
     },
   },
-  {
-    // "add a users page", "add a page to invite people"
-    name: "users page",
-    match(text, scope) {
-      const m =
-        /^add (?:a |an )?(?:users?|team|members?|people|staff|colleagues) page$/.test(text) ||
-        /^add (?:a |an )?page (?:to|for|where (?:i|we|admins?) (?:can|may)) (?:invite|inviting|manage|managing) (?:people|users|colleagues|team members|members|staff|the team)$/.test(
-          text,
-        );
-      if (!m) return undefined;
-      if (scope.ir.pages.some((p) => p.pattern.kind === "users")) return null;
-      return [{ op: "addUsersPage", args: {} }];
-    },
-  },
-  {
-    // "add a calendar for sessions", "show sessions in a calendar"
-    name: "calendar page",
-    match(text, scope) {
-      const phrase =
-        /^add (?:a |an )?calendar (?:for|of|with) (?<model>.+)$/.exec(text)?.groups?.model ??
-        /^show (?<model>.+) (?:in|on) (?:a |the )?calendar$/.exec(text)?.groups?.model;
-      if (!phrase) return undefined;
-      const model = modelFor(scope.ir, phrase);
-      if (!model) return null;
-      const page = scope.ir.pages.some((p) => p.id === "calendar")
-        ? `${kebab(plural(model.name))}-calendar`
-        : "calendar";
-      return [{ op: "addCalendarPage", args: { page, model: model.name } }];
-    },
-  },
-  {
-    // "add a blog for posts", "add a news page for articles", "show posts as articles"
-    name: "articles page",
-    match(text, scope) {
-      const blog =
-        /^add (?:a |an )?(?<kind>blog|news|news page|knowledge base) (?:for|of|with) (?<model>.+)$/.exec(
-          text,
-        )?.groups;
-      const shown = /^show (?<model>.+) as (?:a blog|articles|news)$/.exec(text)?.groups?.model;
-      const phrase = blog?.model ?? shown;
-      if (!phrase) return undefined;
-      const model = modelFor(scope.ir, phrase);
-      if (!model) return null;
-      const name =
-        blog?.kind === "knowledge base"
-          ? "knowledge-base"
-          : blog?.kind?.startsWith("news")
-            ? "news"
-            : "blog";
-      const page = scope.ir.pages.some((p) => p.id === name)
-        ? `${kebab(plural(model.name))}-${name}`
-        : name;
-      return [{ op: "addArticlesPage", args: { page, model: model.name } }];
-    },
-  },
+  ...PAGE_RULES,
   {
     // "add an action to merge customers": the name and what it is for; its input, output and
     // who may run it are the form's (or a model's) to fill in.
