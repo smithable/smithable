@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { loadPlugins, NO_PLUGINS_HERE } from "./plugins.js";
-import { shaped, stepsFor, stopWorkers } from "./project-worker.js";
+import { shaped, stepsFor, stopWorkers, warmTools } from "./project-worker.js";
 import {
   holdSecrets,
   holdSecretsFromJson,
@@ -184,6 +185,49 @@ test("holding a secret, the app's tools run in the worker, which sees neither se
         `refused by this host's Yama ptrace_scope ${ptraceScope()}, not by Smithable`,
       ).toMatch(/^refused/);
   }
+});
+
+/** A project whose drizzle-kit/api writes the loading process's pid to loaded.txt. */
+function marked(): { dir: string; loads: () => number[] } {
+  const dir = project();
+  const marker = join(dir, "loaded.txt");
+  write(
+    dir,
+    "node_modules/drizzle-kit/package.json",
+    '{"name":"drizzle-kit","exports":{"./api":"./api.js"}}',
+  );
+  write(
+    dir,
+    "node_modules/drizzle-kit/api.js",
+    `require("node:fs").appendFileSync(${JSON.stringify(marker)}, process.pid + "\\n");`,
+  );
+  const loads = () =>
+    readdirSync(dir).includes("loaded.txt")
+      ? readFileSync(marker, "utf8").trim().split("\n").map(Number)
+      : [];
+  return { dir, loads };
+}
+
+// GNU ps (Linux, where workspaces run); elsewhere the marker alone is checked.
+const children = () =>
+  process.platform !== "linux"
+    ? 0
+    : execFileSync("ps", ["-o", "pid=", "--ppid", String(process.pid)], { encoding: "utf8" })
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean).length;
+
+test("Studio warms the tools in its own process only; the worker starts on its first step", async () => {
+  const plain = marked();
+  await warmTools(plain.dir);
+  expect(plain.loads()).toEqual([process.pid]);
+  // A fresh project, so no module cached by the first call can hide a load.
+  const held = marked();
+  holdSecretsFromJson(JSON.stringify({ studioToken: TOKEN, modelKey: KEY }));
+  const before = children();
+  await warmTools(held.dir);
+  expect(held.loads()).toEqual([]);
+  expect(children()).toBe(before);
 });
 
 test("a worker answering out of shape is started again once, then the tools run as processes", async () => {

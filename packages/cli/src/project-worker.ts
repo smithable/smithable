@@ -20,7 +20,7 @@ export interface Steps {
   applyMigrations(): Promise<boolean | undefined>;
 }
 
-type Step = "warm" | "createMigration" | "routeTree" | "applyMigrations";
+type Step = "createMigration" | "routeTree" | "applyMigrations";
 interface Answer {
   value: boolean | undefined;
   err: string;
@@ -230,10 +230,11 @@ export function stepsFor(dir: string, say: local.Say): Steps {
 }
 
 /**
- * Loads the app's tools ahead of the first operation (Studio, once it has started): in this
- * process, or by starting the project worker. Failures only mean no head start.
+ * Loads the app's tools ahead of the first operation (Studio, once it has started), in this
+ * process. Failures only mean no head start. Where project code runs in the worker, the worker
+ * starts on its first step instead: warm, it holds about 215 MiB per workspace for a head start
+ * of about a second (T2805).
  */
 export async function warmTools(dir: string): Promise<void> {
-  if (!loadsNoProjectCode()) return local.warmTools(dir);
-  await workerFor(dir).ask("warm");
+  if (!loadsNoProjectCode()) await local.warmTools(dir);
 }
