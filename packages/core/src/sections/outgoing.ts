@@ -1108,8 +1108,7 @@ const setOutgoingTo: Operation<{ outgoing: string; to: string; recipient?: strin
       );
     }
     const at = ["outgoing", outgoing];
-    const put = (key: string, v: YamlValue) =>
-      spec.has([...at, key]) ? spec.set([...at, key], v) : spec.add(at, key, v);
+    const put = (key: string, v: YamlValue) => spec.put([...at, key], v);
     if ("target" in t) {
       if (recipient !== undefined) throw new OperationError(TARGET_RECIPIENT);
       put("to", t.target);
@@ -1180,10 +1179,7 @@ const setOutgoingList: Operation<{ outgoing: string } & ListArgs> = {
     const at = ["outgoing", outgoing];
     spec.set([...at, "list"], listValue(list));
     if (args.empty !== undefined) {
-      if (empty) {
-        if (spec.has([...at, "empty"])) spec.set([...at, "empty"], empty);
-        else spec.add(at, "empty", empty);
-      } else if (spec.has([...at, "empty"])) spec.remove([...at, "empty"]);
+      spec.put([...at, "empty"], empty || undefined);
     }
     return [];
   },
@@ -1265,11 +1261,7 @@ const setOutgoingBody: Operation<{
         throw new OperationError(
           "--view-days is a whole number from 1 to 365, or 0 for the 60 days unsaid.",
         );
-      const at = ["outgoing", outgoing, "viewDays"];
-      if (!viewDays) {
-        if (spec.has(at)) spec.remove(at);
-      } else if (spec.has(at)) spec.set(at, viewDays);
-      else spec.add(["outgoing", outgoing], "viewDays", viewDays);
+      spec.put(["outgoing", outgoing, "viewDays"], viewDays || undefined);
       if (show === undefined && previous === undefined) return [];
     }
     if ("custom" in o.when)
@@ -1284,8 +1276,7 @@ const setOutgoingBody: Operation<{
       } else {
         const r = readBody({ show }, o.when, model, Boolean(channelsOf(o)), ir.models);
         if ("problem" in r) throw new OperationError(r.problem);
-        if (spec.has([...at, "show"])) spec.set([...at, "show"], r.show ?? "none");
-        else spec.add(at, "show", r.show ?? "none");
+        spec.put([...at, "show"], r.show ?? "none");
       }
     }
     if (previous !== undefined) {
@@ -1294,8 +1285,7 @@ const setOutgoingBody: Operation<{
       } else {
         const r = readBody({ previous }, o.when, model);
         if ("problem" in r) throw new OperationError(r.problem);
-        if (spec.has([...at, "previous"])) spec.set([...at, "previous"], true);
-        else spec.add(at, "previous", true);
+        spec.put([...at, "previous"], true);
       }
     }
     return [];

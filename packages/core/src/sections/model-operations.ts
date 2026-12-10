@@ -26,7 +26,6 @@ import { readDeadline } from "./models.js";
 import { nameCircle, partText, readNamePart } from "./name-parts.js";
 import { FIELD_NAME_PATTERN, MODEL_NAME_PATTERN, nameRule } from "./names.js";
 import { scheduleOperations } from "./schedule-operations.js";
-import { put } from "./ux-operations.js";
 
 const name = { type: "string", minLength: 1 };
 
@@ -248,14 +247,14 @@ const addField: Operation<{
     if (!page) throw new OperationError(`${m} has no list page to show it in.`);
     const path = ["pages", page.id, "table", "columns"];
     const named = ux.get(path);
-    if (Array.isArray(named)) put(ux, path, [...named.map(String), f]);
+    if (Array.isArray(named)) ux.put(path, [...named.map(String), f], { prune: 0 });
     else {
       const parsed = parseFieldShorthand(type);
       const before = model(ir, m);
       const added = parsed.ok
         ? defaultColumns({ ...before, fields: [...before.fields, { name: f, ...parsed.value }] })
         : [];
-      if (!added.includes(f)) put(ux, path, [...defaultColumns(before), f]);
+      if (!added.includes(f)) ux.put(path, [...defaultColumns(before), f], { prune: 0 });
     }
     return [];
   },
@@ -553,8 +552,7 @@ const setCapacity: Operation<{
         );
       value[key] = given.trim();
     }
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "capacity", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -696,8 +694,7 @@ const setReview: Operation<{ model: string; fields: string[] }> = {
           throw new OperationError(
             `${f} is not a picture or file field of ${model}: ${uploads.join(", ")}.`,
           );
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "review", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -1138,8 +1135,7 @@ const setUnique: Operation<{
     else entries[at] = { fields: names, scope };
     const value = entries.map((e) => (e.scope ? { fields: e.fields, scope: e.scope } : e.fields));
     if (value.length === 0) spec.remove(path);
-    else if (spec.has(path)) spec.set(path, value as YamlValue);
-    else spec.add(["models", model], "unique", value as YamlValue);
+    else spec.put(path, value as YamlValue);
     return [];
   },
 };
@@ -1255,8 +1251,7 @@ const setThread: Operation<{
         );
       next.side = { field: side, ours };
     }
-    if (spec.has(path)) spec.set(path, next);
-    else spec.add(["models", model], "thread", next);
+    spec.put(path, next);
     return [];
   },
 };
@@ -1324,8 +1319,7 @@ const setNamedBy: Operation<{ model: string; parts?: string[]; field?: string; n
         `${model}'s name would come back to itself: ${circle.join(" → ")}. One of them must be named by its own fields.`,
       );
     const value = read.length === 1 ? (read[0] as string) : read;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "namedBy", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -1454,11 +1448,7 @@ const setMeaning: Operation<{ concept: string; description?: string; intent?: st
       ["intent", intent],
     ] as const) {
       if (value === undefined) continue;
-      const at = [...path, key];
-      if (!value.trim()) {
-        if (spec.has(at)) spec.remove(at);
-      } else if (spec.has(at)) spec.set(at, value.trim());
-      else spec.add(path, key, value.trim());
+      spec.put([...path, key], value.trim() || undefined);
     }
     return [];
   },

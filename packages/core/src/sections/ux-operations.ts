@@ -24,10 +24,7 @@ import {
   type Voice,
 } from "../ux.js";
 import { UX_CAPABILITIES } from "../ux-capabilities.js";
-import { put } from "../ux-edit.js";
 import { partText, readNamePart } from "./name-parts.js";
-
-export { put } from "../ux-edit.js";
 
 const setTheme: Operation<{
   preset?: string;
@@ -143,7 +140,7 @@ const setFrame: Operation<{ page: string; frame: "site" | "app" | "none" | "defa
   apply({ ux }, { page, frame }, ir) {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
-    put(ux, ["pages", page, "frame"], frame === "default" ? undefined : frame);
+    ux.put(["pages", page, "frame"], frame === "default" ? undefined : frame, { prune: 0 });
     return [];
   },
 };
@@ -174,7 +171,9 @@ const setCalendarColor: Operation<{ page: string; field: string }> = {
   destructive: () => false,
   apply({ ux }, { page, field }, ir) {
     calendarPage(ir, page);
-    put(ux, ["pages", page, "calendar", "colorBy"], field === "none" ? undefined : field);
+    ux.put(["pages", page, "calendar", "colorBy"], field === "none" ? undefined : field, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -205,7 +204,9 @@ const setCalendarView: Operation<{ page: string; view: "week" | "agenda" | "days
   destructive: () => false,
   apply({ ux }, { page, view }, ir) {
     calendarPage(ir, page);
-    put(ux, ["pages", page, "calendar", "view"], view === "inherit" ? undefined : view);
+    ux.put(["pages", page, "calendar", "view"], view === "inherit" ? undefined : view, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -240,7 +241,9 @@ const setCalendarFilters: Operation<{ page: string; filters?: string[] }> = {
   destructive: () => false,
   apply({ ux }, { page, filters }, ir) {
     calendarPage(ir, page);
-    put(ux, ["pages", page, "calendar", "filters"], filters?.length ? filters : undefined);
+    ux.put(["pages", page, "calendar", "filters"], filters?.length ? filters : undefined, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -284,12 +287,12 @@ const setCalendarCapacity: Operation<{ page: string; left: string; of?: string; 
     calendarPage(ir, page);
     if (left !== "none" && !of)
       throw new OperationError("Name both fields: the places left and the places there are.");
-    put(
-      ux,
+    ux.put(
       ["pages", page, "calendar", "capacity"],
       left === "none"
         ? undefined
         : { left, of: of as string, ...(look && look !== "number" ? { look } : {}) },
+      { prune: 0 },
     );
     return [];
   },
@@ -333,7 +336,7 @@ const setTableMark: Operation<{ page: string; mark: "initials" | "picture" | "no
     destructive: () => false,
     apply({ ux }, { page, mark }, ir) {
       pageNamed(ir, page);
-      put(ux, ["pages", page, "table", "mark"], mark === "inherit" ? undefined : mark);
+      ux.put(["pages", page, "table", "mark"], mark === "inherit" ? undefined : mark, { prune: 0 });
       return [];
     },
   };
@@ -367,7 +370,9 @@ const setRowActions: Operation<{ page: string; actions: "below" | "menu" | "inhe
   destructive: () => false,
   apply({ ux }, { page, actions }, ir) {
     pageNamed(ir, page);
-    put(ux, ["pages", page, "table", "actions"], actions === "inherit" ? undefined : actions);
+    ux.put(["pages", page, "table", "actions"], actions === "inherit" ? undefined : actions, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -394,7 +399,9 @@ const setColumns: Operation<{ page: string; columns?: string[] }> = {
   apply(editors, { page, columns }, ir) {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
-    put(editors.ux, ["pages", page, "table", "columns"], columns);
+    editors.ux.put(["pages", page, "table", "columns"], columns?.length ? columns : undefined, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -437,7 +444,9 @@ const setTotals: Operation<{ page: string; totals?: string[] }> = {
         );
     }
     const once = [...new Set(totals ?? [])];
-    put(editors.ux, ["pages", page, "table", "totals"], once.length ? once : undefined);
+    editors.ux.put(["pages", page, "table", "totals"], once.length ? once : undefined, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -489,10 +498,10 @@ const setRecordLines: Operation<{ page: string; subtitle?: string; detail?: stri
       return partText(read.part);
     };
     if (subtitle !== undefined)
-      put(
-        editors.ux,
+      editors.ux.put(
         ["pages", page, "record", "subtitle"],
         subtitle === "none" ? undefined : check(subtitle),
+        { prune: 0 },
       );
     if (detail !== undefined) {
       const parts = noDetail(detail) ? undefined : detail.map(check);
@@ -500,7 +509,7 @@ const setRecordLines: Operation<{ page: string; subtitle?: string; detail?: stri
         subtitle === undefined ? editors.ux.get(["pages", page, "record", "subtitle"]) : subtitle;
       const twice = parts?.find((p, i) => parts.indexOf(p) !== i || p === line);
       if (twice) throw new OperationError(`The ${page} page would show ${twice} twice.`);
-      put(editors.ux, ["pages", page, "record", "detail"], parts);
+      editors.ux.put(["pages", page, "record", "detail"], parts, { prune: 0 });
     }
     return [];
   },
@@ -537,7 +546,7 @@ const setLandingWidth: Operation<{
     if (!found) throw new OperationError(`There is no page named "${page}".`);
     if (found.pattern.kind !== "landing")
       throw new OperationError(`A width is for a landing page; ${page} is not one.`);
-    put(editors.ux, ["pages", page, "width"], width === "inherit" ? undefined : width);
+    editors.ux.put(["pages", page, "width"], width === "inherit" ? undefined : width, { prune: 0 });
     return [];
   },
 };
@@ -573,7 +582,9 @@ const setRecordList: Operation<{
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
     // A table is the default: setting it takes the key away, and an empty record block with it.
-    put(editors.ux, ["pages", page, "record", "lists", field], look === "table" ? undefined : look);
+    editors.ux.put(["pages", page, "record", "lists", field], look === "table" ? undefined : look, {
+      prune: 0,
+    });
     // A page that led with its thread leads with its form once no thread is left (A 215 (10)):
     // `first: thread` goes, since the file would not be valid with it. An explicit `first: form`
     // stays; it may mask a theme's default.
@@ -586,7 +597,7 @@ const setRecordList: Operation<{
         "thread",
       )
     )
-      put(editors.ux, first, undefined);
+      editors.ux.put(first, undefined, { prune: 0 });
     return [];
   },
 };
@@ -619,7 +630,9 @@ const setRecordPictures: Operation<{ page: string; look: "aside" | "top" | "none
   apply(editors, { page, look }, ir) {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
-    put(editors.ux, ["pages", page, "record", "pictures"], look === "inherit" ? undefined : look);
+    editors.ux.put(["pages", page, "record", "pictures"], look === "inherit" ? undefined : look, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -658,10 +671,10 @@ const setRecordSummary: Operation<{
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
     // Keep an explicit none distinct from inheriting a theme default.
-    put(
-      editors.ux,
+    editors.ux.put(
       ["pages", page, place === "header" ? "record" : "form", place],
       look === "inherit" ? undefined : look,
+      { prune: 0 },
     );
     return [];
   },
@@ -703,9 +716,7 @@ const setRecordEmphasis: Operation<{
     if (!found || !pageModel(found))
       throw new OperationError(`A summary needs a record page; ${page} has no model.`);
     const path = ["pages", page, "record", "summary", part];
-    if (fields === undefined) put(ux, path, undefined);
-    else if (ux.has(path)) ux.set(path, fields);
-    else ux.add(path.slice(0, -1), part, fields); // Explicit [] must survive.
+    ux.put(path, fields, { prune: 0 });
     return [];
   },
 };
@@ -739,7 +750,9 @@ const setRecordFirst: Operation<{ page: string; first: "form" | "thread" | "inhe
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
     // Keep an explicit form opening distinct from inheritance.
-    put(editors.ux, ["pages", page, "record", "first"], first === "inherit" ? undefined : first);
+    editors.ux.put(["pages", page, "record", "first"], first === "inherit" ? undefined : first, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -766,7 +779,9 @@ const setFieldOrder: Operation<{ page: string; fields?: string[] }> = {
   apply(editors, { page, fields }, ir) {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
-    put(editors.ux, ["pages", page, "form", "fieldOrder"], fields);
+    editors.ux.put(["pages", page, "form", "fieldOrder"], fields?.length ? fields : undefined, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -798,7 +813,9 @@ const setTone: Operation<{ model: string; field: string; value: string; tone: st
       throw new OperationError(`${model}.${field} is not a choice field.`);
     if (!type.values.includes(value))
       throw new OperationError(`${model}.${field} has no value "${value}".`);
-    put(editors.ux, ["tones", `${model}.${field}`, value], tone === "neutral" ? undefined : tone);
+    editors.ux.put(["tones", `${model}.${field}`, value], tone === "neutral" ? undefined : tone, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -822,7 +839,7 @@ const setIcon: Operation<{ page: string; icon: string }> = {
   apply(editors, { page, icon }, ir) {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
-    put(editors.ux, ["pages", page, "icon"], icon === "auto" ? undefined : icon);
+    editors.ux.put(["pages", page, "icon"], icon === "auto" ? undefined : icon, { prune: 0 });
     return [];
   },
 };
@@ -851,10 +868,10 @@ const setBelow: Operation<{ page: string; column: string; field: string }> = {
   apply(editors, { page, column, field }, ir) {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
-    put(
-      editors.ux,
+    editors.ux.put(
       ["pages", page, "table", "below", column],
       field === "none" ? undefined : field,
+      { prune: 0 },
     );
     return [];
   },
@@ -935,11 +952,11 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
         );
       if (value !== "default" && value !== "inherit" && !values.includes(value))
         throw new OperationError(`"${key}" of a header is one of ${values.join(", ")}.`);
-      put(
-        editors.ux,
+      editors.ux.put(
         ["pages", page, "header", key],
         // Explicit none masks a theme-provided over: hero.
         value === "default" || value === "inherit" ? undefined : value,
+        { prune: 0 },
       );
       return [];
     }
@@ -954,19 +971,19 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
     if (allowed === "models") {
       const models =
         value === "default" || value === "inherit" ? [] : value.split(/[\s,]+/).filter(Boolean);
-      put(
-        editors.ux,
+      editors.ux.put(
         ["pages", page, "sections", section, key],
         models.length ? models : undefined,
+        { prune: 0 },
       );
       return [];
     }
     // A page by its name (a stage hero's list): the ux check says whether it is one.
     if (allowed === "page") {
-      put(
-        editors.ux,
+      editors.ux.put(
         ["pages", page, "sections", section, key],
         value === "default" || value === "inherit" ? undefined : value,
+        { prune: 0 },
       );
       return [];
     }
@@ -984,10 +1001,10 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       !allowed.includes(typed)
     )
       throw new OperationError(`"${key}" of a ${kind} section is one of ${allowed.join(", ")}.`);
-    put(
-      editors.ux,
+    editors.ux.put(
       ["pages", page, "sections", section, key],
       value === "default" || value === "inherit" ? undefined : typed,
+      { prune: 0 },
     );
     // A hero's wash goes with a picture under the text: a layout without one takes it away.
     if (
@@ -998,11 +1015,11 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       value !== "cover" &&
       value !== "photo"
     )
-      put(editors.ux, ["pages", page, "sections", section, "overlay"], undefined);
+      editors.ux.put(["pages", page, "sections", section, "overlay"], undefined, { prune: 0 });
     // A hero's field stands where the text is on the page's own surface: a plain hero. Any other
     // layout drops it, the default and the theme's included (neither is plain for sure).
     if (kind === "hero" && key === "layout" && value !== "plain")
-      put(editors.ux, ["pages", page, "sections", section, "field"], undefined);
+      editors.ux.put(["pages", page, "sections", section, "field"], undefined, { prune: 0 });
     // The dark aurora is an inverse band's (a band left to the theme is not one for sure); a call
     // to action's light field goes with no band, the theme's included.
     if (
@@ -1010,7 +1027,7 @@ const setSectionLook: Operation<{ page: string; section: string; key: string; va
       ((kind === "mediaText" && value !== "inverse") ||
         (kind === "callToAction" && value !== "none"))
     )
-      put(editors.ux, ["pages", page, "sections", section, "field"], undefined);
+      editors.ux.put(["pages", page, "sections", section, "field"], undefined, { prune: 0 });
     return [];
   },
 };
@@ -1043,10 +1060,10 @@ const setControl: Operation<{ page: string; field: string; control: string }> = 
   destructive: () => false,
   apply(editors, { page, field, control }, ir) {
     pageNamed(ir, page);
-    put(
-      editors.ux,
+    editors.ux.put(
       ["pages", page, "form", "control", field],
       control === "input" ? undefined : control,
+      { prune: 0 },
     );
     return [];
   },
@@ -1092,10 +1109,10 @@ const setFormSections: Operation<{ page: string; sections?: string[] }> = {
     });
     if (groups.length && editors.ux.has(["pages", page, "form", "fieldOrder"]))
       editors.ux.removeAndPrune(["pages", page, "form", "fieldOrder"], 0);
-    put(
-      editors.ux,
+    editors.ux.put(
       ["pages", page, "form", "sections"],
       groups.length ? (groups as never) : undefined,
+      { prune: 0 },
     );
     return [];
   },
@@ -1121,7 +1138,7 @@ const setFormColumns: Operation<{ page: string; columns: number }> = {
   destructive: () => false,
   apply(editors, { page, columns }, ir) {
     pageNamed(ir, page);
-    put(editors.ux, ["pages", page, "form", "columns"], columns === 2 ? 2 : undefined);
+    editors.ux.put(["pages", page, "form", "columns"], columns === 2 ? 2 : undefined, { prune: 0 });
     return [];
   },
 };
@@ -1153,7 +1170,9 @@ const setResults: Operation<{ page: string; results: "beside" | "below" }> = {
     pageNamed(ir, page);
     if (ir.pages.find((p) => p.id === page)?.pattern.kind !== "calculator")
       throw new OperationError(`${page} is not a calculator page.`);
-    put(editors.ux, ["pages", page, "form", "results"], results === "below" ? "below" : undefined);
+    editors.ux.put(["pages", page, "form", "results"], results === "below" ? "below" : undefined, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -1193,9 +1212,15 @@ const setView: Operation<{
     pageNamed(ir, page);
     if ((cover || open) && view !== "cards")
       throw new OperationError("A cover and open: picture are for cards: use the view cards.");
-    put(editors.ux, ["pages", page, "table", "view"], view === "cards" ? "cards" : undefined);
-    put(editors.ux, ["pages", page, "table", "cover"], view === "cards" ? cover : undefined);
-    put(editors.ux, ["pages", page, "table", "open"], view === "cards" ? open : undefined);
+    editors.ux.put(["pages", page, "table", "view"], view === "cards" ? "cards" : undefined, {
+      prune: 0,
+    });
+    editors.ux.put(["pages", page, "table", "cover"], view === "cards" ? cover : undefined, {
+      prune: 0,
+    });
+    editors.ux.put(["pages", page, "table", "open"], view === "cards" ? open : undefined, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -1241,7 +1266,7 @@ const setAiBadge: Operation<{ value?: "on" | "off" | "default"; acknowledged?: b
       throw new OperationError(`"${String(value)}" is not on, off or default.`);
     if (value === "off" && acknowledged !== true && realisticIn(editors.content.get(["pages"])))
       throw new OperationError(AI_BADGE_OFF_REFUSAL);
-    put(editors.ux, ["aiBadge"], value === "default" ? undefined : value === "on");
+    editors.ux.put(["aiBadge"], value === "default" ? undefined : value === "on", { prune: 0 });
     return value === "off" && acknowledged !== true ? [{ kind: "ai-badge-off" }] : [];
   },
 };
@@ -1290,7 +1315,7 @@ const setPictureStyle: Operation<{ style: string; recolour?: boolean }> = {
       throw new OperationError(
         `"${style}" is not a style id: lowercase words joined by "-", e.g. pastel or ink-wash.`,
       );
-    put(editors.ux, ["pictures", "style"], style);
+    editors.ux.put(["pictures", "style"], style, { prune: 0 });
     return [{ kind: "place-pictures", style, ...(recolour ? { recolour: true } : {}) }];
   },
 };
@@ -1325,10 +1350,10 @@ const setMenuLayout: Operation<{ navigation: string }> = {
   destructive: () => false,
   apply(editors, { navigation }) {
     // Literal platform choices remain authored; only inheritance removes the key.
-    put(
-      editors.ux,
+    editors.ux.put(
       ["navigation"],
       navigation === "default" || navigation === "inherit" ? undefined : navigation,
+      { prune: 0 },
     );
     return [];
   },
@@ -1359,10 +1384,10 @@ const setMenuActive: Operation<{ active: string }> = {
       : `Mark the menu's open page ${active}`,
   destructive: () => false,
   apply(editors, { active }) {
-    put(
-      editors.ux,
+    editors.ux.put(
       ["menuActive"],
       active === "default" || active === "inherit" ? undefined : active,
+      { prune: 0 },
     );
     return [];
   },
@@ -1393,7 +1418,9 @@ const setChrome: Operation<{ chrome: string }> = {
       : `Give the menu a ${chrome} surface`,
   destructive: () => false,
   apply(editors, { chrome }) {
-    put(editors.ux, ["chrome"], chrome === "default" || chrome === "inherit" ? undefined : chrome);
+    editors.ux.put(["chrome"], chrome === "default" || chrome === "inherit" ? undefined : chrome, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -1416,7 +1443,7 @@ const setAssistantVoice: Operation<{ voice: Voice }> = {
   describe: ({ voice }) => `Ask answers ${voice === "plain" ? "plainly" : `in a ${voice} voice`}`,
   destructive: () => false,
   apply(editors, { voice }) {
-    put(editors.ux, ["assistant", "voice"], voice === "plain" ? undefined : voice);
+    editors.ux.put(["assistant", "voice"], voice === "plain" ? undefined : voice, { prune: 0 });
     return [];
   },
 };
@@ -1446,7 +1473,9 @@ const setSort: Operation<{ page: string; field: string }> = {
   destructive: () => false,
   apply(editors, { page, field }, ir) {
     pageNamed(ir, page);
-    put(editors.ux, ["pages", page, "table", "sort"], field === "none" ? undefined : field);
+    editors.ux.put(["pages", page, "table", "sort"], field === "none" ? undefined : field, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -1483,7 +1512,11 @@ const setFiltersShown: Operation<{ page: string; fields?: string[] }> = {
       throw new OperationError(
         `${page} has no filter named "${wrong}"; its filters are ${offered.length ? offered.join(", ") : "none"}.`,
       );
-    put(editors.ux, ["pages", page, "filters", "shown"], [...new Set(fields)]);
+    editors.ux.put(
+      ["pages", page, "filters", "shown"],
+      fields.length ? [...new Set(fields)] : undefined,
+      { prune: 0 },
+    );
     return [];
   },
 };
@@ -1521,7 +1554,9 @@ const setFiltersLook: Operation<{ page: string; look: "default" | "chips" | "inh
       throw new OperationError(
         `${page} has no filters (smithable.yml's filters) to show as chips.`,
       );
-    put(editors.ux, ["pages", page, "filters", "look"], look === "inherit" ? undefined : look);
+    editors.ux.put(["pages", page, "filters", "look"], look === "inherit" ? undefined : look, {
+      prune: 0,
+    });
     return [];
   },
 };
@@ -1561,10 +1596,10 @@ const setFilterPick: Operation<{ page: string; filter: string; pick: "list" | "s
       const field = model?.fields.find((x) => x.name === filter);
       const refused = notPickable(filter, field);
       if (refused) throw new OperationError(refused);
-      put(
-        editors.ux,
+      editors.ux.put(
         ["pages", page, "filters", "pick", filter],
         pick === "auto" ? undefined : pick,
+        { prune: 0 },
       );
       return [];
     },
@@ -1715,7 +1750,7 @@ const addTheme: Operation<{ name: string; text: string; use?: boolean }> = {
         `There is already a theme "${name}"${THEME_PRESETS.includes(name as never) ? ", built in" : ` (${path})`}: choose another name.`,
       );
     editors.themes.add(parsed.theme, text.endsWith("\n") ? text : `${text}\n`);
-    if (use) put(editors.ux, ["theme", "preset"], name);
+    if (use) editors.ux.put(["theme", "preset"], name, { prune: 0 });
     return [];
   },
 };
