@@ -1484,20 +1484,7 @@ ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : [
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
-${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
-export const ${n.access}: ModelAccess = ${literal(access)};${
-    sided
-      ? `
-/** Whether the viewer writes on our side of the thread (support-portal-path.md §4): a role granted read or write on everyone's ${inert(n.pluralLabel.toLowerCase())}, an administrator, or the app. */
-const ours = (viewer: Viewer | null) => !!viewer && (!!viewer.system || ${n.ours}.includes(viewer.role));`
-      : ""
-  }${
-    model.review
-      ? `
-/** The roles that approve or reject ${inert(n.pluralLabel.toLowerCase())}' waiting files (docs/design/file-review.md). */
-export const REVIEWERS: string[] = ${JSON.stringify(reviewRoles(model.name, auth))};`
-      : ""
-  }
+${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${accessExports({ model, n, auth, access, sided: Boolean(sided) })}
 ${
   ownedAuto
     ? `
@@ -3526,6 +3513,34 @@ function listFunction(c: ListBlock): string {
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return ")}
   },`;
+}
+
+/** What the module's access exports read of the model. */
+interface AccessBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  auth: AuthIR;
+  access: ReturnType<typeof modelAccess>;
+  sided: boolean;
+}
+
+/** Who may do what with the records, and for a message model ours, for a reviewed one REVIEWERS. */
+function accessExports(c: AccessBlock): string {
+  const { model, n, auth, access, sided } = c;
+  return `/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
+export const ${n.access}: ModelAccess = ${literal(access)};${
+    sided
+      ? `
+/** Whether the viewer writes on our side of the thread (support-portal-path.md §4): a role granted read or write on everyone's ${inert(n.pluralLabel.toLowerCase())}, an administrator, or the app. */
+const ours = (viewer: Viewer | null) => !!viewer && (!!viewer.system || ${n.ours}.includes(viewer.role));`
+      : ""
+  }${
+    model.review
+      ? `
+/** The roles that approve or reject ${inert(n.pluralLabel.toLowerCase())}' waiting files (docs/design/file-review.md). */
+export const REVIEWERS: string[] = ${JSON.stringify(reviewRoles(model.name, auth))};`
+      : ""
+  }`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
