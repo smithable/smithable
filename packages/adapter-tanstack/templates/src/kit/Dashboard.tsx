@@ -100,7 +100,13 @@ export function BarChart({
                 className="w-full max-w-16 rounded-t-md bg-chart-1"
                 style={{ height: `${((bar.value ?? 0) / max) * 100}%` }}
               />
-              <span className="text-xs text-muted-foreground">{named(bar.key)}</span>
+              {/* A long name is cut to its bar's width; the whole name on hover. */}
+              <span
+                className="w-full truncate text-center text-xs text-muted-foreground"
+                title={named(bar.key)}
+              >
+                {named(bar.key)}
+              </span>
             </li>
           ))}
         </ol>
