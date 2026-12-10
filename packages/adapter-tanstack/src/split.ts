@@ -118,11 +118,11 @@ export function splitActionServer(
   // A child's rule that reads a formula reads it as the page loads the record (update does the same).
   const load = (ids: string) =>
     checksLoaded(child)
-      ? `  const loaded = new Map(await Promise.all(${ids}.map(async (c) => [c, ((await ${cn.data}.get(viewer, c)) ?? {}) as Record<string, unknown>] as const)));\n`
+      ? `  const loaded = new Map(await Promise.all(${ids}.map(async (c) => { const row = await ${cn.data}.get(viewer, c); if (!row) throw new AccessDenied(viewer !== null); return [c, row as Record<string, unknown>] as const; })));\n`
       : "";
   const move = (to: string, from: string, ids: string) =>
     `for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
-        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id) ?? {}" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""})).where(eq(${cn.table}.id, c.id)).run();`;
+        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""})).where(eq(${cn.table}.id, c.id)).run();`;
   const signedIn = hasSignIn(auth);
   const copied = (action.split?.copy ?? []).map((name) =>
     dataKey(model.fields.find((f) => f.name === name) as FieldIR),

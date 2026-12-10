@@ -410,7 +410,9 @@ pages:
   orders: { crud: Order, actions: [splitOrder] }
 `);
   const server = files("src/generated/actions/split-order.server.ts");
-  expect(server.match(/await lineData\.get\(viewer, c\)/g)).toHaveLength(2);
-  expect(server.match(/loaded\.get\(c\.id\) \?\? \{\}/g)).toHaveLength(2);
+  expect(
+    server.match(/await lineData\.get\(viewer, c\); if \(!row\) throw new AccessDenied/g),
+  ).toHaveLength(2);
+  expect(server.match(/c, loaded\.get\(c\.id\)[,)]/g)).toHaveLength(2);
   expect(server).not.toContain("c as Record<string, unknown>");
 });
