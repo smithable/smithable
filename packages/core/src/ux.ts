@@ -5,7 +5,7 @@ export { recordSummary } from "./record-emphasis.js";
 
 import { isScalar, isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
 import type { AuthIR } from "./auth.js";
-import { brandColors } from "./brand.js";
+import "./brand.js";
 import {
   checkKeys,
   mapEntries,
@@ -23,15 +23,7 @@ import { pageModel } from "./patterns.js";
 import { type Band, SECTION_LOOKS } from "./section-looks.js";
 import { readNamePart } from "./sections/name-parts.js";
 import { didYouMean } from "./suggest.js";
-import {
-  bandLowContrast,
-  FONTS,
-  fieldLowContrast,
-  type ThemeIR,
-  themeNamed,
-  tokensOf,
-  withBackground,
-} from "./theme.js";
+import { FONTS, type ThemeIR } from "./theme.js";
 import "./theme-picked.js";
 import {
   ACTIVES,
@@ -64,6 +56,7 @@ export { THEME_PRESETS, type ThemePreset } from "./ux/theme.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
+import { type BandAt, checkBands, checkFields, type FieldAt } from "./ux/contrast.js";
 import {
   CONTROLS,
   type Control,
@@ -1525,80 +1518,6 @@ export function validateUx(
   checkBands(ctx, ux, bands, themes);
   checkFields(ctx, ux, fieldLooks, themes);
   return done();
-}
-
-/** A field a section's look gives: the light one, or an inverse band's dark aurora. */
-type FieldAt = { page: string; section: string; field: "light" | "dark"; node: ParsedNode | null };
-
-/** A page's theme's tokens in a mode, the brand's colours on top, as the kit draws them. */
-function pageTokens(
-  ux: UxIR,
-  page: string,
-  mode: "light" | "dark",
-  themes: readonly ThemeIR[] | undefined,
-) {
-  const own = { ...ux.theme, ...ux.pages[page]?.theme };
-  const named = themeNamed(own.preset ?? "modern", themes);
-  if (!named) return undefined;
-  const theme = (own.background && withBackground(named, own.background)) || named;
-  // With a brand colour the app's primary, ring and accent are the brand's (brandColors), so
-  // the band is checked with those, not the preset's own (kiosk's false warning, 2026-11-01).
-  return tokensOf(
-    theme,
-    mode,
-    own.primary && /^#[0-9a-f]{6}$/i.test(own.primary) ? brandColors(own.primary, theme, mode) : {},
-  );
-}
-
-/** A field whose text would not read where its wash is strongest: a warning, as a band's. */
-function checkFields(
-  ctx: ParseContext,
-  ux: UxIR,
-  fields: FieldAt[],
-  themes: readonly ThemeIR[] | undefined,
-): void {
-  for (const f of fields)
-    for (const mode of ["light", "dark"] as const) {
-      const tokens = pageTokens(ux, f.page, mode, themes);
-      if (tokens && fieldLowContrast(tokens, f.field).length)
-        ctx.warning(
-          f.node,
-          "field-contrast",
-          `On the field of ${f.section} (page "${f.page}"), in ${mode} mode, the text may be hard to read.`,
-          `Take the field away (setSectionLook ${f.page} ${f.section} field none), or choose a theme or brand colour that reads on it.`,
-        );
-    }
-}
-
-/** A band a section's look gives, where it is written. */
-type BandAt = { page: string; section: string; band: Band; node: ParsedNode | null };
-
-/**
- * A band whose text would not read on its surface, in the page's theme (the app's, or the
- * landing page's own, with the brand's background) in light or dark mode: a warning, as the
- * theme's own colors are checked (checkContrast), not a silent result.
- */
-function checkBands(
-  ctx: ParseContext,
-  ux: UxIR,
-  bands: BandAt[],
-  themes: readonly ThemeIR[] | undefined,
-): void {
-  for (const b of bands) {
-    for (const mode of ["light", "dark"] as const) {
-      const tokens = pageTokens(ux, b.page, mode, themes);
-      if (!tokens) break;
-      const low = bandLowContrast(tokens, b.band);
-      if (low.length)
-        ctx.warning(
-          b.node,
-          "band-contrast",
-          // Plain words, as a theme's own contrast is said (hardToRead): no colour names, no ratios.
-          `On the ${b.band} band of ${b.section} (page "${b.page}"), in ${mode} mode, ${low.every((l) => l.text === "primary") ? "its eyebrows and links" : "the text"} may be hard to read.`,
-          `Choose another band (setSectionLook ${b.page} ${b.section} band muted|inverse|primary|none), or a theme whose colours read on that surface.`,
-        );
-    }
-  }
 }
 
 /** A landing page's `header:` in the ux file, checked against HEADER_LOOKS. */
