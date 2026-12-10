@@ -16,7 +16,6 @@ import {
   recordSummary,
   type SpecIR,
   type StandardActionIR,
-  threadBindings,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
@@ -69,6 +68,10 @@ import {
 } from "../shared.js";
 import { splitList } from "../split.js";
 import { calendarStart } from "./calendar.js";
+
+// The parts load after the modules above, which load in the order they always have: the adapter's
+// modules import one another, and a part loaded first would reach them in another order.
+import { threadOf } from "./record/thread.js";
 
 /**
  * A settings page edits the viewer's one record of a model (their own when the model's
@@ -353,48 +356,6 @@ function addressFrom(title: unknown): string {
 `
     : ""
 }`;
-}
-
-/**
- * What a thread reads from the related model, by rule (conversation.md §2): the first long text
- * is the message, the first person (else email) the writer, the first two-valued choice the side
- * (its first value ours), files and pictures the attachments, other choices badges. `replies`:
- * whether the reply box can fill every required field (defaults, the app, the reference back).
- */
-function threadOf(target: ModelIR, owner: ModelIR) {
-  // What the model's `thread` says, the rest by rule (core's threadBindings).
-  const { body: text, author: writer, side, files, badges } = threadBindings(target);
-  if (!text) return undefined;
-  const replies = target.fields.every(
-    (f) =>
-      f === text ||
-      !f.required ||
-      f.formula ||
-      f.default !== undefined ||
-      f.defaultMe ||
-      f.defaultFormula ||
-      (f.type.kind === "relation" && f.type.model === owner.name && !f.type.many) ||
-      files.includes(f),
-  );
-  return {
-    text: dataKey(text),
-    ...(writer ? { writer: dataKey(writer) } : {}),
-    ...(side
-      ? {
-          side: {
-            field: side.field.name,
-            ours: side.ours,
-            theirs:
-              side.field.type.kind === "choice"
-                ? side.field.type.values.find((v) => v !== side.ours)
-                : undefined,
-          },
-        }
-      : {}),
-    files: files.map(dataKey),
-    badges: badges.map(dataKey),
-    replies,
-  };
 }
 
 export function detailRoute(
