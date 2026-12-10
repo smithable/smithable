@@ -696,3 +696,76 @@ test("a response given up for a retry is let go before the retry", async () => {
   expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
   expect(cancelled).toEqual(["429"]);
 });
+
+test("an empty piece between a CR and its LF keeps them one line end (T2921)", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":\r',
+      "",
+      '\ndata: {"content":"{}"},"finish_reason":"stop"}]}\n\n',
+      "data: [DONE]\n\n",
+    ]),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
+test("a 429 is let go before its backoff, not after it (T2921)", async () => {
+  vi.useFakeTimers();
+  try {
+    const cancelled: number[] = [];
+    const fetch = vi.fn(async () =>
+      fetch.mock.calls.length === 1
+        ? new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("slow down"));
+              },
+              cancel() {
+                cancelled.push(Date.now());
+              },
+            }),
+            { status: 429, headers: { "retry-after": "10" } },
+          )
+        : streamed([{ choices: [{ delta: { content: "{}" }, finish_reason: "stop" }] }]),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const started = Date.now();
+    const call = localModel().complete({ system: "s", user: "u", schema: {} });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(cancelled).toEqual([started]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a local server sending a long error is heard, and its error said (T2921)", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(
+          new ReadableStream({
+            async start(controller) {
+              // Six minutes of an error body, never five minutes apart: not silence.
+              for (const piece of ["model ", "runner ", "failed"]) {
+                controller.enqueue(new TextEncoder().encode(piece));
+                await new Promise((r) => setTimeout(r, 180_000));
+              }
+              controller.close();
+            },
+          }),
+          { status: 500 },
+        ),
+    );
+    const call = localModel().complete({ system: "s", user: "u", schema: {} });
+    const failed = expect(call).rejects.toThrow("local answered 500: model runner failed");
+    await vi.advanceTimersByTimeAsync(600_000);
+    await failed;
+  } finally {
+    vi.useRealTimers();
+  }
+});
