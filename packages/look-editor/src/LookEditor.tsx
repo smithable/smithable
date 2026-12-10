@@ -13,7 +13,6 @@ import {
   FONT_WEIGHTS,
   FONTS,
   hexOf,
-  LOOK_KEYS,
   lookAuthorship,
   oppositeMode,
   type PreviewPage,
@@ -25,6 +24,7 @@ import {
   TOKEN_NAMES,
 } from "@smithable/core";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { EffectiveLook } from "./EffectiveLook";
 import { Guide, guideFirst } from "./Guide";
 import { LookGallery } from "./LookGallery";
 import { Notes } from "./Notes";
@@ -45,16 +45,6 @@ import { getField, resetColors, setField, themeText } from "./theme-text";
 import { useLookFrames } from "./useLookFrames";
 import { PHONE, useStage } from "./useStage";
 import { useStartLoad } from "./useStartLoad";
-
-/** The look's settings in the person's words (Studio's Look tab says the same). */
-const LOOK_LABELS: Record<(typeof LOOK_KEYS)[number], string> = {
-  preset: "Look",
-  primary: "Main color",
-  background: "Background",
-  font: "Font",
-  density: "Density",
-  motion: "Motion",
-};
 
 export type Frames = (Partial<PreviewPage> & {
   label: string;
@@ -977,83 +967,18 @@ export function LookEditor({
           inert={(!start && !loadError) || openingLook || applyBusy || saving || switchBusy}
         >
           {projectPreview && (
-            <fieldset aria-label="Effective look">
-              <legend>What this page shows</legend>
-              <p>
-                Editing {name} for {pageTitle(targetPage) ?? "the whole app"}.
-                {projectPreview.look.theme.name !== projectPreview.draftName
-                  ? ` This page uses the look ${projectPreview.look.theme.name}, so the draft does not show on it until it is applied.`
-                  : " The page shows this draft, with the settings made for the page kept."}
-              </p>
-              <dl>
-                {LOOK_KEYS.map((key) => {
-                  const origin = projectPreview.look.provenance[key];
-                  const label = STUDIO ? LOOK_LABELS[key] : key;
-                  return (
-                    <div key={key}>
-                      <dt>{label}</dt>
-                      <dd>
-                        {origin.kind === "theme"
-                          ? origin.name === projectPreview.draftName
-                            ? "this draft"
-                            : STUDIO
-                              ? `the saved look ${origin.name}`
-                              : `${origin.source} theme ${origin.name}`
-                          : origin.kind === "page-ux"
-                            ? STUDIO
-                              ? "this page's own setting"
-                              : `Page UX (${origin.page})`
-                            : origin.kind === "app-ux"
-                              ? STUDIO
-                                ? "the app's own setting"
-                                : "App UX"
-                              : "the default"}
-                        {key !== "preset" &&
-                          (origin.kind === "app-ux" || origin.kind === "page-ux") &&
-                          (STUDIO
-                            ? ", which stays over the draft until it is removed"
-                            : " — this override masks the draft theme value")}
-                        {key !== "preset" &&
-                          (origin.kind === "app-ux" || origin.kind === "page-ux") && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const reset = {
-                                  key,
-                                  ...(origin.kind === "page-ux" ? { page: origin.page } : {}),
-                                };
-                                setHistory((h) =>
-                                  remember(h, {
-                                    ...h.present,
-                                    resets: [...(h.present.resets ?? []), reset],
-                                  }),
-                                );
-                                setSaved(undefined);
-                              }}
-                            >
-                              {STUDIO
-                                ? `Use the draft's ${label.toLowerCase()} here`
-                                : `Reset ${key} override in draft`}
-                            </button>
-                          )}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-              {Object.values(projectPreview.look.ignored).map((reason) => (
-                <p key={reason}>{reason}</p>
-              ))}
-              <button
-                type="button"
-                disabled={openingLook || applyBusy}
-                onClick={() => void openPageLook()}
-              >
-                {openingLook
-                  ? "Opening saved look…"
-                  : "Discard draft and open this page’s saved look"}
-              </button>
-            </fieldset>
+            <EffectiveLook
+              projectPreview={projectPreview}
+              name={name}
+              pageTitle={pageTitle}
+              targetPage={targetPage}
+              STUDIO={STUDIO}
+              setHistory={setHistory}
+              setSaved={setSaved}
+              openingLook={openingLook}
+              applyBusy={applyBusy}
+              openPageLook={openPageLook}
+            />
           )}
           {shown && (
             <Controls
