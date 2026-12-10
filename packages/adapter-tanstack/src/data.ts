@@ -2138,55 +2138,7 @@ ${
 `
     : ""
 }${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
-${
-  filteredBy
-    ? `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a list's filter on them (A 208), without listing them. */
-  pickCount(viewer: Viewer | null): number {
-    if (readScope(${n.access}.read, viewer) === "none") return 0;
-    return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
-  },
-
-  /**
-   * For a list's filter on them: up to twenty the viewer may read whose ${titleColumn} has the text, or
-   * those of the ids given (a filter's chosen ones, named), by ${titleColumn}; one the viewer may not read
-   * is not there.
-   */
-  pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
-    if (readScope(${n.access}.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
-${
-  composedName(model)
-    ? `    // Names are computed only after hiding references the viewer cannot read.
-    const choices: { value: string; label: string }[] = [];
-    let before: number | undefined;
-    for (;;) {
-      const batch = db.query.${n.tableKey}.findMany({
-        where: and(${self}.readable(viewer), ids ? inArray(${n.table}.id, ids) : undefined, before === undefined ? undefined : lt(${n.table}.id, before)),
-        ...${nameColumns(ir, model)},
-        orderBy: (t, { desc }) => [desc(t.id)], limit: 200,
-      }).sync();
-      for (const row of ${self}.shownRefs(viewer, batch)) {
-        const label = ${nameFunction(model)}(row);
-        if (ids || label.toLowerCase().includes(text.toLowerCase())) choices.push({ value: String(row.id), label });
-        if (!ids && choices.length === 20) return choices;
-      }
-      if (batch.length < 200) return choices;
-      before = batch[batch.length - 1].id;
-    }`
-    : `    return db
-      .select({ id: ${n.table}.id, title: ${n.table}.${titleColumn} })
-      .from(${n.table})
-      .where(and(${self}.readable(viewer), ids ? inArray(${n.table}.id, ids) : contains([${n.table}.${titleColumn}], text)))
-      .orderBy(asc(${n.table}.${titleColumn}))
-      .limit(ids ? ids.length : 20)
-      .all()
-      .map((row) => ({ value: String(row.id), label: ${shownTitle(model, "row.title")} }));`
-}
-  },
-
-`
-    : ""
-}
+${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${
   capped
     ? `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a data page's overview; none to read: null. */
@@ -3127,6 +3079,65 @@ function articleFunctions(c: ArticlesBlock): string {
     ]);
     return { row, newer: next, older: previous };
   },`;
+}
+
+/** What a list's filter on a model's records reads of it (A 208). */
+interface PickBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  titleColumn: string;
+}
+
+/** A list's filter on these records: how many the viewer may read, and those whose title has the text. */
+function pickFunctions(c: PickBlock): string {
+  const { model, n, ir, titleColumn } = c;
+  const self = n.data;
+  return `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a list's filter on them (A 208), without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(${n.access}.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
+  },
+
+  /**
+   * For a list's filter on them: up to twenty the viewer may read whose ${titleColumn} has the text, or
+   * those of the ids given (a filter's chosen ones, named), by ${titleColumn}; one the viewer may not read
+   * is not there.
+   */
+  pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
+    if (readScope(${n.access}.read, viewer) === "none" || ids?.length === 0) return [];
+    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+${
+  composedName(model)
+    ? `    // Names are computed only after hiding references the viewer cannot read.
+    const choices: { value: string; label: string }[] = [];
+    let before: number | undefined;
+    for (;;) {
+      const batch = db.query.${n.tableKey}.findMany({
+        where: and(${self}.readable(viewer), ids ? inArray(${n.table}.id, ids) : undefined, before === undefined ? undefined : lt(${n.table}.id, before)),
+        ...${nameColumns(ir, model)},
+        orderBy: (t, { desc }) => [desc(t.id)], limit: 200,
+      }).sync();
+      for (const row of ${self}.shownRefs(viewer, batch)) {
+        const label = ${nameFunction(model)}(row);
+        if (ids || label.toLowerCase().includes(text.toLowerCase())) choices.push({ value: String(row.id), label });
+        if (!ids && choices.length === 20) return choices;
+      }
+      if (batch.length < 200) return choices;
+      before = batch[batch.length - 1].id;
+    }`
+    : `    return db
+      .select({ id: ${n.table}.id, title: ${n.table}.${titleColumn} })
+      .from(${n.table})
+      .where(and(${self}.readable(viewer), ids ? inArray(${n.table}.id, ids) : contains([${n.table}.${titleColumn}], text)))
+      .orderBy(asc(${n.table}.${titleColumn}))
+      .limit(ids ? ids.length : 20)
+      .all()
+      .map((row) => ({ value: String(row.id), label: ${shownTitle(model, "row.title")} }));`
+}
+  },
+
+`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
