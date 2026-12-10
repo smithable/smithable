@@ -11309,7 +11309,7 @@ test("the session cookie's name and attributes", async () => {
           const done = importing(imported);
           if (done.code !== 0 || customers() !== before + 2)
             throw new Error(`the import: ${done.out}`);
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0 || customers() !== before) throw new Error(`undo: ${undone.out}`);
           rmSync(files, { recursive: true });
         },
