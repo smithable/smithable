@@ -52,6 +52,9 @@ export function manifest(ir: SpecIR, content?: ContentIR): string {
       display: "standalone",
       icons: [
         { src: "/favicon.svg", sizes: "any", type: "image/svg+xml" },
+        // A home screen takes raster icons only (an iPhone's above all).
+        { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+        { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
         ...(logo ? [{ src: `/${logo}`, sizes: "any", type }] : []),
       ],
     },

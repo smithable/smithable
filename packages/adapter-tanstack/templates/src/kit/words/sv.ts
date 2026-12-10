@@ -511,6 +511,8 @@ export const w = {
   notifications: "Aviseringar",
   notificationsHelp: "I den här webbläsaren, även när appen är stängd. Slå på de du vill ha.",
   pushUnavailable: "Den här webbläsaren kan inte ta emot aviseringar från appen.",
+  pushHomeScreen:
+    "På en iPhone eller iPad behöver aviseringar appen på hemskärmen: tryck på Dela, sedan Lägg till på hemskärmen, och öppna appen därifrån.",
   pushRefused:
     "Webbläsaren tillät inte aviseringar. Tillåt dem i dess inställningar för den här webbplatsen.",
   importIt: "Importera",

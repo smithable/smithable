@@ -534,6 +534,8 @@ export const w = {
   notifications: "Notifications",
   notificationsHelp: "In this browser, also when the app is closed. Turn on each you want.",
   pushUnavailable: "This browser cannot take notifications from this app.",
+  pushHomeScreen:
+    "On an iPhone or iPad, notifications need the app on your home screen: tap Share, then Add to Home Screen, and open the app from there.",
   pushRefused: "The browser did not allow notifications. Allow them in its settings for this site.",
   importIt: "Import",
   importTitle: (plural: string) => `Import ${plural.toLowerCase()} from a file`,

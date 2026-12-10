@@ -175,6 +175,8 @@ export function rootRoute(
   const live = liveModels(ir, auth).length > 0;
   // Browser push (notifications.md §4): the Notifications part under the person's name.
   const pushing = pushEntries(ir, auth).length > 0;
+  // A home screen's icon: a raster logo as it is, else the tile's PNG (an SVG is not taken there).
+  const touchIcon = t.logoSrc && !t.logoSrc.endsWith(".svg") ? t.logoSrc : "/apple-touch-icon.png";
   // Texts (notifications.md §5): the person's number and their texts, under their name too.
   const texting = smsEntries(ir, auth).length > 0;
   const parts = [
@@ -360,7 +362,7 @@ export const Route = createRootRoute({
       }
     ],
     links: [
-      { rel: "stylesheet", href: appCss },${pushing ? '\n      { rel: "manifest", href: "/manifest.webmanifest" },' : ""}
+      { rel: "stylesheet", href: appCss },${pushing ? `\n      { rel: "manifest", href: "/manifest.webmanifest" },\n      { rel: "apple-touch-icon", href: ${JSON.stringify(touchIcon)} },` : ""}
       ${literal(t.icon)},
     ],
   }),
