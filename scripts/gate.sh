@@ -347,18 +347,8 @@ done
 # (GATE_LOADAVG names another file, for the tests) every GATE_LOAD_POLL seconds (30) while it is at or above the
 # cores, for GATE_LOAD_WAIT seconds at most (900; 0 turns the wait off), then goes on as before:
 # TEST_PATIENCE below is set from the load at that moment.
-load_wait=${GATE_LOAD_WAIT:-900}
-if [ "$load_wait" -gt 0 ] 2>/dev/null; then
-  loadfile=${GATE_LOADAVG:-/proc/loadavg}; cores=$(nproc 2>/dev/null || echo 8)
-  loadnow() { cut -d' ' -f1 "$loadfile" 2>/dev/null || echo 0; }
-  loadover() { awk -v l="$1" -v c="$cores" 'BEGIN { exit !(l >= c) }'; }
-  if loadover "$(loadnow)"; then
-    echo "gate.sh: load $(loadnow) on $cores cores: waiting for it to fall below the cores, $load_wait seconds at most (GATE_LOAD_WAIT)."
-    load_from=$SECONDS
-    while loadover "$(loadnow)" && [ $((SECONDS - load_from)) -lt "$load_wait" ]; do sleep "${GATE_LOAD_POLL:-30}"; done
-    echo "gate.sh: went on after $((SECONDS - load_from)) seconds, load $(loadnow)."
-  fi
-fi
+. "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
+wait_for_load gate.sh "${GATE_LOAD_WAIT:-900}" GATE_LOAD_WAIT
 
 # How patient the checks are: their waits (a minute for a page in Studio's check, the apps'
 # health) are multiplied by TEST_PATIENCE, set here unless given: 2 as a rule, since the gate's

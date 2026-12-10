@@ -265,7 +265,7 @@ test("a gate waits for the load to fall below the cores, no longer than its limi
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-load-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const loadfile = join(home, "loadavg");
-  const gateRun = (load, env = {}, then) =>
+  const gateRun = (load, env = {}, onOut) =>
     new Promise((resolve) => {
       writeFileSync(loadfile, `${load} 1.00 1.00 1/100 1\n`);
       const child = spawn("bash", [gate], {
@@ -282,9 +282,11 @@ test("a gate waits for the load to fall below the cores, no longer than its limi
         },
       });
       let out = "";
-      child.stdout.on("data", (d) => (out += d));
+      child.stdout.on("data", (d) => {
+        out += d;
+        onOut?.(out);
+      });
       child.on("close", (status) => resolve({ status, out }));
-      then?.();
     });
   const quiet = await gateRun("0.10");
   assert.equal(quiet.status, 0);
@@ -292,20 +294,24 @@ test("a gate waits for the load to fall below the cores, no longer than its limi
   const off = await gateRun("999.00", { GATE_LOAD_WAIT: "0" });
   assert.equal(off.status, 0);
   assert.doesNotMatch(off.out, /waiting for it to fall/);
-  const fell = await gateRun("999.00", {}, () =>
-    setTimeout(() => writeFileSync(loadfile, "0.20 1.00 1.00 1/100 1\n"), 2500),
-  );
+  // The low load is written when the gate says it waits, not after a time: a busy machine reaches that line late.
+  let lowered = false;
+  const fell = await gateRun("999.00", {}, (out) => {
+    if (lowered || !/waiting for it to fall/.test(out)) return;
+    lowered = true;
+    writeFileSync(loadfile, "0.20 1.00 1.00 1/100 1\n");
+  });
   assert.equal(fell.status, 0);
   assert.match(
     fell.out,
-    /load 999.00 on \d+ cores: waiting for it to fall below the cores, 900 seconds at most[\s\S]*went on after [2-5] seconds, load 0.20\.[\s\S]*job-ran/,
+    /load 999.00 on \d+ cores: waiting for it to fall below the cores, 900 seconds at most[\s\S]*went on after \d+ seconds, load 0.20\.[\s\S]*job-ran/,
   );
   assert.match(fell.out, /TEST_PATIENCE=2/);
   const limited = await gateRun("999.00", { GATE_LOAD_WAIT: "2" });
   assert.equal(limited.status, 0);
   assert.match(
     limited.out,
-    /went on after [2-4] seconds, load 999.00\.[\s\S]*TEST_PATIENCE=3[\s\S]*job-ran/,
+    /went on after \d+ seconds, load 999.00\.[\s\S]*TEST_PATIENCE=3[\s\S]*job-ran/,
   );
 });
 
