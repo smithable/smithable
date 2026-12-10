@@ -1283,32 +1283,24 @@ export function dataModule(
   // the amount read here on the server; its "created" waits for the payment. An amount of zero
   // needs none: the record is not held.
   const payEntry = payToCreate(ir, model);
-  // What the payer sees at the provider: the entry's text with the record's fields, or its title.
-  const describe = (text: string | undefined, row: string) =>
-    describeCode(model, text, row, titleKey);
-  const payAmount = payEntry && model.fields.find((f) => f.name === payEntry.amount);
-  const paying =
-    payEntry && payAmount
-      ? `
-        if (pay) {
-          const priced = ${
-            payAmount.formula
-              ? `${compute(`(tx.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, made.id)${aggregatedLists(model).length ? `, with: { ${aggregatedLists(model).map(liveList).join(", ")} }` : ""} }).sync() ?? made)`)}`
-              : "made"
-          };
-          const amount = Math.round(Number(priced.${dataKey(payAmount)} ?? 0));
-          // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, ${JSON.stringify(payEntry.name)}, made.id, amount, ${JSON.stringify(ir.app.currency ?? "EUR")}, ${describe(payEntry.description, "priced")});
-          ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
-        }`
-      : "";
-  const insertAudited = `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines({ model, signedIn, ir, t, auth, orderPage })}
-        audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
-          payEntry && mails
-            ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
-            : tell('"created"', "made")
-        }
-        return made;`;
+  const insertAudited = insertFunction({
+    model,
+    n,
+    signedIn,
+    ir,
+    t,
+    auth,
+    orderPage,
+    payEntry,
+    titleKey,
+    visitorRefused,
+    createValues,
+    mails,
+    queue,
+    tell,
+    compute,
+    liveList,
+  });
   const favorites = hasFavorites(model, ir, auth) ? `${n.table}Favorites` : undefined;
   // Read marks for a record whose page shows a conversation (conversation.md §2): when each person
   // last read it, and the messages after that by someone else as its unread.
@@ -3541,6 +3533,55 @@ const ours = (viewer: Viewer | null) => !!viewer && (!!viewer.system || ${n.ours
 export const REVIEWERS: string[] = ${JSON.stringify(reviewRoles(model.name, auth))};`
       : ""
   }`;
+}
+
+/** What a create's insert reads of the model. */
+interface InsertBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  auth: AuthIR;
+  orderPage: PatternOf<"order"> | undefined;
+  payEntry: ReturnType<typeof payToCreate>;
+  titleKey: string;
+  visitorRefused: boolean;
+  createValues: string;
+  mails: boolean;
+  queue: (record: string, before: string, after: string) => string;
+  tell: (what: string, record: string, before?: string) => string;
+  compute: (expr: string) => string;
+  liveList: (list: string) => string;
+}
+
+/** The insert in create's transaction: the record, its order's lines, its audit line, its payment and who is told. */
+function insertFunction(c: InsertBlock): string {
+  const { model, n, signedIn, ir, t, auth, orderPage, payEntry, titleKey, visitorRefused } = c;
+  const { createValues, mails, queue, tell, compute, liveList } = c;
+  // What the payer sees at the provider: the entry's text with the record's fields, or its title.
+  const describe = (text: string | undefined, row: string) =>
+    describeCode(model, text, row, titleKey);
+  const payAmount = payEntry && model.fields.find((f) => f.name === payEntry.amount);
+  const paying =
+    payEntry && payAmount
+      ? `
+        if (pay) {
+          const priced = ${
+            payAmount.formula
+              ? `${compute(`(tx.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, made.id)${aggregatedLists(model).length ? `, with: { ${aggregatedLists(model).map(liveList).join(", ")} }` : ""} }).sync() ?? made)`)}`
+              : "made"
+          };
+          const amount = Math.round(Number(priced.${dataKey(payAmount)} ?? 0));
+          // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
+          if (amount !== 0) askPayment(tx, ${JSON.stringify(payEntry.name)}, made.id, amount, ${JSON.stringify(ir.app.currency ?? "EUR")}, ${describe(payEntry.description, "priced")});
+          ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
+        }`
+      : "";
+  return `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines({ model, signedIn, ir, t, auth, orderPage })}
+        audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
+          payEntry && mails
+            ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
+            : tell('"created"', "made")
+        }
+        return made;`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
