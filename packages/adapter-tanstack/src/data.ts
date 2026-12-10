@@ -2299,61 +2299,7 @@ ${
         })
       : ""
   }
-${
-  referenced
-    ? `${
-        titleColumn === "id"
-          ? ""
-          : `
-  /**
-   * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read whose ${titleColumn} contains the text: a search of records that
-   * refer to them finds them only among these.
-   */
-  titled(viewer: Viewer | null, text: string): number[] {
-    return db
-      .select({ id: ${n.table}.id })
-      .from(${n.table})
-      .where(and(contains([${n.table}.${titleColumn}], text), ${self}.readable(viewer)))
-      .all()
-      .map((row) => row.id);
-  },
-`
-      }
-  /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}: the ones the viewer may read. */
-${
-  composedName(model) || lined
-    ? `  async options(viewer: Viewer | null) {
-    if (readScope(${n.access}.read, viewer) === "none") return [];
-    // Named by its parts (record-names.md), with the line under the name a picker shows: ordered
-    // by the first part's value.
-    // Through shownRefs: a part the viewer may not read names nothing here either.
-    const rows = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({ where: ${self}.readable(viewer), ...${nameColumns(ir, model, "", linesParts(ir, ux, model))} }));
-    return sortRows(
-      rows.map((row) => ({ value: row.id, label: ${composedName(model) ? `${nameFunction(model)}(row)` : titleColumn === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${titleColumn} ?? \`${templateText(n.label)} #\${row.id}\`)`}, first: ${composedName(model) ? firstPart(model, ir) : titleColumn === "id" ? "row.id" : `row.${titleColumn} ?? null`}${lined ? `, detail: ${linesFunction(model)}(row).subtitle` : ""} })),
-      "first",
-    ).map(({ value, label${lined ? ", detail" : ""} }) => ({ value, label${lined ? ", detail" : ""} }));
-  },
-`
-    : `  options(viewer: Viewer | null) {
-    if (readScope(${n.access}.read, viewer) === "none") return [];
-    return db
-      .select({ value: ${n.table}.id, label: ${
-        titleColumn === "id"
-          ? `sql<string>\`'${sqlText(n.label)} #' || \${${n.table}.id}\``
-          : model.fields.find((f) => f.name === titleColumn)?.required
-            ? `${n.table}.${titleColumn}`
-            : // An optional title: the record's number where it is empty, so every choice has a name.
-              `sql<string>\`coalesce(\${${n.table}.${titleColumn}}, '${sqlText(n.label)} #' || \${${n.table}.id})\``
-      } })
-      .from(${n.table})
-      .where(${self}.readable(viewer))
-      .orderBy(${titleColumn === "id" ? `${n.table}.id` : `asc(${n.table}.${titleColumn})`})
-      .all();
-  },
-`
-}`
-    : ""
-}};
+${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}};
 `;
 }
 
@@ -3150,6 +3096,73 @@ function titlesOf(${titled.length ? "viewer" : "_viewer"}: Viewer | null, ${titl
 /** What \`measureBy\` may split by: choices, yes/no, references, and dates by month. */
 const BY: string[] = ${JSON.stringify(stored.filter((f) => f.type.kind === "choice" || f.type.kind === "relation" || (f.type.kind === "scalar" && ["bool", "date", "datetime"].includes(f.type.name))).map((f) => f.name))};
 `;
+}
+
+/** What the choices of fields that refer to a model read of it. */
+interface OptionsBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  ux: UxIR;
+  titleColumn: string;
+  lined: boolean;
+}
+
+/** The choices for fields that refer to these records, and those whose title has a text. */
+function optionsFunctions(c: OptionsBlock): string {
+  const { model, n, ir, ux, titleColumn, lined } = c;
+  const self = n.data;
+  return `${
+    titleColumn === "id"
+      ? ""
+      : `
+  /**
+   * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read whose ${titleColumn} contains the text: a search of records that
+   * refer to them finds them only among these.
+   */
+  titled(viewer: Viewer | null, text: string): number[] {
+    return db
+      .select({ id: ${n.table}.id })
+      .from(${n.table})
+      .where(and(contains([${n.table}.${titleColumn}], text), ${self}.readable(viewer)))
+      .all()
+      .map((row) => row.id);
+  },
+`
+  }
+  /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}: the ones the viewer may read. */
+${
+  composedName(model) || lined
+    ? `  async options(viewer: Viewer | null) {
+    if (readScope(${n.access}.read, viewer) === "none") return [];
+    // Named by its parts (record-names.md), with the line under the name a picker shows: ordered
+    // by the first part's value.
+    // Through shownRefs: a part the viewer may not read names nothing here either.
+    const rows = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({ where: ${self}.readable(viewer), ...${nameColumns(ir, model, "", linesParts(ir, ux, model))} }));
+    return sortRows(
+      rows.map((row) => ({ value: row.id, label: ${composedName(model) ? `${nameFunction(model)}(row)` : titleColumn === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${titleColumn} ?? \`${templateText(n.label)} #\${row.id}\`)`}, first: ${composedName(model) ? firstPart(model, ir) : titleColumn === "id" ? "row.id" : `row.${titleColumn} ?? null`}${lined ? `, detail: ${linesFunction(model)}(row).subtitle` : ""} })),
+      "first",
+    ).map(({ value, label${lined ? ", detail" : ""} }) => ({ value, label${lined ? ", detail" : ""} }));
+  },
+`
+    : `  options(viewer: Viewer | null) {
+    if (readScope(${n.access}.read, viewer) === "none") return [];
+    return db
+      .select({ value: ${n.table}.id, label: ${
+        titleColumn === "id"
+          ? `sql<string>\`'${sqlText(n.label)} #' || \${${n.table}.id}\``
+          : model.fields.find((f) => f.name === titleColumn)?.required
+            ? `${n.table}.${titleColumn}`
+            : // An optional title: the record's number where it is empty, so every choice has a name.
+              `sql<string>\`coalesce(\${${n.table}.${titleColumn}}, '${sqlText(n.label)} #' || \${${n.table}.id})\``
+      } })
+      .from(${n.table})
+      .where(${self}.readable(viewer))
+      .orderBy(${titleColumn === "id" ? `${n.table}.id` : `asc(${n.table}.${titleColumn})`})
+      .all();
+  },
+`
+}`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
