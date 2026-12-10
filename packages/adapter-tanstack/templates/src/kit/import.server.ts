@@ -3,7 +3,11 @@
 // to each; the rows that cannot go in are named by line and column, the rest go in. The import
 // is one line in the activity log (who, the file's name, how many; the new records' ids for the
 // undo, never their values), and for 24 hours its importer can take it back: into the trash where
-// the model has one, otherwise only the records nobody has changed since, the rest named.
+// the model has one, otherwise only the records nobody has changed since, the rest named. The
+// person may choose the field each column fills; the preview then binds the file and that choice
+// with a digest only this server makes, and the import goes in only with the digest of the same
+// file and choice.
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
@@ -19,11 +23,20 @@ import { w } from "./words";
 const DAY = 24 * 60 * 60 * 1000;
 /** Ids in one statement: under SQLite's limit on a statement's values. */
 const PART = 500;
+/** The key of this server's preview digests: a restart asks for a new preview. */
+const DIGEST_KEY = randomBytes(32);
 
 export interface ImportAnswer {
   columns: { column: string; field: string }[];
   ignored: string[];
   refusals: ImportRefusal[];
+  /** The field each column fills, by its place in the file, or null where it is left out. */
+  mapping: (string | null)[];
+  /**
+   * The preview's digest of the file and the choice of columns, which the import is sent with: a
+   * dry run's answer only, so no refused import hands out the digest that would let it in.
+   */
+  digest?: string;
   /** The rows that go in (a dry run) or went in. */
   count: number;
   /** The activity line to undo it by, when records went in. */
@@ -67,20 +80,39 @@ export async function importRows(o: {
   file: string;
   rows: string[][];
   dryRun: boolean;
+  /** The person's choice of the field each column fills; left out, the headers decide. */
+  mapping?: (string | null)[];
+  /** The preview's digest, which an import with a choice of columns must be sent with. */
+  digest?: string;
   timeZone?: string;
 }): Promise<ImportAnswer> {
   if (!allows(o.access, o.viewer)) throw new AccessDenied(Boolean(o.viewer));
   const [header = [], ...lines] = o.rows;
-  const plan = planImport(o.ui, header, lines.length);
+  const plan = planImport(o.ui, header, lines.length, o.mapping);
+  const digest = createHmac("sha256", DIGEST_KEY)
+    .update(JSON.stringify([o.ui.model, plan.mapping, o.rows]))
+    .digest("hex");
   const answer: ImportAnswer = {
     columns: plan.columns.map((c) => ({ column: c.column, field: c.field.label })),
     ignored: plan.ignored,
     refusals: [...plan.refusals],
+    mapping: plan.mapping,
+    ...(o.dryRun ? { digest } : {}),
     count: 0,
   };
   const mail = mailMode();
   if (mail) answer.mail = mail;
   if (plan.refusals.length) return answer;
+  // The import goes in as previewed, or not at all: a choice of columns needs the preview's digest.
+  const sent = Buffer.from(o.digest ?? "");
+  if (
+    !o.dryRun &&
+    (o.mapping || o.digest !== undefined) &&
+    (sent.length !== 32 * 2 || !timingSafeEqual(sent, Buffer.from(digest)))
+  ) {
+    answer.refusals.push({ line: 0, message: w.importPreviewAgain });
+    return answer;
+  }
   const lookup = await o.lookup(o.viewer);
   const column = (field: string) => plan.columns.find((c) => c.field.name === field)?.column;
   const ids: number[] = [];
