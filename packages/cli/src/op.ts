@@ -19,7 +19,6 @@ import {
   operationsFor,
   PEOPLE_PATH,
   parseOperationArgs,
-  parseTheme,
   refusedArgs,
   resolveLook,
   type SpecIR,
@@ -60,10 +59,10 @@ import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./proje
 import { projectRevision, sourceDigests } from "./project-revision.js";
 import { afterFailure, recordFailure } from "./report.js";
 import { recordRule } from "./rules.js";
-import { treeText } from "./secrets.js";
+import "./secrets.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
-import { projectThemeFiles, projectThemes, projectTranslations } from "./validate.js";
+import "./validate.js";
 import {
   browserNotRun,
   countConsequences,
@@ -77,6 +76,7 @@ import {
 } from "./verify.js";
 
 export { lostFields, outsideBounds, requiredButEmpty } from "./op-data.js";
+export { projectFiles } from "./op-files.js";
 export type { OpFlags, Outcome } from "./op-flags.js";
 export type { FilesPlan, PlanBuilder } from "./op-plan.js";
 
@@ -87,14 +87,11 @@ import {
   outsideBounds,
   requiredButEmpty,
 } from "./op-data.js";
+import { AUTH, CONTENT, projectFiles, SPEC, UX } from "./op-files.js";
 import type { OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { followInSamples } from "./op-samples.js";
 
-const SPEC = "smithable.yml";
-const CONTENT = "smithable.content.yml";
-const AUTH = "smithable.auth.yml";
-const UX = "smithable.ux.yml";
 const OPLOG = ".smithable/oplog.jsonl";
 
 /** `smithable op <name> [args…]`: applies an operation, regenerates, migrates and checkpoints. */
@@ -175,32 +172,6 @@ export async function runFilesChange(
     { ...flags, expectedRevision: flags.expectedRevision ?? projectRevision(dir) },
     plan,
   );
-}
-
-/** The project's files as the operation layer reads them: the spec files, plugins and themes. */
-export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins>) {
-  const contentPath = join(dir, CONTENT);
-  const authPath = join(dir, AUTH);
-  const uxPath = join(dir, UX);
-  const contextPath = join(dir, "smithable.context.yml");
-  const peoplePath = join(dir, PEOPLE_PATH);
-  return {
-    spec: treeText(join(dir, SPEC)),
-    ...(existsSync(contentPath) ? { content: treeText(contentPath) } : {}),
-    ...(existsSync(authPath) ? { auth: treeText(authPath) } : {}),
-    ...(existsSync(uxPath) ? { ux: treeText(uxPath) } : {}),
-    ...(existsSync(contextPath) ? { context: treeText(contextPath) } : {}),
-    ...(existsSync(peoplePath) ? { people: treeText(peoplePath) } : {}),
-    plugins,
-    themes: projectThemes(dir),
-    themePaths: Object.fromEntries(
-      projectThemeFiles(dir).flatMap((path) => {
-        const theme = parseTheme({ path, text: treeText(path) }).theme;
-        return theme ? [[theme.name, `themes/${path.slice(path.lastIndexOf("/") + 1)}`]] : [];
-      }),
-    ),
-    translations: projectTranslations(dir),
-  };
 }
 
 /** The most steps one batch change takes, as core has it. */
