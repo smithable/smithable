@@ -32,6 +32,8 @@ export interface UserRow {
   role: string;
   /** One of the sample users the development door acts as (development and demo builds). */
   sample?: boolean;
+  /** An address the sign-in provider never confirmed: anyone may have typed it. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -102,9 +104,24 @@ export function Users({
   const [notice, setNotice] = useState<string>();
   const [removing, setRemoving] = useState<UserRow>();
   // What names the person being removed, and whom it goes to ("" is nobody).
-  const [uses, setUses] = useState<UserUse[]>();
+  const [uses, setUses] = useState<UserUse[] | "failed">();
   const [heir, setHeir] = useState("");
-  const needsHeir = uses?.some((u) => u.required) ?? false;
+  // Each opening of the dialog checks anew: a late answer from an earlier opening is dropped.
+  const checking = useRef(0);
+  const needsHeir = Array.isArray(uses) && uses.some((u) => u.required);
+  // Only an administrator gives what names a person to someone else (the server holds to it too).
+  const choosesHeir = may("admin");
+  // Why Remove waits, if it does: the check runs or failed, or an heir is needed first.
+  const removeWaits =
+    uses === undefined
+      ? w.checkingTheirRecords
+      : uses === "failed"
+        ? w.checkFailedTryAgain
+        : needsHeir && !heir
+          ? choosesHeir
+            ? w.chooseHeirFirst
+            : w.adminGivesThemOver
+          : undefined;
   const confirmRemove = useRef<HTMLDialogElement>(null);
   const label = (value: string) => roles.find((r) => r.value === value)?.label ?? value;
   const chosen = roles.find((r) => r.value === role);
@@ -178,7 +195,11 @@ export function Users({
           setRemoving(u);
           setHeir("");
           setUses(usesOf ? undefined : []);
-          usesOf?.(u.id).then(setUses, () => setUses([]));
+          const check = ++checking.current;
+          usesOf?.(u.id).then(
+            (found) => checking.current === check && setUses(found),
+            () => checking.current === check && setUses("failed"),
+          );
           confirmRemove.current?.showModal();
         }}
       >
@@ -234,7 +255,13 @@ export function Users({
     );
   // A sample user is a person of the sample data the development door acts as, not someone who signs in.
   const status = (u: UserRow) =>
-    u.sample ? <Badge>{w.sampleUser}</Badge> : <Badge variant="success">{w.active}</Badge>;
+    u.sample ? (
+      <Badge>{w.sampleUser}</Badge>
+    ) : u.unproven ? (
+      <Badge variant="warning">{w.addressUnconfirmed}</Badge>
+    ) : (
+      <Badge variant="success">{w.active}</Badge>
+    );
   const you = (u: UserRow) =>
     u.id === viewerId && <span className="text-muted-foreground"> {w.you}</span>;
 
@@ -385,7 +412,7 @@ export function Users({
           {w.removeWho(removing?.name ?? w.thisUser)}
         </h2>
         <p className="mt-2 text-muted-foreground">{w.removedUserNote}</p>
-        {removing && uses && uses.length > 0 && (
+        {removing && Array.isArray(uses) && uses.length > 0 && (
           <div data-part="uses" className="mt-4 space-y-3">
             <ul className="list-disc space-y-1 pl-5 text-sm">
               {uses.map((u) => {
@@ -400,20 +427,31 @@ export function Users({
                 );
               })}
             </ul>
-            <div className="space-y-1.5">
-              <Label htmlFor="remove-heir">{w.giveThemTo}</Label>
-              <NativeSelect id="remove-heir" value={heir} onChange={(e) => setHeir(e.target.value)}>
-                <option value="">{needsHeir ? w.chooseSomeone : w.nobodyLeaveEmpty}</option>
-                {users
-                  .filter((other) => other.id !== removing.id)
-                  .map((other) => (
-                    <option key={other.id} value={other.id}>
-                      {other.name || other.email}
-                    </option>
-                  ))}
-              </NativeSelect>
-            </div>
+            {choosesHeir && (
+              <div className="space-y-1.5">
+                <Label htmlFor="remove-heir">{w.giveThemTo}</Label>
+                <NativeSelect
+                  id="remove-heir"
+                  value={heir}
+                  onChange={(e) => setHeir(e.target.value)}
+                >
+                  <option value="">{needsHeir ? w.chooseSomeone : w.nobodyLeaveEmpty}</option>
+                  {users
+                    .filter((other) => other.id !== removing.id)
+                    .map((other) => (
+                      <option key={other.id} value={other.id}>
+                        {other.name || other.email}
+                      </option>
+                    ))}
+                </NativeSelect>
+              </div>
+            )}
           </div>
+        )}
+        {removeWaits && (
+          <p id="remove-why" className="mt-4 text-sm text-muted-foreground">
+            {removeWaits}
+          </p>
         )}
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <Button type="button" variant="outline" onClick={() => confirmRemove.current?.close()}>
@@ -422,7 +460,8 @@ export function Users({
           <Button
             type="button"
             variant="destructive"
-            disabled={uses === undefined || (needsHeir && !heir)}
+            disabled={Boolean(removeWaits)}
+            aria-describedby={removeWaits ? "remove-why" : undefined}
             onClick={() => {
               confirmRemove.current?.close();
               if (removing) run(() => onRemove(removing.id, heir || undefined));

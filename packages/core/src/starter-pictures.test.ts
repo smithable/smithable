@@ -29,9 +29,8 @@ const samples = raw(
 );
 
 type Obj = Record<string, any>;
-// Heroes that stay text on purpose: a collection of invented cards and a status page have no
-// picture of their own to show, and the restaurant draws its own hero component.
-const TEXT_HERO = new Set(["records/home", "status/home"]);
+// The product hero uses the theme’s aurora field. The collection and status heroes also use text.
+const TEXT_HERO = new Set(["product/home", "records/home", "status/home"]);
 const name = (path: string) => path.split("/examples/")[1]?.split("/")[0] ?? path;
 const pictures = new Set(
   Object.keys(

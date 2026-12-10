@@ -28,7 +28,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
       !result.ok
         ? (result.message ?? "The report could not be sent.")
         : result.url
-          ? "The issue opened on GitHub; attach the spec files there if you can."
+          ? "The issue opened on GitHub; attach the app's description there if you can."
           : (result.message ?? "Sent. Thank you."),
     );
   };

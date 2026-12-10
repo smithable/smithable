@@ -1,15 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  watchFile,
-} from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal, searchPhrases } from "@smithable/ai";
@@ -39,7 +31,7 @@ import {
   speechProviders,
   usageLine,
 } from "./ask.js";
-import { BETA, readBeta } from "./beta.js";
+import { betaObserver, readBeta } from "./beta.js";
 import { cardTexts } from "./card.js";
 import {
   type ChangeTiming,
@@ -98,8 +90,10 @@ import {
   writePreviewConfig as writeConfig,
 } from "./preview-editor.js";
 import { previewProcess } from "./preview-process.js";
+import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
+import { labOf, proposalOf, reloadPicture, reloadSamples, reloadTexts } from "./proposal.js";
 import { redo, redoTarget } from "./redo.js";
 import { releaseReview } from "./release-review.js";
 import {
@@ -126,7 +120,14 @@ import { restore } from "./restore.js";
 import { projectIndex } from "./rules.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { sampleRunner } from "./sample-run.js";
-import { childOptions, readOwn, readTreeOrNone, readTreeText, studioToken } from "./secrets.js";
+import {
+  childOptions,
+  loadsNoProjectCode,
+  readOwn,
+  readTreeOrNone,
+  readTreeText,
+  studioToken,
+} from "./secrets.js";
 import { catalogPictureUrl, publicCatalog } from "./studio-image-catalog.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import {
@@ -534,6 +535,19 @@ export function refusal(
 }
 
 /**
+ * Whether the person is an administrator, for the content lab (T2471). On a person's own machine
+ * Studio has one person and no sign-in: whoever runs it. Behind the service, only when the
+ * service says so with its own header, which it sets for an administrator and strips from what
+ * the browser sends; Studio trusts it only with its token set, so nobody reaching Studio
+ * directly can claim it (with --insecure, nobody is an administrator).
+ */
+export const labAdmin = (
+  headers: IncomingMessage["headers"],
+  host: string | undefined,
+  token: string | undefined,
+): boolean => !host || (Boolean(token) && headers["x-smithable-service-admin"] === "1");
+
+/**
  * `smithable studio [dir]`: the local daemon (ARCHITECTURE §11). It runs the app's dev
  * server as the preview (the Local runtime) and serves the Studio app with a small API:
  * the project, operations, undo, the last change's diff, and events.
@@ -596,9 +610,63 @@ export function projectPhotos(dir: string): string[] {
   return found.sort();
 }
 
-/** A declared plugin's code as Studio serves it to the tab: the project's own file, or none. */
+/**
+ * An SVG without obvious scripts, objects, handlers or script links. Each pass may bring a new one
+ * together from the pieces around what it took out, so it runs until nothing changes; one still
+ * changing after ten passes is refused (undefined). Full defence is the sandbox every server sends
+ * with a picture.
+ */
+export function cleanSvg(text: string): string | undefined {
+  let rounds = 0;
+  let before: string;
+  do {
+    if (++rounds > 10) return undefined;
+    before = text;
+    let previous: string;
+    let passes = 0;
+    do {
+      if (++passes > 10) return undefined;
+      previous = text;
+      text = text.replace(
+        /<(script|foreignObject|iframe|object|embed|animate|set|handler)[\s\S]*?(<\/\1>|\/>|>)/gi,
+        "",
+      );
+    } while (text !== previous);
+    passes = 0;
+    do {
+      if (++passes > 10) return undefined;
+      previous = text;
+      text = text.replace(/\bon[a-z]+\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+)/gi, "");
+    } while (text !== previous);
+    passes = 0;
+    do {
+      if (++passes > 10) return undefined;
+      previous = text;
+      text = text.replace(
+        /(?:href|xlink:href)\s*=\s*['"]?(?:&#[xX]?[0-9a-fA-F]+;|javascript:|data:text\/html)[^'">\s]*/gi,
+        "",
+      );
+    } while (text !== previous);
+  } while (text !== before);
+  return text;
+}
+
+/**
+ * A declared plugin's code as Studio serves it to the tab: the project's own file, or none, and
+ * none where Studio loads no project code (hosted, beside a secret): the tab is Studio's origin.
+ */
 export const projectPlugin = (dir: string, name: string): Buffer | undefined =>
-  declaredPlugins(dir).includes(name) ? readTreeOrNone(pluginPath(dir, name)) : undefined;
+  !loadsNoProjectCode() && declaredPlugins(dir).includes(name)
+    ? readTreeOrNone(pluginPath(dir, name))
+    : undefined;
+
+/** The plugins the tab imports, with a version for its module cache; none where projectPlugin serves none. */
+export const tabPlugins = (dir: string): { name: string; version: number }[] =>
+  loadsNoProjectCode()
+    ? []
+    : declaredPlugins(dir)
+        .filter((name) => existsSync(pluginPath(dir, name)))
+        .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
 
 export async function readJson(
   chunks: AsyncIterable<Buffer | string>,
@@ -631,6 +699,15 @@ export function oldAppEcho(
   if (!replacedAt || now - replacedAt > 10_000) return false;
   const path = /Failed to load url (\/src\/[^\s?]+)/.exec(line)?.[1];
   return path !== undefined && !existsSync(join(dir, path));
+}
+
+export function studioRequestUrl(
+  target: string | undefined,
+  json: (body: { ok: false; output: string }, status: number) => void,
+): URL | null {
+  const url = URL.parse(target ?? "/", "http://localhost");
+  if (!url) json({ ok: false, output: "Invalid request target." }, 400);
+  return url;
 }
 
 export async function studio(
@@ -724,9 +801,12 @@ export async function studio(
   };
   // The beta file written by the hosted service at a sandbox's hand-over (smith-first.md §8): its
   // facts sent to the page when it changes, without reloading anything.
-  watchFile(join(dir, BETA), { interval: 2000, persistent: false }, () =>
-    send("beta", readBeta(dir) ?? null),
+  // Sampled against the state the page was last given, by an event or a project read (T2655).
+  const beta = betaObserver(
+    () => readBeta(dir),
+    (value) => send("beta", value),
   );
+  setInterval(beta.sample, 2000).unref();
   // When the app was last replaced: the dev server's last word about the old app's modules comes
   // just after, and is not about the app that is here now.
   let replacedAt = 0;
@@ -834,7 +914,8 @@ export async function studio(
         if (!clean) after.previewTimedOut = true;
         const files = await media?.sync();
         if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
-        send("changed", data);
+        // The commit it reached, so a client can wait for its own change, not count events.
+        send("changed", { ...(data as object), change: after.change });
         report(timing, after);
       });
   };
@@ -1142,9 +1223,7 @@ export async function studio(
       ),
       // For the engine in the tab, which imports them from /api/plugins/; the version is for
       // its module cache.
-      plugins: declaredPlugins(dir)
-        .filter((name) => existsSync(pluginPath(dir, name)))
-        .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs })),
+      plugins: tabPlugins(dir),
       concepts: ir && auth ? projectIndex(dir, ir, auth).concepts : [],
       trace: trace(dir),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
@@ -1161,7 +1240,7 @@ export async function studio(
       ...(options.host ? {} : { localDir: resolve(dir) }),
       // Whether Changes offers "See this version" (old-version-preview.md): not when hosted.
       ...(oldVersions ? { oldVersions: true as const } : {}),
-      ...((beta) => (beta ? { beta } : {}))(readBeta(dir)),
+      ...((found) => (found ? { beta: found } : {}))(beta.read()),
       // Where Smith's requests may go, for his AI notice (legal-1.0 U6).
       ai: aiDestinations(),
       ...(aiInEu() ? { aiEu: true as const } : {}),
@@ -1310,7 +1389,6 @@ export async function studio(
   };
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
     // Studio is never shown inside another site's page (clickjacking its buttons).
     res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -1332,6 +1410,8 @@ export async function studio(
     };
     const body = () => readJson(req, req.headers["content-length"]);
     try {
+      const url = studioRequestUrl(req.url, json);
+      if (!url) return;
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
       // Someone is using Studio: running sample users keep going.
@@ -1412,7 +1492,7 @@ export async function studio(
         }
         // The one-time notice stays until Builder says it showed it (/api/notice/seen), so a read
         // that is not the page's (the release smoke's probe) does not take it (T1599).
-        return json(state());
+        return json({ ...state(), admin: labAdmin(req.headers, options.host, studioToken()) });
       }
       // The app card, written from the spec files as `smithable card` writes it (A 233).
       if (url.pathname === "/api/card" && req.method === "GET") return json(cardTexts(dir));
@@ -1641,7 +1721,7 @@ export async function studio(
         });
         res.write(": connected\n\n");
         clients.add(res);
-        req.on("close", () => clients.delete(res));
+        res.once("close", () => clients.delete(res));
         return;
       }
       // The sample users act in the preview, not on the spec: they may be paused at any time.
@@ -1685,6 +1765,7 @@ export async function studio(
           name,
           args,
           confirm,
+          confirmationDigest,
           file,
           lookProject: expectedLookProject,
           expectedRevision,
@@ -1692,6 +1773,7 @@ export async function studio(
           pictureOffer,
           inkWashOffer,
         } = await body();
+        const openedProject = lookProject;
         const timing = timeChange(String(name));
         if (expectedLookProject !== undefined && expectedLookProject !== lookProject)
           return json(
@@ -1784,9 +1866,6 @@ export async function studio(
             { ok: false, output: "Apply needs the source revision its draft was opened on." },
             400,
           );
-        // The editor's text that only formats the file (studio-v3.md §7): no change, silently.
-        if (unchangedEdit(dir, String(name), (args ?? {}) as Record<string, unknown>))
-          return json({ ok: true, output: "Nothing to change.", unchanged: true });
         const given = file as { path?: unknown; data?: unknown } | undefined;
         let bytes = typeof given?.data === "string" ? Buffer.from(given.data, "base64") : undefined;
         const refused =
@@ -1804,19 +1883,15 @@ export async function studio(
         if (refused) return json({ ok: false, output: refused }, 400);
 
         if (given?.path && typeof given.path === "string" && given.path.endsWith(".svg") && bytes) {
-          let text = bytes.toString("utf8");
-          // Remove obvious script tags and objects, but XML is complex to sanitize via regex.
-          // Note: Full defense relies on the production server applying CSP headers or serving as an attachment.
-          text = text
-            .replace(
-              /<(script|foreignObject|iframe|object|embed|animate|set|handler)[\s\S]*?(<\/\1>|\/>|>)/gi,
-              "",
-            )
-            .replace(/\bon[a-z]+\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+)/gi, "") // Remove on* handlers
-            .replace(
-              /(?:href|xlink:href)\s*=\s*['"]?(?:&#[xX]?[0-9a-fA-F]+;|javascript:|data:text\/html)[^'">\s]*/gi,
-              "",
-            ); // strip javascript and XML entity obfuscated javascript
+          const text = cleanSvg(bytes.toString("utf8"));
+          if (text === undefined)
+            return json(
+              {
+                ok: false,
+                output: "This SVG could not be cleaned of scripts and links: save it without them.",
+              },
+              400,
+            );
           bytes = Buffer.from(text, "utf8");
         }
 
@@ -1824,10 +1899,25 @@ export async function studio(
         const packages = installed();
         let diagnostics: Diagnostic[] | undefined;
         let themeChange: { change: string; revision: string } | undefined;
+        let confirmation: { digest: string; impact: string } | undefined;
+        let unchanged = false;
         const result = await during(timing, () =>
           capture((io) =>
             runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
               yes: confirm === true,
+              confirmation: {
+                project: openedProject,
+                digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
+                mediaChoice:
+                  expectedLookProject === openedProject && typeof expectedRevision === "string",
+                offer: (digest, impact) => {
+                  confirmation = { digest, impact };
+                },
+              },
+              skipUnchanged: (root) => {
+                unchanged = unchangedEdit(root, String(name), (args ?? {}) as OperationArgs);
+                return unchanged;
+              },
               ...(filled ? { from: "host" as const } : {}),
               onResult: (result) => {
                 if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
@@ -1844,13 +1934,9 @@ export async function studio(
                     revision: projectRevision(dir),
                   };
               },
-              ...(expectedLookProject !== undefined
-                ? {
-                    projectCheck: () =>
-                      expectedLookProject === lookProject &&
-                      (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
-                  }
-                : {}),
+              projectCheck: () =>
+                openedProject === lookProject &&
+                (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
               ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
               ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
               ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
@@ -1872,8 +1958,7 @@ export async function studio(
             }),
           ),
         );
-        // A destructive operation stops to ask; the Studio shows the impact and a confirm button.
-        const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
+        if (unchanged) return json({ ...result, unchanged: true });
         // The change the edit made, for the Changes window to open at.
         const change =
           result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
@@ -1889,7 +1974,8 @@ export async function studio(
         const report = result.ok ? undefined : offerReport(asked);
         return json({
           ...result,
-          needsConfirm,
+          needsConfirm: confirmation !== undefined,
+          ...(confirmation ? { confirmation } : {}),
           report,
           ...(change ? { change } : {}),
           ...themeChange,
@@ -2154,6 +2240,34 @@ export async function studio(
         if (result.ok) changed({});
         return json(result);
       }
+      // The content view (T2344): what the proposal placed, and a slot's next picture.
+      if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
+      if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
+        const { file } = await body();
+        const result = await capture((io) => reloadPicture(dir, io, String(file)));
+        if (result.ok) changed({});
+        return json(result);
+      }
+      if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
+        const { model } = await body();
+        const result = await capture((io) => reloadSamples(dir, io, String(model)));
+        if (result.ok) changed({});
+        return json(result);
+      }
+      // The content lab (T2471): administrators only, its endpoints refuse anyone else.
+      if (url.pathname.startsWith("/api/lab")) {
+        if (!labAdmin(req.headers, options.host, studioToken()))
+          return json({ ok: false, output: "The content lab is for administrators." }, 403);
+        if (req.method === "GET" && url.pathname === "/api/lab") return json(labOf(dir));
+        if (req.method === "POST" && url.pathname === "/api/lab/texts") {
+          const { page, section } = await body();
+          const result = await capture((io) =>
+            reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section)),
+          );
+          if (result.ok) changed({});
+          return json(result);
+        }
+      }
       if (req.method === "POST" && url.pathname === "/api/redo") {
         // As an operation: the app regenerates and the preview follows.
         const packages = installed();
@@ -2302,35 +2416,37 @@ export async function studio(
         const { id } = await body();
         if (typeof id !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
           return json({ ok: false, message: "There is no such fix." }, 400);
-        const ref = `refs/smithable/fix/${id}`;
-        const branch = `fix/${id}`;
-        const held = git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok;
-        const there = git(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok;
-        // The service removes a held version's ref once a newer rebuild replaces it (A 247); the
-        // owner's branch stays, and opens as they left it, saying so.
-        if (!held && !there)
-          return json(
-            { ok: false, message: `This project has no held version for the fix ${id}.` },
-            404,
-          );
-        if (git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim() === branch)
-          return json({ ok: true, branch, ...(held ? {} : { replaced: true }) });
-        const dirty = uncommittedRefusal(dir, "before the fix is opened");
-        if (dirty) return json({ ok: false, message: dirty }, 409);
-        const packages = installed();
-        // Today's dev data kept, so the held version's migrations go when the owner leaves.
-        rememberBeforeFix(dir, branch);
-        // The branch as the owner left it when it is there already; else made at the held version.
-        const done = git(dir, there ? ["checkout", branch] : ["checkout", "-b", branch, ref]);
-        if (!done.ok) return json({ ok: false, message: done.out.trim() }, 500);
-        restored(packages);
-        // The owner's branch from an earlier held version, when the service has held a newer one.
-        const newer = there && held && !git(dir, ["merge-base", "--is-ancestor", ref, branch]).ok;
-        return json({
-          ok: true,
-          branch,
-          ...(newer ? { newer: true } : {}),
-          ...(held ? {} : { replaced: true }),
+        return withProjectMutationSync(dir, (dir) => {
+          const ref = `refs/smithable/fix/${id}`;
+          const branch = `fix/${id}`;
+          const held = git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok;
+          const there = git(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok;
+          // The service removes a held version's ref once a newer rebuild replaces it (A 247); the
+          // owner's branch stays, and opens as they left it, saying so.
+          if (!held && !there)
+            return json(
+              { ok: false, message: `This project has no held version for the fix ${id}.` },
+              404,
+            );
+          if (git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim() === branch)
+            return json({ ok: true, branch, ...(held ? {} : { replaced: true }) });
+          const dirty = uncommittedRefusal(dir, "before the fix is opened");
+          if (dirty) return json({ ok: false, message: dirty }, 409);
+          const packages = installed();
+          // Today's dev data kept, so the held version's migrations go when the owner leaves.
+          rememberBeforeFix(dir, branch);
+          // The branch as the owner left it when it is there already; else made at the held version.
+          const done = git(dir, there ? ["checkout", branch] : ["checkout", "-b", branch, ref]);
+          if (!done.ok) return json({ ok: false, message: done.out.trim() }, 500);
+          restored(packages);
+          // The owner's branch from an earlier held version, when the service has held a newer one.
+          const newer = there && held && !git(dir, ["merge-base", "--is-ancestor", ref, branch]).ok;
+          return json({
+            ok: true,
+            branch,
+            ...(newer ? { newer: true } : {}),
+            ...(held ? {} : { replaced: true }),
+          });
         });
       }
       if (req.method === "POST" && url.pathname === "/api/undo") {
@@ -2412,7 +2528,7 @@ export async function studio(
       else
         json(
           { ok: false, output: error instanceof Error ? error.message : String(error) },
-          error instanceof TooLarge ? 413 : 500,
+          error instanceof TooLarge ? 413 : error instanceof ProjectBusyError ? 409 : 500,
         );
     }
   });
@@ -2425,6 +2541,24 @@ export async function studio(
   });
   previewServer.close();
   inkWash.clear();
-  server.close();
+  await closeStudioServer(server, clients);
   return 0;
+}
+
+export async function closeStudioServer(
+  server: Server,
+  clients: Set<{ end(): unknown }>,
+): Promise<void> {
+  for (const client of clients) client.end();
+  clients.clear();
+  await new Promise<void>((resolve) => {
+    const deadline = setTimeout(() => {
+      server.closeAllConnections();
+      resolve();
+    }, 5000);
+    server.close(() => {
+      clearTimeout(deadline);
+      resolve();
+    });
+  });
 }

@@ -46,7 +46,7 @@ export function ReviewPictures({
         },
         false,
         file,
-        revision,
+        { expectedRevision: revision },
       )
       .catch((e: Error) => ({ ok: false, output: e.message }));
     if (!result.ok) setRefused(result.output);

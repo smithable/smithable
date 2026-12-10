@@ -94,3 +94,39 @@ test("every refusal with its line and column; references as titles for the host"
     'No column fills "name", which every customer needs.',
   );
 });
+
+test("only a date with an exact TODAY() default takes the supplied import day", () => {
+  const { ir: spec, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Inventory }
+models:
+  Item:
+    fields:
+      name: string!
+      addedOn: date! = TODAY()
+      dueOn: date! = DATEADD(TODAY(), 1, "day")
+`,
+  });
+  const model = spec?.models[0];
+  if (!model) throw new Error(JSON.stringify(diagnostics));
+
+  const missing = readRecords("name,addedOn\nRack,\n", model, undefined, {}, "2026-12-04");
+  expect(missing.rows).toEqual([{ name: "Rack", addedOn: "2026-12-04" }]);
+  expect(missing.refusals).toEqual([
+    { line: 1, message: 'No column fills "dueOn", which every item needs.' },
+  ]);
+
+  const explicit = readRecords(
+    "name,addedOn,dueOn\nBike,2026-11-30,2026-12-06\nRack,,2026-12-06\n",
+    model,
+    undefined,
+    {},
+    "2026-12-04",
+  );
+  expect(explicit.refusals).toEqual([]);
+  expect(explicit.rows).toEqual([
+    { name: "Bike", addedOn: "2026-11-30", dueOn: "2026-12-06" },
+    { name: "Rack", addedOn: "2026-12-04", dueOn: "2026-12-06" },
+  ]);
+});

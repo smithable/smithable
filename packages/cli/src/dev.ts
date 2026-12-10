@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { generate } from "./generate.js";
 import type { Io } from "./io.js";
+import { projectCommand } from "./project-command.js";
 import { childOptions } from "./secrets.js";
 
 const URL = "http://localhost:3000";
@@ -25,10 +26,7 @@ export function devServerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /** `smithable run [dir]`: regenerates if needed, starts the dev server and opens the app. */
 export async function runDev(dir: string, io: Io, open: boolean): Promise<number> {
-  const code = await generate(dir, io, {
-    tools: !existsSync(join(dir, "node_modules")),
-    force: false,
-  });
+  const code = await prepareDevApp(dir, io);
   if (code !== 0) return code;
   const server = spawn("pnpm", ["dev"], {
     cwd: dir,
@@ -37,6 +35,15 @@ export async function runDev(dir: string, io: Io, open: boolean): Promise<number
   });
   if (open) void waitThenOpen(io);
   return new Promise((resolve) => server.on("exit", (status) => resolve(status ?? 0)));
+}
+
+export function prepareDevApp(dir: string, io: Io): Promise<number> {
+  return projectCommand(dir, io, (root) =>
+    generate(root, io, {
+      tools: !existsSync(join(root, "node_modules")),
+      force: false,
+    }),
+  );
 }
 
 async function waitThenOpen(io: Io): Promise<void> {

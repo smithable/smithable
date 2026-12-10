@@ -47,6 +47,22 @@ export class CutOffAnswerError extends Error {
   }
 }
 
+/**
+ * A model run that ended without an answer but reported why and what it used (Claude Code's
+ * error envelope, T2457): the reason is shown, the usage is recorded, no prompt text is kept.
+ * `malformed` marks a structured answer that was not valid JSON, which a draft may ask again.
+ */
+export class FailedAnswerError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string,
+    readonly completion: Completion,
+    readonly malformed = false,
+  ) {
+    super(message);
+  }
+}
+
 export type Currency = "EUR" | "USD";
 
 export interface Provider {
@@ -309,10 +325,28 @@ export async function completeJson(
   try {
     completion = await provider.complete(request);
   } catch (error) {
+    if (error instanceof FailedAnswerError) {
+      record(provider, error.completion, usage);
+      throw error;
+    }
     if (!(error instanceof CutOffAnswerError)) throw error;
     cutOff = error;
     completion = error.completion;
   }
+  record(provider, completion, usage);
+  if (cutOff) throw cutOff;
+  try {
+    return JSON.parse(completion.text);
+  } catch (error) {
+    throw new JsonAnswerError(
+      error instanceof Error ? error.message : String(error),
+      completion.text,
+    );
+  }
+}
+
+/** Records what one call used, answered or not. */
+function record(provider: Provider, completion: Completion, usage: Usage[]): void {
   usage.push({
     provider: provider.name,
     model: completion.model,
@@ -328,15 +362,6 @@ export async function completeJson(
     currency: completion.cost?.currency ?? provider.currency ?? "EUR",
     ...(completion.cached ? { cached: true } : {}),
   });
-  if (cutOff) throw cutOff;
-  try {
-    return JSON.parse(completion.text);
-  } catch (error) {
-    throw new JsonAnswerError(
-      error instanceof Error ? error.message : String(error),
-      completion.text,
-    );
-  }
 }
 
 /** A completed answer that was not JSON; a draft may repair punctuation or request it again. */

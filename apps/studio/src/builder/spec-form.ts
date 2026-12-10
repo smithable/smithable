@@ -15,7 +15,7 @@ export type Control =
   | { kind: "fixed"; value: unknown }
   | { kind: "list"; items: JsonSchema }
   | { kind: "nothing" }
-  | { kind: "group"; keys: [string, JsonSchema][]; kinds?: string[] }
+  | { kind: "group"; keys: [string, JsonSchema][]; kinds?: string[]; entry?: JsonSchema }
   | { kind: "entries"; entry: JsonSchema }
   | { kind: "alternatives"; options: JsonSchema[] };
 
@@ -55,8 +55,11 @@ export function controlOf(schema: JsonSchema): Control | undefined {
     const entry = schema.additionalProperties;
     if (!keys.length && entry && typeof entry === "object")
       return { kind: "entries", entry: entry as JsonSchema };
-    // A group may also take entries of its own beside its named keys (none of the spec's do).
-    return { kind: "group", keys };
+    // A group may also take entries of its own beside its named keys: a content page's sections
+    // beside its title and description (T2472).
+    return entry && typeof entry === "object"
+      ? { kind: "group", keys, entry: entry as JsonSchema }
+      : { kind: "group", keys };
   }
   if (t.includes("array"))
     return { kind: "list", items: (schema.items ?? { type: "string" }) as JsonSchema };
@@ -87,7 +90,10 @@ export function uncovered(schema: JsonSchema, path = ""): string[] {
   const at = (key: string) => (path ? `${path}.${key}` : key);
   switch (control.kind) {
     case "group":
-      return control.keys.flatMap(([key, s]) => uncovered(s, at(key)));
+      return [
+        ...control.keys.flatMap(([key, s]) => uncovered(s, at(key))),
+        ...(control.entry ? uncovered(control.entry, at("*")) : []),
+      ];
     case "entries":
       return uncovered(control.entry, at("*"));
     case "list":

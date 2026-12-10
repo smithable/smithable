@@ -59,6 +59,7 @@ test("before Apply, every check is not run and the change says what it touches",
     ["generate", "deterministic", "not-run"],
     ["migrate", "deterministic", "not-run"],
     ["data", "deterministic", "not-run"],
+    ["dependencies", "deterministic", "not-run"],
     ["typecheck", "deterministic", "not-run"],
     ["tests", "unit", "not-run"],
     ["browser", "end-to-end", "not-run"],
@@ -73,7 +74,7 @@ test("a refused change fails the spec check and blocks every later one", () => {
   const v = verificationBefore(files, result, context);
   expect(checkOf(v, "spec").state).toBe("failed");
   expect(v.checks.slice(1).map((c) => [c.state, c.reason])).toEqual(
-    Array(7).fill(["not-run", "blocked by spec"]),
+    Array(8).fill(["not-run", "blocked by spec"]),
   );
 });
 

@@ -1,0 +1,145 @@
+# One example app's test, or one Studio step, on GitHub's hosted Linux at a pushed revision (T2450),
+# in place of `pnpm test:apps:one <example>` or a Studio run on the machine. Never part of `check`,
+# never required. Not for interactive diagnosis, site content, or a walk the rules ask to run here.
+#
+# Started by scripts/ci-one.sh, which prints the run's id for scripts' gh-wait.sh:
+#   - a pull request label `one:<example>` or `studio:<part>` (same repository only); the label is
+#     taken off when the run starts, so adding it again runs again;
+#   - or Run workflow (workflow_dispatch) on a branch, with `select` = `<example>` or `studio:<part>`.
+# The selection is bounded: scripts/full-groups.mjs --one accepts only a folder of examples/ or a
+# Studio step it names, and exits 2 on anything else, before any app or Studio code runs.
+name: one
+run-name: one ${{ inputs.select || github.event.label.name }} ${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || github.ref_name }}
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      select:
+        description: "An example app (crm), or studio:<walk|release-review|visual|selection|burst|lockage>"
+        required: true
+        type: string
+
+# A label added again, or a second dispatch of the same selection, replaces the older run. That
+# leaves a cancelled run of the same name: wait with gh-wait.sh run <id>, which ci-one.sh prints.
+concurrency:
+  group: one-${{ github.event.pull_request.number || github.ref }}-${{ inputs.select || github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  plan:
+    # Every other label starts nothing; a fork's pull request starts nothing.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      ((startsWith(github.event.label.name, 'one:') || startsWith(github.event.label.name, 'studio:')) &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: read }
+    outputs:
+      apps: ${{ steps.m.outputs.apps }}
+      studio: ${{ steps.m.outputs.studio }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - id: m
+        name: The selection
+        env:
+          SELECT: ${{ inputs.select || github.event.label.name }}
+        run: |
+          sel="${SELECT#one:}"
+          node scripts/full-groups.mjs --one "$sel" >> "$GITHUB_OUTPUT"
+          echo "one: run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID, commit $(git rev-parse HEAD), selection $sel" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Takes the label off, so adding it again runs again. The only job that may write, and only labels.
+  unlabel:
+    needs: plan
+    if: always() && github.event_name == 'pull_request' && needs.plan.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { pull-requests: write }
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ github.event.label.name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$(jq -rn --arg l "$LABEL" '$l|@uri')" --silent ||
+            echo "::warning::one: the label $LABEL could not be taken off; take it off by hand before adding it again"
+
+  app:
+    name: one app ${{ matrix.group }}
+    needs: plan
+    if: needs.plan.outputs.apps != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: { contents: read }
+    strategy:
+      matrix: ${{ fromJSON(needs.plan.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with: { browser: "true" }
+      - run: pnpm build
+      - name: The example app
+        run: node scripts/test-apps-parallel.mjs "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
+          TEST_APPS_CONCURRENCY: "1"
+          npm_config_frozen_lockfile: "false"
+          pnpm_config_frozen_lockfile: "false"
+          TMPDIR: ${{ runner.temp }}
+      - if: failure()
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          echo "one: FAILED, app $GROUP; the failing step is marked above, its picture in the artifact" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: one-app-failure
+          path: ${{ runner.temp }}/smithable-*/failure.png
+          if-no-files-found: ignore
+
+  studio:
+    name: one studio ${{ matrix.part }}
+    needs: plan
+    if: needs.plan.outputs.studio != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions: { contents: read }
+    strategy:
+      matrix: ${{ fromJSON(needs.plan.outputs.studio) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with: { browser: "true" }
+      - run: pnpm build
+      - run: pnpm site
+      - run: ${{ matrix.run }}
+        env:
+          npm_config_frozen_lockfile: "false"
+          pnpm_config_frozen_lockfile: "false"
+          TMPDIR: ${{ runner.temp }}
+      - if: failure()
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          echo "one: FAILED, studio $PART; the failing step is marked above, its picture in the artifact" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: one-studio-failure
+          path: ${{ runner.temp }}/smithable-studio-*/failure.png
+          if-no-files-found: ignore

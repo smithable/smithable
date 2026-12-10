@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { validateContent } from "./content.js";
 import type { SpecIR } from "./ir.js";
-import { fitSamples, validateSamples } from "./samples.js";
+import { fitSamples, remapSampleReferences, validateSamples } from "./samples.js";
 import { validateSpec } from "./spec.js";
 
 const ir = validateSpec({
@@ -496,4 +496,35 @@ pages:
   expect(
     said('- { service: Trim, barber: Ana, startsAt: "2026-12-01 09:00" }\n' + at("Ana", "09:40")),
   ).toEqual([]);
+});
+
+test("a reloaded model's references keep their place, by number where a title would not name one", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Kitchen }
+models:
+  Chef:
+    fields: { name: string! }
+  Dish:
+    fields: { title: string!, chef: Chef }
+pages:
+  dishes: { crud: Dish }
+`,
+  }).ir;
+  if (!spec) throw new Error("spec");
+  const dishes = {
+    path: "samples/Dish.yml",
+    text: "- { title: Soup, chef: Ann }\n- { title: Stew, chef: 2 }\n- { title: Pie, chef: 3 }\n",
+  };
+  const [moved] = remapSampleReferences([dishes], spec, "Chef", ["Ann", "Bo"], ["Cy", "", "Di"]);
+  // Ann was first: Cy. The second has no title: still number 2. Number 3 named no old chef: kept.
+  expect(moved?.text).toBe(
+    "- { title: Soup, chef: Cy }\n- { title: Stew, chef: 2 }\n- { title: Pie, chef: 3 }\n",
+  );
+  // Two new chefs alike: a number tells them apart.
+  const [twin] = remapSampleReferences([dishes], spec, "Chef", ["Ann", "Bo"], ["Ed", "Ed"]);
+  expect(twin?.text).toBe(
+    "- { title: Soup, chef: 1 }\n- { title: Stew, chef: 2 }\n- { title: Pie, chef: 3 }\n",
+  );
 });

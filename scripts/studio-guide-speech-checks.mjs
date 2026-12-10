@@ -87,13 +87,14 @@ export async function checkStudioGuideSpeech(browser, base) {
       await route.fulfill({ response, json: body });
     });
     await page.goto(base);
+    // Smith's overlay first, then the look picker (T2465).
+    const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
+    await overlay.waitFor({ state: "detached" });
     await page
       .getByRole("dialog", { name: "Choose a look", exact: true })
       .getByRole("button", { name: "Cancel", exact: true })
       .click();
-    const overlay = page.getByRole("dialog", { name: /^Smith presents / });
-    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
-    await overlay.waitFor({ state: "detached" });
     const card = (anchor) => page.locator(`[data-guide-card="${anchor}"]:visible`);
     await card("preview").waitFor({ timeout: 30000 });
     await card("preview").getByText("Preview", { exact: true }).waitFor();
@@ -172,7 +173,7 @@ export async function checkStudioGuideSpeech(browser, base) {
       for (const words of [
         "My way: I added a notes field",
         "The same change, by hand",
-        "And this is the line it became",
+        // Code mode is off here, so there is no Code step (T2407).
       ]) {
         await visibleCard.getByText(words, { exact: false }).waitFor({ timeout: 60000 });
         console.log(`  ✓ Guide demonstration: ${words}`);

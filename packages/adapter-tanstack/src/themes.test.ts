@@ -1,4 +1,4 @@
-import { emptyUx, FONTS, parseTheme, type ThemeIR } from "@smithable/core";
+import { emptyUx, FONTS, parseTheme, type ThemeIR, themeNamed } from "@smithable/core";
 import { expect, test } from "vitest";
 import { FONT_PACKAGES, themeCss } from "./themes.js";
 
@@ -168,4 +168,33 @@ test("the style layer's new fields render, in the combinations where misses woul
   // Labels unsaid follow the headings: sentence case under headings in sentence case.
   expect(root(css("papery"), "label-case")).toBe("none");
   for (const t of themes) expect(css(t.name)).toMatchSnapshot(t.name);
+});
+
+test("a heading face fitted tight keeps its own spacing: its letters never touch (T2756)", () => {
+  const css = (preset: string) =>
+    themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: preset as never } });
+  const root = (text: string, name: string) =>
+    new RegExp(`:root \\{[^}]*--${name}: ([^;]+);`).exec(text)?.[1];
+  const spore = css("spore");
+  expect(root(spore, "heading-tracking")).toBe("normal");
+  expect(root(spore, "wordmark-tracking")).toBe("normal");
+  const modern = css("modern");
+  expect(root(modern, "heading-tracking")).toBe("-0.02em");
+  expect(root(modern, "wordmark-tracking")).toBe("-0.02em");
+});
+
+test("a face fitted tight keeps wide tracking on its headings, and its own spacing in the name (T2772)", () => {
+  const spore = themeNamed("spore");
+  if (!spore) throw new Error("spore is a platform theme");
+  const wide: ThemeIR = {
+    ...spore,
+    name: "spore-wide",
+    style: { ...spore.style, headings: { ...spore.style.headings, tracking: "wide" } },
+  };
+  const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: "spore-wide" } }, [
+    wide,
+  ]);
+  const root = (name: string) => new RegExp(`:root \\{[^}]*--${name}: ([^;]+);`).exec(css)?.[1];
+  expect(root("heading-tracking")).toBe("0.05em");
+  expect(root("wordmark-tracking")).toBe("normal");
 });

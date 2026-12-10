@@ -82,3 +82,13 @@ test("retries inside a provider share the attempt budget with later stages", asy
   expect(onCall).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledTimes(2);
 });
+
+test("a token stop says the call's estimate and what was used, so it can be told from growth (T2629)", async () => {
+  const budget = generationBudget([provider(vi.fn().mockResolvedValue(answer))], {
+    maxTokens: 10,
+  });
+  await expect(budget.providers[0]?.complete(request)).resolves.toEqual(answer);
+  await expect(budget.providers[0]?.complete({ ...request, user: "x".repeat(30) })).rejects.toThrow(
+    "token limit for this app was reached before call 2 (local model), estimated at 11 tokens, with 5 used and 0 in flight of 10.",
+  );
+});

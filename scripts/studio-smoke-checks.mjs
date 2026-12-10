@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { stubPictureCatalogue } from "./first-look-checks.mjs";
 import {
   checkAppOwnsPhoneSwipe,
+  codeModeOn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -56,12 +57,12 @@ async function checkBuilder(page, phone) {
   await selectionHint.waitFor();
   await select.click();
   await showEditor();
-  const settingsHint = hint("No code changes the app. Code shows its files.");
+  const settingsHint = hint("Here you change the app, part by part.");
   assert.equal(await settingsHint.count(), 0, "the settings hint waits for the selection hint");
   await selectionHint.click();
   await settingsHint.click();
   await settingsHint.waitFor({ state: "detached" });
-  await tab("No code").click();
+  // Without Code mode the No code view is the only one, with no tab of its own (T2072).
   await tab("Content").click();
   const pages = page
     .getByRole("region", { name: "The texts" })
@@ -70,7 +71,8 @@ async function checkBuilder(page, phone) {
   if (!(await pages.evaluate((details) => details.open)))
     await pages.locator("summary").first().click();
   const start = await openFormEntry(page, pages, "Start");
-  const title = start.getByRole("textbox", { name: "title", exact: true });
+  // The page's own title, listed before its sections' (whose heroes have a title too, T2472).
+  const title = start.getByRole("textbox", { name: "title", exact: true }).first();
   await title.fill("Edited in No code");
   await title.press("Tab");
   await showPreview();
@@ -83,7 +85,7 @@ async function checkBuilder(page, phone) {
   await undo();
   await preview("Overview");
 
-  await showEditor();
+  await codeModeOn(page);
   await tab("Code").click();
   const file = "smithable.content.yml";
   await page.getByLabel("File", { exact: true }).selectOption(file);
@@ -158,6 +160,9 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
     try {
       console.log(`  ${layout}: fresh browser, ${choice}`);
       await page.goto(base);
+      // Smith presents the app first; the look picker after it (T2465).
+      await presentation.getByRole("button", { name: "Skip", exact: true }).click();
+      await presentation.waitFor({ state: "detached" });
       await look.waitFor();
       const readUx = () =>
         page.evaluate(async () => (await (await fetch("/api/project")).json()).files.ux);
@@ -174,8 +179,6 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       const savedUx = await readUx();
       if (choice === "Cancel") assert.equal(savedUx, openingUx, "Cancel saved a theme");
       else assert.notEqual(savedUx, openingUx, "Keep did not save the chosen theme");
-      await presentation.getByRole("button", { name: "Skip", exact: true }).click();
-      await presentation.waitFor({ state: "detached" });
       const lookHint = page.getByRole("button", {
         name: "Look opens this again when you want another theme.",
         exact: true,
@@ -224,7 +227,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       await checkStudioHistory(page, phone, evidence);
       if (phone) await checkAppOwnsPhoneSwipe(page);
       else {
-        await openSettings(page);
+        await codeModeOn(page);
         await page.getByRole("tab", { name: "Code", exact: true }).click();
         await page.getByRole("region", { name: "Code", exact: true }).waitFor();
         await openStudioGuide(page);

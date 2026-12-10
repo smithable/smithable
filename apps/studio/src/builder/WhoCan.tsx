@@ -67,7 +67,9 @@ export function WhoCan({
   if (!ir || !auth)
     return (
       <p className="p-3 text-sm text-quiet">
-        {ir ? "This app has no smithable.auth.yml." : "The spec has errors; fix them in Code mode."}
+        {ir
+          ? "This app has no sign-in yet."
+          : "The app's description has a mistake; ask Smith to fix it."}
       </p>
     );
   const others = authText

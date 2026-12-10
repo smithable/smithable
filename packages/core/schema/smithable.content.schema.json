@@ -180,7 +180,431 @@
             "description": "A privacy page: other services you use that the app's files do not show, e.g. a mail service. Elsewhere, a section named services.",
             "oneOf": [
               {
-                "type": "object"
+                "type": "object",
+                "description": "A landing page's section's texts, by the section's name in smithable.yml.",
+                "additionalProperties": false,
+                "properties": {
+                  "eyebrow": {
+                    "type": "string",
+                    "description": "A short line over the heading, e.g. what the section is."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The section's heading."
+                  },
+                  "subtitle": {
+                    "type": "string",
+                    "description": "A hero's line under the heading."
+                  },
+                  "caption": {
+                    "type": "string",
+                    "description": "A media/text section picture caption."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "A paragraph under the heading."
+                  },
+                  "button": {
+                    "type": "string",
+                    "description": "The button's text."
+                  },
+                  "secondButton": {
+                    "type": "string",
+                    "description": "A hero's second button's text (secondButton in smithable.yml); the page's title when not given."
+                  },
+                  "image": {
+                    "type": "object",
+                    "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+                    "additionalProperties": false,
+                    "dependencies": {
+                      "kept": {
+                        "required": [
+                          "generated"
+                        ],
+                        "properties": {
+                          "generated": {
+                            "const": true
+                          }
+                        }
+                      }
+                    },
+                    "properties": {
+                      "src": {
+                        "type": "string"
+                      },
+                      "asset": {
+                        "type": "string",
+                        "pattern": "^m_[0-9a-hjkmnp-tv-z]{26}$",
+                        "description": "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand."
+                      },
+                      "alt": {
+                        "type": "string"
+                      },
+                      "generated": {
+                        "type": "boolean",
+                        "description": "Made by an AI: the app marks it as such where it could pass for a photograph."
+                      },
+                      "kind": {
+                        "enum": [
+                          "ai-realistic",
+                          "ai-drawn",
+                          "photograph"
+                        ],
+                        "description": "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it."
+                      },
+                      "kept": {
+                        "const": true,
+                        "description": "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true."
+                      },
+                      "width": {
+                        "type": "integer",
+                        "description": "The file's own width in pixels; a stored file's largest rendition.",
+                        "minimum": 100,
+                        "maximum": 4000
+                      },
+                      "widths": {
+                        "type": "array",
+                        "description": "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 100,
+                          "maximum": 4000
+                        },
+                        "minItems": 1,
+                        "maxItems": 6
+                      },
+                      "film": {
+                        "type": "object",
+                        "description": "A hero's short silent loop over its picture (an MP4 under public/images/, 3 to 12 seconds, at most 5 MB, or a stored film); the picture shows first and for anyone who gets no film. Set it with setSectionFilm.",
+                        "additionalProperties": false,
+                        "dependencies": {
+                          "src": {
+                            "not": {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "asset"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "heights"
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          "asset": [
+                            "heights"
+                          ],
+                          "heights": [
+                            "asset"
+                          ]
+                        },
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "src"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "asset"
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "properties": {
+                          "src": {
+                            "type": "string",
+                            "pattern": "^images/([\\w-][\\w.-]*/)*[\\w-][\\w.-]*\\.mp4$"
+                          },
+                          "asset": {
+                            "type": "string",
+                            "pattern": "^m_[0-9a-hjkmnp-tv-z]{26}$",
+                            "description": "A stored film from the hosted service's library, in place of src; set by setSectionFilm, never written by hand."
+                          },
+                          "heights": {
+                            "type": "array",
+                            "description": "A stored film's renditions by height, lowest first; from its record.",
+                            "items": {
+                              "enum": [
+                                720,
+                                1080
+                              ]
+                            },
+                            "minItems": 1,
+                            "maxItems": 2
+                          },
+                          "generated": {
+                            "type": "boolean",
+                            "description": "Made by an AI: its own origin, not the picture's."
+                          },
+                          "kind": {
+                            "enum": [
+                              "ai-realistic",
+                              "ai-drawn",
+                              "photograph"
+                            ],
+                            "description": "What the film is, as a picture's kind: the badge follows it while it plays."
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "tiles": {
+                    "type": "object",
+                    "description": "A tiles hero's tiles, by the page of each of its shortcuts: { menu: { label: Our menu, image: { src, alt } } }; the label unsaid is the page's title.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "dependencies": {
+                            "kept": {
+                              "required": [
+                                "generated"
+                              ],
+                              "properties": {
+                                "generated": {
+                                  "const": true
+                                }
+                              }
+                            }
+                          },
+                          "properties": {
+                            "src": {
+                              "type": "string"
+                            },
+                            "asset": {
+                              "type": "string",
+                              "pattern": "^m_[0-9a-hjkmnp-tv-z]{26}$",
+                              "description": "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand."
+                            },
+                            "alt": {
+                              "type": "string"
+                            },
+                            "generated": {
+                              "type": "boolean",
+                              "description": "Made by an AI: the app marks it as such where it could pass for a photograph."
+                            },
+                            "kind": {
+                              "enum": [
+                                "ai-realistic",
+                                "ai-drawn",
+                                "photograph"
+                              ],
+                              "description": "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it."
+                            },
+                            "kept": {
+                              "const": true,
+                              "description": "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true."
+                            },
+                            "width": {
+                              "type": "integer",
+                              "description": "The file's own width in pixels; a stored file's largest rendition.",
+                              "minimum": 100,
+                              "maximum": 4000
+                            },
+                            "widths": {
+                              "type": "array",
+                              "description": "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 4000
+                              },
+                              "minItems": 1,
+                              "maxItems": 6
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "items": {
+                    "type": "array",
+                    "description": "The section's items: features, plans, testimonials, questions, pictures, footer links.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "price": {
+                          "type": "string"
+                        },
+                        "period": {
+                          "type": "string"
+                        },
+                        "features": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "A plan's features."
+                        },
+                        "button": {
+                          "type": "string"
+                        },
+                        "quote": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "question": {
+                          "type": "string"
+                        },
+                        "answer": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "type": "object",
+                          "description": "A gallery, feature card or media collage picture: { src: images/…, alt: what it shows }.",
+                          "additionalProperties": false,
+                          "dependencies": {
+                            "kept": {
+                              "required": [
+                                "generated"
+                              ],
+                              "properties": {
+                                "generated": {
+                                  "const": true
+                                }
+                              }
+                            }
+                          },
+                          "properties": {
+                            "src": {
+                              "type": "string"
+                            },
+                            "asset": {
+                              "type": "string",
+                              "pattern": "^m_[0-9a-hjkmnp-tv-z]{26}$",
+                              "description": "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand."
+                            },
+                            "alt": {
+                              "type": "string"
+                            },
+                            "generated": {
+                              "type": "boolean",
+                              "description": "Made by an AI: the app marks it as such where it could pass for a photograph."
+                            },
+                            "kind": {
+                              "enum": [
+                                "ai-realistic",
+                                "ai-drawn",
+                                "photograph"
+                              ],
+                              "description": "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it."
+                            },
+                            "kept": {
+                              "const": true,
+                              "description": "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true."
+                            },
+                            "width": {
+                              "type": "integer",
+                              "description": "The file's own width in pixels; a stored file's largest rendition.",
+                              "minimum": 100,
+                              "maximum": 4000
+                            },
+                            "widths": {
+                              "type": "array",
+                              "description": "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 4000
+                              },
+                              "minItems": 1,
+                              "maxItems": 6
+                            }
+                          }
+                        },
+                        "caption": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "link": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "address": {
+                    "type": "string",
+                    "description": "A contact section's address, one line per line."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "A contact section's phone number."
+                  },
+                  "email": {
+                    "type": "string",
+                    "description": "A contact section's email address."
+                  },
+                  "hours": {
+                    "type": "string",
+                    "description": "Opening hours, one per line."
+                  },
+                  "thanks": {
+                    "type": "string",
+                    "description": "What a visitor reads once the form is sent."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "A privacy page's operator: who runs the app (pages.<page>.operator)."
+                  },
+                  "country": {
+                    "type": "string",
+                    "description": "The operator's country."
+                  },
+                  "hosting": {
+                    "type": "string",
+                    "description": "Where the app is hosted, as a phrase: \"in the EU\", \"in Stockholm\"."
+                  },
+                  "results": {
+                    "type": "string",
+                    "description": "A calculator section's results heading."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "A dashboard tile's label."
+                  },
+                  "fields": {
+                    "type": "object",
+                    "description": "A calculator section's fields' labels and help.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "help": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
               },
               {
                 "type": "array",
@@ -215,7 +639,431 @@
                 "type": "string"
               },
               {
-                "type": "object"
+                "type": "object",
+                "description": "A landing page's section's texts, by the section's name in smithable.yml.",
+                "additionalProperties": false,
+                "properties": {
+                  "eyebrow": {
+                    "type": "string",
+                    "description": "A short line over the heading, e.g. what the section is."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The section's heading."
+                  },
+                  "subtitle": {
+                    "type": "string",
+                    "description": "A hero's line under the heading."
+                  },
+                  "caption": {
+                    "type": "string",
+                    "description": "A media/text section picture caption."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "A paragraph under the heading."
+                  },
+                  "button": {
+                    "type": "string",
+                    "description": "The button's text."
+                  },
+                  "secondButton": {
+                    "type": "string",
+                    "description": "A hero's second button's text (secondButton in smithable.yml); the page's title when not given."
+                  },
+                  "image": {
+                    "type": "object",
+                    "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+                    "additionalProperties": false,
+                    "dependencies": {
+                      "kept": {
+                        "required": [
+                          "generated"
+                        ],
+                        "properties": {
+                          "generated": {
+                            "const": true
+                          }
+                        }
+                      }
+                    },
+                    "properties": {
+                      "src": {
+                        "type": "string"
+                      },
+                      "asset": {
+                        "type": "string",
+                        "pattern": "^m_[0-9a-hjkmnp-tv-z]{26}$",
+                        "description": "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand."
+                      },
+                      "alt": {
+                        "type": "string"
+                      },
+                      "generated": {
+                        "type": "boolean",
+                        "description": "Made by an AI: the app marks it as such where it could pass for a photograph."
+                      },
+                      "kind": {
+                        "enum": [
+                          "ai-realistic",
+                          "ai-drawn",
+                          "photograph"
+                        ],
+                        "description": "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it."
+                      },
+                      "kept": {
+                        "const": true,
+                        "description": "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true."
+                      },
+                      "width": {
+                        "type": "integer",
+                        "description": "The file's own width in pixels; a stored file's largest rendition.",
+                        "minimum": 100,
+                        "maximum": 4000
+                      },
+                      "widths": {
+                        "type": "array",
+                        "description": "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 100,
+                          "maximum": 4000
+                        },
+                        "minItems": 1,
+                        "maxItems": 6
+                      },
+                      "film": {
+                        "type": "object",
+                        "description": "A hero's short silent loop over its picture (an MP4 under public/images/, 3 to 12 seconds, at most 5 MB, or a stored film); the picture shows first and for anyone who gets no film. Set it with setSectionFilm.",
+                        "additionalProperties": false,
+                        "dependencies": {
+                          "src": {
+                            "not": {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "asset"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "heights"
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          "asset": [
+                            "heights"
+                          ],
+                          "heights": [
+                            "asset"
+                          ]
+                        },
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "src"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "asset"
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "properties": {
+                          "src": {
+                            "type": "string",
+                            "pattern": "^images/([\\w-][\\w.-]*/)*[\\w-][\\w.-]*\\.mp4$"
+                          },
+                          "asset": {
+                            "type": "string",
+                            "pattern": "^m_[0-9a-hjkmnp-tv-z]{26}$",
+                            "description": "A stored film from the hosted service's library, in place of src; set by setSectionFilm, never written by hand."
+                          },
+                          "heights": {
+                            "type": "array",
+                            "description": "A stored film's renditions by height, lowest first; from its record.",
+                            "items": {
+                              "enum": [
+                                720,
+                                1080
+                              ]
+                            },
+                            "minItems": 1,
+                            "maxItems": 2
+                          },
+                          "generated": {
+                            "type": "boolean",
+                            "description": "Made by an AI: its own origin, not the picture's."
+                          },
+                          "kind": {
+                            "enum": [
+                              "ai-realistic",
+                              "ai-drawn",
+                              "photograph"
+                            ],
+                            "description": "What the film is, as a picture's kind: the badge follows it while it plays."
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "tiles": {
+                    "type": "object",
+                    "description": "A tiles hero's tiles, by the page of each of its shortcuts: { menu: { label: Our menu, image: { src, alt } } }; the label unsaid is the page's title.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "dependencies": {
+                            "kept": {
+                              "required": [
+                                "generated"
+                              ],
+                              "properties": {
+                                "generated": {
+                                  "const": true
+                                }
+                              }
+                            }
+                          },
+                          "properties": {
+                            "src": {
+                              "type": "string"
+                            },
+                            "asset": {
+                              "type": "string",
+                              "pattern": "^m_[0-9a-hjkmnp-tv-z]{26}$",
+                              "description": "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand."
+                            },
+                            "alt": {
+                              "type": "string"
+                            },
+                            "generated": {
+                              "type": "boolean",
+                              "description": "Made by an AI: the app marks it as such where it could pass for a photograph."
+                            },
+                            "kind": {
+                              "enum": [
+                                "ai-realistic",
+                                "ai-drawn",
+                                "photograph"
+                              ],
+                              "description": "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it."
+                            },
+                            "kept": {
+                              "const": true,
+                              "description": "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true."
+                            },
+                            "width": {
+                              "type": "integer",
+                              "description": "The file's own width in pixels; a stored file's largest rendition.",
+                              "minimum": 100,
+                              "maximum": 4000
+                            },
+                            "widths": {
+                              "type": "array",
+                              "description": "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 4000
+                              },
+                              "minItems": 1,
+                              "maxItems": 6
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "items": {
+                    "type": "array",
+                    "description": "The section's items: features, plans, testimonials, questions, pictures, footer links.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "price": {
+                          "type": "string"
+                        },
+                        "period": {
+                          "type": "string"
+                        },
+                        "features": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "A plan's features."
+                        },
+                        "button": {
+                          "type": "string"
+                        },
+                        "quote": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "question": {
+                          "type": "string"
+                        },
+                        "answer": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "type": "object",
+                          "description": "A gallery, feature card or media collage picture: { src: images/…, alt: what it shows }.",
+                          "additionalProperties": false,
+                          "dependencies": {
+                            "kept": {
+                              "required": [
+                                "generated"
+                              ],
+                              "properties": {
+                                "generated": {
+                                  "const": true
+                                }
+                              }
+                            }
+                          },
+                          "properties": {
+                            "src": {
+                              "type": "string"
+                            },
+                            "asset": {
+                              "type": "string",
+                              "pattern": "^m_[0-9a-hjkmnp-tv-z]{26}$",
+                              "description": "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand."
+                            },
+                            "alt": {
+                              "type": "string"
+                            },
+                            "generated": {
+                              "type": "boolean",
+                              "description": "Made by an AI: the app marks it as such where it could pass for a photograph."
+                            },
+                            "kind": {
+                              "enum": [
+                                "ai-realistic",
+                                "ai-drawn",
+                                "photograph"
+                              ],
+                              "description": "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it."
+                            },
+                            "kept": {
+                              "const": true,
+                              "description": "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true."
+                            },
+                            "width": {
+                              "type": "integer",
+                              "description": "The file's own width in pixels; a stored file's largest rendition.",
+                              "minimum": 100,
+                              "maximum": 4000
+                            },
+                            "widths": {
+                              "type": "array",
+                              "description": "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 4000
+                              },
+                              "minItems": 1,
+                              "maxItems": 6
+                            }
+                          }
+                        },
+                        "caption": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "link": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "address": {
+                    "type": "string",
+                    "description": "A contact section's address, one line per line."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "A contact section's phone number."
+                  },
+                  "email": {
+                    "type": "string",
+                    "description": "A contact section's email address."
+                  },
+                  "hours": {
+                    "type": "string",
+                    "description": "Opening hours, one per line."
+                  },
+                  "thanks": {
+                    "type": "string",
+                    "description": "What a visitor reads once the form is sent."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "A privacy page's operator: who runs the app (pages.<page>.operator)."
+                  },
+                  "country": {
+                    "type": "string",
+                    "description": "The operator's country."
+                  },
+                  "hosting": {
+                    "type": "string",
+                    "description": "Where the app is hosted, as a phrase: \"in the EU\", \"in Stockholm\"."
+                  },
+                  "results": {
+                    "type": "string",
+                    "description": "A calculator section's results heading."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "A dashboard tile's label."
+                  },
+                  "fields": {
+                    "type": "object",
+                    "description": "A calculator section's fields' labels and help.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "help": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           },
@@ -654,50 +1502,6 @@
             "thanks": {
               "type": "string",
               "description": "What a visitor reads once the form is sent."
-            },
-            "at": {
-              "type": "object",
-              "description": "A contact section's place for its map: { lat: 60.0973, lon: 19.9348 }, given, never looked up.",
-              "required": [
-                "lat",
-                "lon"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "lat": {
-                  "type": "number",
-                  "minimum": -90,
-                  "maximum": 90,
-                  "description": "Latitude in degrees."
-                },
-                "lon": {
-                  "type": "number",
-                  "minimum": -180,
-                  "maximum": 180,
-                  "description": "Longitude in degrees."
-                },
-                "confirmedFor": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{64}$",
-                  "description": "The owner's confirmation that this point is the address: the SHA-256 hex of [address, lat, lon] as compact JSON, written by the confirm operation. A changed address or point no longer matches."
-                }
-              }
-            },
-            "mapNotice": {
-              "type": "string",
-              "description": "What a contact section's map placeholder says before the click: who draws the map and what it is sent."
-            },
-            "mapShow": {
-              "type": "string",
-              "description": "The map placeholder's button that loads the map."
-            },
-            "mapSkip": {
-              "type": "string",
-              "description": "The map placeholder's equal choice to carry on with the address."
-            },
-            "mapHide": {
-              "type": "string",
-              "description": "The button that takes the map away again."
             },
             "name": {
               "type": "string",

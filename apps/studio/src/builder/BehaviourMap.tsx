@@ -14,8 +14,9 @@ import {
   ReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import type { SpecIR } from "@smithable/core";
+import { humanize, type SpecIR } from "@smithable/core";
 import { useContext, useMemo, useRef, useState } from "react";
+import { useCodeModeOn } from "../code-jump";
 import { Button } from "../ui";
 import { type BehaviourNode, behaviourOf } from "./behaviour-map";
 import { laidOut, MapView, useDirection } from "./map-layout";
@@ -28,7 +29,7 @@ export const HEIGHT = 72;
 const KIND: Record<BehaviourNode["kind"], string> = {
   model: "Kind of record",
   action: "Action",
-  custom: "Action, custom code",
+  custom: "Action, made for this app",
   timer: "Timer",
   outgoing: "Mail or call",
   input: "What it takes",
@@ -46,6 +47,8 @@ const PART: Record<BehaviourNode["kind"], string> = {
 function Box({ data }: NodeProps<Node<{ box: BehaviourNode }>>) {
   const view = useContext(MapView);
   const { box } = data;
+  // The name the files use is for Code mode; otherwise it reads as words (T2072).
+  const shown = useCodeModeOn() ? box.title : humanize(box.title);
   return (
     <div
       data-behaviour-box={box.id}
@@ -58,10 +61,10 @@ function Box({ data }: NodeProps<Node<{ box: BehaviourNode }>>) {
         <button
           type="button"
           className="nodrag font-semibold text-accent hover:underline"
-          title={`Open ${box.title} in Behavior`}
+          title={`Open ${shown} in Behavior`}
           onClick={() => view.open(`${PART[box.kind]}:${box.title}`)}
         >
-          {box.title}
+          {shown}
         </button>
       )}
       {box.lines.map((line) => (
@@ -113,8 +116,8 @@ export function BehaviourMap({ ir, onOpen }: { ir: SpecIR; onOpen: (concept: str
       <div className="mb-2 flex items-end justify-between gap-2">
         <p className="text-xs text-muted">
           What the app does by itself or at a press of a button: actions and what they set, timers,
-          and the mails and calls with what sets them off. A dashed box is custom code. A name opens
-          it in Behavior.
+          and the mails and calls with what sets them off. A dashed box is made for this app. A name
+          opens it in Behavior.
         </p>
         <Button
           variant="ghost"

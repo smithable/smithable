@@ -1,6 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  accessSync,
+  constants,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   type Assumption,
@@ -18,6 +32,7 @@ import {
   type Question,
   readDescription,
   readEdit,
+  readSharing,
   STARTER_TEXTS,
   starterScore,
   websiteDraftProblem,
@@ -40,6 +55,7 @@ import {
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
 import { confirm, providersFor, usageLine } from "./ask.js";
+import { type ContentDraft, readDraft, stashDraft, writeDraft } from "./content-draft.js";
 import { askIn, languageAsked, PageError, siteNameOf } from "./from-page.js";
 import { generate } from "./generate.js";
 import {
@@ -101,6 +117,44 @@ function knownStart(
  * `--describe "<sentence>"`, a model first adapts the closest starter to the description
  * (ARCHITECTURE §9.8), and the result is shown in plain language before it is used.
  */
+/**
+ * What a run from a site takes and the one question asked first (T2343): full content keeps the
+ * site's own pictures as well as its texts, unless --no-pictures; sample content takes its
+ * pictures only with --with-pictures. Nothing is asked for sample texts alone.
+ */
+export function siteConsent(options: {
+  contentMode?: "sample" | "full";
+  withPictures?: boolean;
+  noPictures?: boolean;
+}): { ownPictures: boolean; question?: string } {
+  const full = options.contentMode === "full";
+  const ownPictures = options.noPictures !== true && (options.withPictures === true || full);
+  const right = "Use them only for a site you own or have the right to make from it. Continue?";
+  if (full)
+    return {
+      ownPictures,
+      question: `The ${ownPictures ? "texts and pictures" : "texts"} on that site belong to whoever made it. ${right}`,
+    };
+  return ownPictures
+    ? { ownPictures, question: `These pictures belong to whoever made that site. ${right}` }
+    : { ownPictures };
+}
+
+/**
+ * Asks siteConsent's question before anything is read from the site. --yes answers it, and the
+ * statement is still printed, so what was agreed to is on screen (T2343).
+ */
+export async function askSiteConsent(
+  io: Io,
+  options: Parameters<typeof siteConsent>[0] & { yes?: boolean },
+): Promise<true | number> {
+  const { question } = siteConsent(options);
+  if (!question) return true;
+  if (options.yes === true)
+    io.out(`${question.replace(/ Continue\?$/, "")} (accepted with --yes)\n`);
+  return confirm(io, question, options.yes === true);
+}
+
 export async function create(
   dir: string,
   io: Io,
@@ -113,6 +167,8 @@ export async function create(
     pictureData?: boolean;
     from?: string;
     withPictures?: boolean;
+    /** With --content full: the site's texts only, not its pictures. */
+    noPictures?: boolean;
     websiteInput?: WebsiteGenerationInput;
     contentMode?: "sample" | "full";
     instructions?: string;
@@ -150,6 +206,8 @@ export async function create(
     onAssumptions?: (assumptions: Assumption[]) => void;
     onBudget?: (bound: GenerationBound) => void;
     onDiagnostic?: (message: string) => void;
+    /** `smithable content`: stop once the files are drafted, with what was picked (T2340). */
+    stopAt?: "content";
     /** Told the draft before the compiler/build tools run. */
     onDraft?: (files: Record<string, string>, assumptions?: Assumption[]) => void;
   } = {},
@@ -182,18 +240,21 @@ export async function create(
   let library: LibraryVersion | string | undefined;
   let fromPage = false;
   let draftedSamples: DraftedSamples = {};
+  const contentDraft: ContentDraft = {
+    version: 1,
+    described: Boolean(options.describe),
+    picks: [],
+    misses: { hero: false, logo: false, models: [] },
+    looked: false,
+    sampleData: options.sampleData !== false,
+  };
   let layout: ReturnType<typeof sourceLayout> = [];
   if (options.from) {
-    if (options.withPictures) {
-      const consent = await confirm(
-        io,
-        "These pictures belong to whoever made that site. Use them only for a site you own or have the right to make from it. Continue?",
-        options.yes === true,
-      );
-      if (consent !== true) return consent;
-    }
+    const { ownPictures } = siteConsent(options);
+    const consent = await askSiteConsent(io, options);
+    if (consent !== true) return consent;
     try {
-      const site = await readSite(options.from, { allowAssets: options.withPictures === true });
+      const site = await readSite(options.from, { allowAssets: ownPictures });
       if (options.contentMode === "full") layout = sourceLayout(site.bundle.pages);
       if (site.reading.tooLittle && options.contentMode !== "full")
         throw new PageError(
@@ -210,7 +271,7 @@ export async function create(
         authorization: {
           id: authorizationId,
           site: options.from,
-          images: options.withPictures === true,
+          images: ownPictures,
         },
         originals: site.originals.map((original) => ({
           id: original.id,
@@ -251,7 +312,6 @@ export async function create(
           ? options.instructions
           : replaceSitePersonalText(options.instructions ?? "", privacy.personalMap)
         : privacy.model.description,
-      sampleData: false,
     };
   }
   // A starter's own description, or a small edit of it, needs no model: it is the starter, with
@@ -374,6 +434,7 @@ export async function create(
   // way the model still picks the starter when none was named: skipping the questions is not
   // skipping the choice (the word match knows only English).
   const asking = !options.unattended && !options.yes && !options.answers;
+  let accessAnswer: AccessChoice | undefined;
   if (
     description &&
     !options.starterOnly &&
@@ -402,14 +463,22 @@ export async function create(
         assumptions.map((a) => ({ question: a.question, answer: a.chosen })),
       );
     }
+    // Who sees whose records, asked here when the description names a team (T2505): never
+    // guessed, and without a model. Only the choice made here opens them, never the words.
+    const access = accessQuestion(description);
+    if (asking && access) questions.push(access);
     if (asking && questions.length) {
       const answers = await askQuestions(io, questions);
       if (answers === undefined) return 1;
+      const chosen = answers.find((a) => a.question === access?.question);
+      if (chosen) accessAnswer = accessChoice(chosen.answer);
       description = describedWith(description, answers);
     }
   }
   if (description && options.answers) {
     const given = options.answers.split(";").map((a) => a.trim());
+    // Among --answers, one of the access question's two choices, exactly (T2505).
+    accessAnswer ??= given.map(accessChoice).find((c) => c !== undefined);
     description = describedWith(
       description,
       given.map((answer, i) => ({ question: `(${i + 1})`, answer })),
@@ -431,7 +500,10 @@ export async function create(
   };
   // Prepared dependencies (node_modules, possibly a link, and the lockfile they were installed
   // from, as hosted workspaces provide) do not count: the install then has little to do.
-  const PREPARED = ["node_modules", "pnpm-lock.yaml"];
+  if (lstatSync(join(dir, BUILDING), { throwIfNoEntry: false })) {
+    io.err(foundAside(join(dir, BUILDING)));
+    return 1;
+  }
   if (existsSync(dir) && readdirSync(dir).some((f) => !PREPARED.includes(f))) {
     io.err(`${dir} already exists and is not empty.\n`);
     return 1;
@@ -540,9 +612,20 @@ export async function create(
       files = kept.files;
       if (kept.assumption) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
       // And each person's records their own, where the draft made everyone's shared (T857).
-      const own = keptOwn(files, description, STARTERS[name] as Record<string, string>);
+      const own = keptOwn(
+        files,
+        description,
+        STARTERS[name] as Record<string, string>,
+        accessAnswer,
+      );
       files = own.files;
-      if (own.assumption) draft.assumptions = [...(draft.assumptions ?? []), own.assumption];
+      // First among them, after the no-model notice where there is one: it is the one that
+      // changes who sees what (T2505).
+      if (own.assumption) {
+        const rest = draft.assumptions ?? [];
+        const lead = starterOnly ? rest.slice(0, 1) : [];
+        draft.assumptions = [...lead, own.assumption, ...rest.slice(lead.length)];
+      }
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
     }
@@ -606,10 +689,14 @@ export async function create(
     // Sample records drafted with the app, a few per model in one small request; a model left
     // out keeps the starter's records or generated rows.
     if (ir && options.sampleData !== false && process.env.SMITHABLE_NO_SAMPLES !== "1") {
+      // From a site, the records are drafted from the description with its people replaced and
+      // the spec, never the site's own texts (full content too): no record is about a real person.
       const drafted = await draftSamples({
-        description,
-        ir,
-        ...(texts ? { content: texts } : {}),
+        description: privacy ? privacy.model.description : description,
+        // The spec's own descriptions may still hold the site's words before the copy repair;
+        // its other texts are asked with the site's people replaced.
+        ir: privacy ? sampleSpec(ir, privacy.personalMap) : ir,
+        ...(texts && !privacy ? { content: texts } : {}),
         providers,
         // A replay asks on the day it was recorded (SMITHABLE_TODAY, T784): the dates are in the request.
         ...(/^\d{4}-\d{2}-\d{2}$/.test(process.env.SMITHABLE_TODAY ?? "")
@@ -621,9 +708,10 @@ export async function create(
       draftedSamples = drafted.samples;
     }
     // Pictures from the Smithable image library, unless the page's own came with --with-pictures.
+    // From a site, only the records' pictures: its hero and mark are its own (T2340).
     if (
       ir &&
-      !website &&
+      (!website || Object.keys(draftedSamples).length) &&
       options.pictureData !== false &&
       !fromPage &&
       process.env.SMITHABLE_NO_PICTURES !== "1"
@@ -631,12 +719,17 @@ export async function create(
       library = await libraryVersion(fetch);
       pictures = await addLibraryPictures({
         version: library,
-        description,
+        description: privacy ? privacy.model.description : description,
+        ...(website ? { samplesOnly: true } : {}),
         ir,
         ...(texts ? { content: texts } : {}),
         drafted: new Set(Object.keys(draftedSamples)),
         files,
         io,
+        onPicked: (picked) => {
+          contentDraft.misses = picked.misses;
+          contentDraft.looked = true;
+        },
       });
     }
   }
@@ -682,7 +775,7 @@ export async function create(
       io,
       allowLibrary: options.pictureData !== false,
     });
-    pictures = placed.pictures;
+    pictures = [...placed.pictures, ...pictures.filter((p) => p.model)];
     websiteAssets = placed.assets;
     files = replaceWebsitePersonalFiles(files, website);
     const home = layout.find((page) => page.page === 1);
@@ -754,59 +847,406 @@ export async function create(
     if (budgetFailed()) return 1;
     repaired = replaceWebsitePersonalFiles(rewritten, website);
   }
-  mkdirSync(dir, { recursive: true });
-  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
-  for (const { path, text } of websiteTheme) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
-  // The plain starter comes with its own custom code (e.g. the CRM's customer merge); an app
-  // drafted from a description may have changed what that code relies on, so it gets stubs.
-  if (!options.describe)
-    for (const [file, text] of Object.entries(STARTER_CODE[name] ?? {})) {
-      mkdirSync(dirname(join(dir, file)), { recursive: true });
-      writeFileSync(join(dir, file), text);
-    }
-  if (sampleData)
-    for (const { path, text } of samples) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true });
-      writeFileSync(join(dir, path), text);
-    }
-  // The starter's own pictures (a drafted app's texts may still use them), then the page's as
-  // sample pictures (never linked to the site) or the library's where its list says
-  // (samples/<n>.webp, and hero.webp): the hero picked for this app replaces the starter's.
-  const starterAssets =
-    website || options.pictureData === false ? {} : (STARTER_ASSETS[name] ?? {});
-  // The record of what was placed names the library's version (first-look.md §4.2).
-  if (
-    library === undefined &&
-    Object.keys(starterAssets).length &&
-    process.env.SMITHABLE_NO_PICTURES !== "1"
-  )
-    library = await libraryVersion(fetch);
-  placePictures(
+  // Made in a folder of its own and moved in only when built (T2561).
+  return buildAside(
     dir,
-    starterAssets,
-    pictures.map((p) => (fromPage ? { ...p, file: `samples/${p.file}` } : p)),
-    typeof library === "object" ? library : undefined,
+    io.err,
+    async (at) => {
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(at, file), text);
+      for (const { path, text } of websiteTheme) {
+        mkdirSync(dirname(join(at, path)), { recursive: true });
+        writeFileSync(join(at, path), text);
+      }
+      // The plain starter comes with its own custom code (e.g. the CRM's customer merge); an app
+      // drafted from a description may have changed what that code relies on, so it gets stubs.
+      if (!options.describe)
+        for (const [file, text] of Object.entries(STARTER_CODE[name] ?? {})) {
+          mkdirSync(dirname(join(at, file)), { recursive: true });
+          writeFileSync(join(at, file), text);
+        }
+      if (sampleData)
+        for (const { path, text } of samples) {
+          mkdirSync(dirname(join(at, path)), { recursive: true });
+          writeFileSync(join(at, path), text);
+        }
+      // The starter's own pictures (a drafted app's texts may still use them), then the page's as
+      // sample pictures (never linked to the site) or the library's where its list says
+      // (samples/<n>.webp, and hero.webp): the hero picked for this app replaces the starter's.
+      const starterAssets =
+        website || options.pictureData === false ? {} : (STARTER_ASSETS[name] ?? {});
+      // The record of what was placed names the library's version (first-look.md §4.2).
+      if (
+        library === undefined &&
+        Object.keys(starterAssets).length &&
+        process.env.SMITHABLE_NO_PICTURES !== "1"
+      )
+        library = await libraryVersion(fetch);
+      placePictures(
+        at,
+        starterAssets,
+        pictures.map((p) => (fromPage ? { ...p, file: `samples/${p.file}` } : p)),
+        typeof library === "object" ? library : undefined,
+      );
+      if (website && repaired) {
+        for (const [file, text] of Object.entries(repaired)) {
+          if (file.startsWith("samples/") && !sampleData) continue;
+          writeFileSync(join(at, file), text);
+        }
+        writeAssetManifest(at, websiteAssets);
+        const review = assetReview(at);
+        if (review.diagnostics.length) {
+          io.err(`${review.diagnostics.join("\n")}\n`);
+          return 1;
+        }
+        options.onDraft?.(
+          Object.fromEntries(
+            Object.entries(repaired).filter(([file]) => !file.startsWith("samples/")),
+          ),
+          websiteAssumptions,
+        );
+      }
+      if (options.stopAt === "content") {
+        // Every picture the app gets, the site's own too (theirs have no library why).
+        contentDraft.picks = pictures.map((p) => ({
+          slot: p.file.startsWith("samples/")
+            ? (p.model ?? "records")
+            : p.file.replace(/\.\w+$/, ""),
+          file: p.file,
+          alt: p.alt,
+          why: (p as { why?: string[] }).why ?? [],
+        }));
+        const preview = writeDraft(at, {
+          ...contentDraft,
+          described: Boolean(options.describe),
+          ...(website ? { website } : {}),
+        });
+        io.out(
+          `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}\n`,
+        );
+        return 0;
+      }
+      return build(at, io, {
+        shown: dir,
+        dropMissing: Boolean(options.describe && !website),
+        sampleData,
+        ...(website ? { website } : {}),
+        ...(options.installed ? { installed: true } : {}),
+        ...(options.onStage ? { onStage: options.onStage } : {}),
+        ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
+      });
+    },
+    Boolean(options.installed),
   );
-  if (website && repaired) {
-    for (const [file, text] of Object.entries(repaired)) {
-      if (file.startsWith("samples/") && !sampleData) continue;
-      writeFileSync(join(dir, file), text);
-    }
-    writeAssetManifest(dir, websiteAssets);
-    const review = assetReview(dir);
-    if (review.diagnostics.length) {
-      io.err(`${review.diagnostics.join("\n")}\n`);
-      return 1;
-    }
-    options.onDraft?.(
-      Object.fromEntries(Object.entries(repaired).filter(([file]) => !file.startsWith("samples/"))),
-      websiteAssumptions,
-    );
+}
+
+/** A site's IR for its sample request: no `description`, and its people replaced in the rest. */
+const sampleSpec = <T>(ir: T, map: Parameters<typeof replaceSitePersonalText>[1]): T =>
+  JSON.parse(
+    JSON.stringify(ir, (key, value) =>
+      key === "description"
+        ? undefined
+        : typeof value === "string"
+          ? replaceSitePersonalText(value, map, { context: "value" })
+          : value,
+    ),
+  );
+
+/**
+ * Every path in a folder, its folders too, relative to it; prepared packages count as one entry.
+ * What a stopped build keeps (T2561): a draft's folder already holds files the build adds beside.
+ */
+export function filesIn(dir: string, at = ""): string[] {
+  return readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => {
+    const path = at ? `${at}/${entry.name}` : entry.name;
+    return entry.isDirectory() && !PREPARED.includes(path) ? [path, ...filesIn(dir, path)] : [path];
+  });
+}
+
+/** The folder a build works in, inside the project so it is always on the same file system (T2561). */
+export const BUILDING = ".smithable-build";
+/** Left in BUILDING while its files move in, so a crash there is found by the next build. */
+const MOVING = ".moving";
+
+/** Said when a build stops: nothing of the person's was touched. */
+export const STOPPED_UNCHANGED =
+  "The folder is as it was before the build: it worked in a folder of its own, now removed.";
+/** Said when a stop came during the final pass, which is short and always runs to its end. */
+export const STOPPED_AFTER_PASS =
+  "The stop came while the build moved its files in; that step ran to its end, so the app is complete.";
+
+/** Why a build will not start when BUILDING is already there: it never reuses or follows one. */
+function foundAside(at: string): string {
+  const crashed = lstatSync(at).isDirectory() && existsSync(join(at, MOVING));
+  return crashed
+    ? `An earlier build stopped while moving its files in, and ${at} holds the rest of them. To finish it, move what is in that folder into the project (replacing what is there) and remove it; to discard it, remove it and build again. Nothing was changed.\n`
+    : `${at} is already there and was not made by this build. Remove or rename it, then build again. Nothing was changed.\n`;
+}
+
+/** What a copied entry was, to tell later whether the build changed it (never its contents). */
+function stamp(path: string): string {
+  const s = lstatSync(path, { bigint: true });
+  const link = s.isSymbolicLink() ? readlinkSync(path) : "";
+  // The birth time too: a new entry can get the inode number of the one it replaced. (A folder's
+  // change time moves when the pass removes what is in it, so it is left out.)
+  return s.isDirectory()
+    ? `dir ${s.ino} ${s.birthtimeNs} ${s.mode}`
+    : `${s.ino} ${s.ctimeNs} ${s.birthtimeNs} ${s.size} ${s.mtimeNs} ${s.mode} ${link}`;
+}
+
+/**
+ * Runs a build in a folder of its own inside `dir` (T2561): the project's files are copied in and
+ * its prepared dependencies moved in, so nothing of the person's is written while it runs. Only
+ * when the build succeeds are the entries it produced moved in, in one short pass at the end; a
+ * stop before that removes its folder and moves the prepared dependencies back.
+ */
+export async function buildAside(
+  dir: string,
+  err: (message: string) => void,
+  run: (at: string) => Promise<number>,
+  /** The packages are in place and nothing is installed: linked ones are linked in as well. */
+  installed = false,
+): Promise<number> {
+  const at = join(dir, BUILDING);
+  mkdirSync(dir, { recursive: true });
+  if (lstatSync(at, { throwIfNoEntry: false })) {
+    err(foundAside(at));
+    return 1;
   }
-  if (options.describe && !website) dropMissingPictures(dir, io);
+  mkdirSync(at);
+  // Each copied entry: what its copy was, and what the project's own was (never its contents).
+  const copied = new Map<string, { copy: string; was: string }>();
+  // Only the prepared entries this build moved go back, and never over something there now.
+  const moved: string[] = [];
+  // Whether the build links the project's linked packages in: that link never goes back.
+  let linked = false;
+  const putBack = () => {
+    for (const name of moved)
+      if (!lstatSync(join(dir, name), { throwIfNoEntry: false }))
+        renameSync(join(at, name), join(dir, name));
+    rmSync(at, { recursive: true, force: true });
+  };
+  // A stop (Ctrl-C, a stopped job) is honoured until the final pass and not inside it.
+  let stage: "running" | "moved" = "running";
+  const onStop = () => {
+    if (stage === "running") {
+      putBack();
+      err(`\n${STOPPED_UNCHANGED}\n`);
+    } else err(`\n${STOPPED_AFTER_PASS}\n`);
+    process.exit(130);
+  };
+  process.on("SIGINT", onStop);
+  process.on("SIGTERM", onStop);
+  try {
+    let code = 1;
+    try {
+      for (const name of readdirSync(dir).filter((f) => f !== BUILDING && f !== MOVING)) {
+        // The prepared dependencies move as they are, only when they are what they seem (a
+        // folder, a file): a link there is left alone, never installed into or through.
+        if (PREPARED.includes(name)) {
+          if (copyable(join(dir, name))) {
+            renameSync(join(dir, name), join(at, name));
+            moved.push(name);
+          } else if (
+            installed &&
+            name === "node_modules" &&
+            lstatSync(join(dir, name)).isSymbolicLink()
+          ) {
+            // Linked packages that are only read (Studio links the project's own beside a
+            // replacement, T2657): the build links the same folder and installs nothing. The
+            // target as written: an absolute one as it is, a relative one from one folder down
+            // (never normalised, which would read `..` before a link on the way).
+            const target = readlinkSync(join(dir, name));
+            symlinkSync(isAbsolute(target) ? target : `../${target}`, join(at, name));
+            linked = true;
+          }
+        } else
+          cpSync(join(dir, name), join(at, name), {
+            recursive: true,
+            preserveTimestamps: true,
+            // Only files and folders anyone may read are copied: a link (never followed or
+            // written through), a pipe or device, or an unreadable file is left where it is.
+            filter: (path) => copyable(path),
+          });
+      }
+      for (const path of entriesIn(at, "", PREPARED))
+        copied.set(path, { copy: stamp(join(at, path)), was: stamp(join(dir, path)) });
+      code = await run(at);
+    } catch (error) {
+      putBack();
+      throw error;
+    }
+    if (code !== 0) {
+      putBack();
+      return code;
+    }
+    try {
+      // Made new (never through what the build left there) so a crash in the pass is found.
+      rmSync(join(at, MOVING), { recursive: true, force: true });
+      writeFileSync(join(at, MOVING), "", { flag: "wx" });
+    } catch (error) {
+      putBack();
+      throw error;
+    }
+    // Only the link itself goes, never what it points to.
+    if (linked) rmSync(join(at, "node_modules"));
+    moveIn(at, dir, copied, err);
+    rmSync(at, { recursive: true, force: true });
+    stage = "moved";
+    // A stop that came during the pass is handled now, with the pass done.
+    await new Promise((done) => setImmediate(done));
+    return 0;
+  } finally {
+    process.off("SIGINT", onStop);
+    process.off("SIGTERM", onStop);
+  }
+}
+
+/** A file or folder anyone may read: what a build copies, and so may change or remove. */
+function copyable(path: string): boolean {
+  const s = lstatSync(path);
+  if (!s.isFile() && !s.isDirectory()) return false;
+  try {
+    accessSync(path, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Every path under `dir`, folders before what is in them. */
+function entriesIn(dir: string, at = "", skip: string[] = []): string[] {
+  return readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => {
+    const path = at ? `${at}/${entry.name}` : entry.name;
+    if (skip.includes(path)) return [];
+    return entry.isDirectory() ? [path, ...entriesIn(dir, path)] : [path];
+  });
+}
+
+/**
+ * The final pass (buildAside): an entry the build removed or replaced is removed, only as far as
+ * it was copied (a folder keeps what was never copied) and only while it is still what was
+ * copied; then each entry the build produced (new, or changed since it was copied) takes its
+ * place as an entry, never written through. The prepared dependencies move back whole. Anything
+ * else in the project is never read, moved or removed.
+ */
+function moveIn(
+  from: string,
+  to: string,
+  copied: Map<string, { copy: string; was: string }>,
+  err: (m: string) => void,
+) {
+  const kind = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+  // Every folder on the way to an entry is still a folder of the project, never a link out.
+  const inside = (path: string) =>
+    path
+      .split("/")
+      .slice(0, -1)
+      .every((_, i, parts) => kind(join(to, ...parts.slice(0, i + 1)))?.isDirectory() === true);
+  const changed = (path: string) => {
+    err(`${join(to, path)} changed during the build, so it was left as it is.\n`);
+  };
+  for (const [path, { copy, was }] of [...copied].reverse()) {
+    const now = kind(join(from, path));
+    if (now && now.isDirectory() === copy.startsWith("dir ")) continue;
+    const target = join(to, path);
+    if (!inside(path)) {
+      changed(path);
+      continue;
+    }
+    if (!kind(target)) continue;
+    if (stamp(target) !== was) changed(path);
+    else if (!was.startsWith("dir ")) rmSync(target);
+    else if (readdirSync(target).length === 0) rmdirSync(target);
+  }
+  const walk = (at: string) => {
+    for (const name of readdirSync(join(from, at))) {
+      const path = at ? `${at}/${name}` : name;
+      if (path === MOVING) continue;
+      const [source, target] = [join(from, path), join(to, path)];
+      if (!inside(path)) {
+        changed(path);
+        continue;
+      }
+      const there = kind(target);
+      const entry = copied.get(path);
+      if (lstatSync(source).isDirectory() && there?.isDirectory() && entry) {
+        walk(path);
+        continue;
+      }
+      if (entry && entry.copy === stamp(source)) continue;
+      // A link there (never copied) is replaced as an entry; anything else not copied stays.
+      if (there && (entry ? stamp(target) !== entry.was : !there.isSymbolicLink())) {
+        changed(path);
+        continue;
+      }
+      if (there?.isDirectory()) {
+        err(`${target} still holds files the build did not copy, so it was left as it was.\n`);
+        continue;
+      }
+      if (there) rmSync(target);
+      renameSync(source, target);
+    }
+  };
+  walk("");
+}
+
+/** What may be in a new project's folder before it is made: its packages, put in place. */
+const PREPARED = ["node_modules", "pnpm-lock.yaml"];
+
+/** `smithable new --from-draft <dir>`: build what `smithable content` drafted, as `new` would. */
+export async function buildDraft(
+  dir: string,
+  io: Io,
+  options: { installed?: boolean } = {},
+): Promise<number> {
+  const draft = readDraft(dir);
+  if (typeof draft === "string") {
+    io.err(`${draft}\n`);
+    return 1;
+  }
+  // The draft waits outside the project while it is built, so the first commit never holds it
+  // (a site's people map is in it), and comes back when the build fails, to try again.
+  const aside = stashDraft(dir);
+  let built: number;
+  try {
+    built = await buildAside(
+      dir,
+      io.err,
+      (at) =>
+        build(at, io, {
+          shown: dir,
+          dropMissing: draft.described && !draft.website,
+          ...(draft.website ? { website: draft.website } : {}),
+          sampleData: draft.sampleData,
+          ...(options.installed ? { installed: true } : {}),
+        }),
+      Boolean(options.installed),
+    );
+  } catch (error) {
+    aside.restore();
+    throw error;
+  }
+  if (built === 0) aside.drop();
+  else aside.restore();
+  return built;
+}
+
+async function build(
+  dir: string,
+  io: Io,
+  options: {
+    /** The project folder as the person knows it; `dir` is where the build works (buildAside). */
+    shown: string;
+    dropMissing: boolean;
+    sampleData: boolean;
+    website?: WebsiteContext;
+    installed?: boolean;
+    onStage?: (stage: "preparing" | "drafting" | "building") => void;
+    onWebsite?: (summary: { assetManifestDigest?: string }) => void;
+  },
+): Promise<number> {
+  const { website, sampleData } = options;
+  if (options.dropMissing) dropMissingPictures(dir, io);
   options.onStage?.("building");
   const code = await generate(dir, io, {
     tools: true,
@@ -815,7 +1255,13 @@ export async function create(
   });
   if (code !== 0) return code;
   if (website) {
-    replaceWebsitePersonalArtifacts(dir, website, true);
+    try {
+      replaceWebsitePersonalArtifacts(dir, website, true);
+    } catch (error) {
+      // Stopped on the source's details (T2561): buildAside removes everything it made.
+      io.err(`${error instanceof Error ? error.message : String(error)}\n${STOPPED_UNCHANGED}\n`);
+      return 1;
+    }
     const review = assetReview(dir);
     if (review.diagnostics.length) {
       io.err(`${review.diagnostics.join("\n")}\n`);
@@ -830,7 +1276,7 @@ export async function create(
   // numbers read this commit as the start, not a change.
   ensureRepository(dir);
   io.out(
-    `\nCreated ${dir}. Open it in Studio, to see it and change it:\n\n  cd ${dir}\n  smithable studio\n\nor only run the app with smithable run.\n`,
+    `\nCreated ${options.shown}. Open it in Studio, to see it and change it:\n\n  cd ${options.shown}\n  smithable studio\n\nor only run the app with smithable run.\n`,
   );
   return 0;
 }
@@ -926,6 +1372,48 @@ export function publicNote(name: string, description?: string): string | undefin
   return `${lead}: anyone can read its ${read.join(", ")} records without signing in. To keep them private: smithable op setPublic --pages ${kept.length ? kept.join(",") : '""'} --read ""`;
 }
 
+const ACCESS_QUESTION =
+  "Should everyone who signs in see all of these records, or each person only their own?";
+const SHARED_ANSWER = "Everyone who signs in sees all of these";
+const OWN_ANSWER = "Each person sees only their own";
+
+/** Shared or each their own: a person's explicit choice, from the access question's two answers. */
+export type AccessChoice = "shared" | "own";
+
+/**
+ * The access question before a first build (T2505): asked whenever the description names a team
+ * or says people work on the same records, unless it says each record is its writer's alone,
+ * until it is answered. Words only make it worth
+ * asking; shared comes only from the person's choice.
+ */
+export function accessQuestion(
+  description: string,
+  answered?: AccessChoice,
+): { question: string; options: string[] } | undefined {
+  return answered === undefined && worthAsking(description)
+    ? { question: ACCESS_QUESTION, options: [SHARED_ANSWER, OWN_ANSWER] }
+    : undefined;
+}
+
+function worthAsking(description: string): boolean {
+  const words = readSharing(description);
+  // Each record said to be its writer's alone: private is the safe side, nothing to ask.
+  if (words === "own") return false;
+  if (words === "shared") return true;
+  const reading = readDescription(description);
+  return (
+    reading.audience === "team" || reading.trace.some((t) => t.as.split(", ").includes("team"))
+  );
+}
+
+/** One of the access question's two choices, exactly as offered (case aside), else nothing. */
+export function accessChoice(answer: string): AccessChoice | undefined {
+  const said = answer.trim().toLowerCase();
+  if (said === SHARED_ANSWER.toLowerCase()) return "shared";
+  if (said === OWN_ANSWER.toLowerCase()) return "own";
+  return undefined;
+}
+
 /**
  * Each person's records their own where the description has people from outside (T857): after the
  * draft, when it made every record readable by everyone signed in (shared) and the starter did not:
@@ -939,13 +1427,54 @@ export function keptOwn(
   files: Record<string, string>,
   description: string,
   starter?: Record<string, string>,
+  answered?: AccessChoice,
 ): { files: Record<string, string>; assumption?: Assumption } {
   const spec = files["smithable.yml"];
   const authText = files["smithable.auth.yml"];
   if (!spec || !authText) return { files };
   const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
   const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  if (!ir || !auth || auth.signIn === "none" || auth.defaultAccess !== "shared") return { files };
+  if (!ir || !auth || auth.signIn === "none") return { files };
+  const kinds = ir.models.map((m) => m.name).join(", ");
+  const question = `Should everyone who signs in see all the ${kinds} records, or each person only their own?`;
+  const shared = SHARED_ANSWER;
+  const own = OWN_ANSWER;
+  // Who sees whose records (T2505). Words never make them shared: a staff log may be each
+  // member's or the team's, every rule for telling them apart met a counter-case, and the two
+  // mistakes are not equal (private by mistake is one click; shared by mistake shows one person's
+  // records to the others). So a private draft stays private until the person answers, and where
+  // the description makes it worth asking (readSharing, the reader's team words: no model, never
+  // a field's or a role's name) the question is shown first among the assumptions.
+  const sharing = answered ?? readSharing(description);
+  if (auth.defaultAccess === "private") {
+    if (answered === "shared") {
+      const opened = applyOperations({ spec, auth: authText }, [
+        { op: "setDefaultAccess", args: { access: "shared" } },
+      ]);
+      if (opened.ok && opened.files.auth !== undefined)
+        return {
+          files: { ...files, "smithable.auth.yml": opened.files.auth },
+          assumption: {
+            part: "signedIn",
+            question,
+            chosen: `${shared}, as you answered.`,
+            options: [own],
+          },
+        };
+    }
+    if (answered === undefined && worthAsking(description))
+      return {
+        files,
+        assumption: {
+          part: "signedIn",
+          question,
+          chosen: `${own}, until you choose.`,
+          options: [shared],
+        },
+      };
+    return { files };
+  }
+  if (auth.defaultAccess !== "shared") return { files };
   const starterAuth = starter?.["smithable.auth.yml"];
   const starterIr =
     starter?.["smithable.yml"] &&
@@ -955,19 +1484,25 @@ export function keptOwn(
     starterIr &&
     validateAuth({ path: "smithable.auth.yml", text: starterAuth }, starterIr).auth
       ?.defaultAccess === "shared";
-  if (inherited) return { files };
+  // Only an answer keeps it shared outright; words alone go by the rules below (T857), and where
+  // the draft stays shared on them the question is shown (Fable M10942).
+  if (answered === "shared") return { files };
+  const asked =
+    sharing === "shared"
+      ? { part: "signedIn" as const, question, chosen: `${shared}.`, options: [own] }
+      : undefined;
+  if (inherited && sharing !== "own") return asked ? { files, assumption: asked } : { files };
   const audience = readDescription(description).audience;
-  if (audience === "team" || audience === "me") return { files };
-  const question = "Who sees whose records?";
-  const shared = "Everyone who signs in sees every record";
-  if (audience === undefined)
+  if (sharing !== "own" && (audience === "team" || audience === "me"))
+    return asked ? { files, assumption: asked } : { files };
+  if (audience === undefined && sharing !== "own")
     return {
       files,
       assumption: {
         part: "signedIn",
         question,
         chosen: `${shared}.`,
-        options: ["Each person sees only their own"],
+        options: [own],
       },
     };
   const result = applyOperations({ spec, auth: authText }, [
@@ -980,7 +1515,7 @@ export function keptOwn(
         part: "signedIn",
         question,
         chosen: `${shared}: it could not be made private (${result.ok ? "no rules file" : result.message}).`,
-        options: ["Each person sees only their own"],
+        options: [own],
       },
     };
   return {
@@ -1343,7 +1878,7 @@ const sampleModel = (path: string) => path.replace(/^.*[\\/]/, "").replace(/\.ya
 export function sampleFiles(
   samples: DraftedSamples,
   ir: SpecIR,
-  pictures: { file: string; alt: string; model?: string }[],
+  pictures: { file: string; alt: string; model?: string; generated?: boolean }[],
   fromPage = false,
 ): { path: string; text: string }[] {
   return Object.entries(samples).flatMap(([name, rows]) => {
@@ -1353,7 +1888,12 @@ export function sampleFiles(
       ? pictures.map((p) => ({ file: p.file, alt: p.alt }))
       : pictures
           .filter((p) => p.model === name)
-          .map((p) => ({ file: p.file.replace(/^samples\//, ""), alt: p.alt, generated: true }));
+          .map((p) => ({
+            file: p.file.replace(/^samples\//, ""),
+            alt: p.alt,
+            // A photograph kept from the old records stays one; a library pick is generated.
+            generated: p.generated ?? true,
+          }));
     const records = rows.map((row, i) => {
       const record: Record<string, unknown> = { ...row };
       const picture = pool[i % (pool.length || 1)];

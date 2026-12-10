@@ -36,6 +36,10 @@ export const STARTER_TEXTS: Record<string, StarterText> = {
     text: "A marketplace for a neighborhood: a public catalog of second-hand things with photos and a price, where anyone signs up to sell their own.",
     pages: {},
   },
+  product: {
+    text: "Our public release-planning website, with a plan anyone can read.",
+    pages: { plan: "sample" },
+  },
   records: {
     text: "My collection of things with pictures and a description, on a public site for visitors to browse.",
     pages: {},

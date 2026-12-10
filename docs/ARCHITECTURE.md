@@ -622,7 +622,7 @@ Models are poor judges of their own confidence, so Smithable does not rely on se
 - Local models: use an existing small open model with optional download; never bundle weights. The Smithable model (tier 2) is later fine-tuned on (request, semantic context, accepted operation) triples from curated, synthetic or consented data, and may be published as open weights for local use.
 
 - A proposal is dry-run with `applyOperation`, repaired once with the error, then escalated. Every proposal is shown first, in the summary's words, and waits for Apply (Discard, Change it in the forms, or Refine it in a few more words); one that leads to custom code says which file a model writes. Undo takes an applied one back. Every AI commit carries a `Smithable-AI` trailer (tier, model, tokens, cost). Details: [as-built.md](as-built.md#m12-smithables-own-ai).
-- Custom code comes from a coder that is not trusted: Smithable checks every file it changed (tracked, untracked and ignored, and the Git hooks) against its area, runs the type check and tests itself, and undoes everything otherwise. Details: [as-built.md](as-built.md#m13-custom-code).
+- A coder drafts custom code in a disposable copy of the committed project, with its own copy of the installed packages. Smithable checks the draft against the allowed area, applies the allowed changes to the live project under the mutation lock, and keeps a checkpoint only if the type check and tests pass. Details: [as-built.md](as-built.md#m13-custom-code).
 - Project plugins (§5.1) load in the CLI and in Studio's tab; a plugin's generator writes only `src/generated/plugins/<key>/**`. Details: [as-built.md](as-built.md#m13-teach-smithable).
 
 ### 9.6 External agents via MCP
@@ -851,10 +851,12 @@ Four things change over time, each on its own track:
 
 - Every spec file carries its format version (`smithable: 0.1`).
 - Every app of a stack profile lists **the same packages**, whatever it uses: the sign-in library, the Markdown formatter and the offered hosted fonts are in every `package.json`, and what an app does not import is not in its build. A change to the app therefore never changes what must be installed, so regenerating needs no package registry (a hosted workspace cannot reach one). Only the packages the owner adds for custom code (`packages` in `smithable.context.yml`) and a new stack profile change the list.
-- A committed, tool-managed **`smithable.lock`** records the Smithable version, adapter version and stack profile that generated the code. Regeneration with a different version is therefore always explicit, never accidental, and generation stays byte-identical for a given lock.
+- A committed, tool-managed **`smithable.lock`** records the Smithable version, adapter, stack profile and the profile's managed pins that generated the code. The next successful generation records `stackPinsHash` for older projects.
 - Generated apps pin exact dependency versions and commit their package lockfile.
 
 ### 14.2 Upgrades are ordinary changes
+
+Generation and maintenance report a known difference in `stackPinsHash` on its own line. The hash covers the package manager, managed package groups, overrides and retired override keys. A legacy lock without a hash has unknown pins. The hosted prepared package set uses its own key for the complete project's install inputs.
 
 `smithable upgrade` goes through the normal change pipeline (§8), so it is checkpointed, tested and undoable:
 

@@ -989,14 +989,16 @@ function readRules(
     }
   }
   if (by) {
-    if (readString(ctx, by.value, `"by" of ${where}`) === "app") {
+    const who = readString(ctx, by.value, `"by" of ${where}`);
+    if (who === "app") {
       field.byApp = true;
       ctx.mark(`by:${where}`, by.keyNode);
-    } else
+    } else if (who === "person") field.byPerson = true;
+    else
       ctx.error(
         by.value,
         "invalid-value",
-        `"by" of ${where} is "app": the app fills it, and the form never shows it.`,
+        `"by" of ${where} is "app" (the app fills it, and the form never shows it) or "person" (the one who adds the record picks it).`,
       );
   }
   if (sequence && readBoolean(ctx, sequence.value, `"sequence" of ${where}`)) {

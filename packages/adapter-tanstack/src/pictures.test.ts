@@ -523,3 +523,42 @@ pages:
     '"signed": { kind: "file", data: contractData, access: contractAccess, key: "signed" },',
   );
 });
+
+test("an upload to a list of several appends and checks its limit in the record's own transaction (T2187)", () => {
+  const several = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Market }\nmodels:\n  Item:\n    fields:\n      title: string!\n      photos: pictures\npages:\n  items: { crud: Item }\n  team: { users: manage }\n",
+  }).ir as SpecIR;
+  const keyed = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\napi: { models: all }\n",
+    },
+    several,
+  ).auth as AuthIR;
+  const gen = generateApp(several, {
+    smithableVersion: "0.0.0",
+    auth: keyed,
+    content: emptyContent(),
+  });
+  const at = (path: string) => gen.find((f) => f.path === path)?.content ?? "";
+  const route =
+    gen.find((f) => /^src\/routes\/api\/v1\/[^/]+\/\$id\.\$field\.ts$/.test(f.path))?.content ?? "";
+  // The list is read where the change is made, not before it: two sent at once both stay.
+  expect(route).toContain(
+    "await itemData.update(viewer, row.id, (field.many\n              ? (before: Record<string, unknown>) => {",
+  );
+  expect(route).toContain(
+    "if (current.length >= field.max) throw new BadInput(`At most ${field.max} here.`);",
+  );
+  expect(route).not.toContain("await itemData.get(viewer, row.id)");
+  // The data layer gives the function the record as it is in that transaction.
+  const server = at("src/generated/item.server.ts");
+  const inTransaction = server.slice(
+    server.indexOf("async update("),
+    server.indexOf("async remove("),
+  );
+  expect(inTransaction).toMatch(
+    /changed = db\.transaction\(\(tx\) => \{[\s\S]*if \(!before\) throw[\s\S]*?\/\/ A deep copy[^\n]*\n\s*if \(typeof values === "function"\) given = values\(structuredClone\(before\)\);[\s\S]*const updated = withOwner\(before\);/,
+  );
+});

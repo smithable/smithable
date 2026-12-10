@@ -112,8 +112,6 @@ export function rootRoute(
   modes: "both" | "light" | "dark" = "both",
   /** Routes of the kit's own with no frame (a sent document's link, /d). */
   bare: string[] = [],
-  /** The contact map's provider, the one page a frame may show (contact-map.md §2.1). */
-  frame?: string,
 ): string {
   // Where the menu sits on a wide screen (ux navigation); the sidebar is the kit's default.
   const layout =
@@ -349,7 +347,7 @@ const confirmApp = createServerFn({ method: "POST" })
 export const Route = createRootRoute({
   // Every page knows who is signed in; pages check their access with it.
   beforeLoad: () => getViewer(),
-  headers: ({ ssr }) => pageHeaders(ssr?.nonce${frame ? `, { ${analytics ? "...analyticsAllow, " : ""}frame: [${JSON.stringify(frame)}] }` : analytics ? ", analyticsAllow" : ""}),
+  headers: ({ ssr }) => pageHeaders(ssr?.nonce${analytics ? ", analyticsAllow" : ""}),
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -381,7 +379,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo${asking ? ", asks, ai" : ""}${reviews.length ? ", counts" : ""} } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);

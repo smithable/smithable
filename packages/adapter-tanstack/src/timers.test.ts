@@ -43,6 +43,11 @@ timers:
     every: monday
     at: "08:00"
     run: digest
+  chase:
+    on: Invoice
+    every: monday
+    at: "09:00"
+    where: { status: sent }
 outgoing:
   reminder:
     when: remind
@@ -62,9 +67,51 @@ outgoing:
   const timers = file("src/generated/timers.server.ts");
   // A date one reference away, with its offset, among the records that fit.
   expect(timers).toContain(
-    'db.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all()',
+    'q.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all()',
   );
-  expect(timers).toContain("const due = row.at.getTime() - 86400000;");
+  expect(timers).toContain(
+    'const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {\n    const row = { at };\n    return row.at.getTime() - 86400000;\n  };',
+  );
+  // Read again at the claimed run, after earlier runs were awaited: moved or no longer fitting is skipped (T2187).
+  expect(timers).toContain(
+    "const again = rows(row.id, q)[0];\n        return again?.at != null && dueOf(again.at) === due;",
+  );
+  expect(timers).toContain('if (!still()) return Promise.resolve("skipped");');
+  // And inside the action's own write: the claim still this attempt's, the record still due then (T2245).
+  expect(timers).toContain(
+    "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still(tx)) throw new NotOurs();\n      }, owned);",
+  );
+  expect(timers).toContain(
+    'const owned: Owned = (tx) => {\n    if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();\n  };',
+  );
+  // The run is marked acting in its effect's own commit: a stale acting run is never taken again,
+  // and a failure after acting is given up, not tried again (T2271).
+  expect(timers).toContain(
+    'const mine = and(at(run), inArray(runs.outcome, ["running", "acting"]), eq(runs.ranAt, claimed));',
+  );
+  expect(timers).toContain('const given = tries >= TRIES || row?.outcome === "acting";');
+  expect(timers).toMatch(
+    /or\(eq\(runs\.outcome, "failed"\), and\(eq\(runs\.outcome, "running"\), lt\(runs\.ranAt, stale\)\)\)/,
+  );
+  expect(timers).toContain("const outcome = await work(owned);");
+  // The outgoing entry's transaction checks it first; a run no longer its own counts no failed try.
+  expect(timers).toMatch(
+    /db\.transaction\(\(tx\) => \{\n\s*owned\(tx\);\n\s*const now = tx\.select\(\)/,
+  );
+  expect(timers).toContain(
+    'if (error instanceof NotOurs) {\n      // Its run taken over, or its record no longer due then: nothing was written, nothing to count.\n      if (db.update(runs).set({ outcome: "skipped", ranAt: new Date() }).where(mine).run().changes === 0)',
+  );
+  // A clock timer's condition, again on the record as it is at the claimed run (T2187).
+  expect(timers).toContain(
+    'const again = await invoiceData.get(as("chase"), row.id);\n        if (!again || !(again.status === "sent")) return "skipped";',
+  );
+  // A result is written only by the attempt whose claim the row still is (T2187).
+  // And inside the write itself (T2271).
+  expect(timers).toContain(
+    'const now = tx.select().from(schema.invoices).where(eq(schema.invoices.id, row.id)).get();\n          if (!now || !(now.status === "sent")) throw new NotOurs();',
+  );
+  expect(timers).toContain(".where(mine).run().changes === 0)");
+  expect(timers).not.toMatch(/\.where\(at\(run\)\)\.run\(\)/);
   // The event for outgoing, in the record's own transaction.
   expect(timers).toContain('outgoing(tx, as("remind"), "Booking", "timer:remind", now)');
   // A date is its day's start in the app's zone; the action where it fits, else a skip in Activity.
@@ -73,7 +120,7 @@ outgoing:
     "instantOf(`${new Date(Date.parse(`${row.at}T00:00:00Z`) + 604800000).toISOString().slice(0, 10)}T00:00`, app.timeZone).getTime()",
   );
   expect(timers).toContain('if (!markOverdueFits(row, as("markOverdue"))) {');
-  expect(timers).toContain('await runMarkOverdue(as("markOverdue"), id);');
+  expect(timers).toContain('await runMarkOverdue(as("markOverdue"), id, owned);');
   // A retry, or a run a stopped process left running, is taken by one tick only.
   expect(timers).toContain(
     'lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))',

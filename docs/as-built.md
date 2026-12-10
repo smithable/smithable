@@ -74,7 +74,11 @@ What a review of the stack and one local test of a generated app found, and what
 
 ## CI minutes, 2026-10-05
 
-GitHub Actions stopped starting jobs: its minutes had run out. Since then a pull request of plain documents alone starts no run and is merged by `scripts/merge-green.sh` itself after a scan for secrets; a push to main starts no run; and a pull request is not run again for being behind main. Main's full check, twice a day, is where two changes that only clash together now show.
+GitHub Actions stopped starting jobs: its minutes had run out. Since then a pull request of plain documents alone starts no run and is merged by `scripts/merge-green.sh` itself after a scan for secrets; a push to main starts no run; and a pull request is not run again for being behind main. Main's full check, once a day in the evening, is where two changes that only clash together now show.
+
+## Main's full check on hosted runners, 2026-12-04 (T2254)
+
+The scheduled and hand-started full check no longer queues behind the machine's gates: it runs on GitHub's free standard runners for a public repository, as parallel jobs (the example apps in groups from `scripts/full-groups.mjs`, and Studio's walk, release review, selection steps, visual matrix and undo burst one job each). A trial run took about twelve minutes, against one to three hours on the machine, and the machine is not loaded. A pull request's sampled gate stays on the machine. [ci.md](ci.md) has the jobs.
 
 ## M16: the API and the tools for assistants
 

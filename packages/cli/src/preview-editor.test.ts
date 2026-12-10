@@ -5,6 +5,7 @@ import {
   guardUpgrades,
   holdFullReloads,
   type Middleware,
+  picturesSandboxed,
   previewConfig,
   RUNTIME,
   smithableEditor,
@@ -780,11 +781,11 @@ test("on a host the preview takes Studio's token on every request, requests and 
   try {
     process.env.SMITHABLE_PREVIEW_TOKEN_SHA256 = digest;
     smithableEditor({ token: true }).configureServer(dev);
-    expect(registered.length).toBe(3);
+    expect(registered.length).toBe(4);
     expect(typeof registered[0]).toBe("function");
     registered.length = 0;
     smithableEditor().configureServer(dev);
-    expect(registered).toEqual([framedLocally, "/__smithable/settled"]);
+    expect(registered).toEqual([framedLocally, picturesSandboxed, "/__smithable/settled"]);
     registered.length = 0;
     delete process.env.SMITHABLE_PREVIEW_TOKEN_SHA256;
     smithableEditor({ token: true }).configureServer(dev);
@@ -1049,4 +1050,97 @@ test("a text changed in place and saved with Enter is sent to Studio once, not a
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("a compiled file written without the watcher's word is taken in again at settled (T2369)", async () => {
+  const { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const app = mkdtempSync(join(tmpdir(), "smithable-unseen-"));
+  mkdirSync(join(app, "src/routes"), { recursive: true });
+  const page = join(app, "src/routes/index.tsx");
+  writeFileSync(page, '<Hero layout="cover" />\n');
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(app);
+  try {
+    const invalidated: string[] = [];
+    const cleared: string[] = [];
+    const routes = new Map<string, (req: unknown, res: { end(body: string): void }) => unknown>();
+    const watching: ((file: string) => void)[] = [];
+    const environment = (name: string, server: boolean) => ({
+      config: { consumer: server ? "server" : "client" },
+      ...(server ? { runner: { evaluatedModules: { clear: () => void cleared.push(name) } } } : {}),
+      hot: { send: () => undefined },
+      moduleGraph: {
+        getModulesByFile: (file: string) => new Set([`${name}:${file}`]),
+        invalidateModule: (module: unknown) => void invalidated.push(String(module)),
+        invalidateAll: () => void invalidated.push(`${name}:all`),
+      },
+    });
+    const server = {
+      watcher: {
+        on: (_event: string, listener: (file: string) => void) => void watching.push(listener),
+      },
+      middlewares: {
+        use: (path: unknown, handler: unknown) => {
+          if (typeof path === "string") routes.set(path, handler as never);
+        },
+      },
+      environments: { client: environment("client", false), ssr: environment("ssr", true) },
+    };
+    const plugin = smithableEditor({ holdUpdates: true });
+    plugin.configureServer(server as never);
+    const settled = () =>
+      routes.get("/__smithable/settled")?.({}, { end: () => undefined }) as Promise<void>;
+    await settled();
+    invalidated.length = 0;
+    cleared.length = 0;
+    plugin.load(`${page}?tsr-split=component`);
+    // Nothing written: nothing is dropped (one stat per loaded file).
+    await settled();
+    expect(invalidated).toEqual([]);
+    // Written, and the watcher said so: Vite takes it in, settled leaves it.
+    writeFileSync(page, '<Hero layout="plain" />\n');
+    utimesSync(page, new Date(), new Date(Date.now() + 5000));
+    for (const listener of watching) listener(page);
+    await settled();
+    expect(invalidated).toEqual([]);
+    // Loaded again, then written with no word from the watcher, and a variant loaded after the
+    // write (the server's): the first load's stamp stays, so the browser's module and the server
+    // side are dropped, once.
+    plugin.load(page);
+    writeFileSync(page, '<Hero layout="split" />\n');
+    utimesSync(page, new Date(), new Date(Date.now() + 10000));
+    plugin.load(`${page}?tsr-split=component`);
+    await settled();
+    expect(invalidated).toEqual([`client:${page.replaceAll("\\", "/")}`, "ssr:all"]);
+    expect(cleared).toEqual(["ssr"]);
+    await settled();
+    expect(invalidated).toHaveLength(2);
+  } finally {
+    cwd.mockRestore();
+    rmSync(app, { recursive: true, force: true });
+  }
+});
+
+test("a picture from the preview runs nothing and is read only as its type", () => {
+  const headers = (url: string) => {
+    const set: Record<string, string> = {};
+    picturesSandboxed(
+      { url, headers: {} },
+      {
+        statusCode: 200,
+        setHeader: (name, value) => {
+          set[name] = value;
+        },
+        end: () => {},
+      },
+      () => {},
+    );
+    return set;
+  };
+  for (const url of ["/images/logo.svg", "/media/m_1/w400.webp", "/uploads/a.png", "/x.svg?v=1"]) {
+    expect(headers(url)["Content-Security-Policy"]).toMatch(/^sandbox;/);
+    expect(headers(url)["X-Content-Type-Options"]).toBe("nosniff");
+  }
+  expect(headers("/")).toEqual({});
 });

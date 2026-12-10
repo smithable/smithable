@@ -4,6 +4,7 @@ import {
   type CompletionRequest,
   CutOffAnswerError,
   cached,
+  FailedAnswerError,
   type Provider,
   type Usage,
 } from "./provider.js";
@@ -140,4 +141,58 @@ test("output allowances use separate cache entries", async () => {
   await wrapped.complete({ ...request, maxOutputTokens: 32000 });
   await wrapped.complete(request);
   expect(calls).toHaveLength(2);
+});
+
+const failed = (malformed: boolean) =>
+  new FailedAnswerError(
+    "Claude Code ended without an answer.",
+    malformed ? "error_max_structured_output_retries" : "error_during_execution",
+    { text: "", model: "m", inputTokens: 10, outputTokens: 5 },
+    malformed,
+  );
+
+const asked: CompletionRequest = { system: "s", user: "u", schema: { type: "object" } };
+
+function scripted(answers: (string | Error)[]): Provider & { users: string[] } {
+  const users: string[] = [];
+  return {
+    name: "p",
+    tier: "frontier",
+    location: "elsewhere",
+    price: { input: 0, output: 0 },
+    users,
+    async complete(r) {
+      users.push(r.user);
+      const next = answers.shift();
+      if (next instanceof Error) throw next;
+      return { text: next ?? "", model: "m", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+}
+
+test("a malformed structured answer is asked once more, and its usage is kept (T2457)", async () => {
+  const provider = scripted([failed(true), '{"ok":true}']);
+  const usage: Usage[] = [];
+  expect(await completeDraftJson(provider, asked, usage)).toEqual({ ok: true });
+  expect(provider.users).toHaveLength(2);
+  expect(provider.users[1]).toMatch(/could not be read/);
+  expect(usage.map((u) => u.inputTokens)).toEqual([10, 1]);
+});
+
+test("a second malformed answer throws: nothing is returned to apply (T2457)", async () => {
+  const provider = scripted([failed(true), failed(true), '{"never":1}']);
+  const usage: Usage[] = [];
+  await expect(completeDraftJson(provider, asked, usage)).rejects.toMatchObject({
+    reason: "error_max_structured_output_retries",
+  });
+  expect(provider.users).toHaveLength(2);
+  expect(usage).toHaveLength(2);
+});
+
+test("another failed run is not asked again, and its usage is kept (T2457)", async () => {
+  const provider = scripted([failed(false), '{"never":1}']);
+  const usage: Usage[] = [];
+  await expect(completeDraftJson(provider, asked, usage)).rejects.toBeInstanceOf(FailedAnswerError);
+  expect(provider.users).toHaveLength(1);
+  expect(usage).toHaveLength(1);
 });

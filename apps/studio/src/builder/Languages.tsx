@@ -39,7 +39,11 @@ export function Languages({ spec, run }: { spec: Spec; run: Run }) {
     [content, shown],
   );
   if (!content || !ir)
-    return <p className="p-4 text-sm text-quiet">The spec has errors; fix them in Code mode.</p>;
+    return (
+      <p className="p-4 text-sm text-quiet">
+        The app's description has a mistake; ask Smith to fix it.
+      </p>
+    );
   const addable = LANGUAGES.filter((l) => l !== content.language && !others.includes(l));
   const empty = own.filter(([path]) => !said.get(path)?.trim()).length;
   return (

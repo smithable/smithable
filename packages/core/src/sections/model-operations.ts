@@ -712,7 +712,7 @@ const CONDITION_ARG = {
 const setFieldRules: Operation<{
   model: string;
   field: string;
-  by?: "app" | "";
+  by?: "app" | "person" | "";
   locked?: Record<string, string | boolean | string[]>;
   once?: boolean;
   required?: Record<string, string | boolean | string[]>;
@@ -741,9 +741,9 @@ const setFieldRules: Operation<{
       model: refTo({ ref: "model", label: "Kind of record" }, name),
       field: refTo({ ref: "field", model: "model", label: "Field" }, name),
       by: {
-        enum: ["app", ""],
+        enum: ["app", "person", ""],
         description:
-          'app: the form never shows it; its default, an action or code fills it. "" removes it.',
+          'app: the form never shows it; its default, an action or code fills it. person: the one who adds the record picks it, kept so though others read it. "" removes it.',
       },
       locked: {
         ...CONDITION_ARG,
@@ -783,7 +783,12 @@ const setFieldRules: Operation<{
           owner: "unique per owner",
           app: "unique in the whole app",
         }[unique],
-      by !== undefined && (by ? "filled by the app" : "filled in the form"),
+      by !== undefined &&
+        (by === "app"
+          ? "filled by the app"
+          : by
+            ? "picked by the one who adds it"
+            : "filled in the form"),
       once !== undefined && (once ? "locked once made" : "not locked once made"),
       locked !== undefined &&
         (Object.keys(locked).length

@@ -65,7 +65,11 @@ export function ThemeSettings({
     target ? "app" : "theme",
   );
   if (!ir || !ux)
-    return <p className="p-3 text-sm text-quiet">The spec has errors; fix them in Code mode.</p>;
+    return (
+      <p className="p-3 text-sm text-quiet">
+        The app's description has a mistake; ask Smith to fix it.
+      </p>
+    );
   const theme = ux.theme;
   const preset = (target ? ux.pages[target]?.theme?.preset : undefined) ?? theme.preset;
   const selectedTheme = themeNamed(preset, ownThemes);
@@ -228,7 +232,11 @@ export function PageLayout({
 }) {
   const { ir, ux } = spec;
   if (!ir || !ux)
-    return <p className="p-3 text-sm text-quiet">The spec has errors; fix them in Code mode.</p>;
+    return (
+      <p className="p-3 text-sm text-quiet">
+        The app's description has a mistake; ask Smith to fix it.
+      </p>
+    );
   const activePage = ir.pages.find((p) => p.id === page) ?? ir.pages[0];
   const setSelectedPage = onPage;
   return (
@@ -1027,8 +1035,7 @@ function SectionAppearance({
     <div className="space-y-2 text-sm">
       {sections.map((section) =>
         Object.entries(SECTION_LOOKS[section.kind] ?? {}).map(([key, values]) => {
-          // A map needs its place and its tile source first (docs/design/contact-map.md): not a toggle here.
-          if (section.kind === "footer" || key === "mark" || key === "map") return null;
+          if (section.kind === "footer" || key === "mark") return null;
           const basicMediaLayout = section.kind === "mediaText" && key === "layout";
           const label = `${humanize(key)} of ${humanize(section.name)}`;
           const inputId = `${scope}-${section.name}-${key}`;

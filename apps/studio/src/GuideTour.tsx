@@ -73,8 +73,8 @@ export interface ShownChange {
   apply: () => Promise<boolean>;
   /** No code at the kind of record, the new field's row lit. */
   byHand: () => void;
-  /** Code at the field's line. */
-  inCode: () => void;
+  /** Code at the field's line; absent with Code mode off, when the tour has no Code step. */
+  inCode?: () => void;
   /** Kept or undone; the manual view closes and the preview is in front. */
   end: (keep: boolean) => void;
   /** Where each step's place is on the screen. */
@@ -118,6 +118,7 @@ export function Guide({
   const [stops, setStops] = useState<{ stop: Stop; element: HTMLElement }[]>([]);
   const [at, setAt] = useState(0);
   const [box, setBox] = useState<DOMRect>();
+  const [litAt, setLitAt] = useState<string>();
   // The shown change's step, while it runs, and its place once found.
   const [step, setStep] = useState<Shown>();
   const [stepPlace, setStepPlace] = useState<HTMLElement>();
@@ -142,7 +143,7 @@ export function Guide({
     onEnd();
   };
   const onward = () => (at === stops.length - 1 ? end() : setAt(at + 1));
-  // Ask me's Next offers one change shown three ways, once: that stop is not the end yet.
+  // Ask me's Next offers one change shown by Smith and by hand (and in Code with Code mode on), once: that stop is not the end yet.
   const offers = current?.stop.anchor === "change" && !!offer && !offered.current;
   const next = () => {
     if (offers) {
@@ -208,6 +209,7 @@ export function Guide({
   useLayoutEffect(() => {
     if (!active) {
       setBox(undefined);
+      setLitAt(undefined);
       return;
     }
     if (!current) return;
@@ -236,6 +238,7 @@ export function Guide({
         return;
       previous = now;
       setBox(now);
+      setLitAt(anchor);
       onPlace?.(anchor, now);
     };
     measure();
@@ -293,7 +296,17 @@ export function Guide({
               },
             ]
           : step === "byHand"
-            ? [{ label: "Next", main: true, act: () => (shown?.inCode(), setStep("code")) }]
+            ? [
+                {
+                  label: "Next",
+                  main: true,
+                  act: () => {
+                    if (!shown?.inCode) return setStep("end");
+                    shown.inCode();
+                    setStep("code");
+                  },
+                },
+              ]
             : step === "code"
               ? [{ label: "Next", main: true, act: () => setStep("end") }]
               : step === "end"
@@ -342,7 +355,9 @@ export function Guide({
   }, [active]);
 
   if (!active || !box || !line) return null;
-  const lit = own ? `shown-${step}` : current?.stop.anchor;
+  // Named for the place the ring was last measured at, so a step whose place is not on screen
+  // never says it is lit.
+  const lit = litAt;
   const ring = (
     <div
       key={lit}

@@ -7,6 +7,7 @@ export type Kind =
   | "booking"
   | "crm"
   | "invoicing"
+  | "product"
   | "marketplace"
   | "status"
   | "records"
@@ -94,6 +95,7 @@ cue("invoicing", 2, "payment paid unpaid pay");
 cue("invoicing", 1, "client fee");
 cue("marketplace", 3, "marketplace sell selling sale swap lend lending borrow claim");
 cue("marketplace", 2, "post offer listing ad advert market buy job");
+cue("product", 3, "release-planning");
 cue("status", 3, "status status-page uptime outage incident downtime maintenance");
 cue("status", 1, "down service");
 cue("records", 3, "collection catalogue catalog log register archive inventory");
@@ -180,7 +182,7 @@ function lookingAtOwn(description: string): Set<number> {
 // What anyone may see.
 const OPEN = set("public site website online");
 const CLOSED = set("internal private");
-const NOT = set("nothing not no never without");
+const NOT = set("nothing not no never without nobody");
 // Words for the people of a team are who uses it, never a thing it keeps.
 const NOT_THINGS = set("team colleague staff member");
 // Shapes that face outward: who signs in and what is seen are never taken from "my" or "our".
@@ -328,7 +330,21 @@ export function readDescription(given: string): Reading {
     if (does) {
       // not a look
     } else if (LOOK.has(w) && ownLooks.has(i)) as.push("own");
-    else if (LOOK.has(w)) {
+    else if (
+      LOOK.has(w) &&
+      words
+        .slice(Math.max(0, i - 4), i)
+        .some(
+          (x, j, near) =>
+            (NOT.has(x.toLowerCase()) || x.toLowerCase() === "cannot" || /n[’']t$/i.test(x)) &&
+            near[j + 1]?.toLowerCase() !== "only",
+        )
+    ) {
+      // "Must not see", "can't view", "cannot be able to see": a look said not to happen is a word
+      // for closed (T2452); "not only see … but" is no denial.
+      closed++;
+      as.push("closed");
+    } else if (LOOK.has(w)) {
       who.look++;
       as.push("looks");
     }
@@ -444,8 +460,11 @@ export function readDescription(given: string): Reading {
 
   // What anyone may see. A word for closed wins; a word for open, or people from outside who
   // look at it, make it open.
-  if (closed) reading.visitors = "nothing";
-  else if (open || (who.people > 0 && who.look > 0)) reading.visitors = "read";
+  // Both said ("a public calendar … rehearsal notes stay private"): about different things,
+  // perhaps, so asked rather than one word winning (T2505, row 30 of T2510).
+  const both = closed > 0 && open > 0;
+  if (!both && closed) reading.visitors = "nothing";
+  else if (!both && (open || (who.people > 0 && who.look > 0))) reading.visitors = "read";
 
   // Who signs in. People from outside who do something themselves sign up; a group that works
   // together is invited; a status page is written by its team. "My" and "our" count only for a
@@ -464,7 +483,12 @@ export function readDescription(given: string): Reading {
 
   // Nothing said about being seen: closed, when it looks inward or a group that works together
   // uses it. A status page may be either, and a place to book or to post is for others: asked.
-  if (reading.visitors === undefined && reading.kind !== undefined && reading.kind !== "status") {
+  if (
+    reading.visitors === undefined &&
+    !both &&
+    reading.kind !== undefined &&
+    reading.kind !== "status"
+  ) {
     if (reading.api || (!outward && reading.audience) || (who.team > 0 && !outsiders))
       reading.visitors = "nothing";
   }
@@ -475,7 +499,7 @@ export function readDescription(given: string): Reading {
       question: "Who will sign in to it?",
       options: ["Only me", "People I invite", "Anyone who signs up"],
     });
-  if (reading.visitors === undefined && reading.kind !== undefined)
+  if (reading.visitors === undefined && (reading.kind !== undefined || both))
     reading.questions.push({
       about: "visitors",
       question: "Should people see anything without signing in?",
@@ -527,4 +551,52 @@ export function nameFrom(description: string): string | undefined {
   // team (for Android, for HR) as a name.
   const after = forWhom ? tidy(forWhom[1]) : undefined;
   return after && after.split(/\s+/).length >= 2 ? after : undefined;
+}
+
+/**
+ * Whether the people who sign in share the described records or each keeps their own (T2505),
+ * read without a model and never from a field's or a role's name. The rule: own when the
+ * description says a record is its writer's alone ("their own", "only the writer", "visible only
+ * to its author", "for me alone", "personal", "confidential", "never share", "not visible to
+ * other …"); shared when it says, and nothing says that, that several people read or work on the
+ * same records ("shares", "the same entry", "used by every", or "one", "single", "whole" beside
+ * "both", "every", "all", "among", "two", "shifts"); undefined, which is asked and never guessed,
+ * when it says neither, or says "share" beside a writer's own (two kinds of record, perhaps).
+ * Only to tell when the question is worth asking: "shared" from words never makes records shared;
+ * only a person's answer does (packages/cli/src/new.ts, keptOwn).
+ */
+export function readSharing(given: string): "shared" | "own" | undefined {
+  const text = given.toLowerCase();
+  const own = [
+    /\bown\b/,
+    /\bonly (?:i|me|the writer|its writer|the author|its author|the person who)\b/,
+    /\bonly (?:to|by) (?:its|the|their|his|her) (?:writer|author|owner|maker|creator)\b/,
+    /\bbelongs? to (?:its|the|their|his|her) (?:writer|author|owner|maker|creator)\b/,
+    /\b(?:just |only )?for me\b/,
+    /\bme alone\b/,
+    /\bone-person\b/,
+    /\bprivate to\b/,
+    /\b(?:personal|individual|confidential)\b/,
+    /\b(?:never|not|n't|no one may|nobody may) share\b/,
+    /\bnot (?:be )?(?:visible|shown|readable) to (?:the )?other\b/,
+    /\bno other \w+ (?:can|may|sees?)\b/,
+    /\beach \w+ (?:keeps|has|writes|gets)\b/,
+  ].some((r) => r.test(text));
+  // Said outright: several people on the same records.
+  const sharedOutright = [
+    /(?<!never |not |n't )\bshares?\b/,
+    /\bshared (?:among|by|between|with)\b/,
+    /\bused by (?:every|all|both)\b/,
+    /\bevery \w+ uses\b/,
+    /\bsees? (?:all|every)\b/,
+  ].some((r) => r.test(text));
+  // Said by a count beside several people: one log, both clerks.
+  const several = /\b(?:both|every|everyone|all|among|two|shifts?|turns|together)\b/.test(text);
+  const sharedByCount =
+    /\bthe same (?:entry|entries|record|records|ticket|tickets|list|log|chart|register)\b/.test(
+      text,
+    ) ||
+    (several && /\b(?:one|single|whole|same)\b(?!-)/.test(text));
+  if (own) return sharedOutright ? undefined : "own";
+  return sharedOutright || sharedByCount ? "shared" : undefined;
 }

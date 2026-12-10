@@ -1,12 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { migrateSpec, writeActionGrants, writeNamedBy, writeUniqueScopes } from "@smithable/core";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile } from "./generate.js";
-import { discardChanges, ensureRepository, git, uncommitted, uncommittedRefusal } from "./git.js";
+import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
+import { projectCommand } from "./project-command.js";
+import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { childOptions } from "./secrets.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
@@ -17,13 +19,21 @@ import { VERSION } from "./version.js";
  * and the tests pass; a contract that no longer fits the app's own code is reported, with
  * the places it breaks, and never fixed silently.
  */
-export async function upgrade(dir: string, io: Io): Promise<number> {
+export function upgrade(dir: string, io: Io): Promise<number> {
+  return projectCommand(dir, io, (root) => upgradeLocked(root, io));
+}
+
+async function upgradeLocked(dir: string, io: Io): Promise<number> {
   ensureRepository(dir);
   const refused = uncommittedRefusal(dir, "so the upgrade can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
   }
+  return withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes));
+}
+
+async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise<number> {
   const from = projectProfile(dir) ?? "unknown";
   const specPath = join(dir, "smithable.yml");
   let migrated: ReturnType<typeof migrateSpec>;
@@ -33,7 +43,7 @@ export async function upgrade(dir: string, io: Io): Promise<number> {
     io.err(`${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
-  if (migrated.applied.length) writeFileSync(specPath, migrated.text);
+  if (migrated.applied.length) writes.change([{ path: specPath, data: migrated.text }]);
   // Where each unique value is unique, written out once (docs/design/uniqueness.md), so a later
   // change of roles never moves an index.
   const loaded = loadSpec(dir, io);
@@ -41,27 +51,26 @@ export async function upgrade(dir: string, io: Io): Promise<number> {
   const titles = loaded.ir
     ? writeNamedBy(readFileSync(specPath, "utf8"), loaded.ir)
     : { text: "", written: [] as string[] };
-  if (titles.written.length) writeFileSync(specPath, titles.text);
+  if (titles.written.length) writes.change([{ path: specPath, data: titles.text }]);
   const scopes =
     loaded.ir && loaded.auth
       ? writeUniqueScopes(readFileSync(specPath, "utf8"), loaded.ir, loaded.auth)
       : { text: "", written: [] as string[] };
-  if (scopes.written.length) writeFileSync(specPath, scopes.text);
+  if (scopes.written.length) writes.change([{ path: specPath, data: scopes.text }]);
   // A role's `actions: all` where it would now widen (docs/design/actions.md): the list instead.
   const authPath = join(dir, "smithable.auth.yml");
   const grants =
     loaded.ir && loaded.auth && existsSync(authPath)
       ? writeActionGrants(readFileSync(authPath, "utf8"), loaded.ir, loaded.auth)
       : { text: "", written: [] as string[] };
-  if (grants.written.length) writeFileSync(authPath, grants.text);
+  if (grants.written.length) writes.change([{ path: authPath, data: grants.text }]);
   // The migrations the upgrade writes, for what they do to the build before it (fixes.ts).
   const drizzle = join(dir, "drizzle");
   const sqlFiles = () =>
     existsSync(drizzle) ? readdirSync(drizzle).filter((f) => f.endsWith(".sql")) : [];
   const before = new Set(sqlFiles());
-  if ((await generate(dir, io, { tools: true, force: false, upgrade: true })) !== 0) {
-    discardChanges(dir);
-    io.err("The upgrade was undone.\n");
+  if ((await generate(dir, io, { tools: true, force: false, upgrade: true, writes })) !== 0) {
+    io.err("Regenerating the upgraded app failed.\n");
     return 1;
   }
   for (const [what, args] of [
@@ -78,9 +87,8 @@ export async function upgrade(dir: string, io: Io): Promise<number> {
       const output = `${run.stdout}${run.stderr}`;
       // The app's own code is where a changed contract breaks: show it first.
       const custom = output.split("\n").filter((l) => l.includes("src/custom/"));
-      discardChanges(dir);
       io.err(
-        `The ${what} fails after upgrading from ${from} to ${STACK_PROFILE.id}, so the upgrade was undone.\n` +
+        `The ${what} fails after upgrading from ${from} to ${STACK_PROFILE.id}, so the upgrade could not be kept.\n` +
           (custom.length
             ? `Your code in src/custom/ no longer fits what Smithable generates:\n${custom.map((l) => `  ${l.trim()}\n`).join("")}Update that code for ${STACK_PROFILE.id}, commit it, and run smithable upgrade again.\n`
             : `${output.trim().split("\n").slice(-20).join("\n")}\n`),
@@ -88,7 +96,7 @@ export async function upgrade(dir: string, io: Io): Promise<number> {
       return 1;
     }
   }
-  if (uncommitted(dir).length === 0) {
+  if (!writes.changed) {
     io.out(`Already up to date (stack profile ${STACK_PROFILE.id}).\n`);
     return 0;
   }
@@ -99,13 +107,13 @@ export async function upgrade(dir: string, io: Io): Promise<number> {
   );
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
-  git(dir, ["add", "-A"]);
-  git(dir, [
-    "commit",
-    "-q",
-    "-m",
+  const commit = writes.commit(
     `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: titles.written, unique: scopes.written, grants: grants.written, migration, ...(consequences ? { consequences } : {}) })}\n`,
-  ]);
+  );
+  if (!commit.ok) {
+    io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
+    return 1;
+  }
   io.out(
     `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${
       migration === "none"

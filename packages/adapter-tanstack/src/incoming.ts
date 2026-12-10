@@ -40,6 +40,8 @@ export const INCOMING_SEEN_TABLE = `export const incomingSeen = sqliteTable(
     name: text().notNull(),
     key: text().notNull(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    /** False while the first call is still being handled: a repeat then is asked to come back, not told it is done (T2187). Rows from before were all done. */
+    done: integer({ mode: "boolean" }).notNull().default(true),
   },
   (t) => [uniqueIndex("incoming_seen_key").on(t.name, t.key)],
 );`;
@@ -200,11 +202,11 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt } from "drizzle-orm";
+import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
-import { AccessDenied, type Viewer } from "#/kit/access";
-import { boundedBody, BodyLimit } from "#/kit/bounded-body";
+import { AccessDenied, Conflict, type Viewer } from "#/kit/access";
+import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
 ${
   n && model
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
@@ -213,7 +215,9 @@ import { ${n.schema} } from "#/generated/${kebab(model.name)}.schema";`
 }${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
 
 const NAME = ${JSON.stringify(incoming.name)};
-const DAY = 86_400_000;${
+const DAY = 86_400_000;
+/** A first call still pending after this long was left by a process that stopped: its id may be taken again. */
+const PENDING = 10 * 60_000;${
     saves
       ? `
 /** At most this many attachments on one mail. */
@@ -227,8 +231,20 @@ const BODY_MAX = 1_000_000;`
 /** The call acts as this role; nothing it adds is anyone's own (a "key:" id owns nothing, as a key's). */
 const caller: Viewer = { id: "key:incoming-${incoming.name}", name: NAME, email: "", role: ${JSON.stringify(incoming.as)} };
 
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+/** A repeat while the first call is still being handled: asked to come back, never told it is done. */
+const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });
+/** This call's id taken over by a later one (it was pending too long): what this call would write is refused.
+ * A Conflict, so the data layer's refusal passes it on as it is (T2408). */
+class ClaimLost extends Conflict {}
+type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];${
+    n
+      ? ""
+      : `
+/** The project's handle, as called: the claim is a third argument a handle written before it may leave out (T2277). */
+const handled = handle as (body: unknown, caller: Viewer, claim: (tx: SeenTx) => void) => Promise<void>;`
+  }
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -259,8 +275,15 @@ const mailKey = (mail: Mail) =>
   text(mail.messageId) || \`sha256:\${createHash("sha256").update(JSON.stringify([mail.from, mail.date, mail.subject, mail.text, mail.html].map(text))).digest("hex")}\`;${
     mailFields.from || replyMail.from
       ? `
-/** "Ada <ada@example.com>" → ada@example.com. */
-const address = (v: unknown) => (/<([^<>]+)>/.exec(text(v))?.[1] ?? text(v)).trim();`
+/**
+ * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none.
+ */
+const address = (v: unknown) => {
+  const plain = text(v).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
+  return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
+};`
       : ""
   }${
     mailFields.body || replyMail.body
@@ -407,11 +430,23 @@ ${
         // moment, finds it taken (the index is unique) and is answered as received; one older than a day is forgotten.
         // The time written is this call's mark on the row: only the call that holds it may give it back.
         const claimedAt = new Date();
+        // Run inside the ${n ? "record's" : "project's write's"} own transaction: the id is marked done in that commit, and only
+        // while this call still holds it, so a stop between the two, or a takeover, cannot make it twice (T2187).
+        const claim = (tx: SeenTx) => {
+          if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();
+        };
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt }, setWhere: lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)) }).run();
-          if (taken.changes === 0) return answer(200, { received: true, repeat: true });
+          // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - ${incoming.signed ? "30 * DAY" : "DAY"})), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          if (taken.changes === 0) {
+            // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
+            const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
+            // Gone between the two statements (its call failed and gave it back): not done either.
+            if (!seen?.done) return pending();
+            return answer(200, { received: true, repeat: true });
+          }
         }
         // A call not acted on after all (refused, failed) gives its id back, so the service's retry is not a repeat.
         let acted = false;
@@ -439,22 +474,27 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
         try {
           const made = ${
             reply
-              ? `await fromMail({ messageId: mailId || undefined, quiet: automatic }, () => ${n.data}.create(caller, parsed.data));`
-              : `await ${n.data}.create(caller, parsed.data);`
+              ? `await fromMail({ messageId: mailId || undefined, quiet: automatic }, () => ${n.data}.createGuarded(caller, parsed.data, claim));`
+              : `await ${n.data}.createGuarded(caller, parsed.data, claim);`
           }
           // The record is made: from here the id is kept whatever else fails.
           acted = true;${reply ? "\n          keep(made.id);" : ""}
           return answer(201, { id: made.id });
         } catch (error) {
-${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
+          // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
+          if (committed(error)) acted = true;
+${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof ClaimLost) return pending();
+          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
           console.error("Incoming call failed:", error);
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
         }`
       : `        try {
-          await handle(body, caller);
+          await handled(body, caller, claim);
           acted = true;
           return answer(200, { received: true });
         } catch (error) {
+          // Taken over by a later delivery while this one ran: what it wrote with claim(tx) is undone.
+          if (error instanceof ClaimLost) return pending();
           if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not do that." });
           console.error("Incoming call failed:", error);
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
@@ -463,7 +503,15 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
   2,
 )}
         } finally {
-          if (key && !acted) db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run();
+          // Acted on: the id is done${n ? ", marked in the record's own commit" : ""}, and a repeat is answered as received.
+          // Not acted on: the id is given back.
+          const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
+${
+  n
+    ? "          if (mine && !acted) db.delete(incomingSeen).where(mine).run();"
+    : `          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
+          else if (mine) db.delete(incomingSeen).where(mine).run();`
+}
         }
       },
     },
@@ -518,23 +566,43 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) 
         // record's own address or one already in its thread; from anyone else it is a new one.
         if (thread !== undefined && byTag && !known(address(mail.from), record as Record<string, unknown>, thread))
           thread = undefined;
-        if (thread !== undefined) {
 ${
   files
-    ? `          const files = await saved(mail, ${JSON.stringify(kebab(model.name))}, ${JSON.stringify(reply.mail.attachments)}, ${rn.data}.uses);
-          if (files instanceof Response) return files;
+    ? `        let replyFiles: StoredFile[] = [];
+        if (thread !== undefined) {
+          const kept = await saved(mail, ${JSON.stringify(kebab(model.name))}, ${JSON.stringify(reply.mail.attachments)}, ${rn.data}.uses);
+          if (kept instanceof Response) return kept;
+          replyFiles = kept;
+          // Saving them was awaited: the thread is checked again on the record as it is now (T2187).
+          const still = await ${on.data}.get(caller, thread);
+          if (!still || (byTag && !known(address(mail.from), still as Record<string, unknown>, thread))) {
+            discardUploads(replyFiles, ${rn.data}.uses);
+            thread = undefined;
+          }
+        }
 `
     : ""
-}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${rn.schema}.safeParse({
+}        if (thread !== undefined) {
+${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${rn.schema}.safeParse({
 ${lines.map((l) => `            ${l}`).join("\n")}
           });
           if (!joining.success) {
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            return answer(422, { error: joining.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
           }
           const to = thread;
+          let madeId: number | undefined;
           try {
             const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
-              const added = await ${rn.data}.create(caller, joining.data);${
+              // The thread once more inside the reply's own insert: a change to the record since
+              // (its owner, its address) refuses the reply instead of letting it join (T2244).
+              const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
+                claim(tx);
+                const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
+                if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
+              });
+              // The reply is made: from here the id is kept whatever else fails (T2187).
+              madeId = added.id;
+              acted = true;${
                 update.length
                   ? `
               // What a reply changes on its record (then), unless it is an automatic one.
@@ -548,11 +616,24 @@ ${update.map((l) => `                  ${l}`).join("\n")}
               }
               return added;
             });
-            acted = true;
             keep(to);
             return answer(201, { id: made.id, thread: to });
           } catch (error) {
-${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
+            // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
+            const kept = committed(error);
+            if (kept) {
+              madeId ??= kept.id as number | undefined;
+              acted = true;
+            }
+            if (acted) {
+              console.error("A reply was kept, but what followed it failed:", error);
+              keep(to);
+              return answer(201, { id: madeId, thread: to });
+            }
+${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            // Its id given back: the service's retry reads the thread afresh and makes a new record if it is no longer one.
+            if (error instanceof ClaimLost) return pending();
+            if (error instanceof ThreadMoved) return answer(409, { error: "The record this mail answers changed; send it again." });
+            if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
           }
@@ -560,12 +641,17 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
 `;
   const ownerFrom = incoming.mail?.from;
   const replyFrom = reply.mail.from;
-  const imports = `${replyFrom ? `\n${SCHEMA_IMPORT}` : ""}
+  const imports = `\n${SCHEMA_IMPORT}
 import { ${rn.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${rn.schema} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
   const helpers = `
-/** Whether a sender is the record's own address, or one that already wrote in its thread. */
-function known(sender: string, record: Record<string, unknown>, thread: number): boolean {
+/** A reply's thread that changed between its check and its insert (T2244); a Conflict, so the data
+ * layer's refusal passes it on as it is (T2408). */
+class ThreadMoved extends Conflict {}
+
+/** Whether a sender is the record's own address, or one that already wrote in its thread; read
+ * through q, the reply's own transaction when it is checked inside its insert (T2272). */
+function known(sender: string, record: Record<string, unknown>, thread: number, q: Pick<typeof db, "select"> = db): boolean {
   const s = sender.toLowerCase();
   if (!s) return false;${
     ownerFrom
@@ -575,7 +661,7 @@ function known(sender: string, record: Record<string, unknown>, thread: number):
   }${
     replyFrom
       ? `
-  return db
+  return q
     .select({ from: ${tableRef(model)}.${replyFrom} })
     .from(${tableRef(model)})
     .where(eq(${tableRef(model)}.${dataKey(ref)}, thread))
@@ -602,11 +688,22 @@ export function incomingStub(incoming: IncomingIR): string {
 // secret and that the body is JSON; this decides what happens. Use the generated data functions
 // (#/generated/<model>.server) with \`caller\`, so the access rules hold. Smithable never
 // overwrites this file.
+//
+// A delivery can come twice. Pass \`claim\` as the guard of the call's write
+// (\`<model>Data.createGuarded(caller, values, (tx) => claim?.(tx))\`, or call \`claim?.(tx)\` first in
+// your own \`db.transaction\`): the call is then marked done in that same commit, and a later
+// delivery with the same idempotency key is a repeat. Put every write the call needs in that one
+// transaction: what runs after it is not done again if it fails. A call sent without an idempotency
+// key is not guarded. Without claim, a call that runs long or is cut off may act twice.
+import type { db } from "#/db";
 import type { Viewer } from "#/kit/access";
 
-export async function handle(body: unknown, caller: Viewer): Promise<void> {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => void): Promise<void> {
   void body;
   void caller;
+  void claim;
 }
 `;
 }

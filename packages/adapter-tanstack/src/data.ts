@@ -2,6 +2,7 @@
 
 import {
   type AuthIR,
+  actionAccess,
   apiOffers,
   type Condition,
   defaultColumns,
@@ -43,7 +44,7 @@ import {
   cancelMembers,
   freeTimesMember,
   movingKeys,
-  OCCUPIES_DRIZZLE,
+  occupiesDrizzle,
   occupiesHelpers,
   occupiesImports,
   occupying,
@@ -79,6 +80,7 @@ import {
   relatedTitle,
   SCHEMA_IMPORT,
   sequenceEntries,
+  sequencePerOwner,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -122,24 +124,24 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
   const n = names(model, t);
   // Records visitors add, without an account (e.g. a contact form's messages).
   const visitors = modelAccess(model, auth).create.public;
-  const refinements = [
-    ...storedFields(model).flatMap((f) => {
-      const r = refinement(f, visitors, kebab(model.name));
-      return r ? [`  ${f.name}: ${r},`] : [];
-    }),
-    // A required owner (ownedBy) may be left out: the server makes it the viewer's own (ownerFor),
-    // and a form leaves the field out for whoever cannot choose someone else. An address owner
-    // too, unless visitors add these records: their form takes the address written
-    // (support-portal-path.md §2), and one schema serves them and the members.
-    ...model.fields
-      .filter(
-        (f) =>
-          f.name === model.ownedBy &&
-          f.required &&
-          (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors)),
-      )
-      .map((f) => `  ${dataKey(f)}: (s) => s.optional(),`),
-  ];
+  // A required owner (ownedBy) may be left out: the server makes it the viewer's own (ownerFor),
+  // and a form leaves the field out for whoever cannot choose someone else. An address owner
+  // too, unless visitors add these records: their form takes the address written
+  // (support-portal-path.md §2), and one schema serves them and the members.
+  const leftOut = (f: FieldIR) =>
+    f.name === model.ownedBy &&
+    f.required &&
+    (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors));
+  const refinements = storedFields(model).flatMap((f) => {
+    const r = refinement(f, visitors, kebab(model.name));
+    // One key per field (T2727): an address owner's own check (z.email) is made optional, never
+    // given a second key, which an object literal refuses.
+    if (leftOut(f))
+      return [
+        `  ${dataKey(f)}: ${!r ? "(s) => s.optional()" : r.startsWith("(s) =>") ? `(s) => (${r})(s).optional()` : `${r}.optional()`},`,
+      ];
+    return r ? [`  ${f.name}: ${r},`] : [];
+  });
   const schema = refinements.length
     ? `createInsertSchema(${n.table}, {\n${refinements.join("\n")}\n})`
     : `createInsertSchema(${n.table})`;
@@ -485,13 +487,13 @@ export const ${n.create} = createServerFn({ method: "POST" })
   });
 
 export const ${n.update} = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.number().int(), values: ${n.schema} }))
-  .handler(async ({ data }) => ${n.data}.update(await writer(), data.id, data.values));
+  .validator(z.object({ id: z.number().int(), values: ${n.schema}, seen: z.number().optional() }))
+  .handler(async ({ data }) => ${n.data}.update(await writer(), data.id, data.values, undefined, undefined, undefined, data.seen));
 
 /** Deletes a ${inert(n.label.toLowerCase())}; \`together\` takes what points to it along (docs/design/delete-together.md). */
 export const ${n.remove} = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.number().int(), together: z.boolean().optional() }))
-  .handler(async ({ data }) => ${n.data}.remove(await writer(), data.id, data.together));
+  .validator(z.object({ id: z.number().int(), together: z.boolean().optional(), seen: z.number().optional() }))
+  .handler(async ({ data }) => ${n.data}.remove(await writer(), data.id, data.together, data.seen));
 
 /** Deletes the chosen ${inert(n.pluralLabel.toLowerCase())}, all or none (at most 1,000 at once). */
 export const ${n.removeMany} = createServerFn({ method: "POST" })
@@ -1016,12 +1018,14 @@ export function dataModule(
     .map(({ f, target }) => ({ f, target, title: titleField(target) }))
     .filter(({ title }) => title !== "id");
   const referenced = needsRecordOptions(ir, model);
-  // A list page filters by a reference to these records (A 208): its filter counts them, and
-  // finds them by their title as the person types, without listing them all.
+  // A list or calendar page filters by a reference to these records (A 208): its filter counts
+  // them, and finds them by their title as the person types, without listing them all. A
+  // calendar's filters are a list's (filterCode), so they need the same functions (T2727).
   const filteredBy =
     model.name !== "User" &&
     ir.pages.some((p) => {
-      const listed = ir.models.find((m) => m.name === pageModel(p));
+      const shown = p.pattern.kind === "calendar" ? p.pattern.model : pageModel(p);
+      const listed = ir.models.find((m) => m.name === shown);
       return (p.filters ?? []).some((name) => {
         const f = listed?.fields.find((x) => x.name === name);
         return f?.type.kind === "relation" && !f.type.many && f.type.model === model.name;
@@ -1082,7 +1086,7 @@ export function dataModule(
     ...(capacity ? ["ne"] : []),
     ...(nameSearch.some((c) => c.includes("isNull(")) ? ["isNull"] : []),
     ...(wordCode.includes("or(") ? ["or"] : []),
-    ...(occ ? OCCUPIES_DRIZZLE : []),
+    ...(occ ? occupiesDrizzle(Boolean(occ.resource.schedule?.away)) : []),
     ...(occ &&
     (model.trash ||
       (occ.resource.schedule?.away && modelNamed(ir, occ.resource.schedule.away.model).trash))
@@ -1252,9 +1256,83 @@ export function dataModule(
         f.default === undefined,
     )
     .map(dataKey);
-  const createValues = unfilled.length
+  const filled = unfilled.length
     ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`
     : given;
+  // What moves a record along is never a visitor's to set (T2459): on a create without a viewer,
+  // a choice an action sets (the record's stage) takes its default, else its first value, and a
+  // person the record names (an assignee) is left empty, whatever the request sent. The owner is
+  // ownerFor's, as above.
+  const visitorFixed: string[] = [];
+  // A person the record must name cannot be left empty, and a visitor may not choose one: a
+  // visitor's create of such a record is refused as not allowed, never failed by the database.
+  let visitorRefused = false;
+  const stagedBy = (f: FieldIR) =>
+    ir.actions.filter(
+      (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+    );
+  const startValue = (f: FieldIR) =>
+    JSON.stringify(
+      typeof f.default === "string" ? f.default : (f.type as { values: string[] }).values[0],
+    );
+  if (auth.public.create.includes(model.name))
+    for (const f of storedFields(model)) {
+      if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
+      if (stagedBy(f).length && f.type.kind === "choice")
+        visitorFixed.push(`${dataKey(f)}: ${startValue(f)}`);
+      else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
+        if (f.required) visitorRefused = true;
+        else visitorFixed.push(`${dataKey(f)}: null`);
+      }
+    }
+  // The same for a person signed in (T2470): a role that may add the record but runs none of the
+  // actions that set its stage starts it where its workflow does too, as the form's own warning
+  // (actions-none-form-writes) asked; a role that may run one of them, as the record's owner
+  // included (it owns what it adds), sets the stage as it may later. A locked stage is the lock's.
+  const roleFixed = signedIn
+    ? storedFields(model).flatMap((f) => {
+        if (f.type.kind !== "choice" || f.byApp || f.formula || f.locked) return [];
+        const actions = stagedBy(f);
+        if (!actions.length) return [];
+        const runs = new Set<string>();
+        const asOwner = new Set<string>();
+        for (const a of actions) {
+          const may = actionAccess(a, auth, ir.models);
+          for (const r of may.roles) runs.add(r);
+          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) asOwner.add(r);
+        }
+        // An owner-only action counts for the new record only when the creator owns it: always where
+        // the creator is the owner; on a model owned by an address or a chosen person, only for a
+        // role that does not choose the owner, since a chooser may make the record another's (T2470).
+        const owns = creatorOwned(model);
+        if (owns) for (const r of asOwner) runs.add(r);
+        const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
+        if (auth.roles.every((r) => runs.has(r.name))) return [];
+        // Each part only when it names a role: `[].includes(role)` does not type-check (never[]).
+        const exempt = [
+          ...(runs.size ? [`${JSON.stringify([...runs].sort())}.includes(viewer.role)`] : []),
+          ...(ownerOnly.length
+            ? [
+                `(${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role))`,
+              ]
+            : []),
+        ];
+        const exempted =
+          exempt.length === 1
+            ? ` && !${exempt[0]}`
+            : exempt.length
+              ? ` && !(${exempt.join(" || ")})`
+              : "";
+        return [
+          `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+        ];
+      })
+    : [];
+  const fixed = [
+    ...(visitorFixed.length ? [`...(viewer ? {} : { ${visitorFixed.join(", ")} })`] : []),
+    ...roleFixed,
+  ];
+  const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
   // API or Ask (an action's set may change a locked field it names, which is how a case is
   // reopened; `frees` lists them), and
@@ -1391,7 +1469,16 @@ ${createBody}
 ${updateBody}
     return updated;
   },
-`;
+${
+  model.review
+    ? `
+  /** A change written outside update() (a merge) puts its new files in the review queue, as update() does. */
+  queueReviews(tx: Tx, viewer: Viewer | null, id: number, before: Record<string, unknown>, after: Record<string, unknown>): void {
+    queueReviews(tx, viewer, id, before, after);
+  },
+`
+    : ""
+}`;
   // The record's title as the audit log keeps it, and a create with its line.
   const titleKey = titleField(model);
   // Worked out, never entered: not a change of their own in the audit log.
@@ -1466,7 +1553,7 @@ ${updateBody}
           ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
         }`
       : "";
-  const insertAudited = `const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines}
+  const insertAudited = `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines}
         audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
           payEntry && mails
             ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
@@ -1678,6 +1765,7 @@ ${indent}}`
     : "";
   if (usesOr) drizzle.push("or");
   if (model.fields.some((f) => f.sequence)) drizzle.push("max");
+  if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
@@ -2046,7 +2134,9 @@ ${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/ki
   )
   .join(
     "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}${paged || ruled || orderPage || filteredBy ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}${ruled ? 'import { w } from "#/kit/words";\n' : ""}${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
+${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[...others]
   .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`)
   .join("\n")}${others.size ? "\n" : ""}${[...labelledKinds]
@@ -2904,7 +2994,8 @@ ${
 
 `
     : ""
-}  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}) {
+}  /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
+  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
     check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
 ${
   access.create.public
@@ -2918,6 +3009,7 @@ ${
     try {
       // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
       row = db.transaction((tx) => {
+        guard?.(tx);
         values = ${self}.checkCreate(tx, viewer, values);
         ${insertAudited}
       });
@@ -2928,9 +3020,16 @@ ${
     return row;
   },
 
+  /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
+  createGuarded(viewer: Viewer | null, values: ${n.settableValues}, guard: (tx: Tx) => void) {
+    return ${self}.create(viewer, values${orderPage ? ", undefined" : ""}${payEntry ? ", undefined" : ""}, guard);
+  },
+
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}>, what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = []) {
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
       .from(${n.table})
@@ -2945,18 +3044,23 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     const withOwner = (${(addressOwned(model) || ownerField) && signedIn ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${
       addressOwned(model) && signedIn
         ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
-          `({ ...values, ${owner}: values.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, values.${owner}) })`
+          `({ ...given, ${owner}: given.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, given.${owner}) })`
         : ownerField && signedIn
           ? // A writer (a role that changes everyone's, or the app) names it, or leaves it as it is;
             // anyone else, by a form or an action, keeps the record's own: it never passes to them (T819).
-            `((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...values, ${owner}: ${ownerRequired ? `ownerFor(viewer, values.${owner} ?? current.${owner})` : `values.${owner} === undefined ? current.${owner} : values.${owner}`} } : { ...values, ${owner}: current.${owner} })`
-          : "values"
+            `((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...given, ${owner}: ${ownerRequired ? `ownerFor(viewer, given.${owner} ?? current.${owner})` : `given.${owner} === undefined ? current.${owner} : given.${owner}`} } : { ...given, ${owner}: current.${owner} })`
+          : "given"
     };
     try {
       changed = db.transaction((tx) => {
+        guard?.(tx);
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const before = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
-        if (!before) throw new AccessDenied(viewer !== null);${
+        if (!before) throw new AccessDenied(viewer !== null);
+        // A form's change, refused when the record changed since the form showed it (\`seen\`, its time of change then).
+        if (seen !== undefined && before.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));${
           signedIn
             ? `
         // The form's write check again, on the record as it is now: it may have changed hands.
@@ -2974,7 +3078,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
         return after;
       });
     } catch (error) {
-      throw ${capacity || holds.length || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
+      throw ${capacity || holds.length || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(given)" : ""});
     }
 ${dropPictures(
   (k) => `changed.${k}?.file`,
@@ -2985,7 +3089,7 @@ ${dropPictures(
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number): Promise<void> {
     const row = db
       .select(${selectTitled})
       .from(${n.table})
@@ -2997,7 +3101,9 @@ ${dropPictures(
       db.transaction((tx) => {
         // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
         const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
-        if (!current) throw new AccessDenied(viewer !== null);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("id", "        ")}
+        if (!current) throw new AccessDenied(viewer !== null);
+        // A delete from the record's page, refused when the record changed since the page showed it.
+        if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("id", "        ")}
 ${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
         if (gone) {
           audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
