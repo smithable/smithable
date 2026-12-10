@@ -49,20 +49,22 @@ export function Chart({
     value: b.value,
   }));
   const shown = (value: number | null) => formatNumber(kind, value, app);
-  // A pie leaves out what has nothing to share; a line keeps a gap where a number is missing.
-  const total = rows.reduce((sum, r) => sum + Math.max(r.value ?? 0, 0), 0);
-  const empty = rows.length === 0 || (view !== "line" && total === 0);
+  // A pie draws shares of a positive whole: a negative number, or nothing at all, has none.
+  const total = rows.reduce((sum, r) => sum + (r.value ?? 0), 0);
+  const shares = total > 0 && rows.every((r) => (r.value ?? 0) >= 0);
   return (
     <Card data-kit="tile" data-chart={view} className="p-card">
       <h2 className="font-semibold">{label}</h2>
-      {empty ? (
+      {rows.length === 0 ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
         <>
           {view === "line" ? (
             <LineMarks rows={rows} shown={shown} />
-          ) : (
+          ) : shares ? (
             <Shares rows={rows} total={total} donut={view === "donut"} shown={shown} />
+          ) : (
+            <p className="mt-4 text-muted-foreground">{w.noShares}</p>
           )}
           <details className="mt-4 text-sm">
             <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
@@ -87,12 +89,15 @@ export function Chart({
 
 type Row = { key: string; name: string; value: number | null };
 
-/** The line: a point per period, broken where a period has no number, its names under it. */
+/** The line: a point per period, broken where a period has no number, its names under it; below
+ * zero too, with the zero line drawn. */
 function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => string }) {
-  const max = Math.max(...rows.map((r) => r.value ?? 0), 0);
+  const values = rows.map((r) => r.value ?? 0);
+  const low = Math.min(...values, 0);
+  const high = Math.max(...values, 0);
   const x = (i: number) =>
     PAD + (rows.length > 1 ? scale(i, rows.length - 1, W - 2 * PAD) : (W - 2 * PAD) / 2);
-  const y = (v: number) => H - PAD - scale(v, max, H - 2 * PAD);
+  const y = (v: number) => H - PAD - scale(v - low, high - low, H - 2 * PAD);
   let d = "";
   let moved = false;
   rows.forEach((r, i) => {
@@ -110,7 +115,7 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
         role="img"
         aria-label={rows.map((r) => `${r.name}: ${shown(r.value)}`).join(", ")}
       >
-        <line x1={PAD} x2={W - PAD} y1={H - PAD} y2={H - PAD} className="stroke-border" />
+        <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
         <path d={d} fill="none" stroke={color(0)} strokeWidth={2} strokeLinejoin="round" />
         {rows.map((r, i) =>
           r.value === null ? null : (
@@ -147,7 +152,7 @@ function Shares({
   const width = donut ? 24 : 50;
   let start = 0;
   const arcs = rows.flatMap((row, i) => {
-    const share = scale(Math.max(row.value ?? 0, 0), total, 100);
+    const share = scale(row.value ?? 0, total, 100);
     if (share === 0) return [];
     const arc = { row, i, share, start };
     start += share;

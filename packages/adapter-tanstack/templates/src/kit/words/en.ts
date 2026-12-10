@@ -289,6 +289,7 @@ export const w = {
   no: "No",
   noActivityInPeriod: "No activity in this period.",
   showValues: "Show the numbers",
+  noShares: "These numbers are not shares of a whole, so they are not drawn.",
   nobodyLeaveEmpty: "Nobody (leave them empty)",
   noAnswer: "I don't know that. Here is what I can answer about:",
   noModelToAsk: "The app's assistant has no model yet to answer this; ask whoever runs the app.",

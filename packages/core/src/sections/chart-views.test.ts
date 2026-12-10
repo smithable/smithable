@@ -111,3 +111,12 @@ test("a chart section draws a measure by something, and keeps its options inside
   ]);
   expect(errors(section("{ count: Sample, by: method }", ", records: Sample"))).not.toEqual([]);
 });
+
+test("the latest changes and a query's records take no view", () => {
+  expect(errors(board("{ activity: changes, view: pie }"))).toContain(
+    `"view" does not apply to the latest changes.`,
+  );
+  expect(errors(board("{ query: picked, view: line }"))).toEqual(
+    expect.arrayContaining([expect.stringContaining(`"view" does not apply to a query`)]),
+  );
+});

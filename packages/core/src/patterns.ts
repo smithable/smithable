@@ -1830,7 +1830,7 @@ function readTile(
     }
     const item: DashboardItem = { name, kind: "activity", model: "" };
     for (const o of options)
-      if (o.key === "where" || o.key === "by" || o.key === "period")
+      if (o.key === "where" || o.key === "by" || o.key === "period" || o.key === "view")
         ctx.error(o.keyNode, "invalid-key", `"${o.key}" does not apply to the latest changes.`);
     const limit = options.find((o) => o.key === "limit");
     const n = limit ? readNumber(ctx, limit.value, `"limit" in ${itemWhere}`) : undefined;
@@ -1856,7 +1856,7 @@ function readTile(
     if (n !== undefined && (!Number.isInteger(n) || n < 1))
       ctx.error(limit?.value ?? null, "invalid-value", `"limit" must be a whole number above 0.`);
     else if (n !== undefined) item.limit = n;
-    for (const o of options.filter((o) => o.key === "where" || o.key === "by"))
+    for (const o of options.filter((o) => o.key === "where" || o.key === "by" || o.key === "view"))
       ctx.error(
         o.keyNode,
         "invalid-key",
