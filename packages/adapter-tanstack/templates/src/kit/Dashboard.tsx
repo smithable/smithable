@@ -32,6 +32,23 @@ export function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** A bucket's name: its week's Monday, its month, its quarter or year, or the choice's value. */
+export function bucketName(
+  key: string,
+  period?: "week" | "month" | "quarter" | "year",
+  labels?: Record<string, string>,
+): string {
+  return period === "week"
+    ? dateText(whenOf(key))
+    : period === "month"
+      ? w.monthsShort[Number(key.slice(5, 7)) - 1]
+      : period === "quarter"
+        ? w.quarterOf(Number(key.slice(6)), key.slice(0, 4))
+        : period === "year"
+          ? key
+          : (labels?.[key] ?? key);
+}
+
 /** Bars with their values written on them, so the chart reads without a pointer or color. */
 export function BarChart({
   label,
@@ -53,17 +70,7 @@ export function BarChart({
   labels?: Record<string, string>;
 }) {
   const max = Math.max(...bars.map((b) => b.value ?? 0), 1);
-  // A bar's name: its week's Monday, its month, its quarter or year, or the choice's value.
-  const named = (key: string) =>
-    period === "week"
-      ? dateText(whenOf(key))
-      : period === "month"
-        ? w.monthsShort[Number(key.slice(5, 7)) - 1]
-        : period === "quarter"
-          ? w.quarterOf(Number(key.slice(6)), key.slice(0, 4))
-          : period === "year"
-            ? key
-            : (labels?.[key] ?? key);
+  const named = (key: string) => bucketName(key, period, labels);
   return (
     <Card data-kit="tile" className="p-card">
       <h2 className="font-semibold">{label}</h2>

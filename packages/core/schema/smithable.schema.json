@@ -1870,7 +1870,7 @@
           },
           "landing": {
             "type": "object",
-            "description": "Sections of a landing page, in order: hero, features, records, pricing, testimonials, faq, callToAction, contact, gallery, footer, calculator, custom, text, mediaText.",
+            "description": "Sections of a landing page, in order: hero, features, records, pricing, testimonials, faq, callToAction, contact, gallery, footer, calculator, custom, text, mediaText, chart.",
             "additionalProperties": {
               "type": [
                 "object",
@@ -1900,6 +1900,73 @@
                     "null"
                   ],
                   "description": "A text section: a heading and paragraphs from smithable.content.yml."
+                },
+                "chart": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "string",
+                      "description": "Count a model's records, e.g. Invoice."
+                    },
+                    "sum": {
+                      "type": "string",
+                      "description": "Sum a number field, e.g. Invoice.total."
+                    },
+                    "average": {
+                      "type": "string",
+                      "description": "Average a number field."
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "A date field (one bar per period), a choice field, or a reference's choice field like customer.segment (one bar per value)."
+                    },
+                    "period": {
+                      "type": "string",
+                      "enum": [
+                        "week",
+                        "month",
+                        "quarter",
+                        "year"
+                      ],
+                      "description": "For a date by: the span of each bar; month unless said."
+                    },
+                    "where": {
+                      "type": "object",
+                      "description": "Only records with these choice values or yes/no values."
+                    },
+                    "view": {
+                      "type": "string",
+                      "enum": [
+                        "bar",
+                        "line",
+                        "pie",
+                        "donut"
+                      ],
+                      "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum)."
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ],
+                  "oneOf": [
+                    {
+                      "required": [
+                        "count"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "sum"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "average"
+                      ]
+                    }
+                  ],
+                  "description": "A chart section: a count, sum or average with by (and period, where, view), as a dashboard's chart."
                 },
                 "hero": {
                   "type": [
@@ -2062,7 +2129,7 @@
           },
           "sections": {
             "type": "object",
-            "description": "Sections of a page, in order: hero, features, records, pricing, testimonials, faq, callToAction, contact, gallery, footer, calculator, custom, text, mediaText.",
+            "description": "Sections of a page, in order: hero, features, records, pricing, testimonials, faq, callToAction, contact, gallery, footer, calculator, custom, text, mediaText, chart.",
             "additionalProperties": {
               "type": [
                 "object",
@@ -2092,6 +2159,73 @@
                     "null"
                   ],
                   "description": "A text section: a heading and paragraphs from smithable.content.yml."
+                },
+                "chart": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "string",
+                      "description": "Count a model's records, e.g. Invoice."
+                    },
+                    "sum": {
+                      "type": "string",
+                      "description": "Sum a number field, e.g. Invoice.total."
+                    },
+                    "average": {
+                      "type": "string",
+                      "description": "Average a number field."
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "A date field (one bar per period), a choice field, or a reference's choice field like customer.segment (one bar per value)."
+                    },
+                    "period": {
+                      "type": "string",
+                      "enum": [
+                        "week",
+                        "month",
+                        "quarter",
+                        "year"
+                      ],
+                      "description": "For a date by: the span of each bar; month unless said."
+                    },
+                    "where": {
+                      "type": "object",
+                      "description": "Only records with these choice values or yes/no values."
+                    },
+                    "view": {
+                      "type": "string",
+                      "enum": [
+                        "bar",
+                        "line",
+                        "pie",
+                        "donut"
+                      ],
+                      "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum)."
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ],
+                  "oneOf": [
+                    {
+                      "required": [
+                        "count"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "sum"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "average"
+                      ]
+                    }
+                  ],
+                  "description": "A chart section: a count, sum or average with by (and period, where, view), as a dashboard's chart."
                 },
                 "hero": {
                   "type": [
@@ -2315,6 +2449,16 @@
                     "year"
                   ],
                   "description": "For a date by: the span of each bar; month unless said."
+                },
+                "view": {
+                  "type": "string",
+                  "enum": [
+                    "bar",
+                    "line",
+                    "pie",
+                    "donut"
+                  ],
+                  "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum)."
                 },
                 "limit": {
                   "type": "integer",

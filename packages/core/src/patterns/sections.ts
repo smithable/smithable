@@ -31,6 +31,7 @@ import { landingOperations, sectionsOperations } from "../sections/page-operatio
 import { didYouMean } from "../suggest.js";
 import { CALCULATOR_SCHEMA, readCalculator } from "./calculator.js";
 import { readComponent } from "./custom.js";
+import { CHART_SCHEMA, readTile } from "./dashboard.js";
 
 /**
  * What each landing section kind may be given: a button (the page it opens), a form (the model
@@ -54,6 +55,7 @@ export const LANDING_SECTIONS: Record<
   custom: {},
   text: {},
   mediaText: { button: true, pictures: true },
+  chart: {},
 };
 
 /** The schema of a page's sections (a landing page's `landing`, any page's `sections`). */
@@ -77,16 +79,21 @@ const SECTIONS_SCHEMA = (of: string): JsonSchema => ({
         type: ["boolean", "null"],
         description: "A text section: a heading and paragraphs from smithable.content.yml.",
       },
+      chart: {
+        ...CHART_SCHEMA,
+        description:
+          "A chart section: a count, sum or average with by (and period, where, view), as a dashboard's chart.",
+      },
       ...Object.fromEntries(
-        SECTION_KINDS.filter((k) => !["records", "calculator", "custom", "text"].includes(k)).map(
-          (k) => [
-            k,
-            {
-              type: ["boolean", "null"],
-              description: `A ${k} section under another name, written alone.`,
-            },
-          ],
-        ),
+        SECTION_KINDS.filter(
+          (k) => !["records", "calculator", "custom", "text", "chart"].includes(k),
+        ).map((k) => [
+          k,
+          {
+            type: ["boolean", "null"],
+            description: `A ${k} section under another name, written alone.`,
+          },
+        ]),
       ),
       search: {
         type: "boolean",
@@ -266,7 +273,7 @@ export function readSections(
   const sections: PageSection[] = [];
   // A records, text, calculator or custom section is known by its options, not its name.
   const named = SECTION_KINDS.filter(
-    (k) => k !== "records" && k !== "calculator" && k !== "custom" && k !== "text",
+    (k) => k !== "records" && k !== "calculator" && k !== "custom" && k !== "text" && k !== "chart",
   );
   const listed = own ? `the sections of ${where}` : `the landing of ${where}`;
   for (const { key: name, keyNode, value } of mapEntries(ctx, node, listed) ?? []) {
@@ -287,7 +294,7 @@ export function readSections(
     // calculator and custom are section kinds too, so they pass to the options below.
     // A page kind written as a section with a value ("crud: Session") is a flow: a page, never a
     // part; the same name with a part's options (records, text) is only a name.
-    const partKeys = ["records", "text", "calculator", "custom", ...named];
+    const partKeys = ["records", "text", "calculator", "custom", "chart", ...named];
     const makesPart =
       isMap(value) &&
       (mapEntries(ctx, value, sectionWhere) ?? []).some((e) => partKeys.includes(e.key));
@@ -337,6 +344,7 @@ export function readSections(
         "calculator",
         "custom",
         "text",
+        "chart",
         // A kind as an option gives a section of that kind any name: "visit: { contact: }".
         ...named,
       ],
@@ -363,7 +371,9 @@ export function readSections(
           );
         if (options.filter((o) => (named as readonly string[]).includes(o.key)).length > 1)
           ctx.error(optionKey, "invalid-key", `${capitalize(sectionWhere)} can be of one kind.`);
-        if (options.some((o) => ["records", "calculator", "custom", "text"].includes(o.key)))
+        if (
+          options.some((o) => ["records", "calculator", "custom", "text", "chart"].includes(o.key))
+        )
           ctx.error(
             optionKey,
             "invalid-key",
@@ -402,6 +412,26 @@ export function readSections(
         if (component) {
           section.kind = "custom";
           section.component = component;
+        }
+      } else if (key === "chart") {
+        // A chart of any name: a dashboard chart's measure, "by" and view, beside other sections
+        // (docs/design/dashboard-and-section-charts.md); its title is in smithable.content.yml.
+        const item = readTile(ctx, option, optionKey, name, `"chart" in ${sectionWhere}`, parsed);
+        section.kind = "chart";
+        if (item && item.kind !== "chart")
+          ctx.error(
+            optionKey,
+            "invalid-dashboard",
+            `"chart" in ${sectionWhere} needs a count, sum or average with "by", as in { count: Order, by: placedOn }.`,
+          );
+        else if (item) {
+          section.chart = item;
+          if (options.some((o) => o.key !== "chart"))
+            ctx.error(
+              optionKey,
+              "invalid-key",
+              `A chart section's options are inside "chart"; its title is in smithable.content.yml.`,
+            );
         }
       } else if (key === "calculator") {
         // A calculator of any name: inputs and results, stored nowhere (docs/design/calculator.md).
@@ -569,6 +599,11 @@ export function readSections(
         );
     }
     if (view && section.model) section.view = view.value as PageSection["view"];
+    if (section.kind === "chart") {
+      // A chart refused above is said there once, and leaves no section behind.
+      if (section.chart) sections.push(section);
+      continue;
+    }
     if (section.kind === "calculator" || section.kind === "custom" || section.kind === "text") {
       sections.push(section);
       continue;
