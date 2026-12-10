@@ -3,7 +3,8 @@
 // photographed at the hero's size at 2×. Writes docs/site/brand/hero/pairs.json (starter, tag,
 // lines, caption, picture) and docs/site/brand/hero/<starter>.webp, with a copy in --copy when it is
 // given. No model is called.
-// Run after `pnpm build`: `node scripts/hero-pairs.mjs [starter…] [--copy <dir>]`. Not part of `check`.
+// Run after `pnpm build`: `node scripts/hero-pairs.mjs [starter…] [--copy <dir>]` (`--lines` only
+// checks every pair's lines). Not part of `check`.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -20,6 +21,8 @@ const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     copy: { type: "string" },
+    // Only check every pair's lines, with no app and no browser.
+    lines: { type: "boolean" },
     port: { type: "string", default: process.env.STARTER_SHOTS_PORT ?? "8403" },
   },
 });
@@ -57,7 +60,7 @@ const PAIRS = [
   },
   {
     starter: "crm",
-    words: [["model:Customer", /owns the customer|trash/]],
+    words: [["model:Customer", /owns the customer|trash|follow ups|merged/]],
     shot: ["customers", "list", "admin"],
     caption: "Acme CRM: customers and their orders",
   },
@@ -159,14 +162,31 @@ if (opts.copy) mkdirSync(opts.copy, { recursive: true });
 const jsonFile = join(out, "pairs.json");
 const written = existsSync(jsonFile) ? JSON.parse(readFileSync(jsonFile, "utf8")) : [];
 
+// Every pair's lines, from the starters' own files, before any app is made: a starter grown past
+// the hero's lines is named at once, with every other one, not half an hour into a run.
+const linesOf = new Map(
+  chosen.map((pair) => {
+    const dir = join(repo, "examples", pair.starter);
+    const text = readFileSync(join(dir, "smithable.yml"), "utf8");
+    return [pair, pair.code ? codeLines(text, pair) : wordLines(dir, pair.words)];
+  }),
+);
+const tooLong = chosen.filter((p) => linesOf.get(p).length > MAX_LINES);
+if (tooLong.length)
+  throw new Error(
+    `at most ${MAX_LINES} lines: ${tooLong.map((p) => `${p.starter} has ${linesOf.get(p).length}`).join(", ")}`,
+  );
+if (opts.lines) {
+  for (const p of chosen) console.log(`${p.starter}: ${linesOf.get(p).length} lines`);
+  process.exit(0);
+}
+
 const browser = await chromium.launch();
 try {
   for (const pair of chosen) {
     const dir = newApp(pair.starter, `hero-${pair.starter}`);
     const text = readFileSync(join(dir, "smithable.yml"), "utf8");
-    const lines = pair.code ? codeLines(text, pair) : wordLines(dir, pair.words);
-    if (lines.length > MAX_LINES)
-      throw new Error(`${pair.starter}: ${lines.length} lines, at most ${MAX_LINES}`);
+    const lines = linesOf.get(pair);
     const { ir } = validateSpec({ path: "smithable.yml", text });
     const [pageId, which, who] = pair.shot;
     const spec = ir.pages.find((p) => p.id === pageId);
