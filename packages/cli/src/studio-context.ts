@@ -75,6 +75,10 @@ export interface StudioContext {
   undoing: <T>(timing: ChangeTiming, run: () => Promise<T>) => Promise<T>;
   /** Keeps an undo's result once the preview is ready again. */
   undoResult: (ready: Promise<void>) => void;
+  /** The project as the page reads it (GET /api/project). */
+  state: () => Record<string, unknown>;
+  /** Says a notice to the page on its next read. */
+  tell: (text: string) => void;
 }
 
 /** One request as a route group answers it. */

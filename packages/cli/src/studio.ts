@@ -21,7 +21,6 @@ import {
 import { describeChange } from "@smithable/index";
 import { aiDestinations, aiInEu, providersFor, speechProviders } from "./ask.js";
 import { betaObserver, readBeta } from "./beta.js";
-import { cardTexts } from "./card.js";
 import {
   type ChangeTiming,
   changeLine,
@@ -31,7 +30,6 @@ import {
   lapped,
 } from "./change-timing.js";
 import { devServerEnv } from "./dev.js";
-import { backFromFix } from "./fix-open.js";
 import {
   generationId,
   generationReceipt,
@@ -45,7 +43,6 @@ import { type Io, lapFrom, tool } from "./io.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
 import { milestones } from "./milestones.js";
-import { modelUsage } from "./model-usage.js";
 import { openQuestions } from "./new.js";
 import {
   closeOldVersion,
@@ -96,10 +93,11 @@ import type { StudioContext } from "./studio-context.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import { askRoutes } from "./studio-routes-ask.js";
 import { changesRoutes } from "./studio-routes-changes.js";
-import { contentRoutes, labAdmin } from "./studio-routes-content.js";
+import { contentRoutes } from "./studio-routes-content.js";
 import { fixRoute } from "./studio-routes-fix.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { opRoute } from "./studio-routes-op.js";
+import { projectRoutes } from "./studio-routes-project.js";
 import { reportRoutes } from "./studio-routes-report.js";
 import { redoRoute, undoRoute } from "./studio-routes-undo.js";
 import { versionRoutes } from "./studio-routes-versions.js";
@@ -900,37 +898,6 @@ export async function studio(
     return { ok: code === 0, output: output.trim() };
   };
 
-  // What the route groups in their own files share (studio-context.ts).
-  const ctx: StudioContext = {
-    dir,
-    localPreview,
-    preview,
-    previewHeaders,
-    previewId,
-    lookProject: randomUUID(),
-    lookKey,
-    lookOrigins,
-    inkWash: new StudioInkWash(),
-    catalogPreviews: new Set(),
-    pictureOffers: new Map(),
-    oldVersions,
-    log,
-    previewClosed: previewServer.closed,
-    installed,
-    capture,
-    restored,
-    timeChange,
-    mediaSource,
-    changed,
-    offerReport,
-    logs,
-    pending,
-    proposalVerification,
-    host: options.host,
-    undoing,
-    undoResult,
-  };
-
   // A message for the first to open Studio, left by whoever made the project (a hosted
   // workspace says why a description could not be used), shown once.
   const noticeFile = join(dir, NOTICE);
@@ -1177,6 +1144,39 @@ export async function studio(
     });
   };
 
+  // What the route groups in their own files share (studio-context.ts).
+  const ctx: StudioContext = {
+    dir,
+    localPreview,
+    preview,
+    previewHeaders,
+    previewId,
+    lookProject: randomUUID(),
+    lookKey,
+    lookOrigins,
+    inkWash: new StudioInkWash(),
+    catalogPreviews: new Set(),
+    pictureOffers: new Map(),
+    oldVersions,
+    log,
+    previewClosed: previewServer.closed,
+    installed,
+    capture,
+    restored,
+    timeChange,
+    mediaSource,
+    changed,
+    offerReport,
+    logs,
+    pending,
+    proposalVerification,
+    host: options.host,
+    undoing,
+    undoResult,
+    state,
+    tell,
+  };
+
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     // Studio is never shown inside another site's page (clickjacking its buttons).
     res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
@@ -1211,24 +1211,7 @@ export async function studio(
       }
       // The look editor's (studio-routes-look.ts).
       if (await lookRoutes(ctx, exchange)) return;
-      if (url.pathname === "/api/model-usage" && req.method === "GET") {
-        res.setHeader("Cache-Control", "no-store");
-        return json((await modelUsage()) ?? {});
-      }
-      if (url.pathname === "/api/project") {
-        // Back from a held fix's branch: the dev data as it was before it (fix-open.ts), said.
-        if (backFromFix(dir)) {
-          reopenDatabase(dir);
-          tell(
-            "The dev data is back as it was before the fix was opened: what changed in it while the fix was open is gone.",
-          );
-        }
-        // The one-time notice stays until Builder says it showed it (/api/notice/seen), so a read
-        // that is not the page's (the release smoke's probe) does not take it (T1599).
-        return json({ ...state(), admin: labAdmin(req.headers, options.host, studioToken()) });
-      }
-      // The app card, written from the spec files as `smithable card` writes it (A 233).
-      if (url.pathname === "/api/card" && req.method === "GET") return json(cardTexts(dir));
+      if (await projectRoutes(ctx, exchange)) return;
       if (await versionRoutes(ctx, exchange)) return;
       if (url.pathname === "/api/release-review" && req.method === "GET")
         return json(releaseReview(dir, { hosted: Boolean(options.home || hostedLevel()) }));
