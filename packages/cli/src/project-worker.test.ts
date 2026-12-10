@@ -208,11 +208,14 @@ function marked(): { dir: string; loads: () => number[] } {
   return { dir, loads };
 }
 
+// GNU ps (Linux, where workspaces run); elsewhere the marker alone is checked.
 const children = () =>
-  execFileSync("ps", ["-o", "pid=", "--ppid", String(process.pid)], { encoding: "utf8" })
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean).length;
+  process.platform !== "linux"
+    ? 0
+    : execFileSync("ps", ["-o", "pid=", "--ppid", String(process.pid)], { encoding: "utf8" })
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean).length;
 
 test("Studio warms the tools in its own process only; the worker starts on its first step", async () => {
   const plain = marked();
