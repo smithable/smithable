@@ -822,14 +822,6 @@ export function dataModule(
   const hasListPage = ir.pages.some(
     (p) => p.pattern.kind === "crud" && p.pattern.model === model.name,
   );
-  // The numbers its list pages total (docs/design/intents.md §5), each page's own or any of them.
-  const totals = [
-    ...new Set(
-      ir.pages
-        .filter((p) => p.pattern.kind === "crud" && p.pattern.model === model.name)
-        .flatMap((p) => ux.pages[p.id]?.totals ?? []),
-    ),
-  ].map((name) => keyOf(model, name));
   // Articles pages list a page of them, newest first by their date field (if any) in the query.
   const articleDates = ir.pages.flatMap((p) =>
     p.pattern.kind === "articles" && p.pattern.model === model.name ? [p.pattern.date ?? ""] : [],
@@ -1934,35 +1926,7 @@ ${
     }
     return ids;
   },
-${
-  hasListPage
-    ? `
-  /**
-   * A page of the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, newest first (or in
-   * \`order\`), and how many fit in all: for a list page. A page past the end is the last one.
-   */
-  async page(viewer: Viewer | null, where?: SQL, order?: SQL, page = 1, size = 50) {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const condition = and(${self}.readable(viewer), where);
-    const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;${
-      totals.length
-        ? `
-    // The list's totals row, over every record that fits, not only this page (intents.md §5).
-    const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
-        : ""
-    }
-    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: condition,${withClause(listWith, "      ")}
-      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
-      limit: size,
-      offset: (at - 1) * size,
-    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
-  },
-`
-    : ""
-}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
+${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${
   capped
@@ -3200,6 +3164,56 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
     // Nothing to read (a key whose role does not read this kind, where nothing is public): no row.
     if (scope === "none") return sql\`0\`;
 ${publicWhere ? `    if (scope === "public") return ${publicWhere};\n` : ""}    return ${ownOrPublic};
+  },
+`;
+}
+
+/** What a model's list page reads of it (docs/design/paging.md). */
+interface PageBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  ux: UxIR;
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** page: a list page's page of records, how many fit and the totals row. */
+function pageFunction(c: PageBlock): string {
+  const { model, n, ir, ux, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  // The numbers its list pages total (docs/design/intents.md §5), each page's own or any of them.
+  const totals = [
+    ...new Set(
+      ir.pages
+        .filter((p) => p.pattern.kind === "crud" && p.pattern.model === model.name)
+        .flatMap((p) => ux.pages[p.id]?.totals ?? []),
+    ),
+  ].map((name) => keyOf(model, name));
+  return `
+  /**
+   * A page of the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, newest first (or in
+   * \`order\`), and how many fit in all: for a list page. A page past the end is the last one.
+   */
+  async page(viewer: Viewer | null, where?: SQL, order?: SQL, page = 1, size = 50) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const condition = and(${self}.readable(viewer), where);
+    const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;${
+      totals.length
+        ? `
+    // The list's totals row, over every record that fits, not only this page (intents.md §5).
+    const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
+        : ""
+    }
+    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: condition,${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit: size,
+      offset: (at - 1) * size,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
   },
 `;
 }
