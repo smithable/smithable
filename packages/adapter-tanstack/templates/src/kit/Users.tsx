@@ -104,11 +104,24 @@ export function Users({
   const [notice, setNotice] = useState<string>();
   const [removing, setRemoving] = useState<UserRow>();
   // What names the person being removed, and whom it goes to ("" is nobody).
-  const [uses, setUses] = useState<UserUse[]>();
+  const [uses, setUses] = useState<UserUse[] | "failed">();
   const [heir, setHeir] = useState("");
-  const needsHeir = uses?.some((u) => u.required) ?? false;
+  // The person whose records are being checked: a late answer for someone else is dropped.
+  const checking = useRef<string>(undefined);
+  const needsHeir = Array.isArray(uses) && uses.some((u) => u.required);
   // Only an administrator gives what names a person to someone else (the server holds to it too).
   const choosesHeir = may("admin");
+  // Why Remove waits, if it does: the check runs or failed, or an heir is needed first.
+  const removeWaits =
+    uses === undefined
+      ? w.checkingTheirRecords
+      : uses === "failed"
+        ? w.checkFailedTryAgain
+        : needsHeir && !heir
+          ? choosesHeir
+            ? w.chooseHeirFirst
+            : w.adminGivesThemOver
+          : undefined;
   const confirmRemove = useRef<HTMLDialogElement>(null);
   const label = (value: string) => roles.find((r) => r.value === value)?.label ?? value;
   const chosen = roles.find((r) => r.value === role);
@@ -182,7 +195,11 @@ export function Users({
           setRemoving(u);
           setHeir("");
           setUses(usesOf ? undefined : []);
-          usesOf?.(u.id).then(setUses, () => setUses([]));
+          checking.current = u.id;
+          usesOf?.(u.id).then(
+            (found) => checking.current === u.id && setUses(found),
+            () => checking.current === u.id && setUses("failed"),
+          );
           confirmRemove.current?.showModal();
         }}
       >
@@ -395,7 +412,7 @@ export function Users({
           {w.removeWho(removing?.name ?? w.thisUser)}
         </h2>
         <p className="mt-2 text-muted-foreground">{w.removedUserNote}</p>
-        {removing && uses && uses.length > 0 && (
+        {removing && Array.isArray(uses) && uses.length > 0 && (
           <div data-part="uses" className="mt-4 space-y-3">
             <ul className="list-disc space-y-1 pl-5 text-sm">
               {uses.map((u) => {
@@ -431,9 +448,9 @@ export function Users({
             )}
           </div>
         )}
-        {(uses === undefined || (needsHeir && !heir)) && (
+        {removeWaits && (
           <p id="remove-why" className="mt-4 text-sm text-muted-foreground">
-            {uses === undefined ? w.checkingTheirRecords : w.chooseHeirFirst}
+            {removeWaits}
           </p>
         )}
         <div className="mt-6 flex flex-wrap justify-end gap-3">
@@ -443,8 +460,8 @@ export function Users({
           <Button
             type="button"
             variant="destructive"
-            disabled={uses === undefined || (needsHeir && !heir)}
-            aria-describedby={uses === undefined || (needsHeir && !heir) ? "remove-why" : undefined}
+            disabled={Boolean(removeWaits)}
+            aria-describedby={removeWaits ? "remove-why" : undefined}
             onClick={() => {
               confirmRemove.current?.close();
               if (removing) run(() => onRemove(removing.id, heir || undefined));
