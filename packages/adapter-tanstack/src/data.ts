@@ -1598,44 +1598,6 @@ ${loose
 }
 `
     : "";
-  const titleOf = (row: string, id: string) =>
-    titleField(model) === "id" ? `\`#\${${id}}\`` : `String(${row}.${titleField(model)} ?? ${id})`;
-  // Past cancelUntil (docs/design/booking.md §6), only a role that deletes everyone's records
-  // deletes one: the same check for one record and for many (T819).
-  const cancelCheck = (id: string, indent: string) =>
-    capacity?.cancelUntil
-      ? `
-${indent}if (!(!!viewer && (!!viewer.system || ${n.access}.delete.roles.includes(viewer.role)))) {
-${indent}  const perId = tx.select({ p: ${n.table}.${capacity.per}Id }).from(${n.table}).where(eq(${n.table}.id, ${id})).get()?.p;
-${indent}  const cancelUntilAt = perId == null ? undefined : ${deadlineOf("cancelUntil", "perId")};
-${indent}  if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
-${indent}}`
-      : "";
-  const groupCheck = (id: string, row: string, indent: string) =>
-    group.length
-      ? `${indent}const used = usedBy(tx, ${id}, ${titleOf(row, id)});\n${indent}if (used${together ? " && !together" : ""}) throw new Conflict(\`in-use:\${JSON.stringify(used)}\`);\n`
-      : "";
-  // The group goes with the root, level by level: each member's records that point to it, then
-  // those that point to them (found by the group's mark), with the same time and mark.
-  const groupTrash = (id: string, indent: string) =>
-    together && group.length
-      ? `\n${indent}if (used) {\n${indent}  const tag = \`${model.name}:\${${id}}\`;\n${group
-          .map((e) => {
-            const te = tableRef(modelNamed(ir, e.model));
-            const tp = tableRef(modelNamed(ir, e.from));
-            const fits =
-              e.depth === 1
-                ? `eq(${te}.${e.via}Id, ${id})`
-                : `inArray(${te}.${e.via}Id, tx.select({ id: ${tp}.id }).from(${tp}).where(eq(${tp}.deletedWith, tag)))`;
-            return `${indent}  ${dataOf(modelNamed(ir, e.model))}.trashWith(tx, viewer, ${fits}, tag, when);\n`;
-          })
-          .join("")}${indent}}`
-      : "";
-  const goneBy = (id: string) =>
-    trashing
-      ? `tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer) }).where(and(eq(${n.table}.id, ${id}), isNull(${n.table}.deletedAt))).returning().get()`
-      : `tx.delete(${n.table}).where(eq(${n.table}.id, ${id})).returning().get()`;
-  const goneAction = trashing ? "trashed" : "deleted";
   // The records in the trash that point to the roots, through the group's chain of references.
   const pointsAt = (m: string, path: string[]): string =>
     anyOf(
@@ -1700,11 +1662,6 @@ ${roots
   // Every stored upload, pictures and documents: selected with the owner, looked for when one goes.
   const pictures = [...singles, ...pictureLists, ...docSingles, ...docLists];
   const selectOwner = `{ ${signedIn ? `${owner}: ${n.table}.${owner}` : `id: ${n.table}.id`}${pictures.map((k) => `, ${k}: ${n.table}.${k}`).join("")} }`;
-  // With the title, for the facts a refused delete carries.
-  const selectTitled =
-    group.length && titleField(model) !== "id"
-      ? selectOwner.replace("{ ", `{ ${titleField(model)}: ${n.table}.${titleField(model)}, `)
-      : selectOwner;
   // A replaced or removed picture's file goes, unless a record still shows the same one in any of
   // the model's picture fields (files are named by their content, so they may be shared).
   const stillShown = (_k: string, file: string) =>
@@ -2195,110 +2152,37 @@ ${dropPictures(
 )}    await afterChange("afterUpdate", "${model.name}", changed, viewer);
     return changed;
   },
-
-  /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number): Promise<void> {
-    const row = db
-      .select(${selectTitled})
-      .from(${n.table})
-      .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
-      .get();
-    if (!row) throw new AccessDenied(viewer !== null);
-    check(${n.access}.delete, viewer, ${rowOwner});
-    try {
-      db.transaction((tx) => {
-        // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
-        const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
-        if (!current) throw new AccessDenied(viewer !== null);
-        // A delete from the record's page, refused when the record changed since the page showed it.
-        if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("id", "        ")}
-${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
-        if (gone) {
-          audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
-        }
-      });
-    } catch (error) {
-      throw refusal(error);
-    }
-${
+${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
   trashing
-    ? ""
-    : dropPictures(
-        () => "undefined",
-        () => "([] as string[])",
-      )
-}    await afterDelete("${model.name}", id, viewer);
-  },
-
-  /**
-   * Deletes the chosen records the viewer may delete, all or none (one still in use stops them
-   * all, and is named); the others are skipped.
-   */
-  async removeMany(viewer: Viewer | null, ids: number[], ${together && group.length ? "" : "_"}together = false): Promise<{ deleted: number; skipped: number }> {
-    const rows = db
-      .select(${signedIn ? selectTitled.replace("{ ", `{ id: ${n.table}.id, `) : selectTitled})
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), ${self}.readable(viewer)))
-      .all()
-      .filter((row) => allows(${n.access}.delete, viewer, ${rowOwner}));
-    db.transaction((tx) => {${trashing ? "\n      const when = new Date();" : ""}
-      for (const row of rows)
-        try {
-          // Read again in the change itself, as one record's delete is: one that left the
-          // viewer's reach meanwhile is refused, and so is one past its deadline (T819).
-          const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, row.id), ${self}.readable(viewer))).get();
-          if (!current) throw new AccessDenied(viewer !== null);${signedIn ? `\n          check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("row.id", "          ")}
-${groupCheck("row.id", "row", "          ")}          const gone = ${goneBy("row.id")};
-          if (gone) {
-            audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n            ")}${sends ? `\n            ${trashing ? `endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : `removeCopies(tx, "${model.name}", row.id);`}` : ""}${groupTrash("row.id", "            ")}
-          }
-        } catch (error) {
-          const refused = refusal(error);
-          throw refused instanceof Conflict && refused.message === "in-use" ? new Conflict(\`in-use:\${row.id}\`) : refused;
-        }
-    });
-    for (const row of rows) {
-${
-  trashing
-    ? ""
-    : dropPictures(
-        () => "undefined",
-        () => "([] as string[])",
-      ).replace(/^ {4}/gm, "      ")
-}      await afterDelete("${model.name}", row.id, viewer);
-    }
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
-  },${
-    trashing
-      ? trashFunctions({
-          model,
-          n,
-          signedIn,
-          ownedAuto,
-          sends,
-          held,
-          veils,
-          rowOwner,
-          selectOwner,
-          titleKey,
-          listWith,
-          getWith,
-          unmerge,
-          roots,
-          together,
-          group,
-          members,
-          eraseMembers,
-          pictures,
-          asListed,
-          shownOne,
-          compute,
-          dataOf,
-          tell,
-          dropPictures,
-        })
-      : ""
-  }
+    ? trashFunctions({
+        model,
+        n,
+        signedIn,
+        ownedAuto,
+        sends,
+        held,
+        veils,
+        rowOwner,
+        selectOwner,
+        titleKey,
+        listWith,
+        getWith,
+        unmerge,
+        roots,
+        together,
+        group,
+        members,
+        eraseMembers,
+        pictures,
+        asListed,
+        shownOne,
+        compute,
+        dataOf,
+        tell,
+        dropPictures,
+      })
+    : ""
+}
 ${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}};
 `;
 }
@@ -3163,6 +3047,147 @@ ${
   },
 `
 }`;
+}
+
+/** What a model's delete functions read of it. */
+interface DeleteBlock extends DataBlock {
+  ir: SpecIR;
+  capacity: ModelIR["capacity"];
+  deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
+  group: GroupEdge[];
+  together: boolean;
+  dataOf: (m: ModelIR) => string;
+  trashing: boolean;
+  selectOwner: string;
+  rowOwner: string;
+  titleKey: string;
+  tell: (what: string, record: string, before?: string) => string;
+  sends: boolean;
+  dropPictures: (after: (key: string) => string, afterList: (key: string) => string) => string;
+}
+
+/** remove and removeMany: a record, or the chosen ones, to the trash or gone, with what goes with them. */
+function deleteFunctions(c: DeleteBlock): string {
+  const { model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing } = c;
+  const { selectOwner, rowOwner, titleKey, tell, sends, dropPictures } = c;
+  const self = n.data;
+  const titleOf = (row: string, id: string) =>
+    titleField(model) === "id" ? `\`#\${${id}}\`` : `String(${row}.${titleField(model)} ?? ${id})`;
+  // Past cancelUntil (docs/design/booking.md §6), only a role that deletes everyone's records
+  // deletes one: the same check for one record and for many (T819).
+  const cancelCheck = (id: string, indent: string) =>
+    capacity?.cancelUntil
+      ? `
+${indent}if (!(!!viewer && (!!viewer.system || ${n.access}.delete.roles.includes(viewer.role)))) {
+${indent}  const perId = tx.select({ p: ${n.table}.${capacity.per}Id }).from(${n.table}).where(eq(${n.table}.id, ${id})).get()?.p;
+${indent}  const cancelUntilAt = perId == null ? undefined : ${deadlineOf("cancelUntil", "perId")};
+${indent}  if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+${indent}}`
+      : "";
+  const groupCheck = (id: string, row: string, indent: string) =>
+    group.length
+      ? `${indent}const used = usedBy(tx, ${id}, ${titleOf(row, id)});\n${indent}if (used${together ? " && !together" : ""}) throw new Conflict(\`in-use:\${JSON.stringify(used)}\`);\n`
+      : "";
+  // The group goes with the root, level by level: each member's records that point to it, then
+  // those that point to them (found by the group's mark), with the same time and mark.
+  const groupTrash = (id: string, indent: string) =>
+    together && group.length
+      ? `\n${indent}if (used) {\n${indent}  const tag = \`${model.name}:\${${id}}\`;\n${group
+          .map((e) => {
+            const te = tableRef(modelNamed(ir, e.model));
+            const tp = tableRef(modelNamed(ir, e.from));
+            const fits =
+              e.depth === 1
+                ? `eq(${te}.${e.via}Id, ${id})`
+                : `inArray(${te}.${e.via}Id, tx.select({ id: ${tp}.id }).from(${tp}).where(eq(${tp}.deletedWith, tag)))`;
+            return `${indent}  ${dataOf(modelNamed(ir, e.model))}.trashWith(tx, viewer, ${fits}, tag, when);\n`;
+          })
+          .join("")}${indent}}`
+      : "";
+  const goneBy = (id: string) =>
+    trashing
+      ? `tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer) }).where(and(eq(${n.table}.id, ${id}), isNull(${n.table}.deletedAt))).returning().get()`
+      : `tx.delete(${n.table}).where(eq(${n.table}.id, ${id})).returning().get()`;
+  const goneAction = trashing ? "trashed" : "deleted";
+  // With the title, for the facts a refused delete carries.
+  const selectTitled =
+    group.length && titleField(model) !== "id"
+      ? selectOwner.replace("{ ", `{ ${titleField(model)}: ${n.table}.${titleField(model)}, `)
+      : selectOwner;
+  return `
+  /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
+  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number): Promise<void> {
+    const row = db
+      .select(${selectTitled})
+      .from(${n.table})
+      .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
+      .get();
+    if (!row) throw new AccessDenied(viewer !== null);
+    check(${n.access}.delete, viewer, ${rowOwner});
+    try {
+      db.transaction((tx) => {
+        // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
+        const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
+        if (!current) throw new AccessDenied(viewer !== null);
+        // A delete from the record's page, refused when the record changed since the page showed it.
+        if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("id", "        ")}
+${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
+        if (gone) {
+          audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
+        }
+      });
+    } catch (error) {
+      throw refusal(error);
+    }
+${
+  trashing
+    ? ""
+    : dropPictures(
+        () => "undefined",
+        () => "([] as string[])",
+      )
+}    await afterDelete("${model.name}", id, viewer);
+  },
+
+  /**
+   * Deletes the chosen records the viewer may delete, all or none (one still in use stops them
+   * all, and is named); the others are skipped.
+   */
+  async removeMany(viewer: Viewer | null, ids: number[], ${together && group.length ? "" : "_"}together = false): Promise<{ deleted: number; skipped: number }> {
+    const rows = db
+      .select(${signedIn ? selectTitled.replace("{ ", `{ id: ${n.table}.id, `) : selectTitled})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), ${self}.readable(viewer)))
+      .all()
+      .filter((row) => allows(${n.access}.delete, viewer, ${rowOwner}));
+    db.transaction((tx) => {${trashing ? "\n      const when = new Date();" : ""}
+      for (const row of rows)
+        try {
+          // Read again in the change itself, as one record's delete is: one that left the
+          // viewer's reach meanwhile is refused, and so is one past its deadline (T819).
+          const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, row.id), ${self}.readable(viewer))).get();
+          if (!current) throw new AccessDenied(viewer !== null);${signedIn ? `\n          check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("row.id", "          ")}
+${groupCheck("row.id", "row", "          ")}          const gone = ${goneBy("row.id")};
+          if (gone) {
+            audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n            ")}${sends ? `\n            ${trashing ? `endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : `removeCopies(tx, "${model.name}", row.id);`}` : ""}${groupTrash("row.id", "            ")}
+          }
+        } catch (error) {
+          const refused = refusal(error);
+          throw refused instanceof Conflict && refused.message === "in-use" ? new Conflict(\`in-use:\${row.id}\`) : refused;
+        }
+    });
+    for (const row of rows) {
+${
+  trashing
+    ? ""
+    : dropPictures(
+        () => "undefined",
+        () => "([] as string[])",
+      ).replace(/^ {4}/gm, "      ")
+}      await afterDelete("${model.name}", row.id, viewer);
+    }
+    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+  },`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
