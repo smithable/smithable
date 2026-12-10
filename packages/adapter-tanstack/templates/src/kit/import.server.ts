@@ -86,7 +86,9 @@ export async function importRows(o: {
   digest?: string;
   timeZone?: string;
 }): Promise<ImportAnswer> {
-  if (!allows(o.access, o.viewer)) throw new AccessDenied(Boolean(o.viewer));
+  // An import is a signed-in person's, as the API's is a key's: a visitor adds one at a time,
+  // under the visitor limits (T821 #9).
+  if (!o.viewer || !allows(o.access, o.viewer)) throw new AccessDenied(Boolean(o.viewer));
   const [header = [], ...lines] = o.rows;
   const plan = planImport(o.ui, header, lines.length, o.mapping);
   const digest = createHmac("sha256", DIGEST_KEY)

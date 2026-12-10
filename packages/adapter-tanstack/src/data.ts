@@ -2800,7 +2800,24 @@ function updateFunction(c: UpdateBlock): string {
   const self = n.data;
   // Worked out, never entered: not a change of their own in the audit log.
   const computedKeys = model.fields.filter((f) => f.formula).map((f) => f.name);
-  return `
+  // Whose a record is after a change: the one rule for a form, an action and its bulk run (T819).
+  const owned = ownerRuled(model, signedIn);
+  return `${
+    owned
+      ? `
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, given: V, current: typeof ${n.table}.$inferSelect): V {
+    return ${
+      addressOwned(model)
+        ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
+          `{ ...given, ${owner}: given.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, given.${owner}) }`
+        : // A writer (a role that changes everyone's, or the app) names it, or leaves it as it is;
+          // anyone else, by a form or an action, keeps the record's own: it never passes to them (T819).
+          `(!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...given, ${owner}: ${ownerRequired ? `ownerFor(viewer, given.${owner} ?? current.${owner})` : `given.${owner} === undefined ? current.${owner} : given.${owner}`} } : { ...given, ${owner}: current.${owner} }`
+    };
+  },`
+      : ""
+  }
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -2817,16 +2834,7 @@ function updateFunction(c: UpdateBlock): string {
     if (what === "changed") check(${n.access}.write, viewer, ${rowOwner});
 ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (${(addressOwned(model) || ownerField) && signedIn ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${
-      addressOwned(model) && signedIn
-        ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
-          `({ ...given, ${owner}: given.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, given.${owner}) })`
-        : ownerField && signedIn
-          ? // A writer (a role that changes everyone's, or the app) names it, or leaves it as it is;
-            // anyone else, by a form or an action, keeps the record's own: it never passes to them (T819).
-            `((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...given, ${owner}: ${ownerRequired ? `ownerFor(viewer, given.${owner} ?? current.${owner})` : `given.${owner} === undefined ? current.${owner} : given.${owner}`} } : { ...given, ${owner}: current.${owner} })`
-          : "given"
-    };
+    const withOwner = (${owned ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${owned ? `${self}.ownedAfter(viewer, given, current)` : "given"};
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -4072,6 +4080,13 @@ export const TEXT_MAX = { string: 200, text: 10_000, markdown: 50_000, publicTex
 
 /** A text's length rules: required (not only spaces), `min` and `max` characters. */
 /** Whether a field of the model is locked, so its change checks take what changes it (A 153). */
+/** Whether a change may move a record of the model to another owner, so its data module has ownedAfter (T819). */
+export function ownerRuled(model: ModelIR, signedIn: boolean): boolean {
+  return (
+    signedIn && (addressOwned(model) || userFields(model).some((f) => f.name === model.ownedBy))
+  );
+}
+
 export function hasLocks(model: ModelIR): boolean {
   // The reference a record belongs through is locked too (support-portal-path.md §2).
   return model.fields.some((f) => f.locked) || model.ownerKind === "through";

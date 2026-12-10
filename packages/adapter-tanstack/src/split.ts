@@ -12,6 +12,7 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
+import { checksLoaded, hasLocks } from "./data.js";
 import {
   addressFrom,
   addressOwned,
@@ -112,6 +113,11 @@ export function splitActionServer(
   const { model, child, backKey } = splitList(ir, action);
   const n = names(model, t);
   const cn = names(child, t);
+  // A child moves through its own change checks, as any change does (A 153): its locks, its rules;
+  // the reference it is moved on is the split's to change, freed as an action's set is.
+  const move = (to: string, from: string, ids: string) =>
+    `for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
+        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", c as Record<string, unknown>" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""})).where(eq(${cn.table}.id, c.id)).run();`;
   const signedIn = hasSignIn(auth);
   const copied = (action.split?.copy ?? []).map((name) =>
     dataKey(model.fields.find((f) => f.name === name) as FieldIR),
@@ -156,7 +162,7 @@ export async function ${a.undo}(viewer: Viewer | null, id: number) {
     .map((c) => c.id);
   try {
     db.transaction((tx) => {
-      if (back.length) tx.update(${cn.table}).set({ ${backKey}: split.from }).where(and(inArray(${cn.table}.id, back), eq(${cn.table}.${backKey}, id))).run();
+      ${move("split.from", "id", "back")}
       tx.update(${n.table}).set({ deletedAt: new Date()${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, id)).run();${links ? `\n      endLinks(tx, viewer, ${JSON.stringify(model.name)}, id, "trashed");` : ""}
       audit(tx, viewer, { action: "split undone", model: ${JSON.stringify(model.name)}, record: id, title: row.${title}, details: { into: split.from, back } });
     });
@@ -213,7 +219,7 @@ export async function ${a.run}(viewer: Viewer | null, id: number, picked: number
       // Made as any new record is (A 153): its rules, its numbers counting up.
       const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
       // Only those still on it: one moved meanwhile stays where it went.
-      tx.update(${cn.table}).set({ ${backKey}: made.id }).where(and(inArray(${cn.table}.id, chosen), eq(${cn.table}.${backKey}, id))).run();
+      ${move("made.id", "id", "chosen")}
       // What moved, so the split can be undone (by ids, never values).
       audit(tx, viewer, { action: "split", model: ${JSON.stringify(model.name)}, record: made.id, details: { from: id, by: ${JSON.stringify(action.name)}, moved: chosen } });
       return made;

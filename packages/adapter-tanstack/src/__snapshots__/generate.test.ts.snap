@@ -14423,7 +14423,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -22480,7 +22480,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -26017,6 +26017,10 @@ export const bookingData = {
     return bookingData.create(viewer, values, guard);
   },
 
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<BookingSettable>>(viewer: Viewer | null, given: V, current: typeof schema.bookings.$inferSelect): V {
+    return (!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))) ? { ...given, attendeeId: given.attendeeId === undefined ? current.attendeeId : given.attendeeId } : { ...given, attendeeId: current.attendeeId };
+  },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -26033,7 +26037,7 @@ export const bookingData = {
     if (what === "changed") check(bookingAccess.write, viewer, row.attendeeId);
     let changed: typeof schema.bookings.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.bookings.$inferSelect) => ((!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))) ? { ...given, attendeeId: given.attendeeId === undefined ? current.attendeeId : given.attendeeId } : { ...given, attendeeId: current.attendeeId });
+    const withOwner = (current: typeof schema.bookings.$inferSelect) => bookingData.ownedAfter(viewer, given, current);
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -38254,7 +38258,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "3e15b17d generated",
+  "src/generated/booking.server.ts": "f1405cbd generated",
   "src/generated/booking.ts": "e6ebb748 generated",
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
@@ -38359,7 +38363,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -46609,7 +46613,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -52280,7 +52284,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -55252,6 +55256,10 @@ export const customerData = {
     return customerData.create(viewer, values, guard);
   },
 
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<CustomerSettable>>(viewer: Viewer | null, given: V, current: typeof schema.customers.$inferSelect): V {
+    return (!!viewer && (!!viewer.system || customerAccess.write.roles.includes(viewer.role))) ? { ...given, accountManagerId: given.accountManagerId === undefined ? current.accountManagerId : given.accountManagerId } : { ...given, accountManagerId: current.accountManagerId };
+  },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -55268,7 +55276,7 @@ export const customerData = {
     if (what === "changed") check(customerAccess.write, viewer, row.accountManagerId);
     let changed: typeof schema.customers.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.customers.$inferSelect) => ((!!viewer && (!!viewer.system || customerAccess.write.roles.includes(viewer.role))) ? { ...given, accountManagerId: given.accountManagerId === undefined ? current.accountManagerId : given.accountManagerId } : { ...given, accountManagerId: current.accountManagerId });
+    const withOwner = (current: typeof schema.customers.$inferSelect) => customerData.ownedAfter(viewer, given, current);
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -62367,7 +62375,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "96c41f5d generated",
+  "src/generated/customer.server.ts": "60b93cce generated",
   "src/generated/customer.ts": "a20fcbb7 generated",
   "src/generated/dev-door.server.ts": "2011c475 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
@@ -62445,7 +62453,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -73068,7 +73076,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -85071,7 +85079,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/hours.ts": "fac9ba0f kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -90645,7 +90653,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -97756,7 +97764,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -98924,7 +98932,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -103109,7 +103117,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -110651,7 +110659,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -125530,7 +125538,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -133931,7 +133939,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "684c54aa kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",

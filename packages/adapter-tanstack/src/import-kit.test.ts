@@ -196,3 +196,14 @@ test("a required field left out writes nothing", async () => {
   ]);
   expect(made).toEqual([]);
 });
+
+test("a visitor imports nothing, even where anyone may add the records one at a time", async () => {
+  const made: unknown[] = [];
+  await expect(
+    run(made, { viewer: null, access: { roles: [], public: true }, rows, dryRun: false }),
+  ).rejects.toThrow();
+  await expect(
+    run(made, { viewer: null, access: { roles: [], public: true }, rows, dryRun: true }),
+  ).rejects.toThrow();
+  expect(made).toEqual([]);
+});
