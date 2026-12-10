@@ -76,10 +76,7 @@ echo "$*" >> "$GH_LOG"
     GH_DRAFTS: "false",
     GH_LOG: join(dir, "gh.log"),
     GH_REPO: "",
-    // A gate home without the gate's lock file: the heavy-job check is off unless a test makes one.
-    GATE_HOME: join(dir, "gate"),
   };
-  mkdirSync(join(dir, "gate"));
   delete env.GIT_DIR;
   delete env.GIT_INDEX_FILE;
   const run = (script, extra = {}) =>
@@ -91,8 +88,13 @@ echo "$*" >> "$GH_LOG"
   writeFileSync(join(work, ".github", "workflows", "ci.yml"), ci);
   writeFileSync(join(work, ".github", "gitleaks.toml"), "[extend]\nuseDefault = true\n");
   cpSync(join(repoRoot, ".githooks"), join(work, ".githooks"), { recursive: true });
-  for (const script of ["mark-verified.sh", "walk-record.mjs", "walk-guard.mjs"])
+  for (const script of ["mark-verified.sh", "walk-record.mjs"])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
+  // No heavy job unless a test says so: what runs on the machine does not change these tests.
+  writeFileSync(
+    join(work, "scripts", "walk-guard.mjs"),
+    "export const fullRunRunning = () => undefined;\n",
+  );
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
     git push -q origin main 2>&1 && git config core.hooksPath .githooks && git switch -q -c c/x`);
