@@ -2,12 +2,14 @@
 
 exports[`the keys left to editSpec, as reviewed: every other key has its operation 1`] = `
 [
+  "smithable.yml:pages.*.dashboard.*.series",
   "smithable.yml:pages.*.dashboard.*.view",
   "smithable.yml:pages.*.landing.*.chart",
   "smithable.yml:pages.*.landing.*.chart.average",
   "smithable.yml:pages.*.landing.*.chart.by",
   "smithable.yml:pages.*.landing.*.chart.count",
   "smithable.yml:pages.*.landing.*.chart.period",
+  "smithable.yml:pages.*.landing.*.chart.series",
   "smithable.yml:pages.*.landing.*.chart.sum",
   "smithable.yml:pages.*.landing.*.chart.view",
   "smithable.yml:pages.*.landing.*.chart.where",
@@ -16,6 +18,7 @@ exports[`the keys left to editSpec, as reviewed: every other key has its operati
   "smithable.yml:pages.*.sections.*.chart.by",
   "smithable.yml:pages.*.sections.*.chart.count",
   "smithable.yml:pages.*.sections.*.chart.period",
+  "smithable.yml:pages.*.sections.*.chart.series",
   "smithable.yml:pages.*.sections.*.chart.sum",
   "smithable.yml:pages.*.sections.*.chart.view",
   "smithable.yml:pages.*.sections.*.chart.where",
