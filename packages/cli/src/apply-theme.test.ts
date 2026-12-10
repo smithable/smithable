@@ -341,3 +341,15 @@ test("a failed Apply in a project inside another repository keeps that repositor
   expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("staged by someone\n");
   expect(existsSync(join(root, ".git", "smithable-op-in-progress.json"))).toBe(false);
 });
+
+test("a failed apply records the arguments it ran with, without the request's envelope", async () => {
+  const dir = fixture();
+  const io = captureIo();
+  // Applied, then the app fails to build: the failure is recorded for a report.
+  vi.mocked(generate).mockResolvedValue(1);
+  const envelope = { expectedRevision: projectRevision(dir), requestId: "request_9" };
+  expect(await runOperation(dir, io, "applyTheme", { ...args(dir), ...envelope }, flags)).toBe(1);
+  const failure = JSON.parse(readFileSync(join(dir, "data/.smithable/last-failure.json"), "utf8"));
+  expect(JSON.stringify(failure)).not.toMatch(/requestId|expectedRevision|request_9/);
+  expect(failure.args).toEqual(args(dir));
+});

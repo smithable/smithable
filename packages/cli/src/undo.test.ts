@@ -407,3 +407,23 @@ test("in a project whose .gitignore predates the picture cache, a stored picture
   expect(io.stderr).not.toContain("Commit or discard");
   expect(git(dir, ["status", "--porcelain"]).out.trim()).toBe("");
 });
+
+test("the look picker's guarded undo asks, not drops, when records were added since (T2846)", async () => {
+  const { undo } = await import("./undo.js");
+  const { projectRevision } = await import("./project-revision.js");
+  const { dir, sql } = snapshotHistory();
+  sql("INSERT INTO customers VALUES (3, 'new')");
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  let preview: UndoPreview | undefined;
+  const io = captureIo();
+  const guard = { change: head, revision: projectRevision(dir) };
+  const flags = {
+    requirePreview: true,
+    onPreview: (value: UndoPreview) => {
+      preview = value;
+    },
+  };
+  expect(undo(dir, io, guard, flags)).toBe(1);
+  expect(preview).toMatchObject({ added: 1 });
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+});

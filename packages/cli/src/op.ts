@@ -389,7 +389,7 @@ async function runOperationLocked(
   if (code === 0 && flags.onSuccessRevision) flags.onSuccessRevision(projectRevision(dir));
   if (result.r) flags.onResult?.(result.r);
   if (code !== FAILED) return code;
-  recordFailure(dir, name, args, said.join(""), flags.trace);
+  recordFailure(dir, name, given.args, said.join(""), flags.trace);
   if (!flags.reportLater) afterFailure(dir, io);
   return 1;
 }
