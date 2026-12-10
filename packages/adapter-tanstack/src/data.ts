@@ -1769,29 +1769,7 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
       : ""
   }${writeChecks}
 ${readFunctions({ model, n, signedIn, access, held })}${ownerMethods}
-${
-  model.review
-    ? `  /** The record's files waiting for review, or rejected with a reason: for its owner and the reviewers only. */
-  reviewNotes(viewer: Viewer | null, id: number): { field: string; state: string; reason: string | null }[] {
-    if (!viewer) return [];
-    if (!REVIEWERS.includes(viewer.role)) {${
-      signedIn
-        ? `
-      const own = db.select({ ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(eq(${n.table}.id, id)).get();
-      if (${addressOwned(model) ? `!own || ${ownerOf(model, n, "own")} !== viewer.id` : "own?.owner !== viewer.id"}) return [];`
-        : "\n      return [];"
-    }
-    }
-    return db
-      .select({ field: schema.fileReviews.field, state: schema.fileReviews.state, reason: schema.fileReviews.reason })
-      .from(schema.fileReviews)
-      .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, id), inArray(schema.fileReviews.state, ["pending", "rejected"])))
-      .all();
-  },
-
-`
-    : ""
-}  canRead(viewer: Viewer | null, id: number): boolean {
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}  canRead(viewer: Viewer | null, id: number): boolean {
     const found = db
       .select({ id: ${n.table}.id })
       .from(${n.table})
@@ -3259,6 +3237,35 @@ function candidatesFunction(c: CandidatesBlock): string {
     }
     return ids;
   },
+`;
+}
+
+/** What a record's review notes read of its model (docs/design/file-review.md). */
+interface ReviewNotesBlock extends DataBlock {
+  owner: string;
+}
+
+/** reviewNotes: the record's files waiting for review or rejected, for its owner and the reviewers. */
+function reviewNotesFunction(c: ReviewNotesBlock): string {
+  const { model, n, signedIn, owner } = c;
+  return `  /** The record's files waiting for review, or rejected with a reason: for its owner and the reviewers only. */
+  reviewNotes(viewer: Viewer | null, id: number): { field: string; state: string; reason: string | null }[] {
+    if (!viewer) return [];
+    if (!REVIEWERS.includes(viewer.role)) {${
+      signedIn
+        ? `
+      const own = db.select({ ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(eq(${n.table}.id, id)).get();
+      if (${addressOwned(model) ? `!own || ${ownerOf(model, n, "own")} !== viewer.id` : "own?.owner !== viewer.id"}) return [];`
+        : "\n      return [];"
+    }
+    }
+    return db
+      .select({ field: schema.fileReviews.field, state: schema.fileReviews.state, reason: schema.fileReviews.reason })
+      .from(schema.fileReviews)
+      .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, id), inArray(schema.fileReviews.state, ["pending", "rejected"])))
+      .all();
+  },
+
 `;
 }
 
