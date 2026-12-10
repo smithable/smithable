@@ -1483,22 +1483,7 @@ ${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending)
 ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-${
-  formulaDefaults.length
-    ? `
-/**
- * A formula default (\`default: TODAY()\`) for a field the values leave out: a form fills it in before
- * it is sent, but a visitor's form that does not ask it, a field the app fills, an action that adds
- * a record and custom code leave it to the server. A value given, null too, is kept.
- */
-function withFormulaDefaults<T extends Record<string, unknown>>(given: T): T {
-  const values: Record<string, unknown> = { ...given };
-${formulaDefaults.join("\n")}
-  return values as T;
-}
-`
-    : ""
-}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
+${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
 ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
 export const ${n.access}: ModelAccess = ${literal(access)};${
     sided
@@ -3495,6 +3480,28 @@ function firstFunctions(c: FirstBlock): string {
     ${asListed("rows", "return ", "[0] ?? null")}
   },`;
   return `${member(false)}${read ? member(true) : ""}`;
+}
+
+/** What withFormulaDefaults reads of the model: a line per field with a formula default. */
+interface FormulaDefaultsBlock {
+  formulaDefaults: string[];
+}
+
+/** withFormulaDefaults: each formula default the values leave out, filled in on the server. */
+function formulaDefaultsFunction(c: FormulaDefaultsBlock): string {
+  const { formulaDefaults } = c;
+  return `
+/**
+ * A formula default (\`default: TODAY()\`) for a field the values leave out: a form fills it in before
+ * it is sent, but a visitor's form that does not ask it, a field the app fills, an action that adds
+ * a record and custom code leave it to the server. A value given, null too, is kept.
+ */
+function withFormulaDefaults<T extends Record<string, unknown>>(given: T): T {
+  const values: Record<string, unknown> = { ...given };
+${formulaDefaults.join("\n")}
+  return values as T;
+}
+`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
