@@ -1441,17 +1441,7 @@ export function dataModule(
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
 ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${accessExports({ model, n, auth, access, sided: Boolean(sided) })}
-${
-  ownedAuto
-    ? `
-/** A record as the viewer gets it: who owns it only for its owner and roles that read every record. */
-function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, row: R): R {
-  if ((viewer && row.ownerId === viewer.id) || (!!viewer && (!!viewer.system || ${n.access}.read.roles.includes(viewer.role)))) return row;
-  return { ...row, ownerId: null };
-}
-`
-    : ""
-}
+${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
 ${
@@ -3412,7 +3402,7 @@ ${formulaDefaults.join("\n")}
 `;
 }
 
-/** What a block that reads only the model's names reads (ownerOf, count). */
+/** What a block that reads only the model's names reads (ownerOf, count, shownTo). */
 interface NamesBlock {
   n: ReturnType<typeof names>;
 }
@@ -3642,6 +3632,18 @@ function countFunction(c: NamesBlock): string {
     return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
   },
 
+`;
+}
+
+/** shownTo, for a record whose owner the app keeps: who owns it only for its owner and roles that read every record. */
+function shownToFunction(c: NamesBlock): string {
+  const { n } = c;
+  return `
+/** A record as the viewer gets it: who owns it only for its owner and roles that read every record. */
+function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, row: R): R {
+  if ((viewer && row.ownerId === viewer.id) || (!!viewer && (!!viewer.system || ${n.access}.read.roles.includes(viewer.role)))) return row;
+  return { ...row, ownerId: null };
+}
 `;
 }
 
