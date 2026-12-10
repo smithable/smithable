@@ -17,6 +17,7 @@ import {
   type FilesPlan,
   type LockedOperation,
   lostFields,
+  type Outcome,
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
@@ -55,6 +56,7 @@ interface UndoFlags {
   confirmation?: string;
   onPreview?: (preview: UndoPreview) => void;
   onRestored?: () => void;
+  outcome?: Outcome;
 }
 
 /** The changes that are a person's own and not undone, newest first. */
@@ -274,7 +276,7 @@ async function undoChangeLocked(
       description: `Undid: ${target.subject}`,
       recorded: { op: "undo", args: { change: target.sha } },
     },
-    { yes: flags.yes === true },
+    { yes: flags.yes === true, ...(flags.outcome ? { outcome: flags.outcome } : {}) },
     run,
   );
 }
@@ -466,6 +468,8 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
     (!flags.yes || flags.requirePreview) &&
     flags.confirmation !== preview.confirmation
   ) {
+    if (flags.outcome)
+      Object.assign(flags.outcome, { needsConfirm: true, summary: preview.warning });
     io.err(`${preview.warning}\nRun again with --yes to undo anyway.\n`);
     return 1;
   }
@@ -490,6 +494,7 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
   }
   const restored = target.snapshot ? restoreDatabase(dir, target.snapshot) : false;
   if (restored) flags.onRestored?.();
+  if (flags.outcome) flags.outcome.summary = `Undid: ${target.subject}.`;
   io.out(
     `Undid: ${target.subject}.${restored ? " The dev database is back as it was before." : ""}\n` +
       (restored ? "Restart the dev server if it is running.\n" : ""),

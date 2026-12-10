@@ -71,7 +71,7 @@ import {
   openVersion,
   SUPERSEDED,
 } from "./old-version.js";
-import { BATCH_STEPS, projectFiles, runOperation } from "./op.js";
+import { BATCH_STEPS, type Outcome, projectFiles, runOperation } from "./op.js";
 import { readOutbox } from "./outbox.js";
 import {
   type LibraryVersion,
@@ -1901,6 +1901,7 @@ export async function studio(
         let themeChange: { change: string; revision: string } | undefined;
         let confirmation: { digest: string; impact: string } | undefined;
         let unchanged = false;
+        const outcome: Outcome = {};
         const result = await during(timing, () =>
           capture((io) =>
             runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
@@ -1942,6 +1943,7 @@ export async function studio(
               ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
               ...(typeof requestId === "string" ? { requestId } : {}),
               reportLater: true,
+              outcome,
               where: "studio",
               trace: traceIdOf(req.headers.traceparent),
               ...(given && bytes
@@ -1968,12 +1970,12 @@ export async function studio(
         }
         // A change that failed halfway was rolled back, its database included: the preview
         // reopens it, as after an undo.
-        else if (result.output.includes("Nothing was changed."))
-          restored(packages, { ...timing, rolledBack: true });
+        else if (outcome.rolledBack) restored(packages, { ...timing, rolledBack: true });
         // A failure of this change (not a refusal, and not an earlier failure).
         const report = result.ok ? undefined : offerReport(asked);
         return json({
           ...result,
+          ...outcome,
           needsConfirm: confirmation !== undefined,
           ...(confirmation ? { confirmation } : {}),
           report,
@@ -2272,9 +2274,10 @@ export async function studio(
         // As an operation: the app regenerates and the preview follows.
         const packages = installed();
         const timing = timeChange("redo");
-        const result = await during(timing, () => capture((io) => redo(dir, io)));
+        const outcome: Outcome = {};
+        const result = await during(timing, () => capture((io) => redo(dir, io, { outcome })));
         if (result.ok) restored(packages, timing);
-        return json(result);
+        return json({ ...result, ...outcome });
       }
       // A workspace that waited for whoever claims it gets their app: once, and only when
       // Studio was started for that. The app comes in under the running preview, which takes
@@ -2509,8 +2512,10 @@ export async function studio(
         const packages = installed();
         let undoPreview: UndoPreview | undefined;
         let restoredSnapshot = false;
+        const outcome: Outcome = {};
         const flags = {
           check: check === true,
+          outcome,
           requirePreview: true,
           ...(typeof undoConfirmation === "string" ? { confirmation: undoConfirmation } : {}),
           onPreview: (value: UndoPreview) => {
@@ -2532,14 +2537,18 @@ export async function studio(
               : undoLatest(dir, io, flags),
           ),
         );
-        const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
         if (result.ok && !check)
           undoResult(
             restoredSnapshot || typeof change !== "string"
               ? restored(packages, timing)
               : changed({ description: result.output }, timing),
           );
-        return json({ ...result, needsConfirm, undoPreview });
+        return json({
+          ...result,
+          ...outcome,
+          needsConfirm: outcome.needsConfirm === true,
+          undoPreview,
+        });
       }
       // The Studio app itself; unknown paths get index.html (a single-page app).
       const path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");

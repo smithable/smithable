@@ -100,6 +100,16 @@ const AUTH = "smithable.auth.yml";
 const UX = "smithable.ux.yml";
 const OPLOG = ".smithable/oplog.jsonl";
 
+/** What a change did, filled in for a host to read instead of its printed words. */
+export interface Outcome {
+  /** It failed partway and its files and database were put back as they were. */
+  rolledBack?: boolean;
+  /** It stopped to ask first: given again confirmed, it goes ahead. */
+  needsConfirm?: boolean;
+  /** What it did, or what it asks about, without the command to run next. */
+  summary?: string;
+}
+
 export interface OpFlags {
   /** Host-only identity guard, checked after acquiring the project mutation queue. */
   projectCheck?: () => boolean;
@@ -164,6 +174,8 @@ export interface OpFlags {
   onResult?: (result: OperationResult) => void;
   /** The revision after a successful operation, while it still holds the mutation lock. */
   onSuccessRevision?: (revision: string) => void;
+  /** Filled in with what the change did. */
+  outcome?: Outcome;
 }
 
 /** `smithable op <name> [args…]`: applies an operation, regenerates, migrates and checkpoints. */
@@ -776,10 +788,12 @@ async function applyAndCheckpoint(
         .digest("hex");
       if (!flags.yes || digest !== confirmation.digest) {
         confirmation.offer(digest, shown);
+        if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
         io.err(`${shown}\n`);
         return 1;
       }
     } else if (!flags.yes) {
+      if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: impact });
       io.err(`${impact}\nRun again with ${flags.mcp ? "confirm: true" : "--yes"} to apply it.\n`);
       return 1;
     }
@@ -872,6 +886,7 @@ async function applyAndCheckpoint(
     const discarded = discardChanges(dir, startedClean);
     if (snapshot) restoreDatabase(dir, id);
     if (prepared) dropImport(dir, id);
+    if (discarded && flags.outcome) flags.outcome.rolledBack = true;
     io.err(
       discarded
         ? `${message} Nothing was changed.\n`
@@ -1099,9 +1114,9 @@ async function applyAndCheckpoint(
     } catch (error) {
       io.err(`The change's result could not be kept: ${(error as Error).message}\n`);
     }
-    io.out(
-      `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}. Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`,
-    );
+    const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
+    if (flags.outcome) flags.outcome.summary = summary;
+    io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
     // A merge or a split is the app's own work; any other action without "on" is custom code.
     if (operation?.name === "addAction" && !args.on && !args.merge && !args.split)
       io.out(actionNote(String(args.action)));

@@ -278,6 +278,10 @@ export interface Result {
   diagnostics?: import("@smithable/core").Diagnostic[];
   /** A change that loses data: ask, then send it again confirmed. */
   needsConfirm?: boolean;
+  /** What the change did, or what it asks about, without the command to run next. */
+  summary?: string;
+  /** It failed partway and was put back as it was. */
+  rolledBack?: boolean;
   confirmation?: { digest: string; impact: string };
   /** An undo that drops data added since its snapshot: what it drops, and the token to confirm it. */
   undoPreview?: {
