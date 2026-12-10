@@ -16,6 +16,7 @@ packages/core/src/sections/auth-*.ts
 packages/core/schema/smithable.auth.schema.json
 packages/adapter-tanstack/src/auth*.ts
 packages/adapter-tanstack/src/data.ts
+packages/adapter-tanstack/src/data/**
 packages/adapter-tanstack/src/actions.ts
 packages/adapter-tanstack/src/users.ts
 packages/adapter-tanstack/templates/src/kit/SignIn.tsx
