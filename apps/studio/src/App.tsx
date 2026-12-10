@@ -16,7 +16,6 @@ import {
   api,
   EXPECT_RELOAD,
   type Making as MakingState,
-  type OperationEnvelope,
   type PeopleState,
   type Project,
   type TraceEntry,
@@ -47,6 +46,7 @@ import { SmithFace } from "./builder/SmithFace";
 import { SummaryTab } from "./builder/SummaryTab";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
+import { type Pending, useChanges } from "./changes";
 import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
 import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
@@ -76,7 +76,6 @@ import {
 } from "./preview";
 import { PublishConfirmation, ReleaseReview, useReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
-import { plainRefusal } from "./refusal";
 import { needsLook, releaseProgress, trustedRelease } from "./release-review";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
 import { StudioHelp } from "./StudioHelp";
@@ -112,18 +111,6 @@ const LookEditorDialog = lazy(() => import("./LookEditorDialog"));
 const Guide = lazy(() => import("./GuideTour").then((m) => ({ default: m.Guide })));
 
 import type { GuideLine, ShownChange } from "./GuideTour";
-
-/** A change that stopped to ask, because it loses data. */
-interface Pending {
-  name: string;
-  args: Record<string, unknown>;
-  impact: string;
-  file?: { path: string; data: string };
-  envelope?: OperationEnvelope;
-  /** An undo of these changes that loses data, asked first like any change. */
-  undo?: string[];
-  undoConfirmation?: string;
-}
 
 /**
  * A project fetched again, with the waiting requests as the page has them: those follow the
@@ -960,18 +947,6 @@ export function App() {
     await catchUp();
   };
 
-  // Changes go one after the other: one made while another is still being applied (two Look
-  // controls clicked quickly) waits for it, instead of being refused while the first one's
-  // "Last change" covers the refusal.
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const inTurn =
-    <A extends unknown[], R>(task: (...args: A) => Promise<R>) =>
-    (...args: A): Promise<R> => {
-      const turn = queue.current.then(() => task(...args));
-      queue.current = turn.catch(() => undefined);
-      return turn;
-    };
-
   const checkVersion = async (commit: string, revision: string) => {
     const target = { commit, revision };
     setVersionApply(target);
@@ -983,185 +958,20 @@ export function App() {
     if (!result.ok && !("plan" in result)) await catchUp();
   };
 
-  const applyVersion = inTurn(async (commit: string, revision: string, plan: string) => {
-    setBusy(true);
-    try {
-      const result = await api.applyVersion(commit, revision, plan).catch((error: Error) => ({
-        ok: false as const,
-        output: error.message,
-      }));
-      if (!result.ok) {
-        setVersionApply({ commit, revision, result });
-        if (!("plan" in result)) await catchUp();
-        return;
-      }
-      setVersionApply(undefined);
-      if (old?.commit === commit) await backToCurrent(true);
-      await catchUp();
-      setMessage({ ok: true, text: "Applied the version.", change: true });
-      reveal("change-applied");
-    } finally {
-      setApplyingVersion(false);
-      setBusy(false);
-    }
-  });
-
-  /** Applies an operation; a change that loses data first asks for confirmation. */
-  const run = inTurn(
-    async (
-      name: string,
-      args: Record<string, unknown>,
-      confirm?: boolean,
-      file?: { path: string; data: string },
-      envelope?: OperationEnvelope,
-      fromGuide = false,
-    ) => {
-      if (!fromGuide) pauseGuide();
-      const before = project?.trace[0]?.id;
-      setBusy(true);
-      setMessage(undefined);
-      let result: Awaited<ReturnType<typeof api.operation>>;
-      try {
-        result = await api.operation(name, args, confirm ?? false, file, envelope);
-      } catch (error) {
-        setMessage({ ok: false, text: (error as Error).message, failure: true });
-        return false;
-      } finally {
-        setBusy(false);
-      }
-      if (result.confirmation) {
-        setPending({
-          name,
-          args,
-          file,
-          impact: result.confirmation.impact,
-          envelope: { ...envelope, confirmationDigest: result.confirmation.digest },
-        });
-        return false;
-      }
-      setPending(undefined);
-      if (result.ok) {
-        const last = (await catchUp())?.trace[0];
-        if (!fromGuide && last && !last.isUndo && !last.undone && last.id !== before)
-          reveal("change-applied");
-      }
-      // A change with nothing to make has no summary: its last line says so.
-      const summary = result.ok
-        ? (result.summary ??
-          result.output
-            .split("\n")
-            .filter((l) => l.trim())
-            .at(-1) ??
-          "Done.")
-        : plainRefusal(result.output);
-      // Said in the words the Changes window uses.
-      const plain =
-        result.ok && spec.ir ? describeChange(name, args, spec.ir, spec.content) : undefined;
-      setMessage({
-        ok: result.ok,
-        text: plain ?? summary,
-        change: result.ok,
-        report: result.report,
-        failure: Boolean(result.report),
-        diagnostics: result.diagnostics,
-      });
-      return result.ok;
-    },
-  );
-
-  const undo = inTurn(async (confirmation?: string) => {
-    // What is undone: the newest change that is still in place.
-    const last = project?.trace.find((e) => !e.undone && !e.isUndo)?.operation;
-    const plain =
-      last && spec.ir ? describeChange(last.op, last.args, spec.ir, spec.content) : undefined;
-    setBusy(true);
-    const result = await api.undo(confirmation).catch((e: Error) => ({
-      ok: false,
-      output: e.message,
-      needsConfirm: false,
-      undoPreview: undefined,
-    }));
-    if (result.needsConfirm && result.undoPreview) {
-      setPending({
-        name: "undo",
-        args: {},
-        impact: `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
-        undoConfirmation: result.undoPreview.confirmation,
-      });
-      setBusy(false);
-      return;
-    }
-    setPending(undefined);
-    if (result.ok) await catchUp();
-    setBusy(false);
-    setMessage({
-      ok: result.ok,
-      text: result.ok && plain ? `Undid: ${plain}` : plainRefusal(result.output),
-    });
-  });
-
-  // The Changes window's X: these changes undone, the newest first (studio-v3.md §3). An earlier
-  // change is reversed as a new change, or refused in the validator's words when a later one
-  // depends on it; one that loses data asks first.
-  const undoChanges = inTurn(async (ids: string[], confirm?: boolean, confirmation?: string) => {
-    setBusy(true);
-    setMessage(undefined);
-    let said = "";
-    let ok = true;
-    for (const [at, id] of ids.entries()) {
-      const entry = project?.trace.find((t) => t.id === id);
-      // The confirmation is for the change that asked (the first left), not the ones after it.
-      const result = await api
-        .undoChange(id, confirm === true && at === 0, at === 0 ? confirmation : undefined)
-        .catch((e: Error) => ({
-          ok: false,
-          output: e.message,
-          needsConfirm: false,
-          undoPreview: undefined,
-          summary: undefined,
-        }));
-      if (result.needsConfirm) {
-        setPending({
-          name: "undo",
-          args: {},
-          impact: result.undoPreview?.warning ?? result.summary ?? "",
-          undo: ids.slice(at),
-          undoConfirmation: result.undoPreview?.confirmation,
-        });
-        ok = false;
-        break;
-      }
-      if (!result.ok) {
-        said = plainRefusal(result.output);
-        ok = false;
-        setPending(undefined);
-        break;
-      }
-      // In the Changes window's words: the operation's where it has them, else its own.
-      const plain =
-        (entry?.operation && spec.ir
-          ? describeChange(entry.operation.op, entry.operation.args, spec.ir, spec.content)
-          : undefined) ?? entry?.description;
-      said = `Undid: ${plain ?? "the change"}`;
-    }
-    if (ok) setPending(undefined);
-    await catchUp();
-    setBusy(false);
-    if (said) setMessage({ ok, text: said });
-  });
-
-  const redo = inTurn(async () => {
-    setBusy(true);
-    const result = await api
-      .redo()
-      .catch((e: Error) => ({ ok: false, output: e.message, summary: undefined }));
-    setBusy(false);
-    setMessage({
-      ok: result.ok,
-      text: result.ok
-        ? `Redid: ${result.summary ?? result.output.split("\n")[0] ?? ""}`
-        : (result.output.split("\n")[0] ?? ""),
-    });
+  const { run, undo, undoChanges, redo, applyVersion } = useChanges({
+    project,
+    spec,
+    old,
+    catchUp,
+    backToCurrent,
+    // Declared further down, with the guide.
+    pauseGuide: () => pauseGuide(),
+    reveal,
+    setBusy,
+    setMessage,
+    setPending,
+    setVersionApply,
+    setApplyingVersion,
   });
 
   // Ctrl+Z (Cmd+Z) undoes the last change, outside text fields, here and in the preview;
