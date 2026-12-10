@@ -1562,22 +1562,7 @@ ${
 `
     : ""
 }${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
-${
-  mailsOwner
-    ? `  /** Who owns a ${inert(n.label.toLowerCase())} the viewer may read, for the server only (a message to its owner). */
-  ownerOf(viewer: Viewer | null, id: number): string | null {
-    return (
-      db
-        .select({ ownerId: ${n.table}.ownerId })
-        .from(${n.table})
-        .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
-        .get()?.ownerId ?? null
-    );
-  },
-
-`
-    : ""
-}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
   trashing
     ? trashFunctions({
         model,
@@ -3501,6 +3486,29 @@ function withFormulaDefaults<T extends Record<string, unknown>>(given: T): T {
 ${formulaDefaults.join("\n")}
   return values as T;
 }
+`;
+}
+
+/** What ownerOf reads of the model: its names. */
+interface OwnerOfBlock {
+  n: ReturnType<typeof names>;
+}
+
+/** ownerOf: who owns a record the viewer may read, for the server only (a message to its owner). */
+function ownerOfFunction(c: OwnerOfBlock): string {
+  const { n } = c;
+  const self = n.data;
+  return `  /** Who owns a ${inert(n.label.toLowerCase())} the viewer may read, for the server only (a message to its owner). */
+  ownerOf(viewer: Viewer | null, id: number): string | null {
+    return (
+      db
+        .select({ ownerId: ${n.table}.ownerId })
+        .from(${n.table})
+        .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
+        .get()?.ownerId ?? null
+    );
+  },
+
 `;
 }
 
