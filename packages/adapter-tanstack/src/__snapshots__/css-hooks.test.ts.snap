@@ -49,9 +49,6 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/Ask.tsx": [
     "data-kit="ask-launch"",
-    "data-part="ai-notice"",
-    "data-part="which-ai"",
-    "data-part="which-ai-overlay"",
   ],
   "src/kit/Calculator.tsx": [
     "data-kit="calculator"",
@@ -61,6 +58,11 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="places"",
     "data-kit="calendar"",
     "data-part="time-of-day"",
+  ],
+  "src/kit/Chat.tsx": [
+    "data-part="ai-notice"",
+    "data-part="which-ai"",
+    "data-part="which-ai-overlay"",
   ],
   "src/kit/Consent.tsx": [
     "data-part="consent"",

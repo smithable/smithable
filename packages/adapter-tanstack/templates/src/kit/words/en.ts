@@ -51,6 +51,7 @@ export const w = {
   actions: "Actions",
   active: "Active",
   sampleUser: "Sample user",
+  addressUnconfirmed: "Address not confirmed",
   activeFilters: "Active filters",
   activity: "Activity",
   // A dashboard's list of what is due and its latest changes (look-gap §4).

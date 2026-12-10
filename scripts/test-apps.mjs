@@ -3952,6 +3952,51 @@ async function favoritesFlow(base) {
 }
 
 /**
+ * On a phone, a list's New link draws the new record's form in place of the list (T2708): the
+ * address moved to /new while the list and its controls stayed.
+ */
+async function newLinkFlow(base, route, label) {
+  let browser;
+  let page;
+  try {
+    browser = await chromium.launch();
+    page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await signInAs(page, base, "admin");
+    await open(page, `${base}${route}`);
+    // A record of the list (its selection box): once the form draws, it must be gone too, not only the link.
+    const row = page.locator('main [data-part="select"]').first();
+    await row.waitFor({ timeout: 15000 * P });
+    const link = page
+      .locator("main")
+      .getByRole("link", { name: `New ${label}`, exact: true })
+      .first();
+    const clicked = Date.now();
+    await link.click();
+    await page.waitForURL(`${base}${route}/new`);
+    await page
+      .getByRole("heading", { name: `New ${label}`, exact: true })
+      .waitFor({ timeout: 15000 * P });
+    await page
+      .locator("main form")
+      .locator("input:visible, textarea:visible, select:visible, [role=combobox]:visible")
+      .first()
+      .waitFor({ timeout: 15000 * P });
+    await link.waitFor({ state: "detached", timeout: 15000 * P });
+    await row.waitFor({ state: "detached", timeout: 15000 * P });
+    console.log(
+      `  ✓ browser: on a phone, the list's New ${label} link draws the form, the list gone (${Date.now() - clicked} ms)`,
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}${page ? `\n    at ${page.url()}, see ${await screenshot(page)}` : ""}`,
+    );
+    failures.push("new link flow");
+  } finally {
+    await browser?.close();
+  }
+}
+
+/**
  * The production build, signed in (a demo's sign-in, DEMO_SIGN_IN=1): an administrator opens a new
  * customer straight from its address and gets the form, the account manager's choices loaded on
  * the server. One server function calling another failed there with "Server function info not
@@ -6338,20 +6383,16 @@ async function askPanelFlow(dir, base) {
     // The first page is the team page, which a member may not open: they land on the first
     // they may, not on a refusal.
     await page.waitForURL(`${base}/admin`, { timeout: 10000 * P });
-    const launcherAtLowerLeft = await page
-      .locator("[data-kit=ask-launch] [data-ask-label]")
-      .evaluate((node) => {
-        const icon = node.querySelector("[data-ask-icon]").getBoundingClientRect();
-        const text = node.lastElementChild.getBoundingClientRect();
-        return icon.left < text.left && icon.bottom > text.bottom;
-      });
-    if (!launcherAtLowerLeft)
-      throw new Error("Ask's launcher icon is not at the label's lower left");
-    // Ask's button covers nothing (T2755): with it hidden, what is where it stands is its own row,
-    // never a link, a button, a field or a table cell; at the top and at the end of the page, on a
-    // desktop and on a phone.
+    // Ask is the shared chat's launcher (T2775): a round button named Ask, the hint beside it.
+    const hint = page.locator('[data-chat="hint"]');
+    await hint.waitFor({ timeout: 10000 * P });
+    if ((await page.locator('[data-kit="ask-launch"]').getAttribute("aria-label")) !== "Ask")
+      throw new Error("Ask's launcher is not named Ask");
+    // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
+    // is their own row, never a link, a button, a field or a table cell; at the top and at the end
+    // of the page, on a desktop and on a phone.
     const behindLauncher = () =>
-      page.locator('[data-kit="ask-launch"]').evaluate((launcher) => {
+      page.locator('[data-chat="corner"]').evaluate((launcher) => {
         const box = launcher.getBoundingClientRect();
         launcher.style.visibility = "hidden";
         const found = [];
@@ -6390,6 +6431,25 @@ async function askPanelFlow(dir, base) {
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
+    await hydrated(page);
+    await hint.click();
+    const askSheet = page.getByRole("dialog", { name: "Ask" });
+    await askSheet.waitFor();
+    // The notice's "?" overlay: Escape closes it, not Ask, even with the focus in the question field.
+    await askSheet.locator('[data-part="which-ai"]').click();
+    const overlay = askSheet.locator('[data-part="which-ai-overlay"]');
+    await overlay.waitFor();
+    await askSheet.locator("form input").first().focus();
+    await page.keyboard.press("Escape");
+    await overlay.waitFor({ state: "detached" });
+    if (!(await askSheet.isVisible())) throw new Error("Escape on the notice's overlay closed Ask");
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "detached" });
+    await page.reload();
+    await hydrated(page);
+    await page.locator('[data-kit="ask-launch"]').waitFor();
+    if (await hint.count()) throw new Error("Ask's hint came back after Ask had opened");
     // A form's sticky Save row stands on Ask's row: its foot is the row's top.
     const listed = page.url();
     await page.goto(`${base}/admin/tasks/new`);
@@ -11096,6 +11156,7 @@ test("the session cookie's name and attributes", async () => {
       await legalCheck(dir, base);
       await logoCheck(dir, base);
       await aiMarkCheck(dir, base);
+      if (example === "records") await newLinkFlow(base, "/items", "card");
       if (example === "crm") {
         await browserFlow(dir, base);
         await filtersFlow(base);
