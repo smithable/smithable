@@ -26,6 +26,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EffectiveLook } from "./EffectiveLook";
 import { Guide, guideFirst } from "./Guide";
+import { Header } from "./Header";
 import { LookGallery } from "./LookGallery";
 import { Notes } from "./Notes";
 import { PreviewUnavailable } from "./PreviewUnavailable";
@@ -765,203 +766,51 @@ export function LookEditor({
   return (
     <div className="sm-look-editor" style={{ height: STUDIO ? "100%" : "100vh" }} ref={lookRoot}>
       <div className="lab" style={{ height: "100%" }}>
-        <header inert={(!start && !loadError) || openingLook || applyBusy || saving || switchBusy}>
-          {/* Studio's dialog carries the title; the lab says its own. */}
-          {!STUDIO && <strong>Theme lab</strong>}
-          {PUBLIC && (
-            <span>
-              Static previews — {start?.staticIdentities?.[start.starter ?? ""] ?? "loading export"}
-            </span>
-          )}
-          {!!start?.starters.length && (
-            <label>
-              App{" "}
-              <select
-                aria-label="App"
-                value={start.starter}
-                disabled={!!making && !making.startsWith("Not ")}
-                onChange={(e) => void switchTo(e.target.value)}
-              >
-                {start.starters.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label data-guide="start">
-            Start from theme{" "}
-            <select
-              aria-label="Start from theme"
-              onChange={(e) => startFrom(e.target.value)}
-              value={startingTheme}
-            >
-              <optgroup label="Built in">
-                {BUILT_IN_THEMES.map((t) => (
-                  <option key={t.name}>{t.name}</option>
-                ))}
-              </optgroup>
-              {!!start?.look?.themeFiles.length && (
-                <optgroup label="Preview app's themes">
-                  {start.look.themeFiles.map((t) => (
-                    <option key={t.name} value={`shown:${t.name}`}>
-                      {t.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {!!start?.themes.length && !start?.canApply && (
-                <optgroup label="Save destination's themes">
-                  {start.themes.map((t) => (
-                    <option key={t.name} value={`own:${t.name}`}>
-                      {t.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          {showGallery && (
-            <button
-              type="button"
-              aria-expanded={gallery}
-              onClick={() => {
-                setGallery((value) => !value);
-                setBeside(false);
-              }}
-            >
-              Look gallery
-            </button>
-          )}
-          <label>
-            Name{" "}
-            <input aria-label="Name" value={name} onChange={(e) => set(["name"], e.target.value)} />
-          </label>
-          <button
-            type="button"
-            disabled={!signedIn || !start}
-            onClick={() => {
-              setPage(start?.frames[0]?.id ?? start?.frames[0]?.label);
-              touring.current = true;
-              toured.current.clear();
-              setReplay((n) => n + 1);
-            }}
-          >
-            Show the motion
-          </button>
-          <button
-            type="button"
-            data-guide="save"
-            disabled={!theme || errors.length > 0 || (!PUBLIC && (!start || Boolean(loadError)))}
-            onClick={save}
-          >
-            {PUBLIC ? "Download" : start?.project ? "Save as new theme" : "Save theme"}
-          </button>
-          {!PUBLIC && (
-            <button type="button" onClick={download}>
-              Download draft
-            </button>
-          )}
-          {start?.canApply && (
-            <>
-              <label>
-                Apply theme to{" "}
-                <select
-                  aria-label="Apply theme to"
-                  value={targetPage ?? ""}
-                  onChange={(e) => {
-                    const scope = e.target.value || null;
-                    if (
-                      !start.look ||
-                      (dirty && !window.confirm("Discard this draft and change its target?"))
-                    )
-                      return;
-                    const source = openProjectLook(start.look, scope).text;
-                    setHistory(draftHistory(source));
-                    setTargetPage(scope);
-                    onTargetChange?.(scope);
-                    setSaved(undefined);
-                    if (scope) {
-                      const route = start.look.ir.pages.find((p) => p.id === scope)?.route;
-                      const frame = start.frames.find((f) => f.path === route);
-                      if (frame) setPage(frame.id ?? frame.label);
-                    }
-                  }}
-                >
-                  <option value="">Entire app</option>
-                  {start.look?.ir.pages
-                    .filter((p) => p.pattern.kind === "landing")
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {start.frames.find((f) => f.page === p.id && f.kind === "page")?.label ??
-                          p.id}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                disabled={
-                  !dirty ||
-                  !theme ||
-                  errors.length > 0 ||
-                  needsCopy ||
-                  applyBusy ||
-                  Boolean(loadError)
-                }
-                onClick={apply}
-              >
-                {applyBusy
-                  ? "Applying…"
-                  : applyMode === "update"
-                    ? "Update theme and apply"
-                    : "Apply look"}
-              </button>
-              {(needsCopy || !!owned) && (
-                <button type="button" onClick={copy}>
-                  Make a project copy
-                </button>
-              )}
-              {needsCopy && (
-                <span>
-                  This built-in look stays as it is: give your version a new name, or make a copy
-                  for this app, before applying.
-                </span>
-              )}
-              {!!shared.length && (
-                <span>
-                  Updating {name} also changes: {shared.join(", ")}. Make a copy to keep those pages
-                  unchanged.
-                </span>
-              )}
-            </>
-          )}
-          <button
-            type="button"
-            disabled={!history.past.length}
-            onClick={() => {
-              setHistory(undoDraft);
-              setSaved(undefined);
-              setPendingModes(undefined);
-            }}
-          >
-            Undo draft
-          </button>
-          <button
-            type="button"
-            disabled={!history.future.length}
-            onClick={() => {
-              setHistory(redoDraft);
-              setSaved(undefined);
-              setPendingModes(undefined);
-            }}
-          >
-            Redo draft
-          </button>
-          {saved && <span role="status">{saved}</span>}
-          <button type="button" className="guide-open" onClick={() => setGuiding(true)}>
-            Guide
-          </button>
-        </header>
+        <Header
+          STUDIO={STUDIO}
+          PUBLIC={PUBLIC}
+          start={start}
+          loadError={loadError}
+          openingLook={openingLook}
+          applyBusy={applyBusy}
+          saving={saving}
+          switchBusy={switchBusy}
+          making={making}
+          switchTo={switchTo}
+          startFrom={startFrom}
+          startingTheme={startingTheme}
+          showGallery={showGallery}
+          gallery={gallery}
+          setGallery={setGallery}
+          setBeside={setBeside}
+          name={name}
+          set={set}
+          signedIn={signedIn}
+          setPage={setPage}
+          touring={touring}
+          toured={toured}
+          setReplay={setReplay}
+          theme={theme}
+          errors={errors}
+          save={save}
+          download={download}
+          targetPage={targetPage}
+          dirty={dirty}
+          setHistory={setHistory}
+          setTargetPage={setTargetPage}
+          onTargetChange={onTargetChange}
+          setSaved={setSaved}
+          applyMode={applyMode}
+          apply={apply}
+          needsCopy={needsCopy}
+          owned={owned}
+          copy={copy}
+          shared={shared}
+          history={history}
+          setPendingModes={setPendingModes}
+          saved={saved}
+          setGuiding={setGuiding}
+        />
         {guiding && <Guide onEnd={() => setGuiding(false)} />}
         <aside
           data-guide="controls"
