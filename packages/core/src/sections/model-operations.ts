@@ -21,6 +21,7 @@ import {
   refTo,
 } from "../operation.js";
 import { pageModel } from "../patterns.js";
+import { WINDOW_KEY } from "../show-window.js";
 import { parseFieldShorthand } from "./field-type.js";
 import { readDeadline } from "./models.js";
 import { nameCircle, partText, readNamePart } from "./name-parts.js";
@@ -639,6 +640,53 @@ const setTrash: Operation<{ model: string; trash: boolean }> = {
     const path = ["models", model, "trash"];
     if (trash) spec.add(["models", model], "trash", true);
     else spec.remove(path);
+    return [];
+  },
+};
+
+/**
+ * Each record of a model may have a time to appear and a time to go (docs/design/show-window.md).
+ * Turning it off removes the times, so records outside theirs appear at once: that asks first.
+ */
+const setWindow: Operation<{ model: string; window: boolean }> = {
+  name: "setWindow",
+  sets: [`smithable.yml:models.*.${WINDOW_KEY}`],
+  summary:
+    "Let each record of a model have a time to appear and a time to go, outside which only the people who may change it see it (true), or show every record always (false, the default).",
+  schema: {
+    type: "object",
+    required: ["model", "window"],
+    additionalProperties: false,
+    properties: {
+      model: refTo({ ref: "model", label: "Kind of record" }),
+      window: {
+        type: "boolean",
+        description: "true: a time to appear and a time to go; false: always shown.",
+      },
+    },
+  },
+  positional: ["model", "window"],
+  describe: ({ model, window }) =>
+    window
+      ? `Let each ${model} record have a time to appear and a time to go`
+      : `Show every ${model} record always`,
+  destructive: ({ model, window }, ir) =>
+    !window && ir.models.find((m) => m.name === model)?.window === true,
+  apply({ spec }, { model, window }, ir) {
+    if (model === USER_MODEL)
+      throw new OperationError(
+        `${USER_MODEL} is the people who sign in: they have no time to appear and go.`,
+      );
+    const found = ir.models.find((m) => m.name === model);
+    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (Boolean(found.window) === window)
+      throw new OperationError(
+        window
+          ? `${model} records have a time to appear and go already.`
+          : `${model} records have no time to appear and go.`,
+      );
+    if (window) spec.add(["models", model], WINDOW_KEY, true);
+    else spec.remove(["models", model, WINDOW_KEY]);
     return [];
   },
 };
@@ -1471,6 +1519,7 @@ export const modelOperations: AnyOperation[] = [
   setCapacity,
   ...scheduleOperations,
   setTrash,
+  setWindow,
   setReview,
   importRecords,
 ];
