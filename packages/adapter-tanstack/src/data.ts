@@ -772,17 +772,6 @@ export function dataModule(
       : [],
     nameSearch,
   );
-  // A reference given by its record's title, resolved among the records the viewer may read
-  // (where that model is read a page at a time too, so it has named()).
-  const namedRefs = (paged ? stored : []).flatMap((f) => {
-    if (f.type.kind !== "relation" || f.type.model === USER_MODEL) return [];
-    const target = modelNamed(ir, f.type.model);
-    if (!isPaged(target) || titleField(target) === "id") return [];
-    const data = target.name === model.name ? self : names(target, t).data;
-    return [
-      `${f.name}: { find: (text: string) => ${data}.named(viewer, text), titles: () => ${data}.titles(viewer) }`,
-    ];
-  });
   // A model with a list page: it is read a page at a time (docs/design/paging.md).
   const hasListPage = ir.pages.some(
     (p) => p.pattern.kind === "crud" && p.pattern.model === model.name,
@@ -1234,7 +1223,7 @@ ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
 ${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
@@ -1576,30 +1565,34 @@ function orderLines(c: OrderLinesBlock): string {
 
 /** What a model's API functions read of it (assistant.md §3). */
 interface ApiBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
   ownedAuto: boolean;
   listWith: string[];
   asListed: (given: string, lead: string, tail?: string) => string;
   titleColumn: string;
   formulas: boolean;
-  namedRefs: string[];
+  stored: FieldIR[];
+  isPaged: (m: ModelIR) => boolean;
   wordCode: string;
 }
 
 /** The functions on the data object of a model read a page at a time: find, measure and what they need. */
 function apiFunctions(c: ApiBlock): string {
-  const {
-    model,
-    n,
-    signedIn,
-    ownedAuto,
-    listWith,
-    asListed,
-    titleColumn,
-    formulas,
-    namedRefs,
-    wordCode,
-  } = c;
+  const { model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas } = c;
+  const { stored, isPaged, wordCode } = c;
   const self = n.data;
+  // A reference given by its record's title, resolved among the records the viewer may read
+  // (where that model is read a page at a time too, so it has named()).
+  const namedRefs = stored.flatMap((f) => {
+    if (f.type.kind !== "relation" || f.type.model === USER_MODEL) return [];
+    const target = modelNamed(ir, f.type.model);
+    if (!isPaged(target) || titleField(target) === "id") return [];
+    const data = target.name === model.name ? self : names(target, t).data;
+    return [
+      `${f.name}: { find: (text: string) => ${data}.named(viewer, text), titles: () => ${data}.titles(viewer) }`,
+    ];
+  });
   return `
   /**
    * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\` and \`search\`, in \`sort\`'s order (else newest
