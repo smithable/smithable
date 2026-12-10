@@ -4,7 +4,7 @@
 
 import { Card } from "#/components/ui/card";
 import { type Bucket, stack } from "./aggregate";
-import { bucketName, formatNumber } from "./Dashboard";
+import { bucketName, chartTitle, formatNumber } from "./Dashboard";
 import type { AppUi } from "./model";
 import { w } from "./words";
 
@@ -37,6 +37,7 @@ export function Chart({
   labels,
   series,
   seriesLabels,
+  texts,
 }: {
   view: "line" | "pie" | "donut" | "groupedBar" | "stackedBar";
   label: string;
@@ -52,7 +53,14 @@ export function Chart({
   series?: string[];
   /** Split bars: every value of the series' choice, in its order, with its label. */
   seriesLabels?: Record<string, string>;
+  /** A chart section's: where its texts are kept, so its title is marked as one. */
+  texts?: string;
 }) {
+  const title = (
+    <h2 className="font-semibold" {...chartTitle(texts)}>
+      {label}
+    </h2>
+  );
   if (view === "groupedBar" || view === "stackedBar") {
     const order = Object.keys(seriesLabels ?? {});
     const parts = (series ?? []).map((key) => ({
@@ -69,7 +77,7 @@ export function Chart({
     const shown = (value: number | null) => formatNumber(kind, value, app);
     return (
       <Card data-kit="tile" data-chart={view} className="p-card">
-        <h2 className="font-semibold">{label}</h2>
+        {title}
         {bars.length === 0 ||
         parts.length === 0 ||
         // An average with no number anywhere has nothing to draw; a real 0 does.
@@ -137,7 +145,7 @@ export function Chart({
   const shares = total > 0 && rows.every((r) => (r.value ?? 0) >= 0);
   return (
     <Card data-kit="tile" data-chart={view} className="p-card">
-      <h2 className="font-semibold">{label}</h2>
+      {title}
       {rows.length === 0 ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (

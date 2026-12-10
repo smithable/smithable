@@ -1,3 +1,4 @@
+import { applyOperation, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import type { Spec } from "../engine";
 import type { Selection } from "../preview";
@@ -92,4 +93,44 @@ test("a hero offers only the layouts it can take: tiles with two or three shortc
   expect(layouts({}, [{ ...list, mine: true }])).not.toContain("stage");
   // The layout it has is always there, so the form shows it chosen.
   expect(layouts({}, [], "tiles")).toContain("tiles");
+});
+
+test("a chart section offers the views core draws it as, each one accepted by setChart", () => {
+  const text = `smithable: 0.1
+app: { name: Kiln }
+models:
+  Firing:
+    fields:
+      firedOn: date
+      glaze: matte | gloss | raw
+      kiln: gas | wood
+      hours: decimal
+pages:
+  firings: { crud: Firing }
+  log:
+    route: /log
+    sections:
+      weekly: { chart: { count: Firing, by: firedOn, view: line } }
+      glazes: { chart: { sum: Firing.hours, by: glaze } }
+      mean: { chart: { average: Firing.hours, by: glaze } }
+      split: { chart: { count: Firing, by: firedOn, view: stackedBar, series: kiln } }
+      meanSplit: { chart: { average: Firing.hours, by: glaze, view: groupedBar, series: kiln } }
+`;
+  const checked = validateSpec({ path: "smithable.yml", text });
+  expect(checked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const views = (name: string) => {
+    const chosen = selectedSection(picked(`section:log.${name}`), { ir: checked.ir } as Spec);
+    const choice = chosen?.choices.find((c) => c.key === "view");
+    return choice && [choice.current, choice.values];
+  };
+  expect(views("weekly")).toEqual(["line", ["bar", "line"]]);
+  expect(views("glazes")).toEqual(["bar", ["bar", "pie", "donut"]]);
+  expect(views("mean")).toEqual(["bar", ["bar"]]);
+  expect(views("split")).toEqual(["stackedBar", ["groupedBar", "stackedBar"]]);
+  expect(views("meanSplit")).toEqual(["groupedBar", ["groupedBar"]]);
+  for (const name of ["weekly", "glazes", "mean", "split", "meanSplit"])
+    for (const view of views(name)?.[1] ?? []) {
+      const result = applyOperation({ spec: text }, "setChart", { page: "log", chart: name, view });
+      expect(result.ok, `${name} as ${view}`).toBe(true);
+    }
 });

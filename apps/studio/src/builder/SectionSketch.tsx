@@ -195,7 +195,72 @@ const BANDS: Record<string, string> = {
   primary: accent,
 };
 
+/** Each chart view in small: the same three or four numbers, drawn its way. */
+const VIEW_DRAWINGS: Record<string, React.ReactNode> = {
+  bar: (
+    <>
+      {[14, 22, 10, 26].map((h, i) => (
+        <rect key={h} x={10 + i * 12} y={34 - h} width={8} height={h} fill={accent} />
+      ))}
+      <rect x={6} y={34} width={52} height={1} fill={ink} />
+    </>
+  ),
+  line: (
+    <>
+      <polyline
+        points="8,26 22,16 36,22 50,8 58,12"
+        fill="none"
+        stroke={accent}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <rect x={6} y={34} width={52} height={1} fill={ink} />
+    </>
+  ),
+  pie: (
+    <>
+      <circle cx={32} cy={20} r={14} fill={pic} />
+      <path d="M32 20 L32 6 A14 14 0 0 1 45.3 24.3 Z" fill={accent} />
+    </>
+  ),
+  donut: (
+    <>
+      <circle cx={32} cy={20} r={11} fill="none" stroke={pic} strokeWidth={6} />
+      <path d="M32 9 A11 11 0 0 1 42.5 23.4" fill="none" stroke={accent} strokeWidth={6} />
+    </>
+  ),
+  groupedBar: (
+    <>
+      {[0, 1, 2].map((i) => (
+        <g key={i}>
+          <rect x={9 + i * 17} y={34 - (12 + i * 5)} width={6} height={12 + i * 5} fill={accent} />
+          <rect x={15 + i * 17} y={34 - (20 - i * 4)} width={6} height={20 - i * 4} fill={pic} />
+        </g>
+      ))}
+      <rect x={6} y={34} width={52} height={1} fill={ink} />
+    </>
+  ),
+  stackedBar: (
+    <>
+      {[0, 1, 2].map((i) => (
+        <g key={i}>
+          <rect
+            x={11 + i * 16}
+            y={34 - (10 + i * 3)}
+            width={10}
+            height={10 + i * 3}
+            fill={accent}
+          />
+          <rect x={11 + i * 16} y={34 - (22 + i * 2)} width={10} height={12 - i} fill={pic} />
+        </g>
+      ))}
+      <rect x={6} y={34} width={52} height={1} fill={ink} />
+    </>
+  ),
+};
+
 function drawing(kind: string, key: string, value: string): React.ReactNode {
+  if (key === "view") return VIEW_DRAWINGS[value];
   if (key === "layout") {
     if (kind === "hero") return HERO[value];
     if (kind === "mediaText" && value === "split") return HERO.split;
