@@ -20,7 +20,7 @@ import { BUSY_MS, countValue, countValues, databasePath } from "./database.js";
 import { git, isChangeMessage, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { managedAt, managedDiff, managedOnDisk, SPEC_FILES, validateManaged } from "./managed.js";
-import { type FilesPlan, type LockedOperation, runFilesChange } from "./op.js";
+import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -279,6 +279,7 @@ export async function restore(
     plan?: string;
     /** Studio cannot agree to a loss or apply without the digest it showed. */
     studio?: (review: StudioRestoreReview) => void;
+    outcome?: Outcome;
   } = {},
   run?: LockedOperation,
 ): Promise<number> {
@@ -388,6 +389,7 @@ export async function restore(
       ...(flags.expectedRevision ? { expectedRevision: flags.expectedRevision } : {}),
       ...(flags.trailer ? { trailer: flags.trailer } : {}),
       ...(flags.mcp ? { mcp: true } : {}),
+      ...(flags.outcome ? { outcome: flags.outcome } : {}),
     },
     run,
   );

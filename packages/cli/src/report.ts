@@ -58,7 +58,7 @@ export function traceIdOf(header: string | string[] | undefined): string | undef
 
 /**
  * Remembers what just failed, for a report. An import's problems are about its file (and quote
- * its values), and a destructive change that stops to ask has not failed: neither is kept.
+ * its values): they are not kept.
  */
 export function recordFailure(
   dir: string,
@@ -67,7 +67,7 @@ export function recordFailure(
   output: string,
   trace?: string,
 ): void {
-  if (operation === "importRecords" || output.includes("Run again with")) return;
+  if (operation === "importRecords") return;
   const failure: Failure = {
     at: new Date().toISOString(),
     operation,

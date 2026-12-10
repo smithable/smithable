@@ -1045,10 +1045,14 @@ export function App() {
         if (!fromGuide && last && !last.isUndo && !last.undone && last.id !== before)
           reveal("change-applied");
       }
-      // The last line says what happened; the rest is tool output.
-      const lines = result.output.split("\n").filter((l) => l.trim());
+      // A change with nothing to make has no summary: its last line says so.
       const summary = result.ok
-        ? (lines.at(-1) ?? "Done.").replace(/ Undo with: smithable undo$/, "")
+        ? (result.summary ??
+          result.output
+            .split("\n")
+            .filter((l) => l.trim())
+            .at(-1) ??
+          "Done.")
         : plainRefusal(result.output);
       // Said in the words the Changes window uses.
       const plain =
@@ -1114,13 +1118,13 @@ export function App() {
           output: e.message,
           needsConfirm: false,
           undoPreview: undefined,
+          summary: undefined,
         }));
       if (result.needsConfirm) {
         setPending({
           name: "undo",
           args: {},
-          impact:
-            result.undoPreview?.warning ?? result.output.replace(/\n?Run again with --yes.*$/s, ""),
+          impact: result.undoPreview?.warning ?? result.summary ?? "",
           undo: ids.slice(at),
           undoConfirmation: result.undoPreview?.confirmation,
         });
@@ -1148,12 +1152,14 @@ export function App() {
 
   const redo = inTurn(async () => {
     setBusy(true);
-    const result = await api.redo().catch((e: Error) => ({ ok: false, output: e.message }));
+    const result = await api
+      .redo()
+      .catch((e: Error) => ({ ok: false, output: e.message, summary: undefined }));
     setBusy(false);
     setMessage({
       ok: result.ok,
       text: result.ok
-        ? `Redid: ${(result.output.split("\n")[0] ?? "").replace(/ Undo with: smithable undo$/, "")}`
+        ? `Redid: ${result.summary ?? result.output.split("\n")[0] ?? ""}`
         : (result.output.split("\n")[0] ?? ""),
     });
   });

@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { git, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
-import { type LockedOperation, withOperationMutation } from "./op.js";
+import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
 import { projectRevision } from "./project-revision.js";
 import { restore } from "./restore.js";
+
+interface RedoFlags {
+  yes?: boolean;
+  mcp?: boolean;
+  plan?: string;
+  outcome?: Outcome;
+}
 
 /**
  * `smithable redo`: makes again the most recent change that was undone, as long as no other
@@ -12,18 +19,14 @@ import { restore } from "./restore.js";
  * time; the new commit names the undo it takes back (Smithable-Redo), so several undos are
  * redone in turn.
  */
-export async function redo(
-  dir: string,
-  io: Io,
-  flags: { yes?: boolean; mcp?: boolean; plan?: string } = {},
-): Promise<number> {
+export async function redo(dir: string, io: Io, flags: RedoFlags = {}): Promise<number> {
   return withOperationMutation(dir, io, (root, run) => redoLocked(root, io, flags, run));
 }
 
 async function redoLocked(
   dir: string,
   io: Io,
-  flags: { yes?: boolean; mcp?: boolean; plan?: string },
+  flags: RedoFlags,
   run: LockedOperation,
 ): Promise<number> {
   if (!ownRepository(dir)) {
@@ -78,6 +81,7 @@ async function redoLocked(
     expectedRevision: projectRevision(dir),
     ...(recorded.op === "applyTheme" ? { requestId: randomUUID() } : {}),
     trailer: `Smithable-Redo: ${target.undo}`,
+    ...(flags.outcome ? { outcome: flags.outcome } : {}),
   });
 }
 
