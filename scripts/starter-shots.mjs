@@ -9,7 +9,17 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { validateSpec } from "../packages/core/dist/index.js";
-import { appDb, newApp, open, repo, serveDev, signIn, tallViewport, webp } from "./dev-app.mjs";
+import {
+  appDb,
+  newApp,
+  open,
+  pictureContext,
+  repo,
+  serveDev,
+  signIn,
+  tallViewport,
+  webp,
+} from "./dev-app.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -217,7 +227,7 @@ try {
         const spec = ir.pages.find((p) => p.id === pageId);
         if (!spec) throw new Error(`${starter} has no page ${pageId}`);
         const path = which === "list" ? spec.route : `${spec.route.replace(/\/$/, "")}/${which}`;
-        const context = await browser.newContext({
+        const context = await pictureContext(browser, {
           viewport: { width: 1280, height: 800 },
           colorScheme: "light",
         });

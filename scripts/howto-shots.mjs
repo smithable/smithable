@@ -12,7 +12,18 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { validateSpec } from "../packages/core/dist/index.js";
-import { appDb, newApp, op, open, repo, serveDev, signIn, tallViewport, webp } from "./dev-app.mjs";
+import {
+  appDb,
+  newApp,
+  op,
+  open,
+  pictureContext,
+  repo,
+  serveDev,
+  signIn,
+  tallViewport,
+  webp,
+} from "./dev-app.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -293,14 +304,12 @@ try {
         await new Promise((r) => setTimeout(r, 250));
       stop = await serveDev(dir, port, env);
     };
-    const context = await browser.newContext({
+    const context = await pictureContext(browser, {
       viewport: how.viewport ?? { width: 1280, height: 800 },
       colorScheme: "light",
       locale: how.locale ?? "en-US",
       timezoneId: "Europe/Mariehamn",
     });
-    // Ask's first-visit hint is not what a how-to shows: seen already.
-    await context.addInitScript(() => localStorage.setItem("ask:hint-seen", "1"));
     try {
       await how.shoot(await context.newPage(), dir, browser, restart);
     } finally {

@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { validateAuth, validateContent, validateSpec } from "../packages/core/dist/index.js";
 import { summarize } from "../packages/index/dist/index.js";
-import { newApp, open, repo, serveDev, signIn } from "./dev-app.mjs";
+import { newApp, open, pictureContext, repo, serveDev, signIn } from "./dev-app.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -175,7 +175,7 @@ try {
     const stop = await serveDev(dir, port);
     try {
       // The hero shows the picture about 800 pixels wide: a desktop's page in 1600 by 1040 pixels.
-      const context = await browser.newContext({
+      const context = await pictureContext(browser, {
         viewport: { width: 1280, height: 832 },
         deviceScaleFactor: 1.25,
         colorScheme: "light",

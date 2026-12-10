@@ -130,6 +130,13 @@ export async function webp(browser, png) {
   return Buffer.from(data, "base64");
 }
 
+/** A browser context for pictures: Ask's first-visit hint counts as seen, so it covers nothing. */
+export async function pictureContext(browser, options) {
+  const context = await browser.newContext(options);
+  await context.addInitScript(() => localStorage.setItem("ask:hint-seen", "1"));
+  return context;
+}
+
 /** A viewport as tall as the page, so a whole-page picture's sidebar reaches its foot (T398). */
 export async function tallViewport(page) {
   const { width } = page.viewportSize();
