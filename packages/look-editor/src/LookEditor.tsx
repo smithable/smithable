@@ -29,7 +29,6 @@ import {
 } from "@smithable/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Guide, guideFirst } from "./Guide";
-import { assertHostContext, readHostJson } from "./host-context";
 import { openProjectLook, previewProjectLook } from "./project-look";
 import {
   changeModes,
@@ -43,6 +42,7 @@ import {
 import { getField, resetColors, setField, themeText } from "./theme-text";
 import { useLookFrames } from "./useLookFrames";
 import { PHONE, useStage } from "./useStage";
+import { useStartLoad } from "./useStartLoad";
 
 /** The look's settings in the person's words (Studio's Look tab says the same). */
 const LOOK_LABELS: Record<(typeof LOOK_KEYS)[number], string> = {
@@ -187,115 +187,21 @@ export function LookEditor({
   const [switchBusy, setSwitchBusy] = useState(false);
   // Each new app is signed in again; the fallback below waits for it anew.
   const [round, setRound] = useState(0);
-  const [loadError, setLoadError] = useState<string>();
-  const [keptDraft, setKeptDraft] = useState(false);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const dirtyRef = useRef(false);
-  const loadedOnce = useRef(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: loadAttempt deliberately retries this read-only host request.
-  useEffect(() => {
-    const controller = new AbortController();
-    let alive = true;
-    setLoadError(undefined);
-    setKeptDraft(false);
-    void (async () => {
-      try {
-        const response = await host.request(PUBLIC ? "start.json" : "/api/start", {
-          signal: controller.signal,
-        });
-        const raw = await readHostJson(response);
-        let data: Start;
-        if (PUBLIC) {
-          const starters = raw.starters as {
-            name: string;
-            frames: Frames;
-            identity?: { engine: string; kit: string; fonts: string };
-          }[];
-          data = {
-            preview: new URL(".", location.href).href.replace(/\/$/, ""),
-            frames: starters[0]?.frames ?? [],
-            starters: starters.map((s) => s.name),
-            starter: starters[0]?.name,
-            sets: Object.fromEntries(starters.map((s) => [s.name, s.frames])),
-            themes: [],
-            project: false,
-            projectId: "public-export",
-            target: "",
-            staticIdentities: Object.fromEntries(
-              starters.map((s) => [
-                s.name,
-                s.identity
-                  ? `${s.identity.engine} / kit ${s.identity.kit.slice(0, 12)} / fonts ${s.identity.fonts.slice(0, 12)}`
-                  : "unversioned export",
-              ]),
-            ),
-          };
-        } else {
-          assertHostContext(raw);
-          data = raw as unknown as Start;
-        }
-        if (!alive) return;
-        if (data.look) {
-          const selected = loadedOnce.current
-            ? targetRef.current
-            : initialTarget !== undefined
-              ? initialTarget
-              : data.look.page && lookAuthorship(data.look.uxText)?.pages[data.look.page]?.preset
-                ? data.look.page
-                : null;
-          if (
-            selected &&
-            !data.look.ir.pages.some(
-              (page) => page.id === selected && page.pattern.kind === "landing",
-            )
-          )
-            throw new Error(
-              "This landing page is no longer available. Reopen the current project.",
-            );
-          const opened = openProjectLook(data.look, selected);
-          const requested = !loadedOnce.current ? initialTheme : undefined;
-          const file = requested && data.look.themeFiles.find((theme) => theme.name === requested);
-          const builtIn = requested && BUILT_IN_THEMES.find((theme) => theme.name === requested);
-          const draftText = requested
-            ? file
-              ? file.text
-              : builtIn
-                ? themeText(builtIn)
-                : undefined
-            : opened.text;
-          if (draftText === undefined)
-            throw new Error("This theme is no longer available. Reopen the current project.");
-          // Retrying a failed read must not replace edits made while it was unavailable.
-          if (!dirtyRef.current) {
-            setStartingTheme(
-              requested
-                ? file
-                  ? `shown:${requested}`
-                  : requested
-                : opened.look.theme.source === "project"
-                  ? `shown:${opened.look.theme.name}`
-                  : opened.look.theme.name,
-            );
-            setHistory(draftHistory(draftText));
-          }
-          // Before the first successful read, the target is only a placeholder.
-          if (!loadedOnce.current) setTargetPage(selected);
-          setInitialText(opened.text);
-          setBaseScope(selected);
-        }
-        setPage((current) => current ?? data.open);
-        setStart(data);
-        loadedOnce.current = true;
-      } catch (error) {
-        if (alive && !controller.signal.aborted)
-          setLoadError(error instanceof Error ? error.message : String(error));
-      }
-    })();
-    return () => {
-      alive = false;
-      controller.abort();
-    };
-  }, [host, PUBLIC, loadAttempt]);
+  const { loadError, setLoadError, keptDraft, setKeptDraft, setLoadAttempt, dirtyRef } =
+    useStartLoad({
+      host,
+      PUBLIC,
+      initialTarget,
+      initialTheme,
+      targetRef,
+      setStartingTheme,
+      setHistory,
+      setTargetPage,
+      setInitialText,
+      setBaseScope,
+      setPage,
+      setStart,
+    });
 
   // Once the pages are in and the frames signed in, so every place the guide points at is drawn.
   const ready = signedIn && !!start?.frames.length;
