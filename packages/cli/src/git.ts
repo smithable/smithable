@@ -49,7 +49,6 @@ function numbered(dir: string, message: string): string {
 
 /** No hooks, no file monitor and no system configuration: a project's own settings run nothing. */
 const SAFE_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
-const safeEnv = () => childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" });
 
 export function git(dir: string, args: string[]): { ok: boolean; out: string } {
   const who = ["commit", "revert", "tag"].includes(args[0] ?? "") ? identity(dir) : [];
@@ -61,7 +60,7 @@ export function git(dir: string, args: string[]): { ok: boolean; out: string } {
   const result = spawnSync("git", [...SAFE_CONFIG, ...who, ...args], {
     cwd: dir,
     encoding: "utf8",
-    ...safeEnv(),
+    ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }),
   });
   return { ok: result.status === 0, out: `${result.stdout}${result.stderr}`.trim() };
 }
@@ -81,7 +80,7 @@ export function gitRead(
     cwd: dir,
     maxBuffer,
     stdio: ["ignore", "pipe", "pipe"],
-    ...safeEnv(),
+    ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }),
   });
   const bytes = result.stdout ?? Buffer.alloc(0);
   return {
