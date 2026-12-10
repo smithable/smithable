@@ -276,13 +276,14 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
     if (!was) throw new Error("This user no longer exists.");
     if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -391,8 +392,8 @@ ${uses
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
