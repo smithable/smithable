@@ -41,7 +41,10 @@ const file = (end: string) => files.find((f) => f.path.endsWith(end))?.content ?
 
 test("the merge writes the kept record through checkUpdate and queues a new reviewed file", () => {
   const merge = file("merge-vendors.server.ts");
-  expect(merge).toContain("vendorData.checkUpdate(tx, viewer, kept.id, values as never, kept");
+  // Its file check sees every merged record's files: a logo taken from the other needs no receipt (T2863).
+  expect(merge).toContain(
+    "vendorData.checkUpdate(tx, viewer, kept.id, values as never, ({ ...kept, logo: raw.flatMap((r) => r.logo ?? []), brochure: raw.flatMap((r) => r.brochure ?? []) } as never)",
+  );
   expect(merge).toContain(".set(checked as Partial<Raw>)");
   expect(merge).toContain("vendorData.queueReviews(tx, viewer, kept.id, kept, after);");
   expect(merge).not.toContain(".set(values as Partial<Raw>)");

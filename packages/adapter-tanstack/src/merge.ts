@@ -4,6 +4,7 @@ import {
   type AuthIR,
   actionAccess,
   type FieldIR,
+  isUpload,
   kebab,
   type ModelIR,
   mergedFields,
@@ -556,7 +557,7 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
       // fields read as get() shows them), and a
       // new file in a reviewed field waits for review.
       if (changed.length) {
-        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, kept${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
+        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, ${filesBefore(model)}${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
         ${model.review ? "const after = " : ""}tx.update(${n.table}).set(checked as Partial<Raw>).where(eq(${n.table}.id, kept.id)).returning().get();${
           model.review
             ? `
@@ -572,6 +573,17 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
   return { kept: rows[0]?.id as number, others: rows.slice(1).map((r) => r.id), stays: rows.slice(1).map((r) => r.id).filter((id) => !goes.has(id)) };
 }
 `;
+}
+
+/**
+ * The kept record as the merge's check sees it: a file or picture of any merged record is one the
+ * record had, so taking it from another record needs no upload receipt (T2863).
+ */
+function filesBefore(model: ModelIR): string {
+  const keys = mergedFields(model).filter(isUpload).map(dataKey);
+  return keys.length
+    ? `({ ...kept, ${keys.map((k) => `${k}: raw.flatMap((r) => r.${k} ?? [])`).join(", ")} } as never)`
+    : "kept";
 }
 
 /** Into a new record (a combine): who may, the preview and the run. */

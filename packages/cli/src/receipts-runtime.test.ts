@@ -252,3 +252,30 @@ test("receipt creation fences cleanup and rejects a deduplicated file lost befor
     raw.close();
   }
 });
+
+test("a merge's file check takes a file one of the merged records had, and still refuses a stranger's (T2863)", () => {
+  const source = stripTypeScriptTypes(
+    readFileSync(
+      new URL("../../adapter-tanstack/templates/src/kit/receipts.server.ts", import.meta.url),
+      "utf8",
+    )
+      .replace(/^import[\s\S]*?;\n/gm, "")
+      .replace(/\bexport /g, "")
+      .replace(/import\.meta\.env\.SSR/g, "false"),
+  );
+  class BadInput extends Error {}
+  const acceptFiles = new Function("hasUpload", "BadInput", "w", `${source}; return acceptFiles;`)(
+    () => false,
+    BadInput,
+    { fileNotUploaded: "not uploaded" },
+  ) as (viewer: null, model: string, field: string, value: unknown, before?: unknown) => unknown;
+  const kept = { file: "kept.webp" };
+  const other = { file: "other.webp" };
+  // What the merge gives as before: the photo of every merged record.
+  expect(acceptFiles(null, "item", "photo", other, [kept, other])).toEqual(other);
+  // The kept record alone, as before T2863: the other record's photo looked like a new upload.
+  expect(() => acceptFiles(null, "item", "photo", other, kept)).toThrow("not uploaded");
+  expect(() =>
+    acceptFiles(null, "item", "photo", { file: "stranger.webp" }, [kept, other]),
+  ).toThrow("not uploaded");
+});
