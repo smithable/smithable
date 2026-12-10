@@ -84,7 +84,10 @@ const PEOPLE = { admin: "Maria Lind", member: "Jonas Berg", staff: "Aino Virtane
 export async function signIn(page, base, role, dir) {
   for (let attempt = 1; ; attempt++) {
     await open(page, `${base}/sign-in`);
-    await page.getByRole("button", { name: `Sign in as ${role}` }).click();
+    // The app's own words: English, or Swedish once the app is.
+    await page
+      .getByRole("button", { name: new RegExp(`^(Sign in as|Logga in som) ${role}$`) })
+      .click();
     try {
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 5000 * P });
       break;

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { validateSpec } from "../packages/core/dist/index.js";
-import { appDb, newApp, op, open, repo, serveDev, signIn, webp } from "./dev-app.mjs";
+import { appDb, newApp, op, open, repo, serveDev, signIn, tallViewport, webp } from "./dev-app.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -42,12 +42,16 @@ function route(dir, pageId) {
   return page.route;
 }
 
-/** Writes docs/site/<name>.webp from the page, or an element of it. */
-async function save(browser, name, page, target = page) {
+/**
+ * Writes docs/site/<name>.webp from the page (its top `height` pixels, when given), or an element
+ * of it: an element's picture is the element alone, without Ask's button floating over it.
+ */
+async function save(browser, name, page, target = page, height) {
   await page.waitForTimeout(500); // pictures and fonts settle
   const png = await target.screenshot({
     animations: "disabled",
-    style: '[data-part="ai-mark"] { visibility: hidden !important }',
+    style: `[data-part="ai-mark"]${target === page ? "" : ', [data-kit="ask-launch"]'} { visibility: hidden !important }`,
+    ...(height ? { clip: { x: 0, y: 0, width: page.viewportSize().width, height } } : {}),
   });
   const file = join(repo, "docs/site", `${name}.webp`);
   mkdirSync(join(file, ".."), { recursive: true });
@@ -164,7 +168,6 @@ const PAGES = {
         "lines",
       ],
     ],
-    viewport: { width: 1280, height: 620 },
     async shoot(page, dir, browser) {
       await signIn(page, base, "admin", dir);
       const db = appDb(dir);
@@ -172,7 +175,7 @@ const PAGES = {
       db.close();
       await open(page, `${base}${route(dir, "invoices").replace(/\/$/, "")}/${id}`);
       await page.getByRole("button", { name: "Postpone" }).waitFor();
-      await save(browser, "actions/invoice-buttons", page);
+      await save(browser, "actions/invoice-buttons", page, page, 620);
       await page.getByRole("button", { name: "Postpone" }).click();
       const dialog = page.getByRole("dialog", { name: "Postpone" });
       await dialog.getByLabel(/^Due on/).waitFor();
@@ -185,7 +188,9 @@ const PAGES = {
     async shoot(page, dir, browser) {
       await signIn(page, base, "admin", dir);
       await open(page, `${base}${route(dir, "team")}`);
-      await save(browser, "api/keys", page, await makeKey(page, "Uptime monitor", "Staff"));
+      const keys = await makeKey(page, "Uptime monitor", "Staff");
+      await tallViewport(page);
+      await save(browser, "api/keys", page, keys);
     },
   },
   // docs/site/ask.md: "Is anything down right now?" on the status starter, before and after
@@ -294,6 +299,8 @@ try {
       locale: how.locale ?? "en-US",
       timezoneId: "Europe/Mariehamn",
     });
+    // Ask's first-visit hint is not what a how-to shows: seen already.
+    await context.addInitScript(() => localStorage.setItem("ask:hint-seen", "1"));
     try {
       await how.shoot(await context.newPage(), dir, browser, restart);
     } finally {
