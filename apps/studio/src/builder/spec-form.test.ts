@@ -987,6 +987,48 @@ pages:
       ),
     },
   });
+  // Entering or leaving a split view changes the view and the series in one edit.
+  const split = parse(
+    spec.replace(
+      "glazes: { sum: Firing.hours, by: glaze }",
+      "glazes: { sum: Firing.hours, by: glaze, view: stackedBar, series: kiln }",
+    ),
+  );
+  const tile = ["pages", "overview", "dashboard", "glazes"];
+  expect(operationFor("smithable.yml", [...tile, "series"], "kiln", whole)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", series: "kiln", view: "groupedBar" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "series"], undefined, split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", series: "none", view: "bar" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "view"], "donut", split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", view: "donut", series: "none" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "view"], "groupedBar", split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", view: "groupedBar" },
+  ]);
+  for (const [path, value, document] of [
+    [[...tile, "series"], "kiln", whole],
+    [[...tile, "series"], undefined, split],
+    [[...tile, "view"], "donut", split],
+  ] as const) {
+    const text =
+      document === whole
+        ? spec
+        : spec.replace(
+            "glazes: { sum: Firing.hours, by: glaze }",
+            "glazes: { sum: Firing.hours, by: glaze, view: stackedBar, series: kiln }",
+          );
+    const args = operationFor("smithable.yml", [...path], value, document)?.[1] ?? {};
+    expect(
+      applyOperation({ spec: text, content, translations }, "setChart", args).ok,
+      JSON.stringify(args),
+    ).toBe(true);
+  }
   // Not a chart yet, or a by taken away: the file's own edit, as before.
   expect(
     operationFor(

@@ -3,7 +3,7 @@ import { conditionArgs } from "../../condition.js";
 import type { YamlValue } from "../../edit.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { FIELD_NAME_PATTERN, NAME_PATTERN, nameRule } from "../names.js";
-import { addToMainMenu } from "./shared.js";
+import { addToMainMenu, sectionsPath } from "./shared.js";
 
 const setPeriod: Operation<{
   page: string;
@@ -67,7 +67,7 @@ const CHART_VIEW = {
 const CHART_SERIES = {
   type: "string",
   description:
-    "With groupedBar or stackedBar: a choice field of the model itself, five values at most, that splits each bar.",
+    "With groupedBar or stackedBar: a choice field of the model itself, five values at most, that splits each bar (none is no series).",
 } as const;
 
 const addTile: Operation<{
@@ -187,7 +187,7 @@ const addTile: Operation<{
       ...(by ? { by } : {}),
       ...(period ? { period } : {}),
       ...(view && view !== "bar" ? { view } : {}),
-      ...(series ? { series } : {}),
+      ...(series && series !== "none" ? { series } : {}),
       ...(limit ? { limit } : {}),
       ...(when ? { when } : {}),
       ...(within ? { within } : {}),
@@ -253,7 +253,8 @@ const setChart: Operation<{
       view: CHART_VIEW,
       series: {
         type: "string",
-        description: `${CHART_SERIES.description} none takes it away.`,
+        description:
+          "With groupedBar or stackedBar: a choice field of the model itself, five values at most, that splits each bar; none takes it away.",
       },
     },
   },
@@ -274,7 +275,7 @@ const setChart: Operation<{
     const at = tile
       ? ["pages", page, "dashboard", chart]
       : section
-        ? ["pages", page, p.pattern.kind === "landing" ? "landing" : "sections", chart, "chart"]
+        ? [...sectionsPath(p), chart, "chart"]
         : undefined;
     if (!at)
       throw new OperationError(

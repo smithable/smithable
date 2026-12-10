@@ -225,3 +225,20 @@ test("a chart section's title and its line are texts, in each language", () => {
     applyOperation(start, "setText", { path: ["pages", "report", "weekly", "button"], text: "Go" }),
   ).toMatchObject({ ok: false });
 });
+
+test("none is no series, even where a field is named none", () => {
+  const text = spec("  overview:\n    dashboard:\n      n: { count: Sample }\n").replace(
+    "      method: spin | drip | soak\n",
+    "      method: spin | drip | soak\n      none: a | b\n",
+  );
+  const added = applyOperation({ spec: text }, "addTile", {
+    page: "overview",
+    tile: "plain",
+    measure: "count",
+    of: "Sample",
+    by: "method",
+    series: "none",
+  });
+  if (!added.ok) throw new Error(added.message);
+  expect(added.files.spec).toMatch(/plain:\n {8}count: Sample\n {8}by: method\n(?! {8}series)/);
+});

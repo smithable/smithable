@@ -314,7 +314,7 @@ export const addChartSection: Operation<{
       series: {
         type: "string",
         description:
-          "With groupedBar or stackedBar: a choice field of the model itself, five values at most, that splits each bar.",
+          "With groupedBar or stackedBar: a choice field of the model itself, five values at most, that splits each bar (none is no series).",
       },
       where: {
         type: "object",
@@ -344,7 +344,7 @@ export const addChartSection: Operation<{
       by,
       ...(period ? { period } : {}),
       ...(view && view !== "bar" ? { view } : {}),
-      ...(series ? { series } : {}),
+      ...(series && series !== "none" ? { series } : {}),
       ...(where && Object.keys(where).length ? { where: conditionArgs(where) } : {}),
     };
     // What the chart can draw is the reader's to say: a refused chart leaves nothing written.

@@ -461,14 +461,28 @@ export function operationFor(
     const leaf = path.at(-1);
     const chart = path[3];
     const away: Record<string, string> = { period: "none", view: "bar", series: "none" };
+    const own = at(whole, path.slice(0, -1)) as Record<string, unknown> | undefined;
     if (
-      (section || (tile && at(whole, [...path.slice(0, 4), "by"]) !== undefined)) &&
+      (section || (tile && own?.by !== undefined)) &&
       typeof chart === "string" &&
       typeof leaf === "string" &&
       ["by", "period", "view", "series"].includes(leaf) &&
       (typeof value === "string" || (value === undefined && away[leaf]))
-    )
-      return ["setChart", { page: key, chart, [leaf]: value ?? away[leaf] }];
+    ) {
+      const set = value ?? away[leaf];
+      // A series goes with a split view, and a split view with a series: entering or leaving one
+      // changes both in one edit, as one key at a time would be refused (T2910).
+      const split = (view: unknown) => view === "groupedBar" || view === "stackedBar";
+      const paired =
+        leaf === "series" && set !== "none" && !split(own?.view)
+          ? { view: "groupedBar" }
+          : leaf === "series" && set === "none" && split(own?.view)
+            ? { view: "bar" }
+            : leaf === "view" && !split(set) && own?.series !== undefined
+              ? { series: "none" }
+              : {};
+      return ["setChart", { page: key, chart, [leaf]: set, ...paired }];
+    }
   }
   // A page's look, one key to one operation: [operation, its argument, what takes the key away
   // (undefined: the argument left out)].
