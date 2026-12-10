@@ -63,3 +63,42 @@ test("a rejected file stays while another field, record or upload holds it", () 
   expect(review).toContain("keepsUpload(file) ||");
   expect(review).toContain("model.usedElsewhere(row.file, row.recordId, row.field)");
 });
+
+test("a rule that names a computed field reads it in a merge as get() shows the kept record", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Deals }
+models:
+  Deal:
+    fields:
+      name: string!
+      amount: money
+      big: { type: bool, formula: amount > 1000 }
+      reason: { type: string, required: { big: true } }
+actions:
+  mergeDeals:
+    merge: Deal
+pages:
+  deals: { crud: Deal, actions: [mergeDeals] }
+`,
+  });
+  expect(spec.diagnostics.map((d) => d.message)).toEqual([]);
+  const dealsAuth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles:\n  admin: all\n  member: { pages: all, create: all }\n",
+    },
+    spec.ir as SpecIR,
+  ).auth as AuthIR;
+  const out = generateApp(spec.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth: dealsAuth,
+    content: emptyContent(),
+  });
+  const merge = out.find((f) => f.path.endsWith("merge-deals.server.ts"))?.content ?? "";
+  expect(merge).toContain(
+    "dealData.checkUpdate(tx, viewer, kept.id, values as never, kept, rows[0] as Record<string, unknown>",
+  );
+  expect(merge).not.toContain("values as never, kept, {}");
+});

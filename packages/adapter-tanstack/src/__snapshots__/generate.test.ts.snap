@@ -53127,7 +53127,8 @@ export async function runMergeCustomers(viewer: Viewer | null, ids: number[], gi
         audit(tx, viewer, { action: goes.has(other.id) ? "merged" : "merged, kept", model: "Customer", record: other.id, title: other.name, details: { into: kept.id, by: "mergeCustomers", trashedAt: goes.has(other.id) ? when.getTime() : null, moved: from(plan.moved), trashed: from(plan.trashed), cleared: plan.cleared.filter((c) => c.from === other.id || c.id === other.id), before: Object.fromEntries(changed.map((key) => [key, kept[key as keyof Raw]])), after: values } });
       }
       // After the others have gone, so a unique value one gives the kept record is free. The values
-      // pass what an ordinary change of the kept record passes (its files, locks and rules), and a
+      // pass what an ordinary change of the kept record passes (its files, locks and rules, computed
+      // fields read as get() shows them), and a
       // new file in a reviewed field waits for review.
       if (changed.length) {
         const checked = customerData.checkUpdate(tx, viewer, kept.id, values as never, kept);
@@ -61919,7 +61920,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/db/schema.ts": "53da9b50 generated",
   "src/db/seed.ts": "962bef0c generated",
   "src/generated/access.test.ts": "0e8a6036 generated",
-  "src/generated/actions/merge-customers.server.ts": "f3a1a0ee generated",
+  "src/generated/actions/merge-customers.server.ts": "dedbb075 generated",
   "src/generated/actions/merge-customers.ts": "68575f8a generated",
   "src/generated/actions/schedule-follow-ups.input.ts": "5ecb6336 generated",
   "src/generated/actions/schedule-follow-ups.server.ts": "b3847e01 generated",

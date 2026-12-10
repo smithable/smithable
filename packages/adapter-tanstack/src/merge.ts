@@ -552,10 +552,11 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
         audit(tx, viewer, { action: goes.has(other.id) ? "merged" : "merged, kept", model: ${JSON.stringify(model.name)}, record: other.id, title: other.${title}, details: { into: kept.id, by: ${JSON.stringify(action.name)}, trashedAt: goes.has(other.id) ? when.getTime() : null, moved: from(plan.moved), trashed: from(plan.trashed), cleared: plan.cleared.filter((c) => c.from === other.id || c.id === other.id), before: Object.fromEntries(changed.map((key) => [key, kept[key as keyof Raw]])), after: values } });
       }
       // After the others have gone, so a unique value one gives the kept record is free. The values
-      // pass what an ordinary change of the kept record passes (its files, locks and rules), and a
+      // pass what an ordinary change of the kept record passes (its files, locks and rules, computed
+      // fields read as get() shows them), and a
       // new file in a reviewed field waits for review.
       if (changed.length) {
-        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, kept${checksLoaded(model) ? ", {}" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
+        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, kept${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
         ${model.review ? "const after = " : ""}tx.update(${n.table}).set(checked as Partial<Raw>).where(eq(${n.table}.id, kept.id)).returning().get();${
           model.review
             ? `
