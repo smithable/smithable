@@ -66,6 +66,7 @@ import {
 } from "./spec-form";
 import { choicesOf, type Path, read, renamerOf, writeKey } from "./spec-keys";
 import { schemaAt, specSchema } from "./spec-schema";
+import { box, TextBox } from "./TextBox";
 import { TimerForm } from "./TimerForm";
 
 const FILES: [Exclude<keyof Project["files"], "translations">, EditableFile, string][] = [
@@ -378,8 +379,6 @@ export function SpecForm({
     </div>
   );
 }
-
-const box = "block h-7 w-full rounded-md border border-line bg-panel px-2 text-sm text-fg";
 
 /** The spec's areas by a short name and an icon (A 167); the description stays the tooltip. */
 export const AREAS: Record<string, { label: string; icon: string }> = {
@@ -1227,77 +1226,6 @@ function ReferenceDraft({
       )}
       {problem && <p role="alert">{problem}</p>}
     </fieldset>
-  );
-}
-
-/** A text or number, written when the box is left or Enter is pressed; empty takes it away. */
-function TextBox({
-  label,
-  value,
-  numeric,
-  placeholder,
-  suggestions,
-  onCommit,
-}: {
-  label: string;
-  value: unknown;
-  numeric: boolean;
-  /** Values offered as it is typed in (the browser filters them). */
-  suggestions?: string[];
-  /** An example from the schema, else "Not set". */
-  placeholder?: string;
-  onCommit: (value: unknown) => Promise<boolean>;
-}) {
-  const shown =
-    value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
-  const [text, setText] = useState(shown);
-  usePendingEdit(
-    text !== shown &&
-      JSON.stringify(
-        text.trim() === ""
-          ? undefined
-          : numeric && !Number.isNaN(Number(text.trim()))
-            ? Number(text.trim())
-            : text.trim(),
-      ) !== JSON.stringify(value),
-  );
-  const commit = () => {
-    if (text === shown) return;
-    const trimmed = text.trim();
-    const next =
-      trimmed === ""
-        ? undefined
-        : numeric && !Number.isNaN(Number(trimmed))
-          ? Number(trimmed)
-          : trimmed;
-    void onCommit(next).then((ok) => {
-      if (!ok) setText(shown);
-    });
-  };
-  const listId = useId();
-  return (
-    <>
-      <input
-        aria-label={label}
-        className={box}
-        value={text}
-        placeholder={placeholder ?? "Not set"}
-        inputMode={numeric ? "numeric" : undefined}
-        list={suggestions ? listId : undefined}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-        }}
-      />
-      {suggestions && (
-        <datalist id={listId}>
-          {suggestions.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-      )}
-    </>
   );
 }
 
