@@ -137,6 +137,15 @@ test("the previous scheduled run is the newest with a lower run id", () => {
   );
 });
 
+test("the previous scheduled run is the greatest lower run id, whatever the list order", () => {
+  const runs = "101 abc\n5 abc\n99 abc\n100 abc";
+  assert.equal(run({ FAKE_LAST: runs, RESULT_5: "success", RESULT_99: "failure" }).status, 1);
+  assert.deepEqual(run({ FAKE_LAST: runs, RESULT_5: "failure", RESULT_99: "success" }), {
+    status: 0,
+    full: "true",
+  });
+});
+
 test("no earlier scheduled run: the full runs", () => {
   assert.deepEqual(run({ FAKE_LAST: "101 abc\n100 abc", RESULT_100: "failure" }), {
     status: 0,

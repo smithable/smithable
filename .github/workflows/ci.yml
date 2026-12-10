@@ -115,15 +115,15 @@ jobs:
             fi
           fi
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            # The scheduled run before this one: the newest with a lower run id (a rerun or a late
+            # The scheduled run before this one: the one with the greatest run id below this one (a rerun or a late
             # start can list newer runs, or this one, anywhere). Only its full job failing counts: a run whose plan step failed (the full job skipped), a
             # cancelled one and a lookup that fails are no check, so the full runs.
             runs=$(gh run list --workflow ci.yml --event schedule --limit 10 --json databaseId,headSha \
               --jq '.[] | "\(.databaseId) \(.headSha)"') || runs=
-            last=
+            last="0 "
             while read -r id sha; do
               case "$id" in ''|*[!0-9]*) continue ;; esac
-              if [ "$id" -lt "$GITHUB_RUN_ID" ]; then last="$id $sha"; break; fi
+              if [ "$id" -lt "$GITHUB_RUN_ID" ] && [ "$id" -gt "${last%% *}" ]; then last="$id $sha"; fi
             done <<< "$runs"
             if [ "${last#* }" = "$GITHUB_SHA" ]; then
               result=$(gh run view "${last% *}" --json jobs \
