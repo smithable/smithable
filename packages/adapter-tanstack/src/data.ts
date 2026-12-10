@@ -1940,96 +1940,7 @@ ${formulaDefaults.join("\n")}
 `
     : ""
 }${usedBy}${missingReference}${rootInTrash}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
-${
-  model.review
-    ? `/**
- * Each new file in a reviewed field waits for a reviewer (docs/design/file-review.md), unless a
- * reviewer sent it; a file that is replaced or removed leaves the list, and with it a rejection
- * and its reason.
- */
-function queueReviews(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  viewer: Viewer | null,
-  recordId: number,
-  before: Record<string, unknown> | undefined,
-  after: Record<string, unknown>,
-) {
-  const files = (value: unknown) =>
-    (Array.isArray(value) ? value : value ? [value] : []).map((v) => (v as { file: string }).file);
-${signedIn ? "  let queued = false;" : ""}
-  for (const [field, key] of ${JSON.stringify(model.review.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)]))} as [string, string][]) {
-    const had = files(before?.[key]);
-    const has = files(after[key]);
-    const gone = had.filter((f) => !has.includes(f));
-    if (gone.length)
-      tx.delete(schema.fileReviews)
-        .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, recordId), eq(schema.fileReviews.field, field), inArray(schema.fileReviews.file, gone)))
-        .run();
-    if (viewer && REVIEWERS.includes(viewer.role)) continue;
-    for (const file of has.filter((f) => !had.includes(f))) {
-      // A new file answers what was asked: the field's rejections go (their reasons were shown
-      // until now), and an earlier decision about the same file (files are named by their
-      // content) is replaced.
-      tx.delete(schema.fileReviews)
-        .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, recordId), eq(schema.fileReviews.field, field), or(eq(schema.fileReviews.file, file), eq(schema.fileReviews.state, "rejected"))))
-        .run();
-      tx.insert(schema.fileReviews)
-        .values({ model: ${JSON.stringify(model.name)}, recordId, field, file, uploadedBy: viewer?.id ?? null })
-        .run();
-${signedIn ? "      queued = true;\n" : ""}    }
-  }
-${
-  signedIn
-    ? `  // The reviewers are told once the change is saved (a rolled-back one leaves nothing waiting).
-  if (queued) setTimeout(() => void tellReviewers(${JSON.stringify(ir.app.name)}, ${JSON.stringify(model.name)}), 0);
-`
-    : ""
-}}
-
-`
-    : ""
-}${
-  veils.length
-    ? `/**
- * The waiting or rejected files of the optional reviewed fields, left out for everyone but the
- * record's owner and the reviewers (docs/design/file-review.md): the record shows, the file not.
- */
-function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
-  if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
-  const waiting = db
-    .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
-    .from(schema.fileReviews)
-    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
-    .all();
-  if (!waiting.length) return rows;${
-    signedIn
-      ? `
-  const owners = new Map(
-    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
-  );`
-      : ""
-  }
-  const keys: Record<string, string> = ${JSON.stringify(Object.fromEntries(veils.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)])))};
-  return rows.map((row) => {
-    const mine = waiting.filter((w) => w.recordId === row.id);
-    if (!mine.length${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
-    const shown: Record<string, unknown> = { ...row };
-    for (const w of mine) {
-      const key = keys[w.field] as string;
-      const value = shown[key];
-      shown[key] = Array.isArray(value)
-        ? value.filter((v) => (v as { file: string }).file !== w.file)
-        : (value as { file?: string } | null)?.file === w.file
-          ? null
-          : value;
-    }
-    return shown as R;
-  });
-}
-
-`
-    : ""
-}/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
+${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
 export const ${n.access}: ModelAccess = ${literal(access)};${
     sided
       ? `
@@ -3050,6 +2961,108 @@ ${uploadFields.map((f) => `    ...("${dataKey(f)}" in values ? { ${dataKey(f)}: 
 function checkReferences(viewer: Viewer | null, values: Partial<${n.settableValues}>): void {
 ${referenceChecks.join("\n")}
 }
+`
+      : ""
+  }`;
+}
+
+/** What a model's file reviews read of it (docs/design/file-review.md). */
+interface ReviewsBlock extends DataBlock {
+  appName: string;
+  veils: string[];
+  owner: string;
+}
+
+/** The module's review helpers: queueReviews for a reviewed model, veiled for its optional reviewed fields. */
+function reviewFunctions(c: ReviewsBlock): string {
+  const { model, n, signedIn, appName, veils, owner } = c;
+  return `${
+    model.review
+      ? `/**
+ * Each new file in a reviewed field waits for a reviewer (docs/design/file-review.md), unless a
+ * reviewer sent it; a file that is replaced or removed leaves the list, and with it a rejection
+ * and its reason.
+ */
+function queueReviews(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  viewer: Viewer | null,
+  recordId: number,
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown>,
+) {
+  const files = (value: unknown) =>
+    (Array.isArray(value) ? value : value ? [value] : []).map((v) => (v as { file: string }).file);
+${signedIn ? "  let queued = false;" : ""}
+  for (const [field, key] of ${JSON.stringify(model.review.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)]))} as [string, string][]) {
+    const had = files(before?.[key]);
+    const has = files(after[key]);
+    const gone = had.filter((f) => !has.includes(f));
+    if (gone.length)
+      tx.delete(schema.fileReviews)
+        .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, recordId), eq(schema.fileReviews.field, field), inArray(schema.fileReviews.file, gone)))
+        .run();
+    if (viewer && REVIEWERS.includes(viewer.role)) continue;
+    for (const file of has.filter((f) => !had.includes(f))) {
+      // A new file answers what was asked: the field's rejections go (their reasons were shown
+      // until now), and an earlier decision about the same file (files are named by their
+      // content) is replaced.
+      tx.delete(schema.fileReviews)
+        .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, recordId), eq(schema.fileReviews.field, field), or(eq(schema.fileReviews.file, file), eq(schema.fileReviews.state, "rejected"))))
+        .run();
+      tx.insert(schema.fileReviews)
+        .values({ model: ${JSON.stringify(model.name)}, recordId, field, file, uploadedBy: viewer?.id ?? null })
+        .run();
+${signedIn ? "      queued = true;\n" : ""}    }
+  }
+${
+  signedIn
+    ? `  // The reviewers are told once the change is saved (a rolled-back one leaves nothing waiting).
+  if (queued) setTimeout(() => void tellReviewers(${JSON.stringify(appName)}, ${JSON.stringify(model.name)}), 0);
+`
+    : ""
+}}
+
+`
+      : ""
+  }${
+    veils.length
+      ? `/**
+ * The waiting or rejected files of the optional reviewed fields, left out for everyone but the
+ * record's owner and the reviewers (docs/design/file-review.md): the record shows, the file not.
+ */
+function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
+  if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
+  const waiting = db
+    .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
+    .from(schema.fileReviews)
+    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
+    .all();
+  if (!waiting.length) return rows;${
+    signedIn
+      ? `
+  const owners = new Map(
+    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
+  );`
+      : ""
+  }
+  const keys: Record<string, string> = ${JSON.stringify(Object.fromEntries(veils.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)])))};
+  return rows.map((row) => {
+    const mine = waiting.filter((w) => w.recordId === row.id);
+    if (!mine.length${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
+    const shown: Record<string, unknown> = { ...row };
+    for (const w of mine) {
+      const key = keys[w.field] as string;
+      const value = shown[key];
+      shown[key] = Array.isArray(value)
+        ? value.filter((v) => (v as { file: string }).file !== w.file)
+        : (value as { file?: string } | null)?.file === w.file
+          ? null
+          : value;
+    }
+    return shown as R;
+  });
+}
+
 `
       : ""
   }`;
