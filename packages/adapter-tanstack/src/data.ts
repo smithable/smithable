@@ -1444,14 +1444,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${
-  trashing
-    ? `/** How long a record stays in the trash, and the most a trash view shows. */
-const TRASH_DAYS = 30;
-const DAY = 24 * 60 * 60 * 1000;
-`
-    : ""
-}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${
     pictures.length
       ? `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`
       : ""
@@ -1494,6 +1487,12 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
 ${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}};
 `;
 }
+
+/** TRASH_DAYS and DAY, for a model with a trash: they read nothing of the model. */
+const TRASH_CONSTANTS = `/** How long a record stays in the trash, and the most a trash view shows. */
+const TRASH_DAYS = 30;
+const DAY = 24 * 60 * 60 * 1000;
+`;
 
 /** hideRefs, for a model with references: it reads nothing of the model. */
 const HIDE_REFS = `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
