@@ -100,6 +100,7 @@ import { rolesModule, usersServerModule, usersTestSource } from "./users.js";
 export { favicon } from "./generate/app-files.js";
 export { privacyReviews } from "./generate/privacy.js";
 export { readme } from "./generate/readme.js";
+export { starterSources } from "./generate/starters.js";
 
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
@@ -107,6 +108,7 @@ import { appIcons, appModule, favicon, packageJson, smithableLock } from "./gene
 import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
 import { FORMATS_FILE, formatsFile, WORDS_DIR, WORDS_FILE, wordsFiles } from "./generate/kit.js";
 import { readme } from "./generate/readme.js";
+import { CUSTOM_STYLES } from "./generate/starters.js";
 
 const SCAFFOLD = new Set([
   "pnpm-workspace.yaml",
@@ -503,22 +505,8 @@ const generated = (path: string, content: string): GeneratedFile => ({
   content,
   zone: "generated",
 });
+
 /** Created once; its code belongs to the project from then on. */
-/** src/custom/styles.css as it starts: a comment and nothing that changes the app. */
-/** The files the project gets once, as Smithable writes them: fixed text, the same in every app. */
-export const starterSources = (): Record<string, string> => ({
-  "src/custom/styles.css": CUSTOM_STYLES,
-  "src/custom/hooks.ts": hooksStub(),
-});
-const CUSTOM_STYLES = `/* Your own styles for this app. This file is never overwritten.
-   Style the kit's parts through their data-* hooks (listed in the README) and the theme's
-   variables, for example:
-
-   [data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }
-   [data-page="home"] [data-section="hero"] { min-height: 70vh; }
-*/
-`;
-
 const custom = (path: string, content: string): GeneratedFile => ({
   path,
   content,
