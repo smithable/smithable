@@ -18,8 +18,28 @@ import { initialsForm } from "../initials.js";
 import type { SpecIR } from "../ir.js";
 import { mediaSlots } from "../media.js";
 import { humanize, plural } from "../naming.js";
-import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import {
+  type AnyOperation,
+  type Editors,
+  type Operation,
+  OperationError,
+  refTo,
+} from "../operation.js";
 import { pageModel } from "../patterns.js";
+
+/** The content file an edit in a language goes to: the app's own, or that translation's. */
+function contentIn(editors: Editors, language: string | undefined): YamlEditor {
+  const main = (editors.content.get(["language"]) as string | undefined) ?? LANGUAGES[0];
+  const content =
+    language === undefined || language === main
+      ? editors.content
+      : editors.translations.get(language);
+  if (!content)
+    throw new OperationError(
+      `The app is not in "${language}": add it first (smithable op addLanguage ${language}).`,
+    );
+  return content;
+}
 
 /**
  * Sets one visible text in smithable.content.yml, e.g. a page's subtitle or a field's label,
@@ -56,15 +76,7 @@ const setText: Operation<{ path: string[]; text: string; language?: string }> = 
     `${text ? `Change the text ${path.join(".")} to "${text}"` : `Restore the text ${path.join(".")}`}${language ? ` in ${language}` : ""}`,
   destructive: () => false,
   apply(editors, { path, text, language }) {
-    const main = (editors.content.get(["language"]) as string | undefined) ?? LANGUAGES[0];
-    const content =
-      language === undefined || language === main
-        ? editors.content
-        : editors.translations.get(language);
-    if (!content)
-      throw new OperationError(
-        `The app is not in "${language}": add it first (smithable op addLanguage ${language}).`,
-      );
+    const content = contentIn(editors, language);
     const parent = path.slice(0, -1);
     const before = content.get(path);
     // A stored file is not text, and a picture holding one changes only by choosing another file,
@@ -1126,15 +1138,7 @@ const setItems: Operation<{
           );
         if (typeof value !== "string") throw new OperationError(`"${key}" is a text.`);
       }
-    const main = (editors.content.get(["language"]) as string | undefined) ?? LANGUAGES[0];
-    const content =
-      language === undefined || language === main
-        ? editors.content
-        : editors.translations.get(language);
-    if (!content)
-      throw new OperationError(
-        `The app is not in "${language}": add it first (smithable op addLanguage ${language}).`,
-      );
+    const content = contentIn(editors, language);
     const path = ["pages", page, section, "items"];
     const kept = items.filter((item) => Object.values(item).some((v) => v.trim()));
     content.put(path, kept.length ? kept : undefined, { prune: 0 });

@@ -8,7 +8,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { expect, test, vi } from "vitest";
 import { DRAFT_DIR, readDraft, writeDraft } from "./content-draft.js";

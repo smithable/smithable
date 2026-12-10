@@ -3,7 +3,6 @@ import {
   BADGES_HIDDEN,
   framedLocally,
   guardUpgrades,
-  holdFullReloads,
   type Middleware,
   picturesSandboxed,
   previewConfig,

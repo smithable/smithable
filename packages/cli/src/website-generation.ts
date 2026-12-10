@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseExpression, parse as parseProgram } from "@babel/parser";
 import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";

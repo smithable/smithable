@@ -1,7 +1,6 @@
 // The starter suggestion weighs who the app is for (T767): a private description never gets a starter
 // that lets anyone read its records unsaid, and a public catalogue still gets the collection starter.
 
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   describedWith,

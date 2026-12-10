@@ -49,10 +49,7 @@ const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/;
 const LINE_BREAK = /[\r\n]/;
 
 /** A control character other than a tab or a line break. */
-const hasControl = (text: string) =>
-  [...text].some(
-    (c) => /\p{Cc}/u.test(c) && c !== "\t" && c !== "\n" && c !== "\r" && c !== "\u0085",
-  );
+const CONTROL = /(?![\t\n\r\u0085])\p{Cc}/u;
 
 /**
  * Refuses text that could act as something else where the app's code or files carry it: control
@@ -80,7 +77,7 @@ export function rejectUnsafeText(ctx: ParseContext, doc: ReturnType<typeof parse
       if (typeof node.value !== "string") return;
       const text = node.value;
       const n = node as ParsedNode;
-      if (hasControl(text) || BIDI_CONTROLS.test(text) || RARE_BREAKS.test(text)) {
+      if (CONTROL.test(text) || BIDI_CONTROLS.test(text) || RARE_BREAKS.test(text)) {
         ctx.error(
           n,
           "text-control-character",

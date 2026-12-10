@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
 import {
   AI_BADGE_OFF_REFUSAL,

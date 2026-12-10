@@ -1,4 +1,4 @@
-import { BUILT_IN_THEMES, type Diagnostic, type ThemeIR } from "@smithable/core";
+import { builtInThemes, type Diagnostic, type ThemeIR } from "@smithable/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { Start } from "./LookEditor";
 import { openProjectLook } from "./project-look";
@@ -126,7 +126,7 @@ export function Header({
           value={startingTheme}
         >
           <optgroup label="Built in">
-            {BUILT_IN_THEMES.map((t) => (
+            {builtInThemes().map((t) => (
               <option key={t.name}>{t.name}</option>
             ))}
           </optgroup>

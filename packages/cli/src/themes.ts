@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { BUILT_IN_THEMES, formatDiagnostic, parseTheme } from "@smithable/core";
+import { builtInThemes, formatDiagnostic, parseTheme } from "@smithable/core";
 import type { Io } from "./io.js";
 import { projectThemeFiles } from "./validate.js";
 
@@ -16,7 +16,7 @@ export function themes(dir: string, io: Io): number {
     if (!result.theme) failed++;
     return result.theme ? [result.theme] : [];
   });
-  for (const t of [...BUILT_IN_THEMES, ...own])
+  for (const t of [...builtInThemes(), ...own])
     io.out(
       `${t.name.padEnd(16)} ${t.source === "built-in" ? "built in" : "themes/"}  ${t.font}, ${t.radius} corners\n`,
     );

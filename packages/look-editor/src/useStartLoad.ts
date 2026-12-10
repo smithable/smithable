@@ -1,4 +1,4 @@
-import { BUILT_IN_THEMES, lookAuthorship } from "@smithable/core";
+import { builtInThemes, lookAuthorship } from "@smithable/core";
 import {
   type Dispatch,
   type RefObject,
@@ -109,7 +109,7 @@ export function useStartLoad({
           const opened = openProjectLook(data.look, selected);
           const requested = !loadedOnce.current ? initialTheme : undefined;
           const file = requested && data.look.themeFiles.find((theme) => theme.name === requested);
-          const builtIn = requested && BUILT_IN_THEMES.find((theme) => theme.name === requested);
+          const builtIn = requested && builtInThemes().find((theme) => theme.name === requested);
           const draftText = requested
             ? file
               ? file.text

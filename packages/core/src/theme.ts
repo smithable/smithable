@@ -155,12 +155,12 @@ const FOUNDATIONS: Record<
 
 /** A theme by name among the built-ins and the project's; the project's wins a clash. */
 export function themeNamed(name: string, themes: readonly ThemeIR[] = []): ThemeIR | undefined {
-  return themes.find((t) => t.name === name) ?? BUILT_IN_THEMES.find((t) => t.name === name);
+  return themes.find((t) => t.name === name) ?? builtInTheme(name);
 }
 
 /** The names a ux file may use, for checks and suggestions. */
 export function themeNames(themes: readonly ThemeIR[] = []): string[] {
-  return [...new Set([...BUILT_IN_THEMES.map((t) => t.name), ...themes.map((t) => t.name)])];
+  return [...new Set([...BUILT_IN_NAMES, ...themes.map((t) => t.name)])];
 }
 
 const COLOR = /^(?:#[0-9a-f]{6}|oklch\([\d.]+ [\d.]+ [\d.]+\))$/i;
@@ -754,31 +754,48 @@ export function tokensOf(theme: ThemeIR, mode: Mode, over: Partial<Tokens> = {})
 }
 
 /**
- * The themes Smithable ships: the four from the design delivery's tokens, then the nine of the
- * theme library, read with the parser and the checks a project's own theme gets. (At the end
- * of the module: the parser's constants must exist before it runs.)
+ * The themes Smithable ships: the four from the design delivery's tokens, then the theme
+ * library's, read with the parser and the checks a project's own theme gets. Each is parsed
+ * when first asked for: parsing them all costs tens of milliseconds on every import of core.
  */
 const galleryRank = new Map<string, number>(PICKED_THEME_NAMES.map((name, i) => [name, i]));
-export const BUILT_IN_THEMES: readonly ThemeIR[] = [
-  ...(Object.keys(PRESET_TOKENS) as (keyof typeof PRESET_TOKENS)[]).map(
-    (name): ThemeIR => ({
+const BUILT_IN_NAMES: readonly string[] = [
+  ...Object.keys(PRESET_TOKENS),
+  ...Object.keys(THEME_LIBRARY),
+].sort(
+  (a, b) => (galleryRank.get(a) ?? galleryRank.size) - (galleryRank.get(b) ?? galleryRank.size),
+);
+const parsedBuiltIns = new Map<string, ThemeIR>();
+
+function builtInTheme(name: string): ThemeIR | undefined {
+  const known = parsedBuiltIns.get(name);
+  if (known) return known;
+  let theme: ThemeIR;
+  if (Object.hasOwn(PRESET_TOKENS, name)) {
+    const preset = name as keyof typeof PRESET_TOKENS;
+    theme = {
       name,
       source: "built-in",
-      ...FOUNDATIONS[name],
+      ...FOUNDATIONS[preset],
       modes: "both",
-      light: { ...PRESET_TOKENS[name].light },
-      dark: { ...PRESET_TOKENS[name].dark },
-    }),
-  ),
-  ...Object.entries(THEME_LIBRARY).map(([name, text]): ThemeIR => {
-    const { theme, diagnostics } = parseTheme({ path: `themes/${name}.yml`, text });
-    if (!theme)
+      light: { ...PRESET_TOKENS[preset].light },
+      dark: { ...PRESET_TOKENS[preset].dark },
+    };
+  } else if (Object.hasOwn(THEME_LIBRARY, name)) {
+    const parsed = parseTheme({ path: `themes/${name}.yml`, text: THEME_LIBRARY[name] as string });
+    if (!parsed.theme)
       throw new Error(
-        `The built-in theme "${name}" is not valid: ${diagnostics.map((d) => d.message).join(" ")}`,
+        `The built-in theme "${name}" is not valid: ${parsed.diagnostics.map((d) => d.message).join(" ")}`,
       );
-    return { ...theme, source: "built-in" };
-  }),
-].sort(
-  (a, b) =>
-    (galleryRank.get(a.name) ?? galleryRank.size) - (galleryRank.get(b.name) ?? galleryRank.size),
-);
+    theme = { ...parsed.theme, source: "built-in" };
+  } else return undefined;
+  parsedBuiltIns.set(name, theme);
+  return theme;
+}
+
+let allBuiltIns: readonly ThemeIR[] | undefined;
+/** Every built-in theme, in the gallery's order. */
+export function builtInThemes(): readonly ThemeIR[] {
+  allBuiltIns ??= BUILT_IN_NAMES.map((name) => builtInTheme(name) as ThemeIR);
+  return allBuiltIns;
+}

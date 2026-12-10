@@ -12,7 +12,7 @@ import {
   readString,
 } from "../context.js";
 import "../ir.js";
-import type { Channel, ModelIR, OutgoingIR, StandardActionIR, TimerIR } from "../ir.js";
+import type { Channel, ModelIR, OutgoingIR, TimerIR } from "../ir.js";
 import "../naming.js";
 import "../operation.js";
 import type { AnyOperation } from "../operation.js";

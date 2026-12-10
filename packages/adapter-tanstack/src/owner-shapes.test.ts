@@ -1,11 +1,4 @@
-import {
-  type AuthIR,
-  emptyContent,
-  type SpecIR,
-  validateAuth,
-  validateSpec,
-  validateUx,
-} from "@smithable/core";
+import { emptyContent, type SpecIR, validateAuth, validateSpec, validateUx } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
