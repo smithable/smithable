@@ -8,7 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
 import {
   type Check,
@@ -529,6 +529,8 @@ export function verify(
     depth?: string;
     json?: boolean;
     record?: string;
+    /** The report is a file of the project, read as its files are (MCP: the caller is not this process's user). */
+    inProject?: boolean;
     where?: Where;
     /** Where the result and the test run's report are written; the project's data/ when unsaid. */
     out?: string;
@@ -597,9 +599,19 @@ export function verify(
     }
     let report: Parameters<typeof browserFromReport>[1];
     try {
-      report = JSON.parse(readFileSync(flags.record, "utf8"));
+      if (flags.inProject) {
+        const at = resolve(dir, flags.record);
+        const rel = relative(dir, at);
+        if (!rel || rel.startsWith("..") || isAbsolute(rel))
+          throw new Error("it is not a file of the project");
+        report = JSON.parse(treeText(at));
+      } else report = JSON.parse(readFileSync(flags.record, "utf8"));
     } catch (error) {
-      io.err(`Could not read the report ${flags.record}: ${(error as Error).message}\n`);
+      // Over MCP the reason says nothing of the file's text: a parse error quotes its start.
+      const why = flags.inProject
+        ? "it is not a JSON report among the project's files"
+        : (error as Error).message;
+      io.err(`Could not read the report ${flags.record}: ${why}\n`);
       keep(dir, v, flags.out);
       return print(v, 1);
     }

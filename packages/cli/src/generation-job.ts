@@ -1,7 +1,7 @@
 // A host's receipt for the existing first build. It lives beside the project, never among
 // generated files. A host must exclude this control file from the build's writable mounts.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
 import { type GenerationBound, GenerationBudgetError } from "./generation-budget.js";
@@ -9,6 +9,7 @@ import { ensureRepository, git, uncommitted } from "./git.js";
 import type { Io } from "./io.js";
 import { withProjectMutation } from "./project-mutation.js";
 import { type Replacement, replaceProject } from "./replace.js";
+import { treeText } from "./secrets.js";
 import {
   consumeWebsiteInput,
   parseWebsiteGenerationOptions,
@@ -60,7 +61,7 @@ const save = (dir: string, receipt: Stored) => {
 };
 const load = (dir: string): Stored | undefined => {
   if (!existsSync(file(dir))) return undefined;
-  return JSON.parse(readFileSync(file(dir), "utf8")) as Stored;
+  return JSON.parse(treeText(file(dir))) as Stored;
 };
 const checkpoint = (dir: string, receipt: Stored): string | undefined => {
   if (
