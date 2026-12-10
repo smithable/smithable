@@ -865,20 +865,6 @@ export function dataModule(
   const articleDates = ir.pages.flatMap((p) =>
     p.pattern.kind === "articles" && p.pattern.model === model.name ? [p.pattern.date ?? ""] : [],
   );
-  const byDate = [...new Set(articleDates.filter(Boolean))].sort().map((d) => keyOf(model, d));
-  const atKeys = [
-    ...new Set(
-      ir.pages.flatMap((p) =>
-        p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address
-          ? [keyOf(model, p.pattern.address)]
-          : [],
-      ),
-    ),
-  ].sort();
-  const keysOf = (keys: string[]) => keys.map((k) => JSON.stringify(k)).join(" | ");
-  const byParam = byDate.length ? `by: ${keysOf(byDate)} | undefined, ` : "";
-  const byArg = byDate.length ? "by, " : "";
-  const atParam = atKeys.length ? `at: ${keysOf(atKeys)} | undefined, ` : "";
   // A settings or onboarding page shows the viewer's one record: it reads only that row.
   const single = ir.pages.some(
     (p) =>
@@ -2100,48 +2086,7 @@ ${
       orderBy: (t, { desc }) => [${ordered ? "...(order ? [order] : []), " : ""}desc(t.id)],${capped ? "\n      limit," : ""}
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return ")}
-  },${single ? `${firstMember(false)}${read ? firstMember(true) : ""}` : ""}${
-    articleDates.length
-      ? `
-  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read for an articles page that fit \`where\`: newest first${byDate.length ? " by `by` (none last)" : ""}, then by creation, or the other way round. */
-  async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
-      orderBy: (t, { asc, desc }) => {
-        const o = newest ? desc : asc;
-        return [${byDate.length ? "...(by ? [o(t[by])] : []), " : ""}o(t.id)];
-      },
-      limit,
-      offset,
-    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return ")}
-  },
-  /** An article by its address (${atKeys.length ? "the page's `at` field, else " : ""}its number), with the ones just newer and older in the page's order. */
-  async around(viewer: Viewer | null, ${byParam}${atParam}address: string) {
-    const t = ${n.table};
-    const id = /^[1-9]\\d*$/.test(address) ? Number(address) : 0;
-    const named = ${atKeys.length ? `at ? or(eq(t[at], address), and(or(isNull(t[at]), eq(t[at], "")), eq(t.id, id))) : eq(t.id, id)` : "eq(t.id, id)"};
-    const [row] = await ${self}.articleRows(viewer, named, true, ${byArg}1);
-    if (!row) return null;${
-      byDate.length
-        ? `
-    const when = (by ? row[by] : null) as never;
-    // Newer: a later date, or the same and made later; without a date, any with one, or made later.
-    const newer = !by ? gt(t.id, row.id) : when == null ? or(isNotNull(t[by]), gt(t.id, row.id)) : or(gt(t[by], when), and(eq(t[by], when), gt(t.id, row.id)));
-    const older = !by ? lt(t.id, row.id) : when == null ? and(isNull(t[by]), lt(t.id, row.id)) : or(lt(t[by], when), and(eq(t[by], when), lt(t.id, row.id)), isNull(t[by]));`
-        : `
-    const newer = gt(t.id, row.id);
-    const older = lt(t.id, row.id);`
-    }
-    const [[next], [previous]] = await Promise.all([
-      ${self}.articleRows(viewer, newer, false, ${byArg}1),
-      ${self}.articleRows(viewer, older, true, ${byArg}1),
-    ]);
-    return { row, newer: next, older: previous };
-  },`
-      : ""
-  }
+  },${single ? `${firstMember(false)}${read ? firstMember(true) : ""}` : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
   async candidateIds(viewer: Viewer | null, accepts: (row: Record<string, unknown>) => boolean = () => true): Promise<number[]> {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
@@ -3113,6 +3058,75 @@ function threadFunctions(c: ThreadBlock): string {
     return inArray(${n.table}.id, fresh) as SQL;
   },
 `;
+}
+
+/** What a model's articles pages read of it. */
+interface ArticlesBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  articleDates: string[];
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** An articles page's reads: a page of articles in its order, and one with those either side. */
+function articleFunctions(c: ArticlesBlock): string {
+  const { model, n, ir, articleDates, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  const byDate = [...new Set(articleDates.filter(Boolean))].sort().map((d) => keyOf(model, d));
+  const atKeys = [
+    ...new Set(
+      ir.pages.flatMap((p) =>
+        p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address
+          ? [keyOf(model, p.pattern.address)]
+          : [],
+      ),
+    ),
+  ].sort();
+  const keysOf = (keys: string[]) => keys.map((k) => JSON.stringify(k)).join(" | ");
+  const byParam = byDate.length ? `by: ${keysOf(byDate)} | undefined, ` : "";
+  const byArg = byDate.length ? "by, " : "";
+  const atParam = atKeys.length ? `at: ${keysOf(atKeys)} | undefined, ` : "";
+  return `
+  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read for an articles page that fit \`where\`: newest first${byDate.length ? " by `by` (none last)" : ""}, then by creation, or the other way round. */
+  async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      orderBy: (t, { asc, desc }) => {
+        const o = newest ? desc : asc;
+        return [${byDate.length ? "...(by ? [o(t[by])] : []), " : ""}o(t.id)];
+      },
+      limit,
+      offset,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return ")}
+  },
+  /** An article by its address (${atKeys.length ? "the page's `at` field, else " : ""}its number), with the ones just newer and older in the page's order. */
+  async around(viewer: Viewer | null, ${byParam}${atParam}address: string) {
+    const t = ${n.table};
+    const id = /^[1-9]\\d*$/.test(address) ? Number(address) : 0;
+    const named = ${atKeys.length ? `at ? or(eq(t[at], address), and(or(isNull(t[at]), eq(t[at], "")), eq(t.id, id))) : eq(t.id, id)` : "eq(t.id, id)"};
+    const [row] = await ${self}.articleRows(viewer, named, true, ${byArg}1);
+    if (!row) return null;${
+      byDate.length
+        ? `
+    const when = (by ? row[by] : null) as never;
+    // Newer: a later date, or the same and made later; without a date, any with one, or made later.
+    const newer = !by ? gt(t.id, row.id) : when == null ? or(isNotNull(t[by]), gt(t.id, row.id)) : or(gt(t[by], when), and(eq(t[by], when), gt(t.id, row.id)));
+    const older = !by ? lt(t.id, row.id) : when == null ? and(isNull(t[by]), lt(t.id, row.id)) : or(lt(t[by], when), and(eq(t[by], when), lt(t.id, row.id)), isNull(t[by]));`
+        : `
+    const newer = gt(t.id, row.id);
+    const older = lt(t.id, row.id);`
+    }
+    const [[next], [previous]] = await Promise.all([
+      ${self}.articleRows(viewer, newer, false, ${byArg}1),
+      ${self}.articleRows(viewer, older, true, ${byArg}1),
+    ]);
+    return { row, newer: next, older: previous };
+  },`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
