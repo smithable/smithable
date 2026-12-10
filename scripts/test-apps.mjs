@@ -847,7 +847,7 @@ async function clockFlow(dir, base) {
   } finally {
     await browser.close();
     if (changed) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`clock put back: ${back.out}`);
     }
   }
@@ -1731,7 +1731,7 @@ async function kioskLandingFlow(dir, base) {
   } finally {
     await browser.close();
     for (; changed > 0; changed--) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`kiosk landing put back: ${back.out}`);
     }
   }
@@ -4767,7 +4767,7 @@ async function kioskScheduleFlow(dir, base) {
   } finally {
     await browser.close();
     if (changed) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`kiosk schedule put back: ${back.out}`);
     }
   }
@@ -6782,7 +6782,7 @@ async function topbarFlow(dir, base) {
   } finally {
     await browser.close();
     if (set) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`topbar put back: ${back.out}`);
       // The sidebar back before the next step: the dev server takes the undo up by itself.
       const check = await (await chromium.launch()).newPage({
@@ -6997,7 +6997,7 @@ async function filmFlow(dir, base) {
   } finally {
     await browser.close();
     for (; changed > 0; changed--) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`film put back: ${back.out}`);
     }
     rmSync(film, { force: true });
@@ -7652,7 +7652,7 @@ async function rowMenuFlow(dir, base) {
   } finally {
     await browser.close();
     if (set) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`row menu put back: ${back.out}`);
     }
   }
@@ -8728,7 +8728,7 @@ async function askFlow(dir) {
         const body = run("git", ["log", "-1", "--format=%B"], dir);
         if (!/Smithable-AI: .*"tier":"local".*"model":"fake-model"/.test(body))
           throw new Error(body);
-        const undone = smithable(dir, "undo");
+        const undone = smithable(dir, "undo", "--yes");
         if (undone.code !== 0) throw new Error(undone.out);
         if (readFileSync(join(dir, "smithable.yml"), "utf8").includes("mobile"))
           throw new Error("undo left mobile in the spec");
@@ -8753,7 +8753,7 @@ async function askFlow(dir) {
         const body = run("git", ["log", "-1", "--format=%B"], dir);
         if (!/^Smithable-Setup: yes$/m.test(body)) throw new Error(body);
         // Undo goes past the setup to the change before it (or finds none); the admin stays.
-        const undone = smithable(dir, "undo");
+        const undone = smithable(dir, "undo", "--yes");
         if (
           readFileSync(join(dir, "smithable.auth.yml"), "utf8").includes("setup@acme.example") ===
           false
@@ -8898,7 +8898,7 @@ async function askFlow(dir) {
         throw new Error("the custom file was left changed");
       // Back to where the flow started: code, tile, query.
       for (let i = 0; i < 3; i++) {
-        const undone = smithable(dir, "undo");
+        const undone = smithable(dir, "undo", "--yes");
         if (undone.code !== 0) throw new Error(undone.out);
       }
     });
@@ -9000,7 +9000,7 @@ function operationsFlow(dir) {
       dir,
     ).trim();
     if (!existsSync(join(folder, `${last}.db`))) throw new Error("the latest snapshot was pruned");
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
   });
   step("op addTheme writes themes/<name>.yml, --use applies it, and undo removes the file", () => {
     const file = `${dir}-forest.yml`;
@@ -9025,7 +9025,7 @@ function operationsFlow(dir) {
       throw new Error("the ux file does not use the theme");
     if (!readFileSync(join(dir, "src/theme.css"), "utf8").includes("Nunito Sans"))
       throw new Error("theme.css was not regenerated with the theme's font");
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     if (existsSync(join(dir, "themes/forest.yml"))) throw new Error("undo left themes/forest.yml");
     if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
   });
@@ -9073,10 +9073,10 @@ function operationsFlow(dir) {
       if (columns.includes("remarks") || columns.includes("tier") || !columns.includes("website"))
         throw new Error(`columns after the apply: ${columns}`);
       run("pnpm", ["typecheck"], dir);
-      expectOk(smithable(dir, "undo"));
+      expectOk(smithable(dir, "undo", "--yes"));
       const back = query(dir, "select remarks, notes from customers where id = 1")[0];
       if (back.remarks !== remarks) throw new Error(JSON.stringify(back));
-      for (let i = 0; i < 3; i++) expectOk(smithable(dir, "undo"));
+      for (let i = 0; i < 3; i++) expectOk(smithable(dir, "undo", "--yes"));
       if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
     },
   );
@@ -9100,7 +9100,7 @@ function operationsFlow(dir) {
       );
       if (tables.includes("chores")) throw new Error(`tables after the apply: ${tables}`);
       run("pnpm", ["typecheck"], dir);
-      for (let i = 0; i < 4; i++) expectOk(smithable(dir, "undo"));
+      for (let i = 0; i < 4; i++) expectOk(smithable(dir, "undo", "--yes"));
       if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
     },
   );
@@ -9116,7 +9116,7 @@ function operationsFlow(dir) {
       if (typecheck.status === 0 || !typecheck.stdout.includes("schedule-follow-ups.ts")) {
         throw new Error(`expected the custom code to be flagged:\n${typecheck.stdout}`);
       }
-      expectOk(smithable(dir, "undo"));
+      expectOk(smithable(dir, "undo", "--yes"));
       run("pnpm", ["typecheck"], dir);
     },
   );
@@ -9134,7 +9134,7 @@ function operationsFlow(dir) {
     )[0].c;
     if (n !== 1 || after !== before || orphans !== 0)
       throw new Error(JSON.stringify({ n, before, after, orphans }));
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
   });
   step("a new required field on a table with rows is refused with a way forward", () => {
     const refused = smithable(dir, "op", "addField", "Customer", "vatId", "string!");
@@ -9150,10 +9150,10 @@ function operationsFlow(dir) {
       throw new Error("phone was removed");
   });
   step("undo restores code and data, one operation at a time", () => {
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     if (query(dir, "select notes from customers where id = 1")[0].notes === undefined)
       throw new Error("notes not back");
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     const columns = query(dir, "select name from pragma_table_info('customers')").map(
       (c) => c.name,
     );
@@ -9174,7 +9174,7 @@ function operationsFlow(dir) {
     );
     run("pnpm", ["typecheck"], dir);
     rmSync(custom);
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     if (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies.dayjs)
       throw new Error("undo kept the package");
     // The stack profile's own packages stay Smithable's.
@@ -9187,7 +9187,7 @@ function operationsFlow(dir) {
     expectOk(smithable(dir, "op", "grant", "sales", "delete", "Customer"));
     if (!readFileSync(data, "utf8").includes(salesDelete)) throw new Error("rule not regenerated");
     run("pnpm", ["test"], dir);
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     if (readFileSync(data, "utf8").includes(salesDelete)) throw new Error("undo kept the rule");
   });
   step(
@@ -9329,9 +9329,9 @@ function operationsFlow(dir) {
       const typecheck = spawnSync("pnpm", ["typecheck"], { cwd: dir, encoding: "utf8" });
       if (typecheck.status === 0 || !typecheck.stdout.includes("src/custom/pages/customers.tsx"))
         throw new Error(`expected the custom page to fail type-checking:\n${typecheck.stdout}`);
-      expectOk(smithable(dir, "undo"));
-      expectOk(smithable(dir, "undo"));
-      expectOk(smithable(dir, "undo"));
+      expectOk(smithable(dir, "undo", "--yes"));
+      expectOk(smithable(dir, "undo", "--yes"));
+      expectOk(smithable(dir, "undo", "--yes"));
       if (spawnSync("test", ["-e", custom]).status === 0)
         throw new Error("undo kept the custom page");
     },
@@ -9849,7 +9849,7 @@ for (const [index, example] of examples.entries()) {
               throw new Error("words.ts does not choose Swedish");
             run("pnpm", ["typecheck"], dir);
           } finally {
-            ok(smithable(dir, "undo"));
+            ok(smithable(dir, "undo", "--yes"));
           }
           const en = join(dir, "src/kit/words/en.ts");
           if (!existsSync(en) || !readFileSync(en, "utf8").includes('signIn: "Sign in"'))
@@ -10611,7 +10611,7 @@ test("what an action asks for is checked when it is proposed", async () => {
           } finally {
             rmSync(check);
           }
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0) throw new Error(undone.out);
         },
       );
@@ -10702,7 +10702,7 @@ test("measure sums, averages and sums per value", async () => {
             rmSync(check);
           }
           for (const _ of ops) {
-            const undone = smithable(dir, "undo");
+            const undone = smithable(dir, "undo", "--yes");
             if (undone.code !== 0) throw new Error(undone.out);
           }
         },
@@ -10882,7 +10882,7 @@ test("only the public part", async () => {
             rmSync(check);
           }
           for (const _ of ops) {
-            const undone = smithable(dir, "undo");
+            const undone = smithable(dir, "undo", "--yes");
             if (undone.code !== 0) throw new Error(undone.out);
           }
         },
@@ -10950,7 +10950,7 @@ test("a visitor's question never reaches the model", async () => {
 });
 `,
           );
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0) throw new Error(undone.out);
           // may: change: a change the model proposes is checked, carded, and made once confirmed;
           // with the API's own assistants allowed to delete, Ask still never does.
@@ -11046,7 +11046,7 @@ test("a change Ask proposes is checked, carded, and made once confirmed", async 
 `,
           );
           for (const _ of [1, 2]) {
-            const back = smithable(dir, "undo");
+            const back = smithable(dir, "undo", "--yes");
             if (back.code !== 0) throw new Error(back.out);
           }
           op("setAssistant", "member", "--may", "change");
@@ -11092,7 +11092,7 @@ test("a key adding a posting names its poster, or is told to", async () => {
             rmSync(check);
           }
           for (const _ of ops) {
-            const undone = smithable(dir, "undo");
+            const undone = smithable(dir, "undo", "--yes");
             if (undone.code !== 0) throw new Error(undone.out);
           }
         },
@@ -11102,7 +11102,7 @@ test("a key adding a posting names its poster, or is told to", async () => {
         const done = smithable(dir, "op", "setApi", "all");
         if (done.code !== 0) throw new Error(done.out);
         run("pnpm", ["typecheck"], dir);
-        const undone = smithable(dir, "undo");
+        const undone = smithable(dir, "undo", "--yes");
         if (undone.code !== 0) throw new Error(undone.out);
       });
     // A stand-in for the host's model, for Ask's confirmation cards: it proposes starting a task.
@@ -11263,7 +11263,7 @@ test("the session cookie's name and attributes", async () => {
     if (example === "crm")
       step("undo takes the list's filters, sort, hearts and contact block back off", () => {
         for (let i = 0; i < 4; i++) {
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0) throw new Error(undone.out);
         }
         // The customers page as written (the orders page keeps its own filter from the rules step).
@@ -11309,7 +11309,7 @@ test("the session cookie's name and attributes", async () => {
           const done = importing(imported);
           if (done.code !== 0 || customers() !== before + 2)
             throw new Error(`the import: ${done.out}`);
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0 || customers() !== before) throw new Error(`undo: ${undone.out}`);
           rmSync(files, { recursive: true });
         },
@@ -11360,7 +11360,7 @@ async function analyticsFlow(dir, port) {
     } finally {
       await browser.close();
       stop?.();
-      ok(smithable(dir, "undo"));
+      ok(smithable(dir, "undo", "--yes"));
     }
   };
   /** A page whose provider addresses are answered here, with what it asked of them. */

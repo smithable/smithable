@@ -258,7 +258,10 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
             check: values.check === true,
             yes: values.yes === true,
           })
-        : undoLatest(values.dir ?? ".", io, { yes: values.yes === true });
+        : undoLatest(values.dir ?? ".", io, {
+            check: values.check === true,
+            yes: values.yes === true,
+          });
   if (command === "redo")
     return redo(values.dir ?? ".", io, {
       yes: values.yes === true,
