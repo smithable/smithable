@@ -89,7 +89,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
       {!top && (
         <aside
           {...navigationMarker()}
-          className="hidden border-r bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-56 lg:shrink-0 lg:flex-col"
+          className="hidden border-r bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-[calc(100vh-var(--ask-lane,0px))] lg:w-56 lg:shrink-0 lg:flex-col"
         >
           <p className="px-6 pt-7 pb-6 text-2xl font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} wrap />

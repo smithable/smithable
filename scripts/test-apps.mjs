@@ -6448,13 +6448,26 @@ async function askPanelFlow(dir, base) {
     await hint.waitFor({ state: "detached" });
     // Opened from the hint, which is gone, Ask gives the focus to its launcher when it closes (T2788).
     await askSheet.waitFor({ state: "hidden" });
-    if (
-      !(await page.locator('[data-kit="ask-launch"]').evaluate((b) => b === document.activeElement))
-    )
-      throw new Error("after Ask opened from the hint closed, the focus is not on Ask's launcher");
+    await page
+      .waitForFunction(
+        () => document.activeElement?.getAttribute("data-kit") === "ask-launch",
+        undefined,
+        { timeout: 5000 },
+      )
+      .catch(() => {
+        throw new Error(
+          "after Ask opened from the hint closed, the focus is not on Ask's launcher",
+        );
+      });
     await page.reload();
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').waitFor();
+    // A wide screen with the sidebar: the shell and the sidebar are a screen less Ask's row, so
+    // a page as short as this one does not scroll (T2767).
+    const over = await page.evaluate(
+      () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+    );
+    if (over > 1) throw new Error(`a short page scrolls by ${over}px beside Ask's row`);
     if (await hint.count()) throw new Error("Ask's hint came back after Ask had opened");
     // A form's sticky Save row stands on Ask's row: its foot is the row's top.
     const listed = page.url();
