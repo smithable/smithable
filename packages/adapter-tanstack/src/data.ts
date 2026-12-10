@@ -10,6 +10,7 @@ import {
   FILES_MAX,
   type FieldIR,
   fieldsUsed,
+  type GroupEdge,
   humanize,
   isFile,
   isFiles,
@@ -652,6 +653,15 @@ function defaultOrder(fields: FieldIR[]): FieldIR[] {
   return placed;
 }
 
+/** One `where` entry as SQL: equality, or `inArray` for a list of choice values. */
+const fits = (table: string, [k, v]: [string, string | boolean | string[]]) =>
+  Array.isArray(v)
+    ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
+    : `eq(${table}.${k}, ${JSON.stringify(v)})`;
+
+const withClause = (entries: string[], indent: string) =>
+  entries.length ? `\n${indent}with: { ${entries.join(", ")} },` : "";
+
 export function dataModule(
   model: ModelIR,
   t: Texts,
@@ -702,80 +712,16 @@ export function dataModule(
   const ownerLabel = ownerField
     ? (t.field(model, ownerField).label ?? humanize(ownerField.name)).toLowerCase()
     : "";
-  // An owner by address, or reading through the record one step away (support-portal-path.md §2):
-  // the records the viewer reads as their own, as a condition, and for an address whose a record
-  // is, as allows compares it.
-  const throughField =
-    model.ownerKind === "through"
-      ? model.fields.find((f) => f.name === model.ownedBy && f.type.kind === "relation")
-      : undefined;
-  const parent =
-    throughField?.type.kind === "relation" ? modelNamed(ir, throughField.type.model) : undefined;
-  const ownerMethods =
-    addressOwned(model) && signedIn
-      ? `
-  /** The ${inert(n.pluralLabel.toLowerCase())} that are the viewer's own: their proven address is the record's, stored as compared (support-portal-path.md §2). */
-  own(viewer: Viewer): SQL {
-    const address = viewer.proven ? addressOf(viewer) : null;
-    return address ? eq(${n.table}.${owner}, address) : sql\`false\`;
-  },
-
-  /** Whose a ${inert(n.label.toLowerCase())} is: whoever signed in with its ${inert(ownerLabel)}, proven; the viewer, or no one they can be. */
-  whose(viewer: Viewer | null, row: { ${owner}: string | null }): string | null {
-    return addressOwner(row.${owner}, viewer);
-  },
-`
-      : parent && throughField && signedIn
-        ? `
-  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer reads as their own: those they made, and those of the ${inert(names(parent, t).pluralLabel.toLowerCase())} they may read (support-portal-path.md §2: owning through a reference is reading). */
-  own(viewer: Viewer): SQL {
-    return or(eq(${n.table}.ownerId, viewer.id), inArray(${n.table}.${throughField.name}Id, db.select({ id: ${tableRef(parent)}.id }).from(${tableRef(parent)}).where(${names(parent, t).data}.readable(viewer)))) as SQL;
-  },
-`
-        : "";
   // A record page's contact block mails the owner, whom only the server may know.
   const mailsOwner =
     ownedAuto &&
     ir.pages.some(
       (p) => p.contact?.to === "owner" && "model" in p.pattern && p.pattern.model === model.name,
     );
-  // Related records shown on a record's page, each as its own model shows it to the viewer.
-  const ownedLists = signedIn
-    ? lists(model).filter((f) => !modelNamed(ir, f.type.model).ownedBy)
-    : [];
   // What a program or an assistant may filter, search and sort these records by (assistant.md §3).
   const stored = model.fields.filter(
     (f) => !f.formula && !isUpload(f) && !(f.type.kind === "relation" && f.type.many),
   );
-  const filterable = (paged ? stored : []).map((f) => {
-    const column = `${n.table}.${dataKey(f)}`;
-    if (f.type.kind === "choice")
-      return `${f.name}: { kind: "choice", column: ${column}, values: ${JSON.stringify(f.type.values)} }`;
-    if (f.type.kind === "relation") {
-      const target = f.type.model;
-      // A person by their name, which a signed-in viewer sees anyway; a record of another kind by
-      // its title only through that kind's named(), among the records the viewer may read.
-      const title =
-        target === USER_MODEL
-          ? `, title: { table: schema.user, column: schema.user.${relatedTitle(ir, target)} }`
-          : "";
-      return `${f.name}: { kind: "reference", column: ${column}${title} }`;
-    }
-    const name = f.type.kind === "scalar" ? f.type.name : "string";
-    const kind =
-      name === "int" || name === "decimal"
-        ? "number"
-        : name === "money"
-          ? "money"
-          : name === "date"
-            ? "date"
-            : name === "datetime"
-              ? "instant"
-              : name === "bool"
-                ? "bool"
-                : "text";
-    return `${f.name}: { kind: "${kind}", column: ${column} }`;
-  });
   // A stored text column, searched by words (a computed one is not in the table).
   const textual = (f?: FieldIR) =>
     !f?.formula &&
@@ -826,55 +772,14 @@ export function dataModule(
       : [],
     nameSearch,
   );
-  // A reference given by its record's title, resolved among the records the viewer may read
-  // (where that model is read a page at a time too, so it has named()).
-  const namedRefs = (paged ? stored : []).flatMap((f) => {
-    if (f.type.kind !== "relation" || f.type.model === USER_MODEL) return [];
-    const target = modelNamed(ir, f.type.model);
-    if (!isPaged(target) || titleField(target) === "id") return [];
-    const data = target.name === model.name ? self : names(target, t).data;
-    return [
-      `${f.name}: { find: (text: string) => ${data}.named(viewer, text), titles: () => ${data}.titles(viewer) }`,
-    ];
-  });
-  const numeric = stored.filter(
-    (f) => f.type.kind === "scalar" && ["int", "decimal", "money"].includes(f.type.name),
-  );
-  // Computed number fields (an invoice's total): worked out in the app, so added up there too.
-  const computedNumbers = model.fields.filter(
-    (f) =>
-      f.formula && f.type.kind === "scalar" && ["int", "decimal", "money"].includes(f.type.name),
-  );
   // A model with a list page: it is read a page at a time (docs/design/paging.md).
   const hasListPage = ir.pages.some(
     (p) => p.pattern.kind === "crud" && p.pattern.model === model.name,
   );
-  // The numbers its list pages total (docs/design/intents.md §5), each page's own or any of them.
-  const totals = [
-    ...new Set(
-      ir.pages
-        .filter((p) => p.pattern.kind === "crud" && p.pattern.model === model.name)
-        .flatMap((p) => ux.pages[p.id]?.totals ?? []),
-    ),
-  ].map((name) => keyOf(model, name));
   // Articles pages list a page of them, newest first by their date field (if any) in the query.
   const articleDates = ir.pages.flatMap((p) =>
     p.pattern.kind === "articles" && p.pattern.model === model.name ? [p.pattern.date ?? ""] : [],
   );
-  const byDate = [...new Set(articleDates.filter(Boolean))].sort().map((d) => keyOf(model, d));
-  const atKeys = [
-    ...new Set(
-      ir.pages.flatMap((p) =>
-        p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address
-          ? [keyOf(model, p.pattern.address)]
-          : [],
-      ),
-    ),
-  ].sort();
-  const keysOf = (keys: string[]) => keys.map((k) => JSON.stringify(k)).join(" | ");
-  const byParam = byDate.length ? `by: ${keysOf(byDate)} | undefined, ` : "";
-  const byArg = byDate.length ? "by, " : "";
-  const atParam = atKeys.length ? `at: ${keysOf(atKeys)} | undefined, ` : "";
   // A settings or onboarding page shows the viewer's one record: it reads only that row.
   const single = ir.pages.some(
     (p) =>
@@ -926,22 +831,6 @@ export function dataModule(
       return `${f.name}: { ${where}${nested.length ? `, with: { ${nested.join(", ")} }` : ""} }`;
     }),
   ];
-  // Totals over lists the viewer may not read in full (another's bookings): a record's page
-  // must count them all, as lists do.
-  const everyone = (m: ModelIR) => {
-    const read = modelAccess(m, auth).read;
-    return (
-      auth.signIn === "none" ||
-      read.public ||
-      (!modelAccess(model, auth).read.public &&
-        !read.owner &&
-        read.roles.length >= auth.roles.length)
-    );
-  };
-  const hiddenTotals = aggregatedLists(model).filter((list) => {
-    const f = model.fields.find((x) => x.name === list);
-    return f?.type.kind === "relation" && !everyone(modelNamed(ir, f.type.model));
-  });
   const refs = references(model);
   // A related record's title only for who may read that record (its read rule, ownership, the
   // trash, review holds): each reference the viewer may not read is shown as nothing.
@@ -949,37 +838,6 @@ export function dataModule(
   // the viewer may read, after the others are hidden, so a hidden one names nothing.
   const composedRefs = refs.filter((f) => composedName(modelNamed(ir, f.type.model)));
   const lined = linesParts(ir, ux, model).length > 0;
-  const namedRows = (rows: string) =>
-    composedName(model) || composedRefs.length || lined
-      ? `${rows}.map((row) => {
-      // A referenced record named by its parts is shown as its own model shows it: its parts
-      // the viewer may not read hidden too, one reference further.
-      const shown = { ...row${composedRefs
-        .map((f) => {
-          const target = modelNamed(ir, f.type.model);
-          const data = target === model ? self : names(target, t).data;
-          return `, ${f.name}: row.${f.name} ? ${data}.shownRefs(viewer, [row.${f.name} as Record<string, unknown>])[0] : row.${f.name}`;
-        })
-        .join("")} };
-      return { ...shown${composedName(model) ? `, $name: ${nameFunction(model)}(shown)` : ""}${lined ? `, $lines: ${linesFunction(model)}(shown)` : ""} } as R;
-    })`
-      : rows;
-  const shownRefsMethod = () => `
-  /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
-  shownRefs<R extends Record<string, unknown>>(${refs.length ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
-    return ${namedRows(
-      refs.reduce((rows, f) => {
-        const target = modelNamed(ir, f.type.model);
-        const table = tableRef(target);
-        const readable =
-          target === model
-            ? `${self}.readable(viewer)`
-            : `${names(target, t).data}.readable(viewer)`;
-        return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
-      }, "rows"),
-    )};
-  },
-`;
   const shownOne = (v: string) => {
     const nested = lists(model)
       .filter((f) => withReferences(modelNamed(ir, f.type.model), model.name).length)
@@ -994,8 +852,6 @@ export function dataModule(
   for (const ref of refs)
     if (ref.type.model !== model.name) others.add(modelNamed(ir, ref.type.model));
   for (const m of searchModels) others.add(m);
-  const withClause = (entries: string[], indent: string) =>
-    entries.length ? `\n${indent}with: { ${entries.join(", ")} },` : "";
   const compute = (expr: string) => (formulas ? `${withFormulasName(model)}(${expr})` : expr);
   // A list's rows as the viewer gets them: formulas worked out, related records kept for the
   // totals left out. No local of its own: a model's table may have any name (items, for Item).
@@ -1012,11 +868,6 @@ export function dataModule(
       : `${lead}${formulas ? `${rows}.map(${withFormulasName(model)})` : rows}${tail};`;
   };
   const titleColumn = titleField(model);
-  // The references measureBy can name its groups by: those whose model has a title.
-  const titled = references(model)
-    .map((f) => ({ f, target: modelNamed(ir, f.type.model) }))
-    .map(({ f, target }) => ({ f, target, title: titleField(target) }))
-    .filter(({ title }) => title !== "id");
   const referenced = needsRecordOptions(ir, model);
   // A list or calendar page filters by a reference to these records (A 208): its filter counts
   // them, and finds them by their title as the person types, without listing them all. A
@@ -1046,11 +897,6 @@ export function dataModule(
       per?.type.kind === "relation" && per.type.model === model.name && typeof c.max === "string"
     );
   });
-  /** One `where` entry as SQL: equality, or `inArray` for a list of choice values. */
-  const fits = (table: string, [k, v]: [string, string | boolean | string[]]) =>
-    Array.isArray(v)
-      ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
-      : `eq(${table}.${k}, ${JSON.stringify(v)})`;
   const listed = [
     ...Object.values(access.read.where ?? {}),
     ...Object.values(capacity?.where ?? {}),
@@ -1097,21 +943,6 @@ export function dataModule(
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
   ];
-  // Visitors (and anyone reading only because it is public) read the records the public
-  // condition fits; an owner reads their own too.
-  const publicWhere = access.read.where
-    ? `and(${Object.entries(access.read.where)
-        .map((entry) => fits(n.table, entry))
-        .join(", ")})`
-    : undefined;
-  // What the viewer reads as their own: through the record one step away for a through owner
-  // (support-portal-path.md §2); "mine", a capacity's own and the rest stay the creator's.
-  const readOwn = model.ownerKind === "through" ? `${n.data}.own(viewer)` : ownCondition(model, n);
-  const ownOrPublic = !signedIn
-    ? "sql`false`"
-    : publicWhere && access.read.owner
-      ? `scope === "own" && viewer ? or(${readOwn}, ${publicWhere}) : sql\`false\``
-      : `scope === "own" && viewer ? ${readOwn} : sql\`false\``;
   const capacityCounted = capacity
     ? [
         `eq(${n.table}.${capacity.per}Id, values.${capacity.per}Id)`,
@@ -1151,20 +982,6 @@ export function dataModule(
         if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
       }`
     : "";
-  /** Whether a row is counted by the capacity's `where`, as code over a row object. */
-  const countedJs = capacity?.where
-    ? Object.entries(capacity.where)
-        .map(([field, wanted]) =>
-          typeof wanted === "boolean"
-            ? wanted
-              ? `r.${field} === true`
-              : `!r.${field}`
-            : Array.isArray(wanted)
-              ? `${JSON.stringify(wanted)}.includes(String(r.${field}))`
-              : `r.${field} === ${JSON.stringify(wanted)}`,
-        )
-        .join(" && ")
-    : "true";
   /** The check before a write inside its transaction; `except` leaves out the record being changed. */
   const capacityCheck = (except?: string) =>
     capacity
@@ -1172,167 +989,12 @@ export function dataModule(
       const taken = tx.select({ n: count() }).from(${n.table}).where(and(${[...capacityCounted, ...(except ? [`ne(${n.table}.id, ${except})`] : [])].join(", ")})).get()?.n ?? 0;
       if (taken >= ${capacityMax}) throw new Conflict("full");`
       : "";
-  /**
-   * A change's capacity checks, once the record is read (docs/design/booking.md §6): one that
-   * moves to another ${capacity?.per} takes a place there as a new record would, and one that
-   * enters the count (its `where` fits now) takes one in its own; both are refused past
-   * `closes` for anyone but a role that changes everyone's. One that leaves the count without
-   * moving is a cancellation: refused past `cancelUntil` for anyone but such a role.
-   */
-  const updateChecks = capacity
-    ? `
-        {
-          const counted = (${capacity.where ? "r" : "_r"}: Record<string, unknown>) => ${countedJs};
-          const perId = values.${capacity.per}Id ?? before.${capacity.per}Id;
-          const moving = values.${capacity.per}Id !== undefined && values.${capacity.per}Id !== before.${capacity.per}Id;
-          const was = counted(before);
-          const will = counted({ ...before, ...updated });
-          if (will && (moving || !was)) {${capacityCheck("id")
-            .replaceAll(`values.${capacity.per}Id`, "perId")
-            .replace(
-              /\n {6}/g,
-              "\n            ",
-            )}${closedCheck.replaceAll(`values.${capacity.per}Id`, "perId").replace(/\n {6}/g, "\n            ")}
-          }${
-            capacity.cancelUntil
-              ? `
-          if (was && !will && !moving && !(!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role)))) {
-            const cancelUntilAt = ${deadlineOf("cancelUntil", "perId")};
-            if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
-          }`
-              : ""
-          }
-        }`
-    : "";
-  const holdChecks = holds.map((m) => {
-    const c = m.capacity as { per: string; max: string; where?: Condition };
-    const tn = { table: tableRef(m) };
-    const field = c.max.split(".")[1];
-    const conditions = [
-      `eq(${tn.table}.${c.per}Id, id)`,
-      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry)),
-      ...(m.trash ? [`isNull(${tn.table}.deletedAt)`] : []),
-    ];
-    return `
-      if (values.${field} != null) {
-        const booked = tx.select({ n: count() }).from(${tn.table}).where(and(${conditions.join(", ")})).get()?.n ?? 0;
-        if (values.${field} < booked) throw new Conflict(\`booked:\${booked}\`);
-      }`;
-  });
   const rowOwner = signedIn ? ownerOf(model, n) : "undefined";
-  // A person's default ME(): who makes the record; a field the form shows keeps what was chosen.
-  // The owner field is set by ownerFor below (which falls back to the viewer): not twice.
-  const byMe = model.fields
-    .filter((f) => f.defaultMe && !(signedIn && model.ownedBy === f.name))
-    .map((f) =>
-      f.byApp
-        ? `${dataKey(f)}: personOf(viewer)`
-        : `${dataKey(f)}: values.${dataKey(f)} ?? personOf(viewer)`,
-    );
   // A number counting up (`sequence: true`, orders.md §4): from the field's counter (per owner
   // where the number is unique per owner), kept ahead of the records' highest, in the change's
   // own transaction, so two records made at once never share one and a number is never given twice.
   const ownerValue = creatorOwned(model) ? "personOf(viewer)" : `ownerFor(viewer, values.${owner})`;
   const counted = sequenceEntries(model, auth, n.table, ownerValue);
-  const set = [...byMe, ...counted].map((e) => `, ${e}`).join("");
-  const given = !signedIn
-    ? counted.length
-      ? `{ ...values${set} }`
-      : "values"
-    : creatorOwned(model)
-      ? `{ ...values, ownerId: personOf(viewer)${set} }`
-      : `{ ...values, ${owner}: ownerFor(viewer, values.${owner})${set} }`;
-  // A required field the app fills with no default (`app-field-unfilled`, a warning): an action, an
-  // incoming entry or the person's own code gives it; a create without it is refused by the
-  // database, so only those keys are taken as given; the rest stay checked.
-  const unfilled = storedFields(model)
-    .filter(
-      (f) =>
-        f.byApp &&
-        f.required &&
-        !f.sequence &&
-        !f.defaultMe &&
-        !f.defaultFormula &&
-        f.default === undefined,
-    )
-    .map(dataKey);
-  const filled = unfilled.length
-    ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`
-    : given;
-  // What moves a record along is never a visitor's to set (T2459): on a create without a viewer,
-  // a choice an action sets (the record's stage) takes its default, else its first value, and a
-  // person the record names (an assignee) is left empty, whatever the request sent. The owner is
-  // ownerFor's, as above.
-  const visitorFixed: string[] = [];
-  // A person the record must name cannot be left empty, and a visitor may not choose one: a
-  // visitor's create of such a record is refused as not allowed, never failed by the database.
-  let visitorRefused = false;
-  const stagedBy = (f: FieldIR) =>
-    ir.actions.filter(
-      (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
-    );
-  const startValue = (f: FieldIR) =>
-    JSON.stringify(
-      typeof f.default === "string" ? f.default : (f.type as { values: string[] }).values[0],
-    );
-  if (auth.public.create.includes(model.name))
-    for (const f of storedFields(model)) {
-      if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
-      if (stagedBy(f).length && f.type.kind === "choice")
-        visitorFixed.push(`${dataKey(f)}: ${startValue(f)}`);
-      else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
-        if (f.required) visitorRefused = true;
-        else visitorFixed.push(`${dataKey(f)}: null`);
-      }
-    }
-  // The same for a person signed in (T2470): a role that may add the record but runs none of the
-  // actions that set its stage starts it where its workflow does too, as the form's own warning
-  // (actions-none-form-writes) asked; a role that may run one of them, as the record's owner
-  // included (it owns what it adds), sets the stage as it may later. A locked stage is the lock's.
-  const roleFixed = signedIn
-    ? storedFields(model).flatMap((f) => {
-        if (f.type.kind !== "choice" || f.byApp || f.formula || f.locked) return [];
-        const actions = stagedBy(f);
-        if (!actions.length) return [];
-        const runs = new Set<string>();
-        const asOwner = new Set<string>();
-        for (const a of actions) {
-          const may = actionAccess(a, auth, ir.models);
-          for (const r of may.roles) runs.add(r);
-          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) asOwner.add(r);
-        }
-        // An owner-only action counts for the new record only when the creator owns it: always where
-        // the creator is the owner; on a model owned by an address or a chosen person, only for a
-        // role that does not choose the owner, since a chooser may make the record another's (T2470).
-        const owns = creatorOwned(model);
-        if (owns) for (const r of asOwner) runs.add(r);
-        const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
-        if (auth.roles.every((r) => runs.has(r.name))) return [];
-        // Each part only when it names a role: `[].includes(role)` does not type-check (never[]).
-        const exempt = [
-          ...(runs.size ? [`${JSON.stringify([...runs].sort())}.includes(viewer.role)`] : []),
-          ...(ownerOnly.length
-            ? [
-                `(${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role))`,
-              ]
-            : []),
-        ];
-        const exempted =
-          exempt.length === 1
-            ? ` && !${exempt[0]}`
-            : exempt.length
-              ? ` && !(${exempt.join(" || ")})`
-              : "";
-        return [
-          `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
-        ];
-      })
-    : [];
-  const fixed = [
-    ...(visitorFixed.length ? [`...(viewer ? {} : { ${visitorFixed.join(", ")} })`] : []),
-    ...roleFixed,
-  ];
-  const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
   // API or Ask (an action's set may change a locked field it names, which is how a case is
   // reopened; `frees` lists them), and
@@ -1376,113 +1038,15 @@ export function dataModule(
     ruled && namesComputed
       ? `    const loaded: Record<string, unknown> = (await ${n.data}.get(viewer, id)) ?? {};\n`
       : "";
-  // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
-  // lock alone never reads `next` (a required field's rule does).
-  const readsWas =
-    needs("next").length > 0 || model.fields.some((f) => f.locked && f.locked !== true);
-  const updateRules = ruled
-    ? `
-        if (before) {
-          const given: Record<string, unknown> = updated;${readsWas ? `\n          const was: Record<string, unknown> = ${loadComputed ? "{ ...before, ...loaded }" : "before"};` : ""}${locks.length ? `\n${locks.join("\n")}` : ""}${
-            needs("next").length
-              ? `\n          const next: Record<string, unknown> = { ...was, ...given };${needs(
-                  "next",
-                )
-                  .map((l) => `\n          ${l}`)
-                  .join("")}`
-              : ""
-          }
-        }`
-    : "";
-  // On a create the record is not stored yet: its formulas are worked out on the values given.
-  const createRules = needs("next").length
-    ? `    const next: Record<string, unknown> = ${namesComputed ? `${withFormulasName(model)}({ ${choiceDefaults}...values })` : `{ ${choiceDefaults}...values }`};\n${needs(
-        "next",
-      )
-        .map((l) => `    ${l}\n`)
-        .join("")}`
-    : "";
   const self = n.data;
   // A message model's side (conversation.md §2, support-portal-path.md §4): ours for a viewer whose
   // role is granted read or write on everyone's records, or an administrator; the other side for
   // anyone else, whatever was sent, as the app fills a `by: app` field. The model is a message
   // model when its thread says so, a page shows it as a conversation, or mail replies become it.
   const sided = isMessageModel(model, ir, ux) ? threadBindings(model).side : undefined;
-  const theirs =
-    sided?.field.type.kind === "choice"
-      ? sided.field.type.values.find((v) => v !== sided.ours)
-      : undefined;
-  const sideRule = (values: string) =>
-    sided && theirs
-      ? values === "updated"
-        ? `    // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
-    if (!ours(viewer)) {
-      if (before.${sided.field.name} === ${JSON.stringify(sided.ours)}) throw new AccessDenied(viewer !== null);
-      updated.${sided.field.name} = ${JSON.stringify(theirs)};
-    }
-`
-        : `    // The side of the thread (conversation.md §2): anyone else writes on the other side.
-    if (!ours(viewer)) values = { ...values, ${sided.field.name}: ${JSON.stringify(theirs)} };
-`
-      : "";
 
-  // The checks a write must pass (A 153), each written once: create() and update() call them in
-  // their transaction, and so do the actions that write in one of their own.
-  const indent = (code: string) =>
-    code.replace(/\n {6,8}/g, (m) => `\n${" ".repeat(m.length - 3)}`);
-  // A line an order page writes (orders.md §3): its order and item are checked by the order
-  // itself (the order is not yet there to read outside its transaction), the rest as any new one.
-  const orderLine = ir.pages.some(
-    (p) => p.pattern.kind === "order" && p.pattern.line === model.name,
-  );
-  const createBody = `${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, { ${choiceDefaults}...values });` : ""}`;
-  const createViewer =
-    uploadFields.length > 0 || refs.length > 0 || closedCheck !== "" || sideRule("values") !== "";
-  const updateBody = `${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
-    occ
-      ? `
-    // A change that moves the time it takes (or takes time again) is checked like a new one.
-    const moving: Record<string, unknown> = updated;
-    if (!holdsTime(before) || ${literal(movingKeys(occ))}.some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
-      checkTime(tx, { ...before, ...updated }, id);`
-      : ""
-  }`;
-  const updateUses = (name: string) => new RegExp(`\\b${name}\\b`).test(updateBody);
-  const writeChecks = `
-  /**
-   * What a new ${inert(n.label.toLowerCase())} must pass, in the transaction that adds it (A 153): its files and
-   * references, its rules, its capacity and time. create() and an action that adds one call it.
-   */
-  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}): ${n.settableValues} {
-    ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${formulaDefaults.length ? `withFormulaDefaults(${withoutSystem(model, "given")})` : withoutSystem(model, "given")};
-${createBody}
-    return values;
-  },
-
-  /**
-   * What a change must pass, read with the record as it was, in the change's transaction (A 153):
-   * its files and references, holds, capacity, the record's rules and its time. update() and an
-   * action that changes it in a transaction of its own call it; access stays with the caller.
-   */
-  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}): Partial<${n.settableValues}> {
-    const updated = ${uploadFields.length ? `checkFiles(viewer, ${withoutSystem(model, "given")}, before)` : withoutSystem(model, "given")};
-${updateBody}
-    return updated;
-  },
-${
-  model.review
-    ? `
-  /** A change written outside update() (a merge) puts its new files in the review queue, as update() does. */
-  queueReviews(tx: Tx, viewer: Viewer | null, id: number, before: Record<string, unknown>, after: Record<string, unknown>): void {
-    queueReviews(tx, viewer, id, before, after);
-  },
-`
-    : ""
-}`;
   // The record's title as the audit log keeps it, and a create with its line.
   const titleKey = titleField(model);
-  // Worked out, never entered: not a change of their own in the audit log.
-  const computedKeys = model.fields.filter((f) => f.formula).map((f) => f.name);
   // Who is told of a change (outgoing mail, integrations.md §4.1b), in its transaction.
   const mails = toldAbout(ir, model.name);
   const tell = (what: string, record: string, before = "") =>
@@ -1492,74 +1056,28 @@ ${
   // A new file in a reviewed field starts waiting, in the change's own transaction.
   const queue = (record: string, before: string, after: string) =>
     model.review ? `\n        queueReviews(tx, viewer, ${record}, ${before}, ${after});` : "";
-  // An order's lines, in its transaction: each chosen record read as the viewer may, refused when
-  // it is not available, its price copied (orders.md §3 items 1–2).
-  const orderLines = (() => {
-    if (!orderPage) return "";
-    const from = modelNamed(ir, orderPage.from);
-    const line = modelNamed(ir, orderPage.line);
-    const nf = names(from, t);
-    const nl = names(line, t);
-    const field = (m: ModelIR, name: string) =>
-      dataKey(m.fields.find((x) => x.name === name) as FieldIR);
-    const back = line.fields.find(
-      (x) => x.type.kind === "relation" && !x.type.many && x.type.model === model.name,
-    );
-    const title = titleField(from);
-    return `
-        for (const chosen of lines ?? []) {
-          const item = tx.select().from(${nf.table}).where(and(eq(${nf.table}.id, chosen.id), ${nf.data}.readable(viewer))).get();
-          if (!item) throw new BadInput("order-item");${
-            orderPage.available
-              ? `
-          if (item.${field(from, orderPage.available)} === false) throw new Conflict(\`sold-out:\${${title && title !== "id" ? `item.${title}` : "item.id"}}\`);`
-              : ""
-          }
-          // A line is a record of its own: its own checks, as any new one passes (its rules,
-          // references and capacity), its creator (also one owned through its order), its numbers
-          // counted up, and its line in the audit log.
-          const checked = ${nl.data}.checkCreate(tx, viewer, { ${back ? `${dataKey(back)}: made.id, ` : ""}${field(line, orderPage.item)}: item.id, ${orderPage.quantity ? `${field(line, orderPage.quantity)}: chosen.quantity, ` : ""}${field(line, orderPage.unitPrice)}: item.${field(from, orderPage.price)} } as never, ${literal([...(back ? [dataKey(back)] : []), field(line, orderPage.item)])});
-          const added = tx.insert(${nl.table}).values({ ...checked${signedIn && creatorOwned(line) ? ", ownerId: personOf(viewer)" : ""}${sequenceEntries(
-            line,
-            auth,
-            nl.table,
-            "personOf(viewer)",
-          )
-            .map((e) => `, ${e}`)
-            .join("")} }).returning().get();
-          audit(tx, viewer, { action: "created", model: ${JSON.stringify(line.name)}, record: added.id });
-        }`;
-  })();
   // Pay to create (payments.md §3.2, §4.1): the record is written held, with its pending Payment,
   // the amount read here on the server; its "created" waits for the payment. An amount of zero
   // needs none: the record is not held.
   const payEntry = payToCreate(ir, model);
-  // What the payer sees at the provider: the entry's text with the record's fields, or its title.
-  const describe = (text: string | undefined, row: string) =>
-    describeCode(model, text, row, titleKey);
-  const payAmount = payEntry && model.fields.find((f) => f.name === payEntry.amount);
-  const paying =
-    payEntry && payAmount
-      ? `
-        if (pay) {
-          const priced = ${
-            payAmount.formula
-              ? `${compute(`(tx.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, made.id)${aggregatedLists(model).length ? `, with: { ${aggregatedLists(model).map(liveList).join(", ")} }` : ""} }).sync() ?? made)`)}`
-              : "made"
-          };
-          const amount = Math.round(Number(priced.${dataKey(payAmount)} ?? 0));
-          // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, ${JSON.stringify(payEntry.name)}, made.id, amount, ${JSON.stringify(ir.app.currency ?? "EUR")}, ${describe(payEntry.description, "priced")});
-          ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
-        }`
-      : "";
-  const insertAudited = `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines}
-        audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
-          payEntry && mails
-            ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
-            : tell('"created"', "made")
-        }
-        return made;`;
+  const insertAudited = insertFunction({
+    model,
+    n,
+    signedIn,
+    ir,
+    t,
+    auth,
+    orderPage,
+    payEntry,
+    titleKey,
+    owner,
+    counted,
+    mails,
+    queue,
+    tell,
+    compute,
+    liveList,
+  });
   const favorites = hasFavorites(model, ir, auth) ? `${n.table}Favorites` : undefined;
   // Read marks for a record whose page shows a conversation (conversation.md §2): when each person
   // last read it, and the messages after that by someone else as its unread.
@@ -1571,17 +1089,6 @@ ${
   const threadRef =
     threadTarget && references(threadTarget).find((f) => f.type.model === model.name);
   const reads = threadTarget && threadRef ? `${n.table}Reads` : undefined;
-  // Who wrote a message, so the viewer's own are not unread to them: its owner column when that
-  // holds a user (the creator too, for a message owned through its case), else its author field
-  // when that is one; an address owner says whose a message is, not who wrote it.
-  const author = threadTarget && threadBindings(threadTarget).author;
-  const writer = !threadTarget
-    ? undefined
-    : !addressOwned(threadTarget)
-      ? ownerKey(threadTarget)
-      : author?.type.kind === "relation"
-        ? `${author.name}Id`
-        : undefined;
   // The trash (docs/design/trash.md): a delete moves the record there.
   const trashing = Boolean(model.trash);
   // What points to a record with a required reference cannot exist without it: it goes to the
@@ -1597,10 +1104,6 @@ ${
     labelledKinds.add(m);
     return names(m, t).ui;
   };
-  const missing = () =>
-    [...(trashing ? [] : [model]), ...members.filter((m) => !m.trash)].map(
-      (m) => `${uiOf(m)}.label`,
-    );
   // The roots whose group this model is in: a member comes back with its root, not alone.
   const roots = trashing
     ? ir.models.filter((r) => {
@@ -1624,121 +1127,14 @@ ${
     if (conditions.length > 1) usesOr = true;
     return conditions.length === 1 ? (conditions[0] as string) : `or(${conditions.join(", ")})`;
   };
-  // Only live records count: a condition to add for a model with a trash.
-  const liveIn = (m: ModelIR) => (m.trash ? `, isNull(${tableRef(m)}.deletedAt)` : "");
-  const labelled = (m: ModelIR) =>
-    `model: ${JSON.stringify(m.name)}, label: ${uiOf(m)}.label, plural: ${uiOf(m)}.pluralLabel`;
-  // How many live records of a member point to the root: directly, or through their parent
-  // (one join); deeper members are only named.
-  const countIn = (m: ModelIR) => {
-    const te = tableRef(m);
-    const depth = Math.min(...group.filter((e) => e.model === m.name).map((e) => e.depth));
-    const direct = group.filter((e) => e.model === m.name && e.depth === depth);
-    if (depth === 1)
-      return `tx.select({ n: count() }).from(${te}).where(and(${anyOf(direct.map((e) => `eq(${te}.${e.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0`;
-    if (depth > 2) return "null";
-    const parent = modelNamed(ir, (direct[0] as (typeof group)[number]).from);
-    const tp = tableRef(parent);
-    const via = direct.filter((e) => e.from === parent.name);
-    const up = group.filter((e) => e.model === parent.name && e.depth === 1);
-    return `tx.select({ n: count() }).from(${te}).innerJoin(${tp}, ${anyOf(via.map((e) => `eq(${te}.${e.via}Id, ${tp}.id)`))}).where(and(${anyOf(up.map((e) => `eq(${tp}.${e.via}Id, id)`))}${liveIn(parent)}${liveIn(m)})).get()?.n ?? 0`;
-  };
   // A refused add or change: the reference that names a record not there, by its label, so the
   // answer says which field to correct (the database says only that one is wrong).
   const pointers = model.fields.filter(
     (f) => f.type.kind === "relation" && !f.type.many && !f.formula,
   );
-  const missingReference = pointers.length
-    ? `
-/** The reference of an add or a change that names no record, by its label, once the database refused one. */
-function missingReference(values: Record<string, unknown>): string | undefined {
-${pointers
-  .map((f) => {
-    const target = f.type.kind === "relation" ? f.type.model : "";
-    const table = target === USER_MODEL ? "schema.user" : tableRef(modelNamed(ir, target));
-    const key = dataKey(f);
-    return `  if (values.${key} != null && !db.select({ id: ${table}.id }).from(${table}).where(eq(${table}.id, values.${key} as never)).get()) return ${label(f)};`;
-  })
-  .join("\n")}
-  return undefined;
-}
-`
-    : "";
   const usedBy = group.length
-    ? `
-/**
- * What points to a ${inert(n.label.toLowerCase())} (docs/design/delete-together.md): the records that would go with it
- * to the trash, by model, and those that would show no ${inert(n.label.toLowerCase())}; nothing when nothing does.
- */
-function usedBy(tx: Tx, id: number, title: string) {
-  const pointing: { model: string; from: string; label: string; plural: string; depth: number; count: number | null }[] = [
-${members
-  .map((m) => {
-    const first = group.find((e) => e.model === m.name) as (typeof group)[number];
-    return `    { ${labelled(m)}, from: ${JSON.stringify(first.from)}, depth: ${first.depth}, count: ${countIn(m)} },`;
-  })
-  .join("\n")}
-  ];
-  // A deeper member is named when its parent has records ("and what belongs to them").
-  const with_: typeof pointing = [];
-  for (const e of pointing)
-    if (e.count === null ? with_.some((p) => p.model === e.from) : e.count > 0) with_.push(e);
-  if (!with_.length) return undefined;
-  const loose = [${
-    loose.length
-      ? `
-${loose
-  .map((m) => {
-    const te = tableRef(m);
-    const vias = looseReferrers(ir, model.name).filter((r) => r.model === m.name);
-    return `    { ${labelled(m)}, count: tx.select({ n: count() }).from(${te}).where(and(${anyOf(vias.map((r) => `eq(${te}.${r.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0 },`;
-  })
-  .join("\n")}
-  ].filter((e) => e.count > 0)`
-      : "] as { model: string; label: string; plural: string; count: number }[]"
-  };
-  return { id, title, ${labelled(model).replace(/, plural: .*$/, "")}, with: with_, loose, together: ${together}, missing: [${missing().join(", ")}] };
-}
-`
+    ? usedByFunction({ model, n, ir, group, members, loose, together, trashing, uiOf, anyOf })
     : "";
-  const titleOf = (row: string, id: string) =>
-    titleField(model) === "id" ? `\`#\${${id}}\`` : `String(${row}.${titleField(model)} ?? ${id})`;
-  // Past cancelUntil (docs/design/booking.md §6), only a role that deletes everyone's records
-  // deletes one: the same check for one record and for many (T819).
-  const cancelCheck = (id: string, indent: string) =>
-    capacity?.cancelUntil
-      ? `
-${indent}if (!(!!viewer && (!!viewer.system || ${n.access}.delete.roles.includes(viewer.role)))) {
-${indent}  const perId = tx.select({ p: ${n.table}.${capacity.per}Id }).from(${n.table}).where(eq(${n.table}.id, ${id})).get()?.p;
-${indent}  const cancelUntilAt = perId == null ? undefined : ${deadlineOf("cancelUntil", "perId")};
-${indent}  if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
-${indent}}`
-      : "";
-  const groupCheck = (id: string, row: string, indent: string) =>
-    group.length
-      ? `${indent}const used = usedBy(tx, ${id}, ${titleOf(row, id)});\n${indent}if (used${together ? " && !together" : ""}) throw new Conflict(\`in-use:\${JSON.stringify(used)}\`);\n`
-      : "";
-  // The group goes with the root, level by level: each member's records that point to it, then
-  // those that point to them (found by the group's mark), with the same time and mark.
-  const groupTrash = (id: string, indent: string) =>
-    together && group.length
-      ? `\n${indent}if (used) {\n${indent}  const tag = \`${model.name}:\${${id}}\`;\n${group
-          .map((e) => {
-            const te = tableRef(modelNamed(ir, e.model));
-            const tp = tableRef(modelNamed(ir, e.from));
-            const fits =
-              e.depth === 1
-                ? `eq(${te}.${e.via}Id, ${id})`
-                : `inArray(${te}.${e.via}Id, tx.select({ id: ${tp}.id }).from(${tp}).where(eq(${tp}.deletedWith, tag)))`;
-            return `${indent}  ${dataOf(modelNamed(ir, e.model))}.trashWith(tx, viewer, ${fits}, tag, when);\n`;
-          })
-          .join("")}${indent}}`
-      : "";
-  const goneBy = (id: string) =>
-    trashing
-      ? `tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer) }).where(and(eq(${n.table}.id, ${id}), isNull(${n.table}.deletedAt))).returning().get()`
-      : `tx.delete(${n.table}).where(eq(${n.table}.id, ${id})).returning().get()`;
-  const goneAction = trashing ? "trashed" : "deleted";
   // The records in the trash that point to the roots, through the group's chain of references.
   const pointsAt = (m: string, path: string[]): string =>
     anyOf(
@@ -1772,256 +1168,8 @@ ${indent}}`
   if (group.length) drizzle.push("count");
   if ((group.length && [...members, ...loose].some((m) => m.trash)) || roots.length)
     drizzle.push("isNull");
-  // In the trash view: the record a member went with, by name, and how many went with a root.
-  const groupShown = `${
-    roots.length
-      ? `
-    const withTitle = new Map<string, string>();
-${roots
-  .map((r) => {
-    const tr = tableRef(r);
-    const rt = titleField(r);
-    return `    for (const r of db.select({ id: ${tr}.id${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(inArray(${tr}.id, rows.flatMap((row) => (row.deletedWith?.startsWith("${r.name}:") ? [Number(row.deletedWith.slice(${r.name.length + 1}))] : [])))).all())
-      withTitle.set(\`${r.name}:\${r.id}\`, ${rt === "id" ? "`#${r.id}`" : "String(r.title ?? r.id)"});`;
-  })
-  .join("\n")}`
-      : ""
-  }${
-    together && group.length
-      ? `
-    const withCount = new Map<string, number>();
-    const tags = rows.map((row) => \`${model.name}:\${row.id}\`);
-${members
-  .map((m) => {
-    const tm = tableRef(m);
-    return `    for (const r of db.select({ tag: ${tm}.deletedWith, n: count() }).from(${tm}).where(inArray(${tm}.deletedWith, tags)).groupBy(${tm}.deletedWith).all())
-      withCount.set(r.tag as string, (withCount.get(r.tag as string) ?? 0) + r.n);`;
-  })
-  .join("\n")}`
-      : ""
-  }`;
-  const rootInTrash = roots.length
-    ? `
-/** The record one went to the trash with, while it is still there: its label and title, by the mark ("Customer:12"). */
-function rootInTrash(tag: string): string | undefined {
-  const [model, id] = tag.split(":");
-  switch (model) {
-${roots
-  .map((r) => {
-    const tr = tableRef(r);
-    const rt = titleField(r);
-    return `    case "${r.name}": {
-      const root = db.select({ deletedAt: ${tr}.deletedAt${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(eq(${tr}.id, Number(id))).get();
-      return root?.deletedAt ? \`${templateText(names(r, t).label)}:\${${rt === "id" ? "`#${id}`" : "String(root.title ?? id)"}}\` : undefined;
-    }`;
-  })
-  .join("\n")}
-    default:
-      return undefined;
-  }
-}
-`
-    : "";
   // A merged record's Restore puts back what the merge moved (docs/design/intents.md §3).
   const unmerge = unmergeCode(ir, model, auth, t, sending);
-  const trashedRows = `and(isNotNull(${n.table}.deletedAt), ${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer))`;
-  const allowed = `.filter((row) => allows(${n.access}.delete, viewer, ${rowOwner}))`;
-  const named = signedIn
-    ? `
-    const ids = [...new Set(rows.map((row) => row.deletedBy).filter((id): id is string => Boolean(id)))];
-    const people = new Map(
-      db.select({ id: schema.user.id, name: schema.user.name }).from(schema.user).where(inArray(schema.user.id, ids)).all().map((p) => [p.id, p.name]),
-    );`
-    : "";
-  const byName = signedIn ? "(row.deletedBy && people.get(row.deletedBy)) ?? null" : "null";
-  const trashFunctions = () => `
-
-  /**
-   * The viewer's trash (docs/design/trash.md): the ${inert(n.pluralLabel.toLowerCase())} in it they may delete, the
-   * latest first, with when and by whom, kept for thirty days.
-   */
-  async trash(viewer: Viewer | null) {
-    const rows = ${self}.shownRefs(
-      viewer,
-      await db.query.${n.tableKey}.findMany({
-        where: ${trashedRows},${withClause(listWith, "        ")}
-        orderBy: (t) => [desc(t.deletedAt)],
-        limit: ${TRASH_SHOWN},
-      }),
-    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}
-    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""} }))`, "return ")}
-  },
-
-  /** A ${inert(n.label.toLowerCase())} in the trash, as its page shows it read-only, with when and by whom; else nothing. */
-  async trashed(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.${n.tableKey}.findFirst({
-      where: and(eq(${n.table}.id, id), ${trashedRows}),${withClause(getWith, "      ")}
-    });
-    const row = fetched && ${shownOne("fetched")};
-    if (!row || !allows(${n.access}.delete, viewer, ${rowOwner})) return null;
-    const rows = [row];${named.replace(/\n {4}/g, "\n    ")}
-    const shown = ${ownedAuto ? "shownTo(viewer, row)" : "row"};
-    return {
-      row: ${compute(veils.length ? "veiled(viewer, [shown])[0]" : "shown")},
-      deletedAt: row.deletedAt as Date,
-      by: ${byName},
-      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
-    };
-  },
-
-  /** Takes the chosen ${inert(n.pluralLabel.toLowerCase())} out of the trash, those the viewer may delete. */
-  restore(viewer: Viewer | null, ids: number[]): { restored: number; skipped: number${unmerge ? "; stayed: number" : ""} } {
-    const rows = db
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, ${roots.length ? `deletedWith: ${n.table}.deletedWith, ` : ""}${unmerge || sends ? `deletedAt: ${n.table}.deletedAt, ` : ""}`)})
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
-      .all()${allowed};${
-        roots.length
-          ? `
-    // One that went to the trash with another record comes back with it, not alone (delete-together.md).
-    for (const row of rows) {
-      const root = row.deletedWith && rootInTrash(row.deletedWith);
-      if (root) throw new Conflict(\`restore-root-first:\${root}\`);
-    }`
-          : ""
-      }
-    // A unique value a live record has taken since refuses it, as it refuses a new record.${unmerge ? "\n    let stayed = 0;" : ""}
-    try {
-      db.transaction((tx) => {
-        for (const row of rows) {${unmerge ? "\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt);" : ""}${
-          sends
-            ? `
-          // A link made before it went to the trash ends now, as its trash ends one today.
-          if (row.deletedAt) endLinks(tx, viewer, "${model.name}", row.id, "trashed", row.deletedAt);`
-            : ""
-        }
-          const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.id, row.id)).returning().get();
-          audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: back.${titleKey} });${
-            together && group.length
-              ? `
-          // What went to the trash with it comes back with it.
-${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.name}:\${row.id}\`);`).join("\n")}`
-              : ""
-          }
-        }
-      });
-    } catch (error) {
-      throw refusal(error);
-    }
-    return { restored: rows.length, skipped: new Set(ids).size - rows.length${unmerge ? ", stayed" : ""} };
-  },
-
-  /** Removes the chosen ${inert(n.pluralLabel.toLowerCase())} in the trash for good, with their pictures and documents. */
-  removeForGood(viewer: Viewer | null, ids: number[]): { deleted: number; skipped: number } {
-    const rows = db
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
-      .all()${allowed};
-    ${self}.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
-  },
-
-  /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
-  erase(viewer: Viewer | null, ids: number[], app = false): void {
-    let after: (() => void)[] = [];
-    try {
-      db.transaction((tx) => {
-        after = ${self}.eraseIn(tx, viewer, app, ids);
-      });
-    } catch (error) {
-      throw refusal(error);
-    }
-    // The files only once the rows are gone for good: a refused erase keeps them.
-    for (const done of after) done();
-  },
-
-  /**
-   * The erase, in a transaction of the caller's: what is in the trash pointing to the records
-   * first, deepest first (docs/design/delete-together.md), all of it refused unless the viewer may
-   * delete every record (only the app itself, the daily job, need not); returns what to do once it
-   * commits.
-   */
-  eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
-    const after: (() => void)[] = [];
-    if (ids.length === 0) return after;${
-      eraseMembers
-        ? `
-${eraseMembers}`
-        : ""
-    }
-    const rows = tx
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), isNotNull(${n.table}.deletedAt)))
-      .all();
-    if (!app && rows.some((row) => !allows(${n.access}.delete, viewer, ${rowOwner}))) throw new AccessDenied(viewer !== null);
-    for (const row of rows) {
-      const gone = tx.delete(${n.table}).where(eq(${n.table}.id, row.id)).returning().get();
-      if (gone) audit(tx, viewer, { action: "removed", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${sends ? `\n      if (gone) removeCopies(tx, "${model.name}", row.id);` : ""}
-    }${
-      pictures.length
-        ? `
-    after.push(() => {
-      for (const row of rows) {
-${dropPictures(
-  () => "undefined",
-  () => "([] as string[])",
-).replace(/^ {4}/gm, "        ")}      }
-    });`
-        : ""
-    }
-    return after;
-  },
-
-  /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
-  purge(now = Date.now()): number {
-    const old = db
-      .select({ id: ${n.table}.id })
-      .from(${n.table})
-      .where(lt(${n.table}.deletedAt, new Date(now - TRASH_DAYS * DAY)))
-      .all()
-      .map((row) => row.id);
-    ${self}.erase(null, old, true);
-    return old.length;
-  },${
-    roots.length
-      ? `
-
-  /**
-   * Moves the live ${inert(n.pluralLabel.toLowerCase())} the condition fits to the trash with another record
-   * (docs/design/delete-together.md), marked as its group; the viewer must be allowed to delete each.
-   */
-  trashWith(tx: Tx, viewer: Viewer | null, fits: SQL, tag: string, when: Date): void {
-    const rows = tx.select().from(${n.table}).where(and(fits, isNull(${n.table}.deletedAt))).all();
-    for (const row of rows)
-      if (!allows(${n.access}.delete, viewer, ${rowOwner})) throw new Conflict(${JSON.stringify(`no-right:${names(model, t).label}`)});
-    if (rows.length === 0) return;
-    tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer), deletedWith: tag }).where(and(fits, isNull(${n.table}.deletedAt))).run();
-    for (const row of rows) {
-      audit(tx, viewer, { action: "trashed", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });${tell('"deleted"', "row").replace("\n        ", "\n      ")}${sends ? `\n      endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : ""}
-    }
-  },
-
-  /** Takes the ${inert(n.pluralLabel.toLowerCase())} that went to the trash with a record out of it again. */
-  restoreWith(tx: Tx, viewer: Viewer | null, tag: string): void {${
-    sends
-      ? `
-    for (const row of tx.select({ id: ${n.table}.id, deletedAt: ${n.table}.deletedAt }).from(${n.table}).where(eq(${n.table}.deletedWith, tag)).all())
-      if (row.deletedAt) endLinks(tx, viewer, "${model.name}", row.id, "trashed", row.deletedAt);`
-      : ""
-  }
-    const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.deletedWith, tag)).returning().all();
-    for (const row of back)
-      audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });
-  },`
-      : ""
-  }`;
-  const referenceChecks = refs.map(
-    (ref) =>
-      `  if (values.${ref.name}Id != null && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
-    throw new AccessDenied(viewer !== null);`,
-  );
   const singles = model.fields.filter(isPicture).map(dataKey);
   const pictureLists = model.fields.filter(isPictures).map(dataKey);
   const docSingles = model.fields.filter(isFile).map(dataKey);
@@ -2029,11 +1177,6 @@ ${dropPictures(
   // Every stored upload, pictures and documents: selected with the owner, looked for when one goes.
   const pictures = [...singles, ...pictureLists, ...docSingles, ...docLists];
   const selectOwner = `{ ${signedIn ? `${owner}: ${n.table}.${owner}` : `id: ${n.table}.id`}${pictures.map((k) => `, ${k}: ${n.table}.${k}`).join("")} }`;
-  // With the title, for the facts a refused delete carries.
-  const selectTitled =
-    group.length && titleField(model) !== "id"
-      ? selectOwner.replace("{ ", `{ ${titleField(model)}: ${n.table}.${titleField(model)}, `)
-      : selectOwner;
   // A replaced or removed picture's file goes, unless a record still shows the same one in any of
   // the model's picture fields (files are named by their content, so they may be shared).
   const stillShown = (_k: string, file: string) =>
@@ -2070,254 +1213,105 @@ ${dropPictures(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  const getMember = (
-    sync: boolean,
-  ) => `${sync ? '\n  /** As get, at once on the connection given: a document read in an action\'s transaction (record-documents.md §5). */\n  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number)' : "  async get(viewer: Viewer | null, id: number)"} {
-    const fetched = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({
-      where: and(eq(${n.table}.id, id), ${self}.readable(viewer)),${withClause(getWith, "      ")}
-    })${sync ? ".sync()" : ""};
-    const ${ownedAuto || ownedLists.length ? "found" : "row"} = fetched && ${shownOne("fetched")};${
-      !ownedLists.length
-        ? ownedAuto
-          ? "\n    const row = found && shownTo(viewer, found);"
-          : ""
-        : `\n    const row = found && { ...${ownedAuto ? "shownTo(viewer, found)" : "found"}${ownedLists
-            .map(
-              (f) =>
-                `, ${f.name}: found.${f.name}.map((r) => ${names(modelNamed(ir, f.type.model), t).data}.shownTo(viewer, r))`,
-            )
-            .join("")} };`
-    }
-${
-  hiddenTotals.length
-    ? `    if (!row) return null;
-    // Totals count every related record, as in lists; the related records shown are the viewer's.
-    const all = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, id), with: { ${hiddenTotals.map(liveList).join(", ")} } })${sync ? ".sync()" : ""};
-    return { ...${compute(`{ ...${veils.length ? "veiled(viewer, [row])[0]" : "row"}, ${hiddenTotals.map((l) => `${l}: all?.${l} ?? []`).join(", ")} }`)}, ${hiddenTotals.map((l) => `${l}: row.${l}`).join(", ")} };`
-    : `    return row ? ${compute(veils.length ? "veiled(viewer, [row])[0]" : "row")} : null;`
-}
-  },
-`;
-  const firstMember = (sync: boolean) => `
-  /** The viewer's ${inert(n.label.toLowerCase())} for a settings page: the first one they may read, or null. */
-  ${sync ? 'firstIn(q: Pick<typeof db, "query">, viewer: Viewer | null)' : "async first(viewer: Viewer | null)"} {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, ${sync ? "q" : "await db"}.query.${n.tableKey}.findMany({
-      where: ${self}.readable(viewer),${withClause(listWith, "      ")}
-      orderBy: (t, { asc }) => [asc(t.id)],
-      limit: 1,
-    })${sync ? ".sync()" : ""});${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return ", "[0] ?? null")}
-  },`;
-  return `${HEADER}import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
-import { db } from "#/db";
-${SCHEMA_IMPORT}
-import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
-import { audit, changedFields } from "#/kit/audit.server";
-import { refusal } from "#/kit/log.server";
-${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
-  ...new Set([
-    ...(composedName(model) || lined ? [model] : []),
-    // A referenced record is named by its own model's shownRefs; its name function is called
-    // here only for the picker's order, when the name's first part is that reference.
-    ...composedRefs
-      .map((f) => modelNamed(ir, f.type.model))
-      .filter(
-        (m) =>
-          composedName(model) && referenced && firstPart(model, ir).includes(`${nameFunction(m)}(`),
-      ),
-  ]),
-]
-  .map(
-    (m) =>
-      `import { ${[...(composedName(m) ? [nameFunction(m)] : []), ...(m === model && lined ? [linesFunction(m)] : [])].join(", ")} } from "./${kebab(m.name)}.name";\n`,
-  )
-  .join(
-    "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
-${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
-${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
-${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[...others]
-  .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`)
-  .join("\n")}${others.size ? "\n" : ""}${[...labelledKinds]
-  .filter((m) => m !== model)
-  .map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";\n`)
-  .join(
-    "",
-  )}import { ${[...(labelledKinds.has(model) ? [n.ui] : []), ...(sided ? [n.ours] : [])].map((x) => `${x}, `).join("")}type ${n.settableValues} } from "./${kebab(model.name)}";
-${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}
+  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-${
-  formulaDefaults.length
-    ? `
-/**
- * A formula default (\`default: TODAY()\`) for a field the values leave out: a form fills it in before
- * it is sent, but a visitor's form that does not ask it, a field the app fills, an action that adds
- * a record and custom code leave it to the server. A value given, null too, is kept.
- */
-function withFormulaDefaults<T extends Record<string, unknown>>(given: T): T {
-  const values: Record<string, unknown> = { ...given };
-${formulaDefaults.join("\n")}
-  return values as T;
+${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
+${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${accessExports({ model, n, auth, access, sided: Boolean(sided) })}
+${ownedAuto ? shownToFunction({ n }) : ""}
+${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
+${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
+${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
+  trashing
+    ? trashFunctions({
+        model,
+        n,
+        signedIn,
+        ownedAuto,
+        sends,
+        held,
+        veils,
+        rowOwner,
+        selectOwner,
+        titleKey,
+        listWith,
+        getWith,
+        unmerge,
+        roots,
+        together,
+        group,
+        members,
+        eraseMembers,
+        pictures,
+        asListed,
+        shownOne,
+        compute,
+        dataOf,
+        tell,
+        dropPictures,
+      })
+    : ""
 }
-`
-    : ""
-}${usedBy}${missingReference}${rootInTrash}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
-${
-  model.review
-    ? `/**
- * Each new file in a reviewed field waits for a reviewer (docs/design/file-review.md), unless a
- * reviewer sent it; a file that is replaced or removed leaves the list, and with it a rejection
- * and its reason.
- */
-function queueReviews(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  viewer: Viewer | null,
-  recordId: number,
-  before: Record<string, unknown> | undefined,
-  after: Record<string, unknown>,
-) {
-  const files = (value: unknown) =>
-    (Array.isArray(value) ? value : value ? [value] : []).map((v) => (v as { file: string }).file);
-${signedIn ? "  let queued = false;" : ""}
-  for (const [field, key] of ${JSON.stringify(model.review.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)]))} as [string, string][]) {
-    const had = files(before?.[key]);
-    const has = files(after[key]);
-    const gone = had.filter((f) => !has.includes(f));
-    if (gone.length)
-      tx.delete(schema.fileReviews)
-        .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, recordId), eq(schema.fileReviews.field, field), inArray(schema.fileReviews.file, gone)))
-        .run();
-    if (viewer && REVIEWERS.includes(viewer.role)) continue;
-    for (const file of has.filter((f) => !had.includes(f))) {
-      // A new file answers what was asked: the field's rejections go (their reasons were shown
-      // until now), and an earlier decision about the same file (files are named by their
-      // content) is replaced.
-      tx.delete(schema.fileReviews)
-        .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, recordId), eq(schema.fileReviews.field, field), or(eq(schema.fileReviews.file, file), eq(schema.fileReviews.state, "rejected"))))
-        .run();
-      tx.insert(schema.fileReviews)
-        .values({ model: ${JSON.stringify(model.name)}, recordId, field, file, uploadedBy: viewer?.id ?? null })
-        .run();
-${signedIn ? "      queued = true;\n" : ""}    }
-  }
-${
-  signedIn
-    ? `  // The reviewers are told once the change is saved (a rolled-back one leaves nothing waiting).
-  if (queued) setTimeout(() => void tellReviewers(${JSON.stringify(ir.app.name)}, ${JSON.stringify(model.name)}), 0);
-`
-    : ""
-}}
+${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}};
+`;
+}
 
-`
-    : ""
-}${
-  veils.length
-    ? `/**
- * The waiting or rejected files of the optional reviewed fields, left out for everyone but the
- * record's owner and the reviewers (docs/design/file-review.md): the record shows, the file not.
- */
-function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
-  if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
-  const waiting = db
-    .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
-    .from(schema.fileReviews)
-    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
-    .all();
-  if (!waiting.length) return rows;${
-    signedIn
-      ? `
-  const owners = new Map(
-    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
-  );`
-      : ""
-  }
-  const keys: Record<string, string> = ${JSON.stringify(Object.fromEntries(veils.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)])))};
+/** TRASH_DAYS and DAY, for a model with a trash: they read nothing of the model. */
+const TRASH_CONSTANTS = `/** How long a record stays in the trash, and the most a trash view shows. */
+const TRASH_DAYS = 30;
+const DAY = 24 * 60 * 60 * 1000;
+`;
+
+/** hideRefs, for a model with references: it reads nothing of the model. */
+const HIDE_REFS = `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
+function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
+  const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
+  const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
+  if (!ids.length) return rows;
+  const shown = new Set(readable(ids));
   return rows.map((row) => {
-    const mine = waiting.filter((w) => w.recordId === row.id);
-    if (!mine.length${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
-    const shown: Record<string, unknown> = { ...row };
-    for (const w of mine) {
-      const key = keys[w.field] as string;
-      const value = shown[key];
-      shown[key] = Array.isArray(value)
-        ? value.filter((v) => (v as { file: string }).file !== w.file)
-        : (value as { file?: string } | null)?.file === w.file
-          ? null
-          : value;
-    }
-    return shown as R;
+    const id = idOf(row);
+    return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
   });
 }
 
-`
-    : ""
-}/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
-export const ${n.access}: ModelAccess = ${literal(access)};${
-    sided
+`;
+
+/** What every block of a model's data module reads: the model, its names, and whether people sign in. */
+interface DataBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  signedIn: boolean;
+}
+
+/** What a model's owner and reference checks read of it. */
+interface OwnersBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  ownerField: FieldIR | undefined;
+  ownerRequired: boolean;
+  ownerLabel: string;
+  uploadFields: FieldIR[];
+  refs: ReturnType<typeof references>;
+}
+
+/** Whose a new record is (ownerFor, ownerLike), and the checks of its files and references. */
+function ownersAndReferences(c: OwnersBlock): string {
+  const { model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs } =
+    c;
+  const referenceChecks = refs.map(
+    (ref) =>
+      `  if (values.${ref.name}Id != null && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
+    throw new AccessDenied(viewer !== null);`,
+  );
+  return `${
+    addressOwned(model) && signedIn
       ? `
-/** Whether the viewer writes on our side of the thread (support-portal-path.md §4): a role granted read or write on everyone's ${inert(n.pluralLabel.toLowerCase())}, an administrator, or the app. */
-const ours = (viewer: Viewer | null) => !!viewer && (!!viewer.system || ${n.ours}.includes(viewer.role));`
-      : ""
-  }${
-    model.review
-      ? `
-/** The roles that approve or reject ${inert(n.pluralLabel.toLowerCase())}' waiting files (docs/design/file-review.md). */
-export const REVIEWERS: string[] = ${JSON.stringify(reviewRoles(model.name, auth))};`
-      : ""
-  }
-${
-  ownedAuto
-    ? `
-/** A record as the viewer gets it: who owns it only for its owner and roles that read every record. */
-function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, row: R): R {
-  if ((viewer && row.ownerId === viewer.id) || (!!viewer && (!!viewer.system || ${n.access}.read.roles.includes(viewer.role)))) return row;
-  return { ...row, ownerId: null };
-}
-`
-    : ""
-}
-${
-  paged
-    ? `
-/** What \`where\` may name, and how: the stored fields, by kind. */
-const FILTERABLE: Record<string, Filterable> = {
-${filterable.map((f) => `  ${f},`).join("\n")}
-};
-
-/** What the records can be sorted by. */
-const SORTABLE = { ${["id", ...stored.filter((f) => f.type.kind !== "relation").map((f) => f.name), "createdAt"].map((k) => `${k}: ${n.table}.${k}`).join(", ")} };
-
-/** The number fields \`measure\` adds up; amounts are stored in cents. */
-const NUMBERS: Record<string, AnyColumn> = { ${numeric.map((f) => `${f.name}: ${n.table}.${f.name}`).join(", ")} };
-const MONEY: string[] = ${JSON.stringify([...numeric, ...computedNumbers].filter((f) => f.type.kind === "scalar" && f.type.name === "money").map((f) => f.name))};
-
-/** Computed number fields \`measure\` adds up from the records themselves. */
-const COMPUTED: string[] = ${JSON.stringify(computedNumbers.map((f) => f.name))};
-
-/** The titles of the referenced records \`measureBy\` splits by, to name its groups. */
-function titlesOf(${titled.length ? "viewer" : "_viewer"}: Viewer | null, ${titled.length ? "by" : "_by"}: string, ${titled.length ? "ids" : "_ids"}: number[]): Map<unknown, string> {
-  switch (${titled.length ? "by" : "_by"}) {${titled
-    .map(
-      ({ target, f, title }) => `
-    case "${f.name}":
-      return new Map(db.select({ id: ${tableRef(target)}.id, title: ${tableRef(target)}.${title} }).from(${tableRef(target)}).where(and(inArray(${tableRef(target)}.id, ids), ${target === model ? self : names(target, t).data}.readable(viewer))).all().map((r) => [r.id, String(r.title)]));`,
-    )
-    .join("")}
-    default:
-      return new Map();
-  }
-}
-
-/** What \`measureBy\` may split by: choices, yes/no, references, and dates by month. */
-const BY: string[] = ${JSON.stringify(stored.filter((f) => f.type.kind === "choice" || f.type.kind === "relation" || (f.type.kind === "scalar" && ["bool", "date", "datetime"].includes(f.type.name))).map((f) => f.name))};
-`
-    : ""
-}
-${
-  addressOwned(model) && signedIn
-    ? `
 /** Whether the viewer chooses whose record it is: a role that may change everyone's, or the app. */
 const chooses = (viewer: Viewer | null) => !!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role));
 
@@ -2366,8 +1360,8 @@ function ownerLike(viewer: Viewer | null, given: string | null | undefined, from
   return asAddress(from) ?? ownerFor(viewer, undefined);
 }
 `
-    : ownerField && signedIn
-      ? `
+      : ownerField && signedIn
+        ? `
 /**
  * Whose record it is: anyone's for a role that may change everyone's, otherwise the viewer's
  * own, whatever the form sent.
@@ -2390,10 +1384,10 @@ ${
 }`
 }
 `
-      : ""
-}${
-  uploadFields.length
-    ? `
+        : ""
+  }${
+    uploadFields.length
+      ? `
 /** Each picture or document new to the record must come with the receipt its upload gave the viewer (src/kit/receipts.server.ts); the receipts are not kept. */
 function checkFiles<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, values: V, before?: Record<string, unknown>): V {
   return {
@@ -2402,306 +1396,204 @@ ${uploadFields.map((f) => `    ...("${dataKey(f)}" in values ? { ${dataKey(f)}: 
   };
 }
 `
-    : ""
-}${
-  refs.length
-    ? `
+      : ""
+  }${
+    refs.length
+      ? `
 /** Checks that the viewer may read the records the values refer to. */
 function checkReferences(viewer: Viewer | null, values: Partial<${n.settableValues}>): void {
 ${referenceChecks.join("\n")}
 }
 `
-    : ""
+      : ""
+  }`;
 }
+
+/** What a model's file reviews read of it (docs/design/file-review.md). */
+interface ReviewsBlock extends DataBlock {
+  appName: string;
+  veils: string[];
+  owner: string;
+}
+
+/** The module's review helpers: queueReviews for a reviewed model, veiled for its optional reviewed fields. */
+function reviewFunctions(c: ReviewsBlock): string {
+  const { model, n, signedIn, appName, veils, owner } = c;
+  return `${
+    model.review
+      ? `/**
+ * Each new file in a reviewed field waits for a reviewer (docs/design/file-review.md), unless a
+ * reviewer sent it; a file that is replaced or removed leaves the list, and with it a rejection
+ * and its reason.
+ */
+function queueReviews(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  viewer: Viewer | null,
+  recordId: number,
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown>,
+) {
+  const files = (value: unknown) =>
+    (Array.isArray(value) ? value : value ? [value] : []).map((v) => (v as { file: string }).file);
+${signedIn ? "  let queued = false;" : ""}
+  for (const [field, key] of ${JSON.stringify(model.review.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)]))} as [string, string][]) {
+    const had = files(before?.[key]);
+    const has = files(after[key]);
+    const gone = had.filter((f) => !has.includes(f));
+    if (gone.length)
+      tx.delete(schema.fileReviews)
+        .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, recordId), eq(schema.fileReviews.field, field), inArray(schema.fileReviews.file, gone)))
+        .run();
+    if (viewer && REVIEWERS.includes(viewer.role)) continue;
+    for (const file of has.filter((f) => !had.includes(f))) {
+      // A new file answers what was asked: the field's rejections go (their reasons were shown
+      // until now), and an earlier decision about the same file (files are named by their
+      // content) is replaced.
+      tx.delete(schema.fileReviews)
+        .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, recordId), eq(schema.fileReviews.field, field), or(eq(schema.fileReviews.file, file), eq(schema.fileReviews.state, "rejected"))))
+        .run();
+      tx.insert(schema.fileReviews)
+        .values({ model: ${JSON.stringify(model.name)}, recordId, field, file, uploadedBy: viewer?.id ?? null })
+        .run();
+${signedIn ? "      queued = true;\n" : ""}    }
+  }
 ${
-  trashing
-    ? `/** How long a record stays in the trash, and the most a trash view shows. */
-const TRASH_DAYS = 30;
-const DAY = 24 * 60 * 60 * 1000;
+  signedIn
+    ? `  // The reviewers are told once the change is saved (a rolled-back one leaves nothing waiting).
+  if (queued) setTimeout(() => void tellReviewers(${JSON.stringify(appName)}, ${JSON.stringify(model.name)}), 0);
 `
     : ""
-}${
-  refs.length
-    ? `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
-function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
-  const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
-  const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
-  if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+}}
+
+`
+      : ""
+  }${
+    veils.length
+      ? `/**
+ * The waiting or rejected files of the optional reviewed fields, left out for everyone but the
+ * record's owner and the reviewers (docs/design/file-review.md): the record shows, the file not.
+ */
+function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
+  if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
+  const waiting = db
+    .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
+    .from(schema.fileReviews)
+    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
+    .all();
+  if (!waiting.length) return rows;${
+    signedIn
+      ? `
+  const owners = new Map(
+    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
+  );`
+      : ""
+  }
+  const keys: Record<string, string> = ${JSON.stringify(Object.fromEntries(veils.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)])))};
   return rows.map((row) => {
-    const id = idOf(row);
-    return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
+    const mine = waiting.filter((w) => w.recordId === row.id);
+    if (!mine.length${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
+    const shown: Record<string, unknown> = { ...row };
+    for (const w of mine) {
+      const key = keys[w.field] as string;
+      const value = shown[key];
+      shown[key] = Array.isArray(value)
+        ? value.filter((v) => (v as { file: string }).file !== w.file)
+        : (value as { file?: string } | null)?.file === w.file
+          ? null
+          : value;
+    }
+    return shown as R;
   });
 }
 
 `
-    : ""
-}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsMethod()}${
-    pictures.length
-      ? `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`
       : ""
-  }${writeChecks}
-  /** A condition for the ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
-  readable(viewer: Viewer | null) {${
-    model.trash || held.length || model.heldByPayment
-      ? `
-${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer));
-  },${
-    held.length
-      ? `
-
-  /** Records whose required file waits for review (or was rejected) are left out, except for their owner and the reviewers. */
-  unheld(viewer: Viewer | null) {
-    if (viewer && REVIEWERS.includes(viewer.role)) return undefined;
-    const waiting = notExists(
-      db
-        .select({ id: schema.fileReviews.id })
-        .from(schema.fileReviews)
-        .where(
-          and(
-            eq(schema.fileReviews.model, ${JSON.stringify(model.name)}),
-            eq(schema.fileReviews.recordId, ${n.table}.id),
-            inArray(schema.fileReviews.state, ["pending", "rejected"]),
-            inArray(schema.fileReviews.field, ${JSON.stringify(held)}),
-          ),
-        ),
-    );
-    return viewer ? or(waiting, ${ownCondition(model, n)}) : waiting;
-  },`
-      : ""
-  }
-
-  /** The records the viewer may read by the read rule, the trashed ones too. */
-  scoped(viewer: Viewer | null) {`
-      : ""
-  }
-    const scope = readScope(${n.access}.read, viewer);
-    if (scope === "all") return undefined;
-    // Nothing to read (a key whose role does not read this kind, where nothing is public): no row.
-    if (scope === "none") return sql\`0\`;
-${publicWhere ? `    if (scope === "public") return ${publicWhere};\n` : ""}    return ${ownOrPublic};
-  },
-${ownerMethods}
-${
-  model.review
-    ? `  /** The record's files waiting for review, or rejected with a reason: for its owner and the reviewers only. */
-  reviewNotes(viewer: Viewer | null, id: number): { field: string; state: string; reason: string | null }[] {
-    if (!viewer) return [];
-    if (!REVIEWERS.includes(viewer.role)) {${
-      signedIn
-        ? `
-      const own = db.select({ ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(eq(${n.table}.id, id)).get();
-      if (${addressOwned(model) ? `!own || ${ownerOf(model, n, "own")} !== viewer.id` : "own?.owner !== viewer.id"}) return [];`
-        : "\n      return [];"
-    }
-    }
-    return db
-      .select({ field: schema.fileReviews.field, state: schema.fileReviews.state, reason: schema.fileReviews.reason })
-      .from(schema.fileReviews)
-      .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, id), inArray(schema.fileReviews.state, ["pending", "rejected"])))
-      .all();
-  },
-
-`
-    : ""
-}  canRead(viewer: Viewer | null, id: number): boolean {
-    const found = db
-      .select({ id: ${n.table}.id })
-      .from(${n.table})
-      .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
-      .get();
-    return found !== undefined;
-  },
-${
-  ir.actions.some((a) => a.custom && a.rows?.model === model.name)
-    ? `
-  /** Whether the viewer may read every one of these ids, in one read: the rows a custom action runs on. */
-  canReadAll(viewer: Viewer | null, ids: number[]): boolean {
-    const found = db
-      .select({ id: ${n.table}.id })
-      .from(${n.table})
-      .where(and(inArray(${n.table}.id, ids), ${self}.readable(viewer)))
-      .all();
-    return found.length === new Set(ids).size;
-  },
-`
-    : ""
-}${
-  reads && threadTarget && threadRef
-    ? `
-  /** Marks the ${inert(n.label.toLowerCase())}'s conversation read for the viewer, now. */
-  markRead(viewer: Viewer | null, id: number): void {
-    if (!viewer) return;
-    db.insert(${reads})
-      .values({ userId: viewer.id, recordId: id, readAt: new Date() })
-      .onConflictDoUpdate({ target: [${reads}.userId, ${reads}.recordId], set: { readAt: new Date() } })
-      .run();
-  },
-
-  /** Each ${inert(n.label.toLowerCase())}'s messages, and how many the viewer has not read: a message is read once they opened the conversation after it, and their own always. */
-  threadCounts(viewer: Viewer | null, ids: number[]): Record<number, { count: number; unread: number }> {
-    const counts: Record<number, { count: number; unread: number }> = {};
-    if (!ids.length) return counts;
-    const target = ${tableRef(threadTarget)};
-    const parent = target.${dataKey(threadRef)};
-    const theirs = ${threadTarget.trash ? "and(inArray(parent, ids), isNull(target.deletedAt))" : "inArray(parent, ids)"};
-    // Counted in the query, a group per record: its messages, then those after the viewer's mark.
-    for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
-      if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
-    if (!viewer) return counts;
-    const unread = db
-      .select({ parent, n: count() })
-      .from(target)
-      .leftJoin(${reads}, and(eq(${reads}.recordId, parent), eq(${reads}.userId, viewer.id)))
-      .where(and(theirs,${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)))
-      .groupBy(parent)
-      .all();
-    for (const r of unread) if (r.parent !== null && counts[r.parent]) counts[r.parent].unread = r.n;
-    return counts;
-  },
-
-  /** The ${inert(n.pluralLabel.toLowerCase())} with a message the viewer has not read, as a list's condition. */
-  unread(viewer: Viewer | null): SQL {
-    if (!viewer) return sql\`false\`;
-    const target = ${tableRef(threadTarget)};
-    // Not correlated: a list's relational query names the outer table its own way.
-    const fresh = db
-      .select({ id: target.${dataKey(threadRef)} })
-      .from(target)
-      .leftJoin(${reads}, and(eq(${reads}.recordId, target.${dataKey(threadRef)}), eq(${reads}.userId, viewer.id)))
-      .where(and(isNotNull(target.${dataKey(threadRef)}),${threadTarget.trash ? " isNull(target.deletedAt)," : ""}${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
-    return inArray(${n.table}.id, fresh) as SQL;
-  },
-`
-    : ""
-}${
-  favorites
-    ? `
-  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer saved, by id: their own marks, never anyone else's. */
-  saved(viewer: Viewer | null): number[] {
-    if (!viewer) return [];
-    return db
-      .select({ id: ${favorites}.recordId })
-      .from(${favorites})
-      .where(eq(${favorites}.userId, viewer.id))
-      .all()
-      .map((r) => r.id);
-  },
-
-  /** Saves a ${inert(n.label.toLowerCase())} the viewer may read, or unsaves it; whether it is saved now. */
-  toggleSaved(viewer: Viewer | null, id: number): boolean {
-    if (!viewer || !${self}.canRead(viewer, id)) throw new AccessDenied(viewer !== null);
-    const mark = and(eq(${favorites}.userId, viewer.id), eq(${favorites}.recordId, id));
-    if (db.delete(${favorites}).where(mark).run().changes) return false;
-    db.insert(${favorites}).values({ userId: viewer.id, recordId: id }).onConflictDoNothing().run();
-    return true;
-  },
-`
-    : ""
+  }`;
 }
-  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search${capped ? "; `limit` keeps the newest (a data page)" : ""}${ordered ? "; `order` sorts them before the newest-first rest" : ""}. */
-  async list(viewer: Viewer | null, where?: SQL${capped ? ", limit?: number" : ""}${ordered ? ", order?: SQL" : ""}) {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
-      orderBy: (t, { desc }) => [${ordered ? "...(order ? [order] : []), " : ""}desc(t.id)],${capped ? "\n      limit," : ""}
-    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return ")}
-  },${single ? `${firstMember(false)}${read ? firstMember(true) : ""}` : ""}${
-    articleDates.length
-      ? `
-  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read for an articles page that fit \`where\`: newest first${byDate.length ? " by `by` (none last)" : ""}, then by creation, or the other way round. */
-  async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
-      orderBy: (t, { asc, desc }) => {
-        const o = newest ? desc : asc;
-        return [${byDate.length ? "...(by ? [o(t[by])] : []), " : ""}o(t.id)];
-      },
-      limit,
-      offset,
-    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return ")}
-  },
-  /** An article by its address (${atKeys.length ? "the page's `at` field, else " : ""}its number), with the ones just newer and older in the page's order. */
-  async around(viewer: Viewer | null, ${byParam}${atParam}address: string) {
-    const t = ${n.table};
-    const id = /^[1-9]\\d*$/.test(address) ? Number(address) : 0;
-    const named = ${atKeys.length ? `at ? or(eq(t[at], address), and(or(isNull(t[at]), eq(t[at], "")), eq(t.id, id))) : eq(t.id, id)` : "eq(t.id, id)"};
-    const [row] = await ${self}.articleRows(viewer, named, true, ${byArg}1);
-    if (!row) return null;${
-      byDate.length
-        ? `
-    const when = (by ? row[by] : null) as never;
-    // Newer: a later date, or the same and made later; without a date, any with one, or made later.
-    const newer = !by ? gt(t.id, row.id) : when == null ? or(isNotNull(t[by]), gt(t.id, row.id)) : or(gt(t[by], when), and(eq(t[by], when), gt(t.id, row.id)));
-    const older = !by ? lt(t.id, row.id) : when == null ? and(isNull(t[by]), lt(t.id, row.id)) : or(lt(t[by], when), and(eq(t[by], when), lt(t.id, row.id)), isNull(t[by]));`
-        : `
-    const newer = gt(t.id, row.id);
-    const older = lt(t.id, row.id);`
-    }
-    const [[next], [previous]] = await Promise.all([
-      ${self}.articleRows(viewer, newer, false, ${byArg}1),
-      ${self}.articleRows(viewer, older, true, ${byArg}1),
-    ]);
-    return { row, newer: next, older: previous };
-  },`
-      : ""
-  }
-  /** Development candidates: check all eligible rows, fetching at most 200 at once. */
-  async candidateIds(viewer: Viewer | null, accepts: (row: Record<string, unknown>) => boolean = () => true): Promise<number[]> {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ids: number[] = [];
-    let before: number | undefined;
-    while (ids.length < 50) {
-      const batch = await db.query.${n.tableKey}.findMany({
-        where: and(${self}.readable(viewer), before === undefined ? undefined : lt(${n.table}.id, before)),${withClause(listWith, "        ")}
-        orderBy: (t, { desc }) => [desc(t.id)],
-        limit: 200,
-      });
-      const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, batch);${ownedAuto ? `\n      const rows = found.map((row) => shownTo(viewer, row));` : ""}
-      ${asListed("rows", "const listed = ")}
-      for (const row of listed) {
-        if (accepts(row)) ids.push(row.id);
-        if (ids.length === 50) break;
-      }
-      if (batch.length < 200) break;
-      before = batch[batch.length - 1].id;
-    }
-    return ids;
-  },
-${
-  hasListPage
-    ? `
-  /**
-   * A page of the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, newest first (or in
-   * \`order\`), and how many fit in all: for a list page. A page past the end is the last one.
-   */
-  async page(viewer: Viewer | null, where?: SQL, order?: SQL, page = 1, size = 50) {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const condition = and(${self}.readable(viewer), where);
-    const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;${
-      totals.length
-        ? `
-    // The list's totals row, over every record that fits, not only this page (intents.md §5).
-    const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
-        : ""
-    }
-    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: condition,${withClause(listWith, "      ")}
-      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
-      limit: size,
-      offset: (at - 1) * size,
-    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
-  },
-`
-    : ""
-}${
-  paged
-    ? `
+
+/** What an order's lines read of the order's model (orders.md §3). */
+interface OrderLinesBlock {
+  model: ModelIR;
+  signedIn: boolean;
+  ir: SpecIR;
+  t: Texts;
+  auth: AuthIR;
+  orderPage: PatternOf<"order"> | undefined;
+}
+
+/**
+ * An order's lines, in its transaction: each chosen record read as the viewer may, refused when
+ * it is not available, its price copied (orders.md §3 items 1–2).
+ */
+function orderLines(c: OrderLinesBlock): string {
+  const { model, signedIn, ir, t, auth, orderPage } = c;
+  if (!orderPage) return "";
+  const from = modelNamed(ir, orderPage.from);
+  const line = modelNamed(ir, orderPage.line);
+  const nf = names(from, t);
+  const nl = names(line, t);
+  const field = (m: ModelIR, name: string) =>
+    dataKey(m.fields.find((x) => x.name === name) as FieldIR);
+  const back = line.fields.find(
+    (x) => x.type.kind === "relation" && !x.type.many && x.type.model === model.name,
+  );
+  const title = titleField(from);
+  return `
+        for (const chosen of lines ?? []) {
+          const item = tx.select().from(${nf.table}).where(and(eq(${nf.table}.id, chosen.id), ${nf.data}.readable(viewer))).get();
+          if (!item) throw new BadInput("order-item");${
+            orderPage.available
+              ? `
+          if (item.${field(from, orderPage.available)} === false) throw new Conflict(\`sold-out:\${${title && title !== "id" ? `item.${title}` : "item.id"}}\`);`
+              : ""
+          }
+          // A line is a record of its own: its own checks, as any new one passes (its rules,
+          // references and capacity), its creator (also one owned through its order), its numbers
+          // counted up, and its line in the audit log.
+          const checked = ${nl.data}.checkCreate(tx, viewer, { ${back ? `${dataKey(back)}: made.id, ` : ""}${field(line, orderPage.item)}: item.id, ${orderPage.quantity ? `${field(line, orderPage.quantity)}: chosen.quantity, ` : ""}${field(line, orderPage.unitPrice)}: item.${field(from, orderPage.price)} } as never, ${literal([...(back ? [dataKey(back)] : []), field(line, orderPage.item)])});
+          const added = tx.insert(${nl.table}).values({ ...checked${signedIn && creatorOwned(line) ? ", ownerId: personOf(viewer)" : ""}${sequenceEntries(
+            line,
+            auth,
+            nl.table,
+            "personOf(viewer)",
+          )
+            .map((e) => `, ${e}`)
+            .join("")} }).returning().get();
+          audit(tx, viewer, { action: "created", model: ${JSON.stringify(line.name)}, record: added.id });
+        }`;
+}
+
+/** What a model's API functions read of it (assistant.md §3). */
+interface ApiBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+  titleColumn: string;
+  formulas: boolean;
+  stored: FieldIR[];
+  isPaged: (m: ModelIR) => boolean;
+  wordCode: string;
+}
+
+/** The functions on the data object of a model read a page at a time: find, measure and what they need. */
+function apiFunctions(c: ApiBlock): string {
+  const { model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas } = c;
+  const { stored, isPaged, wordCode } = c;
+  const self = n.data;
+  // A reference given by its record's title, resolved among the records the viewer may read
+  // (where that model is read a page at a time too, so it has named()).
+  const namedRefs = stored.flatMap((f) => {
+    if (f.type.kind !== "relation" || f.type.model === USER_MODEL) return [];
+    const target = modelNamed(ir, f.type.model);
+    if (!isPaged(target) || titleField(target) === "id") return [];
+    const data = target.name === model.name ? self : names(target, t).data;
+    return [
+      `${f.name}: { find: (text: string) => ${data}.named(viewer, text), titles: () => ${data}.titles(viewer) }`,
+    ];
+  });
+  return `
   /**
    * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\` and \`search\`, in \`sort\`'s order (else newest
    * first), a page of them and how many there are: for the API and the assistants' tools.
@@ -2901,12 +1793,158 @@ ${
       ...wordsOf(search).map(${wordCode}),
     );
   },
-`
-    : ""
+`;
 }
-${
-  filteredBy
-    ? `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a list's filter on them (A 208), without listing them. */
+
+/** What a conversation's read marks read of its record's model (conversation.md §2). */
+interface ThreadBlock {
+  n: ReturnType<typeof names>;
+  reads: string;
+  threadTarget: ModelIR;
+  threadRef: ReturnType<typeof references>[number];
+}
+
+/** The read marks of a record whose page shows a conversation: markRead, threadCounts and unread. */
+function threadFunctions(c: ThreadBlock): string {
+  const { n, reads, threadTarget, threadRef } = c;
+  // Who wrote a message, so the viewer's own are not unread to them: its owner column when that
+  // holds a user (the creator too, for a message owned through its case), else its author field
+  // when that is one; an address owner says whose a message is, not who wrote it.
+  const author = threadBindings(threadTarget).author;
+  const writer = !addressOwned(threadTarget)
+    ? ownerKey(threadTarget)
+    : author?.type.kind === "relation"
+      ? `${author.name}Id`
+      : undefined;
+  return `
+  /** Marks the ${inert(n.label.toLowerCase())}'s conversation read for the viewer, now. */
+  markRead(viewer: Viewer | null, id: number): void {
+    if (!viewer) return;
+    db.insert(${reads})
+      .values({ userId: viewer.id, recordId: id, readAt: new Date() })
+      .onConflictDoUpdate({ target: [${reads}.userId, ${reads}.recordId], set: { readAt: new Date() } })
+      .run();
+  },
+
+  /** Each ${inert(n.label.toLowerCase())}'s messages, and how many the viewer has not read: a message is read once they opened the conversation after it, and their own always. */
+  threadCounts(viewer: Viewer | null, ids: number[]): Record<number, { count: number; unread: number }> {
+    const counts: Record<number, { count: number; unread: number }> = {};
+    if (!ids.length) return counts;
+    const target = ${tableRef(threadTarget)};
+    const parent = target.${dataKey(threadRef)};
+    const theirs = ${threadTarget.trash ? "and(inArray(parent, ids), isNull(target.deletedAt))" : "inArray(parent, ids)"};
+    // Counted in the query, a group per record: its messages, then those after the viewer's mark.
+    for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
+      if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
+    if (!viewer) return counts;
+    const unread = db
+      .select({ parent, n: count() })
+      .from(target)
+      .leftJoin(${reads}, and(eq(${reads}.recordId, parent), eq(${reads}.userId, viewer.id)))
+      .where(and(theirs,${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)))
+      .groupBy(parent)
+      .all();
+    for (const r of unread) if (r.parent !== null && counts[r.parent]) counts[r.parent].unread = r.n;
+    return counts;
+  },
+
+  /** The ${inert(n.pluralLabel.toLowerCase())} with a message the viewer has not read, as a list's condition. */
+  unread(viewer: Viewer | null): SQL {
+    if (!viewer) return sql\`false\`;
+    const target = ${tableRef(threadTarget)};
+    // Not correlated: a list's relational query names the outer table its own way.
+    const fresh = db
+      .select({ id: target.${dataKey(threadRef)} })
+      .from(target)
+      .leftJoin(${reads}, and(eq(${reads}.recordId, target.${dataKey(threadRef)}), eq(${reads}.userId, viewer.id)))
+      .where(and(isNotNull(target.${dataKey(threadRef)}),${threadTarget.trash ? " isNull(target.deletedAt)," : ""}${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
+    return inArray(${n.table}.id, fresh) as SQL;
+  },
+`;
+}
+
+/** What a model's articles pages read of it. */
+interface ArticlesBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  articleDates: string[];
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** An articles page's reads: a page of articles in its order, and one with those either side. */
+function articleFunctions(c: ArticlesBlock): string {
+  const { model, n, ir, articleDates, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  const byDate = [...new Set(articleDates.filter(Boolean))].sort().map((d) => keyOf(model, d));
+  const atKeys = [
+    ...new Set(
+      ir.pages.flatMap((p) =>
+        p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address
+          ? [keyOf(model, p.pattern.address)]
+          : [],
+      ),
+    ),
+  ].sort();
+  const keysOf = (keys: string[]) => keys.map((k) => JSON.stringify(k)).join(" | ");
+  const byParam = byDate.length ? `by: ${keysOf(byDate)} | undefined, ` : "";
+  const byArg = byDate.length ? "by, " : "";
+  const atParam = atKeys.length ? `at: ${keysOf(atKeys)} | undefined, ` : "";
+  return `
+  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read for an articles page that fit \`where\`: newest first${byDate.length ? " by `by` (none last)" : ""}, then by creation, or the other way round. */
+  async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      orderBy: (t, { asc, desc }) => {
+        const o = newest ? desc : asc;
+        return [${byDate.length ? "...(by ? [o(t[by])] : []), " : ""}o(t.id)];
+      },
+      limit,
+      offset,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return ")}
+  },
+  /** An article by its address (${atKeys.length ? "the page's `at` field, else " : ""}its number), with the ones just newer and older in the page's order. */
+  async around(viewer: Viewer | null, ${byParam}${atParam}address: string) {
+    const t = ${n.table};
+    const id = /^[1-9]\\d*$/.test(address) ? Number(address) : 0;
+    const named = ${atKeys.length ? `at ? or(eq(t[at], address), and(or(isNull(t[at]), eq(t[at], "")), eq(t.id, id))) : eq(t.id, id)` : "eq(t.id, id)"};
+    const [row] = await ${self}.articleRows(viewer, named, true, ${byArg}1);
+    if (!row) return null;${
+      byDate.length
+        ? `
+    const when = (by ? row[by] : null) as never;
+    // Newer: a later date, or the same and made later; without a date, any with one, or made later.
+    const newer = !by ? gt(t.id, row.id) : when == null ? or(isNotNull(t[by]), gt(t.id, row.id)) : or(gt(t[by], when), and(eq(t[by], when), gt(t.id, row.id)));
+    const older = !by ? lt(t.id, row.id) : when == null ? and(isNull(t[by]), lt(t.id, row.id)) : or(lt(t[by], when), and(eq(t[by], when), lt(t.id, row.id)), isNull(t[by]));`
+        : `
+    const newer = gt(t.id, row.id);
+    const older = lt(t.id, row.id);`
+    }
+    const [[next], [previous]] = await Promise.all([
+      ${self}.articleRows(viewer, newer, false, ${byArg}1),
+      ${self}.articleRows(viewer, older, true, ${byArg}1),
+    ]);
+    return { row, newer: next, older: previous };
+  },`;
+}
+
+/** What a list's filter on a model's records reads of it (A 208). */
+interface PickBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  titleColumn: string;
+}
+
+/** A list's filter on these records: how many the viewer may read, and those whose title has the text. */
+function pickFunctions(c: PickBlock): string {
+  const { model, n, ir, titleColumn } = c;
+  const self = n.data;
+  return `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a list's filter on them (A 208), without listing them. */
   pickCount(viewer: Viewer | null): number {
     if (readScope(${n.access}.read, viewer) === "none") return 0;
     return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
@@ -2950,144 +1988,232 @@ ${
 }
   },
 
-`
-    : ""
+`;
 }
-${
-  capped
-    ? `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
-    if (readScope(${n.access}.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
-  },
 
-`
-    : ""
-}${
-  capacity && signedIn
-    ? `  /** How many of a ${capacity.per}'s places are taken, and how many it has: numbers only, never whose. */
-  places(${capacity.per}Id: number): { taken: number; max: number; closesAt?: Date; cancelUntilAt?: Date } {
-    const taken = db.select({ n: count() }).from(${n.table}).where(and(${capacityCounted.map((c) => c.replace(`values.${capacity.per}Id`, `${capacity.per}Id`)).join(", ")})).get()?.n ?? 0;
-    return { taken, max: ${capacityMax.replaceAll("tx.", "db.").replace(`values.${capacity.per}Id`, `${capacity.per}Id`)}, closesAt: ${deadlineOf("closes", `${capacity.per}Id`).replaceAll("tx.", "db.")}, cancelUntilAt: ${deadlineOf("cancelUntil", `${capacity.per}Id`).replaceAll("tx.", "db.")} };
-  },
+/** What the constants of a model read a page at a time read of it (assistant.md §3). */
+interface PagedBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  t: Texts;
+  stored: FieldIR[];
+}
 
-  /** The viewer's own ${inert(n.label.toLowerCase())} for a ${capacity.per}, if they have one. */
-  mine(viewer: Viewer, ${capacity.per}Id: number): number | undefined {
-    return db.select({ id: ${n.table}.id }).from(${n.table}).where(and(eq(${n.table}.${capacity.per}Id, ${capacity.per}Id), ${ownCondition(model, n)}${model.trash ? `, isNull(${n.table}.deletedAt)` : ""})).get()?.id;
-  },
-
-`
-    : ""
-}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getMember(false)}${read ? getMember(true) : ""}
-${
-  mailsOwner
-    ? `  /** Who owns a ${inert(n.label.toLowerCase())} the viewer may read, for the server only (a message to its owner). */
-  ownerOf(viewer: Viewer | null, id: number): string | null {
-    return (
-      db
-        .select({ ownerId: ${n.table}.ownerId })
-        .from(${n.table})
-        .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
-        .get()?.ownerId ?? null
-    );
-  },
-
-`
-    : ""
-}  /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
-  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
-    check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
-${
-  access.create.public
-    ? `    // Visitors add these without an account: at most ${VISITOR_ROWS.toLocaleString("en")} of theirs, so a flood stops here.
-    const made = ${addressOwned(model) ? `db.select({ n: count() }).from(schema.auditLog).where(and(inArray(schema.auditLog.who, ["visitor", "the app"]), eq(schema.auditLog.action, "created"), eq(schema.auditLog.model, ${JSON.stringify(model.name)}), gt(schema.auditLog.at, new Date(Date.now() - 24 * 60 * 60 * 1000))))` : `db.select({ n: count() }).from(${n.table})${signedIn ? `.where(isNull(${n.table}.${owner}))` : ""}`}.get();
-    // The cap is a setting of the server (VISITOR_ROWS), ${VISITOR_ROWS.toLocaleString("en")} unless said.
-    if (viewer === null && (made?.n ?? 0) >= (Number(process.env.VISITOR_ROWS) || ${VISITOR_ROWS})) throw new AccessDenied(false);
-`
-    : ""
-}    let row: typeof ${n.table}.$inferSelect;
-    try {
-      // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
-      row = db.transaction((tx) => {
-        guard?.(tx);
-        values = ${self}.checkCreate(tx, viewer, values);
-        ${insertAudited}
-      });
-    } catch (error) {
-      throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
+/** What `where`, `sort`, `measure` and `measureBy` may name, for a model read a page at a time. */
+function pagedConstants(c: PagedBlock): string {
+  const { model, n, ir, t, stored } = c;
+  const self = n.data;
+  const filterable = stored.map((f) => {
+    const column = `${n.table}.${dataKey(f)}`;
+    if (f.type.kind === "choice")
+      return `${f.name}: { kind: "choice", column: ${column}, values: ${JSON.stringify(f.type.values)} }`;
+    if (f.type.kind === "relation") {
+      const target = f.type.model;
+      // A person by their name, which a signed-in viewer sees anyway; a record of another kind by
+      // its title only through that kind's named(), among the records the viewer may read.
+      const title =
+        target === USER_MODEL
+          ? `, title: { table: schema.user, column: schema.user.${relatedTitle(ir, target)} }`
+          : "";
+      return `${f.name}: { kind: "reference", column: ${column}${title} }`;
     }
-    ${payEntry ? "if (!row.payHeldAt) " : ""}await afterChange("afterCreate", "${model.name}", row, viewer);
-    return row;
-  },
+    const name = f.type.kind === "scalar" ? f.type.name : "string";
+    const kind =
+      name === "int" || name === "decimal"
+        ? "number"
+        : name === "money"
+          ? "money"
+          : name === "date"
+            ? "date"
+            : name === "datetime"
+              ? "instant"
+              : name === "bool"
+                ? "bool"
+                : "text";
+    return `${f.name}: { kind: "${kind}", column: ${column} }`;
+  });
+  const numeric = stored.filter(
+    (f) => f.type.kind === "scalar" && ["int", "decimal", "money"].includes(f.type.name),
+  );
+  // Computed number fields (an invoice's total): worked out in the app, so added up there too.
+  const computedNumbers = model.fields.filter(
+    (f) =>
+      f.formula && f.type.kind === "scalar" && ["int", "decimal", "money"].includes(f.type.name),
+  );
+  // The references measureBy can name its groups by: those whose model has a title.
+  const titled = references(model)
+    .map((f) => ({ f, target: modelNamed(ir, f.type.model) }))
+    .map(({ f, target }) => ({ f, target, title: titleField(target) }))
+    .filter(({ title }) => title !== "id");
+  return `
+/** What \`where\` may name, and how: the stored fields, by kind. */
+const FILTERABLE: Record<string, Filterable> = {
+${filterable.map((f) => `  ${f},`).join("\n")}
+};
 
-  /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
-  createGuarded(viewer: Viewer | null, values: ${n.settableValues}, guard: (tx: Tx) => void) {
-    return ${self}.create(viewer, values${orderPage ? ", undefined" : ""}${payEntry ? ", undefined" : ""}, guard);
-  },
+/** What the records can be sorted by. */
+const SORTABLE = { ${["id", ...stored.filter((f) => f.type.kind !== "relation").map((f) => f.name), "createdAt"].map((k) => `${k}: ${n.table}.${k}`).join(", ")} };
 
-  /** Changes the record; \`what\` names the change in the audit log (an action's name). */
-  /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
-  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
-    let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
-    const row = db
-      .select(${selectOwner})
+/** The number fields \`measure\` adds up; amounts are stored in cents. */
+const NUMBERS: Record<string, AnyColumn> = { ${numeric.map((f) => `${f.name}: ${n.table}.${f.name}`).join(", ")} };
+const MONEY: string[] = ${JSON.stringify([...numeric, ...computedNumbers].filter((f) => f.type.kind === "scalar" && f.type.name === "money").map((f) => f.name))};
+
+/** Computed number fields \`measure\` adds up from the records themselves. */
+const COMPUTED: string[] = ${JSON.stringify(computedNumbers.map((f) => f.name))};
+
+/** The titles of the referenced records \`measureBy\` splits by, to name its groups. */
+function titlesOf(${titled.length ? "viewer" : "_viewer"}: Viewer | null, ${titled.length ? "by" : "_by"}: string, ${titled.length ? "ids" : "_ids"}: number[]): Map<unknown, string> {
+  switch (${titled.length ? "by" : "_by"}) {${titled
+    .map(
+      ({ target, f, title }) => `
+    case "${f.name}":
+      return new Map(db.select({ id: ${tableRef(target)}.id, title: ${tableRef(target)}.${title} }).from(${tableRef(target)}).where(and(inArray(${tableRef(target)}.id, ids), ${target === model ? self : names(target, t).data}.readable(viewer))).all().map((r) => [r.id, String(r.title)]));`,
+    )
+    .join("")}
+    default:
+      return new Map();
+  }
+}
+
+/** What \`measureBy\` may split by: choices, yes/no, references, and dates by month. */
+const BY: string[] = ${JSON.stringify(stored.filter((f) => f.type.kind === "choice" || f.type.kind === "relation" || (f.type.kind === "scalar" && ["bool", "date", "datetime"].includes(f.type.name))).map((f) => f.name))};
+`;
+}
+
+/** What the choices of fields that refer to a model read of it. */
+interface OptionsBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  ux: UxIR;
+  titleColumn: string;
+  lined: boolean;
+}
+
+/** The choices for fields that refer to these records, and those whose title has a text. */
+function optionsFunctions(c: OptionsBlock): string {
+  const { model, n, ir, ux, titleColumn, lined } = c;
+  const self = n.data;
+  return `${
+    titleColumn === "id"
+      ? ""
+      : `
+  /**
+   * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read whose ${titleColumn} contains the text: a search of records that
+   * refer to them finds them only among these.
+   */
+  titled(viewer: Viewer | null, text: string): number[] {
+    return db
+      .select({ id: ${n.table}.id })
       .from(${n.table})
-      .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
-      .get();
-    if (!row) throw new AccessDenied(viewer !== null);
-    // A form's change needs write on the record; an action (what names it) checked its own access
-    // first, which includes the roles its grant names (docs/design/actions.md, Access).
-    if (what === "changed") check(${n.access}.write, viewer, ${rowOwner});
-${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
-    // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (${(addressOwned(model) || ownerField) && signedIn ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${
-      addressOwned(model) && signedIn
-        ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
-          `({ ...given, ${owner}: given.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, given.${owner}) })`
-        : ownerField && signedIn
-          ? // A writer (a role that changes everyone's, or the app) names it, or leaves it as it is;
-            // anyone else, by a form or an action, keeps the record's own: it never passes to them (T819).
-            `((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...given, ${owner}: ${ownerRequired ? `ownerFor(viewer, given.${owner} ?? current.${owner})` : `given.${owner} === undefined ? current.${owner} : given.${owner}`} } : { ...given, ${owner}: current.${owner} })`
-          : "given"
-    };
-    try {
-      changed = db.transaction((tx) => {
-        guard?.(tx);
-        // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
-        const before = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
-        if (!before) throw new AccessDenied(viewer !== null);
-        // A form's change, refused when the record changed since the form showed it (\`seen\`, its time of change then).
-        if (seen !== undefined && before.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
-        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
-        if (typeof values === "function") given = values(structuredClone(before));${
-          signedIn
-            ? `
-        // The form's write check again, on the record as it is now: it may have changed hands.
-        if (what === "changed") check(${n.access}.write, viewer, ${ownerOf(model, n, "before")});
-        // An action checked its access on the record as it was read: one that changed hands since
-        // is refused, unless the viewer changes everyone's.
-        else if (before.${owner} !== row.${owner} && !(!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))))
-          throw new AccessDenied(true);`
-            : ""
-        }
-        const updated = withOwner(before);
-        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});
-        const after = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, id)).returning().get();
-        audit(tx, viewer, { action: what, model: "${model.name}", record: id, fields: before && changedFields(before, after, Object.keys(updated)${computedKeys.length ? `.filter((k) => !${literal(computedKeys)}.includes(k))` : ""}) });${queue("id", "before", "after")}${tell("what", "after", "before")}
-        return after;
-      });
-    } catch (error) {
-      throw ${capacity || holds.length || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(given)" : ""});
-    }
-${dropPictures(
-  (k) => `changed.${k}?.file`,
-  (k) => `(changed.${k} ?? []).map((p) => p.file)`,
-  (k) => (pictureLists.includes(k) ? `(changed.${k} ?? [])` : `changed.${k}`),
-)}    await afterChange("afterUpdate", "${model.name}", changed, viewer);
-    return changed;
+      .where(and(contains([${n.table}.${titleColumn}], text), ${self}.readable(viewer)))
+      .all()
+      .map((row) => row.id);
   },
+`
+  }
+  /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}: the ones the viewer may read. */
+${
+  composedName(model) || lined
+    ? `  async options(viewer: Viewer | null) {
+    if (readScope(${n.access}.read, viewer) === "none") return [];
+    // Named by its parts (record-names.md), with the line under the name a picker shows: ordered
+    // by the first part's value.
+    // Through shownRefs: a part the viewer may not read names nothing here either.
+    const rows = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({ where: ${self}.readable(viewer), ...${nameColumns(ir, model, "", linesParts(ir, ux, model))} }));
+    return sortRows(
+      rows.map((row) => ({ value: row.id, label: ${composedName(model) ? `${nameFunction(model)}(row)` : titleColumn === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${titleColumn} ?? \`${templateText(n.label)} #\${row.id}\`)`}, first: ${composedName(model) ? firstPart(model, ir) : titleColumn === "id" ? "row.id" : `row.${titleColumn} ?? null`}${lined ? `, detail: ${linesFunction(model)}(row).subtitle` : ""} })),
+      "first",
+    ).map(({ value, label${lined ? ", detail" : ""} }) => ({ value, label${lined ? ", detail" : ""} }));
+  },
+`
+    : `  options(viewer: Viewer | null) {
+    if (readScope(${n.access}.read, viewer) === "none") return [];
+    return db
+      .select({ value: ${n.table}.id, label: ${
+        titleColumn === "id"
+          ? `sql<string>\`'${sqlText(n.label)} #' || \${${n.table}.id}\``
+          : model.fields.find((f) => f.name === titleColumn)?.required
+            ? `${n.table}.${titleColumn}`
+            : // An optional title: the record's number where it is empty, so every choice has a name.
+              `sql<string>\`coalesce(\${${n.table}.${titleColumn}}, '${sqlText(n.label)} #' || \${${n.table}.id})\``
+      } })
+      .from(${n.table})
+      .where(${self}.readable(viewer))
+      .orderBy(${titleColumn === "id" ? `${n.table}.id` : `asc(${n.table}.${titleColumn})`})
+      .all();
+  },
+`
+}`;
+}
 
+/** What a model's delete functions read of it. */
+interface DeleteBlock extends DataBlock {
+  ir: SpecIR;
+  capacity: ModelIR["capacity"];
+  deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
+  group: GroupEdge[];
+  together: boolean;
+  dataOf: (m: ModelIR) => string;
+  trashing: boolean;
+  selectOwner: string;
+  rowOwner: string;
+  titleKey: string;
+  tell: (what: string, record: string, before?: string) => string;
+  sends: boolean;
+  dropPictures: (after: (key: string) => string, afterList: (key: string) => string) => string;
+}
+
+/** remove and removeMany: a record, or the chosen ones, to the trash or gone, with what goes with them. */
+function deleteFunctions(c: DeleteBlock): string {
+  const { model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing } = c;
+  const { selectOwner, rowOwner, titleKey, tell, sends, dropPictures } = c;
+  const self = n.data;
+  const titleOf = (row: string, id: string) =>
+    titleField(model) === "id" ? `\`#\${${id}}\`` : `String(${row}.${titleField(model)} ?? ${id})`;
+  // Past cancelUntil (docs/design/booking.md §6), only a role that deletes everyone's records
+  // deletes one: the same check for one record and for many (T819).
+  const cancelCheck = (id: string, indent: string) =>
+    capacity?.cancelUntil
+      ? `
+${indent}if (!(!!viewer && (!!viewer.system || ${n.access}.delete.roles.includes(viewer.role)))) {
+${indent}  const perId = tx.select({ p: ${n.table}.${capacity.per}Id }).from(${n.table}).where(eq(${n.table}.id, ${id})).get()?.p;
+${indent}  const cancelUntilAt = perId == null ? undefined : ${deadlineOf("cancelUntil", "perId")};
+${indent}  if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+${indent}}`
+      : "";
+  const groupCheck = (id: string, row: string, indent: string) =>
+    group.length
+      ? `${indent}const used = usedBy(tx, ${id}, ${titleOf(row, id)});\n${indent}if (used${together ? " && !together" : ""}) throw new Conflict(\`in-use:\${JSON.stringify(used)}\`);\n`
+      : "";
+  // The group goes with the root, level by level: each member's records that point to it, then
+  // those that point to them (found by the group's mark), with the same time and mark.
+  const groupTrash = (id: string, indent: string) =>
+    together && group.length
+      ? `\n${indent}if (used) {\n${indent}  const tag = \`${model.name}:\${${id}}\`;\n${group
+          .map((e) => {
+            const te = tableRef(modelNamed(ir, e.model));
+            const tp = tableRef(modelNamed(ir, e.from));
+            const fits =
+              e.depth === 1
+                ? `eq(${te}.${e.via}Id, ${id})`
+                : `inArray(${te}.${e.via}Id, tx.select({ id: ${tp}.id }).from(${tp}).where(eq(${tp}.deletedWith, tag)))`;
+            return `${indent}  ${dataOf(modelNamed(ir, e.model))}.trashWith(tx, viewer, ${fits}, tag, when);\n`;
+          })
+          .join("")}${indent}}`
+      : "";
+  const goneBy = (id: string) =>
+    trashing
+      ? `tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer) }).where(and(eq(${n.table}.id, ${id}), isNull(${n.table}.deletedAt))).returning().get()`
+      : `tx.delete(${n.table}).where(eq(${n.table}.id, ${id})).returning().get()`;
+  const goneAction = trashing ? "trashed" : "deleted";
+  // With the title, for the facts a refused delete carries.
+  const selectTitled =
+    group.length && titleField(model) !== "id"
+      ? selectOwner.replace("{ ", `{ ${titleField(model)}: ${n.table}.${titleField(model)}, `)
+      : selectOwner;
+  return `
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
   async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number): Promise<void> {
     const row = db
@@ -3160,63 +2286,1620 @@ ${
 }      await afterDelete("${model.name}", row.id, viewer);
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
-  },${trashing ? trashFunctions() : ""}
-${
-  referenced
-    ? `${
-        titleColumn === "id"
-          ? ""
-          : `
+  },`;
+}
+
+/** What a model's read rule reads of it. */
+interface ReadBlock extends DataBlock {
+  access: ReturnType<typeof modelAccess>;
+  held: string[];
+}
+
+/** readable, and the unheld and scoped it is made of: the condition for the records the viewer may read. */
+function readFunctions(c: ReadBlock): string {
+  const { model, n, signedIn, access, held } = c;
+  const self = n.data;
+  // Visitors (and anyone reading only because it is public) read the records the public
+  // condition fits; an owner reads their own too.
+  const publicWhere = access.read.where
+    ? `and(${Object.entries(access.read.where)
+        .map((entry) => fits(n.table, entry))
+        .join(", ")})`
+    : undefined;
+  // What the viewer reads as their own: through the record one step away for a through owner
+  // (support-portal-path.md §2); "mine", a capacity's own and the rest stay the creator's.
+  const readOwn = model.ownerKind === "through" ? `${n.data}.own(viewer)` : ownCondition(model, n);
+  const ownOrPublic = !signedIn
+    ? "sql`false`"
+    : publicWhere && access.read.owner
+      ? `scope === "own" && viewer ? or(${readOwn}, ${publicWhere}) : sql\`false\``
+      : `scope === "own" && viewer ? ${readOwn} : sql\`false\``;
+  return `  /** A condition for the ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
+  readable(viewer: Viewer | null) {${
+    model.trash || held.length || model.heldByPayment
+      ? `
+${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer));
+  },${
+    held.length
+      ? `
+
+  /** Records whose required file waits for review (or was rejected) are left out, except for their owner and the reviewers. */
+  unheld(viewer: Viewer | null) {
+    if (viewer && REVIEWERS.includes(viewer.role)) return undefined;
+    const waiting = notExists(
+      db
+        .select({ id: schema.fileReviews.id })
+        .from(schema.fileReviews)
+        .where(
+          and(
+            eq(schema.fileReviews.model, ${JSON.stringify(model.name)}),
+            eq(schema.fileReviews.recordId, ${n.table}.id),
+            inArray(schema.fileReviews.state, ["pending", "rejected"]),
+            inArray(schema.fileReviews.field, ${JSON.stringify(held)}),
+          ),
+        ),
+    );
+    return viewer ? or(waiting, ${ownCondition(model, n)}) : waiting;
+  },`
+      : ""
+  }
+
+  /** The records the viewer may read by the read rule, the trashed ones too. */
+  scoped(viewer: Viewer | null) {`
+      : ""
+  }
+    const scope = readScope(${n.access}.read, viewer);
+    if (scope === "all") return undefined;
+    // Nothing to read (a key whose role does not read this kind, where nothing is public): no row.
+    if (scope === "none") return sql\`0\`;
+${publicWhere ? `    if (scope === "public") return ${publicWhere};\n` : ""}    return ${ownOrPublic};
+  },
+`;
+}
+
+/** What a model's list page reads of it (docs/design/paging.md). */
+interface PageBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  ux: UxIR;
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** page: a list page's page of records, how many fit and the totals row. */
+function pageFunction(c: PageBlock): string {
+  const { model, n, ir, ux, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  // The numbers its list pages total (docs/design/intents.md §5), each page's own or any of them.
+  const totals = [
+    ...new Set(
+      ir.pages
+        .filter((p) => p.pattern.kind === "crud" && p.pattern.model === model.name)
+        .flatMap((p) => ux.pages[p.id]?.totals ?? []),
+    ),
+  ].map((name) => keyOf(model, name));
+  return `
   /**
-   * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read whose ${titleColumn} contains the text: a search of records that
-   * refer to them finds them only among these.
+   * A page of the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, newest first (or in
+   * \`order\`), and how many fit in all: for a list page. A page past the end is the last one.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  async page(viewer: Viewer | null, where?: SQL, order?: SQL, page = 1, size = 50) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const condition = and(${self}.readable(viewer), where);
+    const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;${
+      totals.length
+        ? `
+    // The list's totals row, over every record that fits, not only this page (intents.md §5).
+    const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
+        : ""
+    }
+    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: condition,${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit: size,
+      offset: (at - 1) * size,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
+  },
+`;
+}
+
+/** What the facts of a refused or shared delete read of the model (docs/design/delete-together.md). */
+interface UsedByBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  group: GroupEdge[];
+  members: ModelIR[];
+  loose: ModelIR[];
+  together: boolean;
+  trashing: boolean;
+  uiOf: (m: ModelIR) => string;
+  anyOf: (conditions: string[]) => string;
+}
+
+/** usedBy: what points to a record, counted, for a delete to refuse or take along. */
+function usedByFunction(c: UsedByBlock): string {
+  const { model, n, ir, group, members, loose, together, trashing, uiOf, anyOf } = c;
+  const missing = () =>
+    [...(trashing ? [] : [model]), ...members.filter((m) => !m.trash)].map(
+      (m) => `${uiOf(m)}.label`,
+    );
+  // Only live records count: a condition to add for a model with a trash.
+  const liveIn = (m: ModelIR) => (m.trash ? `, isNull(${tableRef(m)}.deletedAt)` : "");
+  const labelled = (m: ModelIR) =>
+    `model: ${JSON.stringify(m.name)}, label: ${uiOf(m)}.label, plural: ${uiOf(m)}.pluralLabel`;
+  // How many live records of a member point to the root: directly, or through their parent
+  // (one join); deeper members are only named.
+  const countIn = (m: ModelIR) => {
+    const te = tableRef(m);
+    const depth = Math.min(...group.filter((e) => e.model === m.name).map((e) => e.depth));
+    const direct = group.filter((e) => e.model === m.name && e.depth === depth);
+    if (depth === 1)
+      return `tx.select({ n: count() }).from(${te}).where(and(${anyOf(direct.map((e) => `eq(${te}.${e.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0`;
+    if (depth > 2) return "null";
+    const parent = modelNamed(ir, (direct[0] as (typeof group)[number]).from);
+    const tp = tableRef(parent);
+    const via = direct.filter((e) => e.from === parent.name);
+    const up = group.filter((e) => e.model === parent.name && e.depth === 1);
+    return `tx.select({ n: count() }).from(${te}).innerJoin(${tp}, ${anyOf(via.map((e) => `eq(${te}.${e.via}Id, ${tp}.id)`))}).where(and(${anyOf(up.map((e) => `eq(${tp}.${e.via}Id, id)`))}${liveIn(parent)}${liveIn(m)})).get()?.n ?? 0`;
+  };
+  return `
+/**
+ * What points to a ${inert(n.label.toLowerCase())} (docs/design/delete-together.md): the records that would go with it
+ * to the trash, by model, and those that would show no ${inert(n.label.toLowerCase())}; nothing when nothing does.
+ */
+function usedBy(tx: Tx, id: number, title: string) {
+  const pointing: { model: string; from: string; label: string; plural: string; depth: number; count: number | null }[] = [
+${members
+  .map((m) => {
+    const first = group.find((e) => e.model === m.name) as (typeof group)[number];
+    return `    { ${labelled(m)}, from: ${JSON.stringify(first.from)}, depth: ${first.depth}, count: ${countIn(m)} },`;
+  })
+  .join("\n")}
+  ];
+  // A deeper member is named when its parent has records ("and what belongs to them").
+  const with_: typeof pointing = [];
+  for (const e of pointing)
+    if (e.count === null ? with_.some((p) => p.model === e.from) : e.count > 0) with_.push(e);
+  if (!with_.length) return undefined;
+  const loose = [${
+    loose.length
+      ? `
+${loose
+  .map((m) => {
+    const te = tableRef(m);
+    const vias = looseReferrers(ir, model.name).filter((r) => r.model === m.name);
+    return `    { ${labelled(m)}, count: tx.select({ n: count() }).from(${te}).where(and(${anyOf(vias.map((r) => `eq(${te}.${r.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0 },`;
+  })
+  .join("\n")}
+  ].filter((e) => e.count > 0)`
+      : "] as { model: string; label: string; plural: string; count: number }[]"
+  };
+  return { id, title, ${labelled(model).replace(/, plural: .*$/, "")}, with: with_, loose, together: ${together}, missing: [${missing().join(", ")}] };
+}
+`;
+}
+
+/** What the viewer's saved records read of the model. */
+interface SavedBlock {
+  n: ReturnType<typeof names>;
+  favorites: string;
+}
+
+/** saved and toggleSaved: the records the viewer saved, their own marks only. */
+function savedFunctions(c: SavedBlock): string {
+  const { n, favorites } = c;
+  const self = n.data;
+  return `
+  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer saved, by id: their own marks, never anyone else's. */
+  saved(viewer: Viewer | null): number[] {
+    if (!viewer) return [];
     return db
-      .select({ id: ${n.table}.id })
-      .from(${n.table})
-      .where(and(contains([${n.table}.${titleColumn}], text), ${self}.readable(viewer)))
+      .select({ id: ${favorites}.recordId })
+      .from(${favorites})
+      .where(eq(${favorites}.userId, viewer.id))
       .all()
-      .map((row) => row.id);
+      .map((r) => r.id);
   },
-`
+
+  /** Saves a ${inert(n.label.toLowerCase())} the viewer may read, or unsaves it; whether it is saved now. */
+  toggleSaved(viewer: Viewer | null, id: number): boolean {
+    if (!viewer || !${self}.canRead(viewer, id)) throw new AccessDenied(viewer !== null);
+    const mark = and(eq(${favorites}.userId, viewer.id), eq(${favorites}.recordId, id));
+    if (db.delete(${favorites}).where(mark).run().changes) return false;
+    db.insert(${favorites}).values({ userId: viewer.id, recordId: id }).onConflictDoNothing().run();
+    return true;
+  },
+`;
+}
+
+/** What the development candidates read of the model. */
+interface CandidatesBlock {
+  n: ReturnType<typeof names>;
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** candidateIds: up to fifty records the viewer may read that a development check accepts. */
+function candidatesFunction(c: CandidatesBlock): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /** Development candidates: check all eligible rows, fetching at most 200 at once. */
+  async candidateIds(viewer: Viewer | null, accepts: (row: Record<string, unknown>) => boolean = () => true): Promise<number[]> {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ids: number[] = [];
+    let before: number | undefined;
+    while (ids.length < 50) {
+      const batch = await db.query.${n.tableKey}.findMany({
+        where: and(${self}.readable(viewer), before === undefined ? undefined : lt(${n.table}.id, before)),${withClause(listWith, "        ")}
+        orderBy: (t, { desc }) => [desc(t.id)],
+        limit: 200,
+      });
+      const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, batch);${ownedAuto ? `\n      const rows = found.map((row) => shownTo(viewer, row));` : ""}
+      ${asListed("rows", "const listed = ")}
+      for (const row of listed) {
+        if (accepts(row)) ids.push(row.id);
+        if (ids.length === 50) break;
       }
-  /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}: the ones the viewer may read. */
-${
-  composedName(model) || lined
-    ? `  async options(viewer: Viewer | null) {
-    if (readScope(${n.access}.read, viewer) === "none") return [];
-    // Named by its parts (record-names.md), with the line under the name a picker shows: ordered
-    // by the first part's value.
-    // Through shownRefs: a part the viewer may not read names nothing here either.
-    const rows = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({ where: ${self}.readable(viewer), ...${nameColumns(ir, model, "", linesParts(ir, ux, model))} }));
-    return sortRows(
-      rows.map((row) => ({ value: row.id, label: ${composedName(model) ? `${nameFunction(model)}(row)` : titleColumn === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${titleColumn} ?? \`${templateText(n.label)} #\${row.id}\`)`}, first: ${composedName(model) ? firstPart(model, ir) : titleColumn === "id" ? "row.id" : `row.${titleColumn} ?? null`}${lined ? `, detail: ${linesFunction(model)}(row).subtitle` : ""} })),
-      "first",
-    ).map(({ value, label${lined ? ", detail" : ""} }) => ({ value, label${lined ? ", detail" : ""} }));
+      if (batch.length < 200) break;
+      before = batch[batch.length - 1].id;
+    }
+    return ids;
   },
-`
-    : `  options(viewer: Viewer | null) {
-    if (readScope(${n.access}.read, viewer) === "none") return [];
+`;
+}
+
+/** What a record's review notes read of its model (docs/design/file-review.md). */
+interface ReviewNotesBlock extends DataBlock {
+  owner: string;
+}
+
+/** reviewNotes: the record's files waiting for review or rejected, for its owner and the reviewers. */
+function reviewNotesFunction(c: ReviewNotesBlock): string {
+  const { model, n, signedIn, owner } = c;
+  return `  /** The record's files waiting for review, or rejected with a reason: for its owner and the reviewers only. */
+  reviewNotes(viewer: Viewer | null, id: number): { field: string; state: string; reason: string | null }[] {
+    if (!viewer) return [];
+    if (!REVIEWERS.includes(viewer.role)) {${
+      signedIn
+        ? `
+      const own = db.select({ ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(eq(${n.table}.id, id)).get();
+      if (${addressOwned(model) ? `!own || ${ownerOf(model, n, "own")} !== viewer.id` : "own?.owner !== viewer.id"}) return [];`
+        : "\n      return [];"
+    }
+    }
     return db
-      .select({ value: ${n.table}.id, label: ${
-        titleColumn === "id"
-          ? `sql<string>\`'${sqlText(n.label)} #' || \${${n.table}.id}\``
-          : model.fields.find((f) => f.name === titleColumn)?.required
-            ? `${n.table}.${titleColumn}`
-            : // An optional title: the record's number where it is empty, so every choice has a name.
-              `sql<string>\`coalesce(\${${n.table}.${titleColumn}}, '${sqlText(n.label)} #' || \${${n.table}.id})\``
-      } })
-      .from(${n.table})
-      .where(${self}.readable(viewer))
-      .orderBy(${titleColumn === "id" ? `${n.table}.id` : `asc(${n.table}.${titleColumn})`})
+      .select({ field: schema.fileReviews.field, state: schema.fileReviews.state, reason: schema.fileReviews.reason })
+      .from(schema.fileReviews)
+      .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), eq(schema.fileReviews.recordId, id), inArray(schema.fileReviews.state, ["pending", "rejected"])))
       .all();
   },
-`
-}`
-    : ""
-}};
+
 `;
+}
+
+/** What a record's get reads of its model. */
+interface GetBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  auth: AuthIR;
+  read: boolean;
+  getWith: string[];
+  ownedAuto: boolean;
+  shownOne: (v: string) => string;
+  liveList: (list: string) => string;
+  compute: (expr: string) => string;
+  veils: string[];
+}
+
+/** get, and getIn for a model a document reads: one record as the viewer may read it, with its related records. */
+function getFunctions(c: GetBlock): string {
+  const {
+    model,
+    n,
+    signedIn,
+    ir,
+    t,
+    auth,
+    read,
+    getWith,
+    ownedAuto,
+    shownOne,
+    liveList,
+    compute,
+    veils,
+  } = c;
+  const self = n.data;
+  // Related records shown on a record's page, each as its own model shows it to the viewer.
+  const ownedLists = signedIn
+    ? lists(model).filter((f) => !modelNamed(ir, f.type.model).ownedBy)
+    : [];
+  // Totals over lists the viewer may not read in full (another's bookings): a record's page
+  // must count them all, as lists do.
+  const everyone = (m: ModelIR) => {
+    const read = modelAccess(m, auth).read;
+    return (
+      auth.signIn === "none" ||
+      read.public ||
+      (!modelAccess(model, auth).read.public &&
+        !read.owner &&
+        read.roles.length >= auth.roles.length)
+    );
+  };
+  const hiddenTotals = aggregatedLists(model).filter((list) => {
+    const f = model.fields.find((x) => x.name === list);
+    return f?.type.kind === "relation" && !everyone(modelNamed(ir, f.type.model));
+  });
+  const member = (
+    sync: boolean,
+  ) => `${sync ? '\n  /** As get, at once on the connection given: a document read in an action\'s transaction (record-documents.md §5). */\n  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number)' : "  async get(viewer: Viewer | null, id: number)"} {
+    const fetched = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({
+      where: and(eq(${n.table}.id, id), ${self}.readable(viewer)),${withClause(getWith, "      ")}
+    })${sync ? ".sync()" : ""};
+    const ${ownedAuto || ownedLists.length ? "found" : "row"} = fetched && ${shownOne("fetched")};${
+      !ownedLists.length
+        ? ownedAuto
+          ? "\n    const row = found && shownTo(viewer, found);"
+          : ""
+        : `\n    const row = found && { ...${ownedAuto ? "shownTo(viewer, found)" : "found"}${ownedLists
+            .map(
+              (f) =>
+                `, ${f.name}: found.${f.name}.map((r) => ${names(modelNamed(ir, f.type.model), t).data}.shownTo(viewer, r))`,
+            )
+            .join("")} };`
+    }
+${
+  hiddenTotals.length
+    ? `    if (!row) return null;
+    // Totals count every related record, as in lists; the related records shown are the viewer's.
+    const all = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, id), with: { ${hiddenTotals.map(liveList).join(", ")} } })${sync ? ".sync()" : ""};
+    return { ...${compute(`{ ...${veils.length ? "veiled(viewer, [row])[0]" : "row"}, ${hiddenTotals.map((l) => `${l}: all?.${l} ?? []`).join(", ")} }`)}, ${hiddenTotals.map((l) => `${l}: row.${l}`).join(", ")} };`
+    : `    return row ? ${compute(veils.length ? "veiled(viewer, [row])[0]" : "row")} : null;`
+}
+  },
+`;
+  return `${member(false)}${read ? member(true) : ""}`;
+}
+
+/** What rootInTrash reads: the roots whose group the model is in (docs/design/delete-together.md). */
+interface RootsBlock {
+  roots: ModelIR[];
+  t: Texts;
+}
+
+/** rootInTrash: the record one went to the trash with, while it is still there. */
+function rootInTrashFunction(c: RootsBlock): string {
+  const { roots, t } = c;
+  return `
+/** The record one went to the trash with, while it is still there: its label and title, by the mark ("Customer:12"). */
+function rootInTrash(tag: string): string | undefined {
+  const [model, id] = tag.split(":");
+  switch (model) {
+${roots
+  .map((r) => {
+    const tr = tableRef(r);
+    const rt = titleField(r);
+    return `    case "${r.name}": {
+      const root = db.select({ deletedAt: ${tr}.deletedAt${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(eq(${tr}.id, Number(id))).get();
+      return root?.deletedAt ? \`${templateText(names(r, t).label)}:\${${rt === "id" ? "`#${id}`" : "String(root.title ?? id)"}}\` : undefined;
+    }`;
+  })
+  .join("\n")}
+    default:
+      return undefined;
+  }
+}
+`;
+}
+
+/** What a model's create reads of it. */
+interface CreateBlock extends DataBlock {
+  access: ReturnType<typeof modelAccess>;
+  owner: string;
+  capacity: ModelIR["capacity"];
+  occ: ReturnType<typeof occupying>;
+  orderPage: PatternOf<"order"> | undefined;
+  payEntry: ReturnType<typeof payToCreate>;
+  insertAudited: string;
+  pointers: FieldIR[];
+}
+
+/** create and createGuarded: a new record, checked and written in one transaction. */
+function createFunctions(c: CreateBlock): string {
+  const {
+    model,
+    n,
+    signedIn,
+    access,
+    owner,
+    capacity,
+    occ,
+    orderPage,
+    payEntry,
+    insertAudited,
+    pointers,
+  } = c;
+  const self = n.data;
+  return `  /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
+  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
+    check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
+${
+  access.create.public
+    ? `    // Visitors add these without an account: at most ${VISITOR_ROWS.toLocaleString("en")} of theirs, so a flood stops here.
+    const made = ${addressOwned(model) ? `db.select({ n: count() }).from(schema.auditLog).where(and(inArray(schema.auditLog.who, ["visitor", "the app"]), eq(schema.auditLog.action, "created"), eq(schema.auditLog.model, ${JSON.stringify(model.name)}), gt(schema.auditLog.at, new Date(Date.now() - 24 * 60 * 60 * 1000))))` : `db.select({ n: count() }).from(${n.table})${signedIn ? `.where(isNull(${n.table}.${owner}))` : ""}`}.get();
+    // The cap is a setting of the server (VISITOR_ROWS), ${VISITOR_ROWS.toLocaleString("en")} unless said.
+    if (viewer === null && (made?.n ?? 0) >= (Number(process.env.VISITOR_ROWS) || ${VISITOR_ROWS})) throw new AccessDenied(false);
+`
+    : ""
+}    let row: typeof ${n.table}.$inferSelect;
+    try {
+      // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
+      row = db.transaction((tx) => {
+        guard?.(tx);
+        values = ${self}.checkCreate(tx, viewer, values);
+        ${insertAudited}
+      });
+    } catch (error) {
+      throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
+    }
+    ${payEntry ? "if (!row.payHeldAt) " : ""}await afterChange("afterCreate", "${model.name}", row, viewer);
+    return row;
+  },
+
+  /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
+  createGuarded(viewer: Viewer | null, values: ${n.settableValues}, guard: (tx: Tx) => void) {
+    return ${self}.create(viewer, values${orderPage ? ", undefined" : ""}${payEntry ? ", undefined" : ""}, guard);
+  },
+`;
+}
+
+/** What a model's update reads of it. */
+interface UpdateBlock extends DataBlock {
+  owner: string;
+  ownerField: FieldIR | undefined;
+  ownerRequired: boolean;
+  locks: string[];
+  loadComputed: string;
+  selectOwner: string;
+  rowOwner: string;
+  capacity: ModelIR["capacity"];
+  holds: ModelIR[];
+  occ: ReturnType<typeof occupying>;
+  pointers: FieldIR[];
+  pictureLists: string[];
+  queue: (record: string, before: string, after: string) => string;
+  tell: (what: string, record: string, before?: string) => string;
+  dropPictures: (
+    after: (key: string) => string,
+    afterList: (key: string) => string,
+    kept?: (key: string) => string,
+  ) => string;
+}
+
+/** update: a change to a record, checked and written in its own transaction, whoever owns it after. */
+function updateFunction(c: UpdateBlock): string {
+  const {
+    model,
+    n,
+    signedIn,
+    owner,
+    ownerField,
+    ownerRequired,
+    locks,
+    loadComputed,
+    selectOwner,
+    rowOwner,
+  } = c;
+  const { capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures } = c;
+  const self = n.data;
+  // Worked out, never entered: not a change of their own in the audit log.
+  const computedKeys = model.fields.filter((f) => f.formula).map((f) => f.name);
+  return `
+  /** Changes the record; \`what\` names the change in the audit log (an action's name). */
+  /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
+  /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
+    const row = db
+      .select(${selectOwner})
+      .from(${n.table})
+      .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
+      .get();
+    if (!row) throw new AccessDenied(viewer !== null);
+    // A form's change needs write on the record; an action (what names it) checked its own access
+    // first, which includes the roles its grant names (docs/design/actions.md, Access).
+    if (what === "changed") check(${n.access}.write, viewer, ${rowOwner});
+${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
+    // Whose it is after the change, from the record as it is in the change's transaction.
+    const withOwner = (${(addressOwned(model) || ownerField) && signedIn ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${
+      addressOwned(model) && signedIn
+        ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
+          `({ ...given, ${owner}: given.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, given.${owner}) })`
+        : ownerField && signedIn
+          ? // A writer (a role that changes everyone's, or the app) names it, or leaves it as it is;
+            // anyone else, by a form or an action, keeps the record's own: it never passes to them (T819).
+            `((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...given, ${owner}: ${ownerRequired ? `ownerFor(viewer, given.${owner} ?? current.${owner})` : `given.${owner} === undefined ? current.${owner} : given.${owner}`} } : { ...given, ${owner}: current.${owner} })`
+          : "given"
+    };
+    try {
+      changed = db.transaction((tx) => {
+        guard?.(tx);
+        // Read again in the change itself: a record that left the viewer's reach meanwhile is refused.
+        const before = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
+        if (!before) throw new AccessDenied(viewer !== null);
+        // A form's change, refused when the record changed since the form showed it (\`seen\`, its time of change then).
+        if (seen !== undefined && before.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
+        // A deep copy: the callback cannot change the row the checks below read (Astra on #1595).
+        if (typeof values === "function") given = values(structuredClone(before));${
+          signedIn
+            ? `
+        // The form's write check again, on the record as it is now: it may have changed hands.
+        if (what === "changed") check(${n.access}.write, viewer, ${ownerOf(model, n, "before")});
+        // An action checked its access on the record as it was read: one that changed hands since
+        // is refused, unless the viewer changes everyone's.
+        else if (before.${owner} !== row.${owner} && !(!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))))
+          throw new AccessDenied(true);`
+            : ""
+        }
+        const updated = withOwner(before);
+        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});
+        const after = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, id)).returning().get();
+        audit(tx, viewer, { action: what, model: "${model.name}", record: id, fields: before && changedFields(before, after, Object.keys(updated)${computedKeys.length ? `.filter((k) => !${literal(computedKeys)}.includes(k))` : ""}) });${queue("id", "before", "after")}${tell("what", "after", "before")}
+        return after;
+      });
+    } catch (error) {
+      throw ${capacity || holds.length || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(given)" : ""});
+    }
+${dropPictures(
+  (k) => `changed.${k}?.file`,
+  (k) => `(changed.${k} ?? []).map((p) => p.file)`,
+  (k) => (pictureLists.includes(k) ? `(changed.${k} ?? [])` : `changed.${k}`),
+)}    await afterChange("afterUpdate", "${model.name}", changed, viewer);
+    return changed;
+  },
+`;
+}
+
+/** What the checks that the viewer may read records read of the model. */
+interface CanReadBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+}
+
+/** canRead, and canReadAll for a model a custom action runs on: whether the viewer may read records. */
+function canReadFunctions(c: CanReadBlock): string {
+  const { model, n, ir } = c;
+  const self = n.data;
+  return `  canRead(viewer: Viewer | null, id: number): boolean {
+    const found = db
+      .select({ id: ${n.table}.id })
+      .from(${n.table})
+      .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
+      .get();
+    return found !== undefined;
+  },
+${
+  ir.actions.some((a) => a.custom && a.rows?.model === model.name)
+    ? `
+  /** Whether the viewer may read every one of these ids, in one read: the rows a custom action runs on. */
+  canReadAll(viewer: Viewer | null, ids: number[]): boolean {
+    const found = db
+      .select({ id: ${n.table}.id })
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), ${self}.readable(viewer)))
+      .all();
+    return found.length === new Set(ids).size;
+  },
+`
+    : ""
+}`;
+}
+
+/** What the viewer's own records read of the model (support-portal-path.md §2). */
+interface OwnBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  owner: string;
+  ownerLabel: string;
+}
+
+/** own, and whose for an address owner: the records the viewer reads as their own. */
+function ownFunctions(c: OwnBlock): string {
+  const { model, n, signedIn, ir, t, owner, ownerLabel } = c;
+  // An owner by address, or reading through the record one step away (support-portal-path.md §2):
+  // the records the viewer reads as their own, as a condition, and for an address whose a record
+  // is, as allows compares it.
+  const throughField =
+    model.ownerKind === "through"
+      ? model.fields.find((f) => f.name === model.ownedBy && f.type.kind === "relation")
+      : undefined;
+  const parent =
+    throughField?.type.kind === "relation" ? modelNamed(ir, throughField.type.model) : undefined;
+  return addressOwned(model) && signedIn
+    ? `
+  /** The ${inert(n.pluralLabel.toLowerCase())} that are the viewer's own: their proven address is the record's, stored as compared (support-portal-path.md §2). */
+  own(viewer: Viewer): SQL {
+    const address = viewer.proven ? addressOf(viewer) : null;
+    return address ? eq(${n.table}.${owner}, address) : sql\`false\`;
+  },
+
+  /** Whose a ${inert(n.label.toLowerCase())} is: whoever signed in with its ${inert(ownerLabel)}, proven; the viewer, or no one they can be. */
+  whose(viewer: Viewer | null, row: { ${owner}: string | null }): string | null {
+    return addressOwner(row.${owner}, viewer);
+  },
+`
+    : parent && throughField && signedIn
+      ? `
+  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer reads as their own: those they made, and those of the ${inert(names(parent, t).pluralLabel.toLowerCase())} they may read (support-portal-path.md §2: owning through a reference is reading). */
+  own(viewer: Viewer): SQL {
+    return or(eq(${n.table}.ownerId, viewer.id), inArray(${n.table}.${throughField.name}Id, db.select({ id: ${tableRef(parent)}.id }).from(${tableRef(parent)}).where(${names(parent, t).data}.readable(viewer)))) as SQL;
+  },
+`
+      : "";
+}
+
+/** What shownRefs reads of the model: its references, and how its records are named. */
+interface ShownRefsBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  t: Texts;
+  refs: ReturnType<typeof references>;
+  composedRefs: ReturnType<typeof references>;
+  lined: boolean;
+}
+
+/** shownRefs: rows with each reference the viewer may not read set to nothing, then named. */
+function shownRefsFunction(c: ShownRefsBlock): string {
+  const { model, n, ir, t, refs, composedRefs, lined } = c;
+  const self = n.data;
+  const namedRows = (rows: string) =>
+    composedName(model) || composedRefs.length || lined
+      ? `${rows}.map((row) => {
+      // A referenced record named by its parts is shown as its own model shows it: its parts
+      // the viewer may not read hidden too, one reference further.
+      const shown = { ...row${composedRefs
+        .map((f) => {
+          const target = modelNamed(ir, f.type.model);
+          const data = target === model ? self : names(target, t).data;
+          return `, ${f.name}: row.${f.name} ? ${data}.shownRefs(viewer, [row.${f.name} as Record<string, unknown>])[0] : row.${f.name}`;
+        })
+        .join("")} };
+      return { ...shown${composedName(model) ? `, $name: ${nameFunction(model)}(shown)` : ""}${lined ? `, $lines: ${linesFunction(model)}(shown)` : ""} } as R;
+    })`
+      : rows;
+  return `
+  /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
+  shownRefs<R extends Record<string, unknown>>(${refs.length ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
+    return ${namedRows(
+      refs.reduce((rows, f) => {
+        const target = modelNamed(ir, f.type.model);
+        const table = tableRef(target);
+        const readable =
+          target === model
+            ? `${self}.readable(viewer)`
+            : `${names(target, t).data}.readable(viewer)`;
+        return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
+      }, "rows"),
+    )};
+  },
+`;
+}
+
+/** What the places of a model with a capacity read of it (docs/design/booking.md). */
+interface PlacesBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  capacity: NonNullable<ModelIR["capacity"]>;
+  capacityCounted: string[];
+  capacityMax: string;
+  deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
+}
+
+/** places and mine: how many of a referenced record's places are taken, and the viewer's own. */
+function placesFunctions(c: PlacesBlock): string {
+  const { model, n, capacity, capacityCounted, capacityMax, deadlineOf } = c;
+  return `  /** How many of a ${capacity.per}'s places are taken, and how many it has: numbers only, never whose. */
+  places(${capacity.per}Id: number): { taken: number; max: number; closesAt?: Date; cancelUntilAt?: Date } {
+    const taken = db.select({ n: count() }).from(${n.table}).where(and(${capacityCounted.map((c) => c.replace(`values.${capacity.per}Id`, `${capacity.per}Id`)).join(", ")})).get()?.n ?? 0;
+    return { taken, max: ${capacityMax.replaceAll("tx.", "db.").replace(`values.${capacity.per}Id`, `${capacity.per}Id`)}, closesAt: ${deadlineOf("closes", `${capacity.per}Id`).replaceAll("tx.", "db.")}, cancelUntilAt: ${deadlineOf("cancelUntil", `${capacity.per}Id`).replaceAll("tx.", "db.")} };
+  },
+
+  /** The viewer's own ${inert(n.label.toLowerCase())} for a ${capacity.per}, if they have one. */
+  mine(viewer: Viewer, ${capacity.per}Id: number): number | undefined {
+    return db.select({ id: ${n.table}.id }).from(${n.table}).where(and(eq(${n.table}.${capacity.per}Id, ${capacity.per}Id), ${ownCondition(model, n)}${model.trash ? `, isNull(${n.table}.deletedAt)` : ""})).get()?.id;
+  },
+
+`;
+}
+
+/** What the checks a write must pass read of the model (A 153). */
+interface WriteChecksBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  uploadFields: FieldIR[];
+  refs: ReturnType<typeof references>;
+  occ: ReturnType<typeof occupying>;
+  capacity: ModelIR["capacity"];
+  formulaDefaults: string[];
+  loadComputed: string;
+  locks: string[];
+  choiceDefaults: string;
+  needs: (record: string) => string[];
+  namesComputed: boolean;
+  ruled: boolean;
+  holds: ModelIR[];
+  closedCheck: string;
+  capacityCheck: (except?: string) => string;
+  deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
+  sided: ReturnType<typeof threadBindings>["side"];
+}
+
+/** checkCreate and checkUpdate: what a new record and a change must pass, in their transaction. */
+function writeChecksFunction(c: WriteChecksBlock): string {
+  const { model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks } =
+    c;
+  const { choiceDefaults, needs, namesComputed, ruled, holds, closedCheck } = c;
+  const { capacityCheck, deadlineOf, sided } = c;
+  // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
+  // lock alone never reads `next` (a required field's rule does).
+  const readsWas =
+    needs("next").length > 0 || model.fields.some((f) => f.locked && f.locked !== true);
+  const updateRules = ruled
+    ? `
+        if (before) {
+          const given: Record<string, unknown> = updated;${readsWas ? `\n          const was: Record<string, unknown> = ${loadComputed ? "{ ...before, ...loaded }" : "before"};` : ""}${locks.length ? `\n${locks.join("\n")}` : ""}${
+            needs("next").length
+              ? `\n          const next: Record<string, unknown> = { ...was, ...given };${needs(
+                  "next",
+                )
+                  .map((l) => `\n          ${l}`)
+                  .join("")}`
+              : ""
+          }
+        }`
+    : "";
+  // On a create the record is not stored yet: its formulas are worked out on the values given.
+  const createRules = needs("next").length
+    ? `    const next: Record<string, unknown> = ${namesComputed ? `${withFormulasName(model)}({ ${choiceDefaults}...values })` : `{ ${choiceDefaults}...values }`};\n${needs(
+        "next",
+      )
+        .map((l) => `    ${l}\n`)
+        .join("")}`
+    : "";
+  const holdChecks = holds.map((m) => {
+    const c = m.capacity as { per: string; max: string; where?: Condition };
+    const tn = { table: tableRef(m) };
+    const field = c.max.split(".")[1];
+    const conditions = [
+      `eq(${tn.table}.${c.per}Id, id)`,
+      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry)),
+      ...(m.trash ? [`isNull(${tn.table}.deletedAt)`] : []),
+    ];
+    return `
+      if (values.${field} != null) {
+        const booked = tx.select({ n: count() }).from(${tn.table}).where(and(${conditions.join(", ")})).get()?.n ?? 0;
+        if (values.${field} < booked) throw new Conflict(\`booked:\${booked}\`);
+      }`;
+  });
+  const theirs =
+    sided?.field.type.kind === "choice"
+      ? sided.field.type.values.find((v) => v !== sided.ours)
+      : undefined;
+  const sideRule = (values: string) =>
+    sided && theirs
+      ? values === "updated"
+        ? `    // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
+    if (!ours(viewer)) {
+      if (before.${sided.field.name} === ${JSON.stringify(sided.ours)}) throw new AccessDenied(viewer !== null);
+      updated.${sided.field.name} = ${JSON.stringify(theirs)};
+    }
+`
+        : `    // The side of the thread (conversation.md §2): anyone else writes on the other side.
+    if (!ours(viewer)) values = { ...values, ${sided.field.name}: ${JSON.stringify(theirs)} };
+`
+      : "";
+  /** Whether a row is counted by the capacity's `where`, as code over a row object. */
+  const countedJs = capacity?.where
+    ? Object.entries(capacity.where)
+        .map(([field, wanted]) =>
+          typeof wanted === "boolean"
+            ? wanted
+              ? `r.${field} === true`
+              : `!r.${field}`
+            : Array.isArray(wanted)
+              ? `${JSON.stringify(wanted)}.includes(String(r.${field}))`
+              : `r.${field} === ${JSON.stringify(wanted)}`,
+        )
+        .join(" && ")
+    : "true";
+  /**
+   * A change's capacity checks, once the record is read (docs/design/booking.md §6): one that
+   * moves to another ${capacity?.per} takes a place there as a new record would, and one that
+   * enters the count (its `where` fits now) takes one in its own; both are refused past
+   * `closes` for anyone but a role that changes everyone's. One that leaves the count without
+   * moving is a cancellation: refused past `cancelUntil` for anyone but such a role.
+   */
+  const updateChecks = capacity
+    ? `
+        {
+          const counted = (${capacity.where ? "r" : "_r"}: Record<string, unknown>) => ${countedJs};
+          const perId = values.${capacity.per}Id ?? before.${capacity.per}Id;
+          const moving = values.${capacity.per}Id !== undefined && values.${capacity.per}Id !== before.${capacity.per}Id;
+          const was = counted(before);
+          const will = counted({ ...before, ...updated });
+          if (will && (moving || !was)) {${capacityCheck("id")
+            .replaceAll(`values.${capacity.per}Id`, "perId")
+            .replace(
+              /\n {6}/g,
+              "\n            ",
+            )}${closedCheck.replaceAll(`values.${capacity.per}Id`, "perId").replace(/\n {6}/g, "\n            ")}
+          }${
+            capacity.cancelUntil
+              ? `
+          if (was && !will && !moving && !(!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role)))) {
+            const cancelUntilAt = ${deadlineOf("cancelUntil", "perId")};
+            if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+          }`
+              : ""
+          }
+        }`
+    : "";
+  // The checks a write must pass (A 153), each written once: create() and update() call them in
+  // their transaction, and so do the actions that write in one of their own.
+  const indent = (code: string) =>
+    code.replace(/\n {6,8}/g, (m) => `\n${" ".repeat(m.length - 3)}`);
+  // A line an order page writes (orders.md §3): its order and item are checked by the order
+  // itself (the order is not yet there to read outside its transaction), the rest as any new one.
+  const orderLine = ir.pages.some(
+    (p) => p.pattern.kind === "order" && p.pattern.line === model.name,
+  );
+  const createBody = `${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, { ${choiceDefaults}...values });` : ""}`;
+  const createViewer =
+    uploadFields.length > 0 || refs.length > 0 || closedCheck !== "" || sideRule("values") !== "";
+  const updateBody = `${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
+    occ
+      ? `
+    // A change that moves the time it takes (or takes time again) is checked like a new one.
+    const moving: Record<string, unknown> = updated;
+    if (!holdsTime(before) || ${literal(movingKeys(occ))}.some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
+      checkTime(tx, { ...before, ...updated }, id);`
+      : ""
+  }`;
+  const updateUses = (name: string) => new RegExp(`\\b${name}\\b`).test(updateBody);
+  return `
+  /**
+   * What a new ${inert(n.label.toLowerCase())} must pass, in the transaction that adds it (A 153): its files and
+   * references, its rules, its capacity and time. create() and an action that adds one call it.
+   */
+  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}): ${n.settableValues} {
+    ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${formulaDefaults.length ? `withFormulaDefaults(${withoutSystem(model, "given")})` : withoutSystem(model, "given")};
+${createBody}
+    return values;
+  },
+
+  /**
+   * What a change must pass, read with the record as it was, in the change's transaction (A 153):
+   * its files and references, holds, capacity, the record's rules and its time. update() and an
+   * action that changes it in a transaction of its own call it; access stays with the caller.
+   */
+  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}): Partial<${n.settableValues}> {
+    const updated = ${uploadFields.length ? `checkFiles(viewer, ${withoutSystem(model, "given")}, before)` : withoutSystem(model, "given")};
+${updateBody}
+    return updated;
+  },
+${
+  model.review
+    ? `
+  /** A change written outside update() (a merge) puts its new files in the review queue, as update() does. */
+  queueReviews(tx: Tx, viewer: Viewer | null, id: number, before: Record<string, unknown>, after: Record<string, unknown>): void {
+    queueReviews(tx, viewer, id, before, after);
+  },
+`
+    : ""
+}`;
+}
+
+/** What missingReference reads of the model: its references and their labels. */
+interface MissingReferenceBlock {
+  ir: SpecIR;
+  pointers: FieldIR[];
+  label: (f: FieldIR) => string;
+}
+
+/** missingReference: the reference of a refused add or change that names no record, by its label. */
+function missingReferenceFunction(c: MissingReferenceBlock): string {
+  const { ir, pointers, label } = c;
+  return `
+/** The reference of an add or a change that names no record, by its label, once the database refused one. */
+function missingReference(values: Record<string, unknown>): string | undefined {
+${pointers
+  .map((f) => {
+    const target = f.type.kind === "relation" ? f.type.model : "";
+    const table = target === USER_MODEL ? "schema.user" : tableRef(modelNamed(ir, target));
+    const key = dataKey(f);
+    return `  if (values.${key} != null && !db.select({ id: ${table}.id }).from(${table}).where(eq(${table}.id, values.${key} as never)).get()) return ${label(f)};`;
+  })
+  .join("\n")}
+  return undefined;
+}
+`;
+}
+
+/** What a settings page's one record reads of the model. */
+interface FirstBlock {
+  n: ReturnType<typeof names>;
+  read: boolean;
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** first, and firstIn for a model a document reads: the viewer's one record for a settings page. */
+function firstFunctions(c: FirstBlock): string {
+  const { n, read, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  const member = (sync: boolean) => `
+  /** The viewer's ${inert(n.label.toLowerCase())} for a settings page: the first one they may read, or null. */
+  ${sync ? 'firstIn(q: Pick<typeof db, "query">, viewer: Viewer | null)' : "async first(viewer: Viewer | null)"} {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, ${sync ? "q" : "await db"}.query.${n.tableKey}.findMany({
+      where: ${self}.readable(viewer),${withClause(listWith, "      ")}
+      orderBy: (t, { asc }) => [asc(t.id)],
+      limit: 1,
+    })${sync ? ".sync()" : ""});${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return ", "[0] ?? null")}
+  },`;
+  return `${member(false)}${read ? member(true) : ""}`;
+}
+
+/** What withFormulaDefaults reads of the model: a line per field with a formula default. */
+interface FormulaDefaultsBlock {
+  formulaDefaults: string[];
+}
+
+/** withFormulaDefaults: each formula default the values leave out, filled in on the server. */
+function formulaDefaultsFunction(c: FormulaDefaultsBlock): string {
+  const { formulaDefaults } = c;
+  return `
+/**
+ * A formula default (\`default: TODAY()\`) for a field the values leave out: a form fills it in before
+ * it is sent, but a visitor's form that does not ask it, a field the app fills, an action that adds
+ * a record and custom code leave it to the server. A value given, null too, is kept.
+ */
+function withFormulaDefaults<T extends Record<string, unknown>>(given: T): T {
+  const values: Record<string, unknown> = { ...given };
+${formulaDefaults.join("\n")}
+  return values as T;
+}
+`;
+}
+
+/** What a block that reads only the model's names reads (ownerOf, count, shownTo). */
+interface NamesBlock {
+  n: ReturnType<typeof names>;
+}
+
+/** ownerOf: who owns a record the viewer may read, for the server only (a message to its owner). */
+function ownerOfFunction(c: NamesBlock): string {
+  const { n } = c;
+  const self = n.data;
+  return `  /** Who owns a ${inert(n.label.toLowerCase())} the viewer may read, for the server only (a message to its owner). */
+  ownerOf(viewer: Viewer | null, id: number): string | null {
+    return (
+      db
+        .select({ ownerId: ${n.table}.ownerId })
+        .from(${n.table})
+        .where(and(eq(${n.table}.id, id), ${self}.readable(viewer)))
+        .get()?.ownerId ?? null
+    );
+  },
+
+`;
+}
+
+/** What list reads of the model. */
+interface ListBlock {
+  n: ReturnType<typeof names>;
+  capped: boolean;
+  ordered: boolean;
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** list: the records the viewer may read, newest first, narrowed, kept to a limit or sorted as its pages ask. */
+function listFunction(c: ListBlock): string {
+  const { n, capped, ordered, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search${capped ? "; `limit` keeps the newest (a data page)" : ""}${ordered ? "; `order` sorts them before the newest-first rest" : ""}. */
+  async list(viewer: Viewer | null, where?: SQL${capped ? ", limit?: number" : ""}${ordered ? ", order?: SQL" : ""}) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => [${ordered ? "...(order ? [order] : []), " : ""}desc(t.id)],${capped ? "\n      limit," : ""}
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return ")}
+  },`;
+}
+
+/** What the module's access exports read of the model. */
+interface AccessBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  auth: AuthIR;
+  access: ReturnType<typeof modelAccess>;
+  sided: boolean;
+}
+
+/** Who may do what with the records, and for a message model ours, for a reviewed one REVIEWERS. */
+function accessExports(c: AccessBlock): string {
+  const { model, n, auth, access, sided } = c;
+  return `/** Who may read, create, change and delete ${inert(n.pluralLabel.toLowerCase())}. */
+export const ${n.access}: ModelAccess = ${literal(access)};${
+    sided
+      ? `
+/** Whether the viewer writes on our side of the thread (support-portal-path.md §4): a role granted read or write on everyone's ${inert(n.pluralLabel.toLowerCase())}, an administrator, or the app. */
+const ours = (viewer: Viewer | null) => !!viewer && (!!viewer.system || ${n.ours}.includes(viewer.role));`
+      : ""
+  }${
+    model.review
+      ? `
+/** The roles that approve or reject ${inert(n.pluralLabel.toLowerCase())}' waiting files (docs/design/file-review.md). */
+export const REVIEWERS: string[] = ${JSON.stringify(reviewRoles(model.name, auth))};`
+      : ""
+  }`;
+}
+
+/** What a create's insert reads of the model. */
+interface InsertBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  auth: AuthIR;
+  orderPage: PatternOf<"order"> | undefined;
+  payEntry: ReturnType<typeof payToCreate>;
+  titleKey: string;
+  owner: string;
+  counted: string[];
+  mails: boolean;
+  queue: (record: string, before: string, after: string) => string;
+  tell: (what: string, record: string, before?: string) => string;
+  compute: (expr: string) => string;
+  liveList: (list: string) => string;
+}
+
+/** The insert in create's transaction: the record, its order's lines, its audit line, its payment and who is told. */
+function insertFunction(c: InsertBlock): string {
+  const { model, n, signedIn, ir, t, auth, orderPage, payEntry, titleKey, owner, counted } = c;
+  const { mails, queue, tell, compute, liveList } = c;
+  // A person's default ME(): who makes the record; a field the form shows keeps what was chosen.
+  // The owner field is set by ownerFor below (which falls back to the viewer): not twice.
+  const byMe = model.fields
+    .filter((f) => f.defaultMe && !(signedIn && model.ownedBy === f.name))
+    .map((f) =>
+      f.byApp
+        ? `${dataKey(f)}: personOf(viewer)`
+        : `${dataKey(f)}: values.${dataKey(f)} ?? personOf(viewer)`,
+    );
+  const set = [...byMe, ...counted].map((e) => `, ${e}`).join("");
+  const given = !signedIn
+    ? counted.length
+      ? `{ ...values${set} }`
+      : "values"
+    : creatorOwned(model)
+      ? `{ ...values, ownerId: personOf(viewer)${set} }`
+      : `{ ...values, ${owner}: ownerFor(viewer, values.${owner})${set} }`;
+  // A required field the app fills with no default (`app-field-unfilled`, a warning): an action, an
+  // incoming entry or the person's own code gives it; a create without it is refused by the
+  // database, so only those keys are taken as given; the rest stay checked.
+  const unfilled = storedFields(model)
+    .filter(
+      (f) =>
+        f.byApp &&
+        f.required &&
+        !f.sequence &&
+        !f.defaultMe &&
+        !f.defaultFormula &&
+        f.default === undefined,
+    )
+    .map(dataKey);
+  const filled = unfilled.length
+    ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`
+    : given;
+  // What moves a record along is never a visitor's to set (T2459): on a create without a viewer,
+  // a choice an action sets (the record's stage) takes its default, else its first value, and a
+  // person the record names (an assignee) is left empty, whatever the request sent. The owner is
+  // ownerFor's, as above.
+  const visitorFixed: string[] = [];
+  // A person the record must name cannot be left empty, and a visitor may not choose one: a
+  // visitor's create of such a record is refused as not allowed, never failed by the database.
+  let visitorRefused = false;
+  const stagedBy = (f: FieldIR) =>
+    ir.actions.filter(
+      (a) => !a.custom && a.on === model.name && a.set.some((v) => v.field === f.name),
+    );
+  const startValue = (f: FieldIR) =>
+    JSON.stringify(
+      typeof f.default === "string" ? f.default : (f.type as { values: string[] }).values[0],
+    );
+  if (auth.public.create.includes(model.name))
+    for (const f of storedFields(model)) {
+      if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
+      if (stagedBy(f).length && f.type.kind === "choice")
+        visitorFixed.push(`${dataKey(f)}: ${startValue(f)}`);
+      else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
+        if (f.required) visitorRefused = true;
+        else visitorFixed.push(`${dataKey(f)}: null`);
+      }
+    }
+  // The same for a person signed in (T2470): a role that may add the record but runs none of the
+  // actions that set its stage starts it where its workflow does too, as the form's own warning
+  // (actions-none-form-writes) asked; a role that may run one of them, as the record's owner
+  // included (it owns what it adds), sets the stage as it may later. A locked stage is the lock's.
+  const roleFixed = signedIn
+    ? storedFields(model).flatMap((f) => {
+        if (f.type.kind !== "choice" || f.byApp || f.formula || f.locked) return [];
+        const actions = stagedBy(f);
+        if (!actions.length) return [];
+        const runs = new Set<string>();
+        const asOwner = new Set<string>();
+        for (const a of actions) {
+          const may = actionAccess(a, auth, ir.models);
+          for (const r of may.roles) runs.add(r);
+          if (may.owner) for (const r of may.among ?? auth.roles.map((x) => x.name)) asOwner.add(r);
+        }
+        // An owner-only action counts for the new record only when the creator owns it: always where
+        // the creator is the owner; on a model owned by an address or a chosen person, only for a
+        // role that does not choose the owner, since a chooser may make the record another's (T2470).
+        const owns = creatorOwned(model);
+        if (owns) for (const r of asOwner) runs.add(r);
+        const ownerOnly = owns ? [] : [...asOwner].filter((r) => !runs.has(r)).sort();
+        if (auth.roles.every((r) => runs.has(r.name))) return [];
+        // Each part only when it names a role: `[].includes(role)` does not type-check (never[]).
+        const exempt = [
+          ...(runs.size ? [`${JSON.stringify([...runs].sort())}.includes(viewer.role)`] : []),
+          ...(ownerOnly.length
+            ? [
+                `(${JSON.stringify(ownerOnly)}.includes(viewer.role) && !${n.access}.write.roles.includes(viewer.role))`,
+              ]
+            : []),
+        ];
+        const exempted =
+          exempt.length === 1
+            ? ` && !${exempt[0]}`
+            : exempt.length
+              ? ` && !(${exempt.join(" || ")})`
+              : "";
+        return [
+          `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+        ];
+      })
+    : [];
+  const fixed = [
+    ...(visitorFixed.length ? [`...(viewer ? {} : { ${visitorFixed.join(", ")} })`] : []),
+    ...roleFixed,
+  ];
+  const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
+  // What the payer sees at the provider: the entry's text with the record's fields, or its title.
+  const describe = (text: string | undefined, row: string) =>
+    describeCode(model, text, row, titleKey);
+  const payAmount = payEntry && model.fields.find((f) => f.name === payEntry.amount);
+  const paying =
+    payEntry && payAmount
+      ? `
+        if (pay) {
+          const priced = ${
+            payAmount.formula
+              ? `${compute(`(tx.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, made.id)${aggregatedLists(model).length ? `, with: { ${aggregatedLists(model).map(liveList).join(", ")} }` : ""} }).sync() ?? made)`)}`
+              : "made"
+          };
+          const amount = Math.round(Number(priced.${dataKey(payAmount)} ?? 0));
+          // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
+          if (amount !== 0) askPayment(tx, ${JSON.stringify(payEntry.name)}, made.id, amount, ${JSON.stringify(ir.app.currency ?? "EUR")}, ${describe(payEntry.description, "priced")});
+          ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
+        }`
+      : "";
+  return `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines({ model, signedIn, ir, t, auth, orderPage })}
+        audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
+          payEntry && mails
+            ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
+            : tell('"created"', "made")
+        }
+        return made;`;
+}
+
+/** What the data module's imports read of the model: what the rest of the module uses. */
+interface ImportsBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  sending: string[];
+  paged: boolean;
+  drizzle: string[];
+  lined: boolean;
+  referenced: boolean;
+  composedRefs: ReturnType<typeof references>;
+  mails: boolean;
+  filteredBy: boolean;
+  titleColumn: string;
+  searched: FieldIR[];
+  nameSearch: string[];
+  ruled: boolean;
+  pictures: string[];
+  singles: string[];
+  pictureLists: string[];
+  docSingles: string[];
+  docLists: string[];
+  capacity: ModelIR["capacity"];
+  payEntry: ReturnType<typeof payToCreate>;
+  sends: boolean;
+  trashing: boolean;
+  occ: ReturnType<typeof occupying>;
+  unmerge: string;
+  others: Set<ModelIR>;
+  labelledKinds: Set<ModelIR>;
+  sided: boolean;
+  formulas: boolean;
+  formulaDefaults: string[];
+  counted: string[];
+}
+
+/** The data module's imports: drizzle's functions, the kit's and the other modules' it calls. */
+function importsFunction(c: ImportsBlock): string {
+  const {
+    model,
+    n,
+    signedIn,
+    ir,
+    t,
+    sending,
+    paged,
+    drizzle,
+    lined,
+    referenced,
+    composedRefs,
+    mails,
+  } = c;
+  const { filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists } =
+    c;
+  const { docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others } = c;
+  const { labelledKinds, sided, formulas, formulaDefaults, counted } = c;
+  return `import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
+import { db } from "#/db";
+${SCHEMA_IMPORT}
+import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
+import { audit, changedFields } from "#/kit/audit.server";
+import { refusal } from "#/kit/log.server";
+${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+  ...new Set([
+    ...(composedName(model) || lined ? [model] : []),
+    // A referenced record is named by its own model's shownRefs; its name function is called
+    // here only for the picker's order, when the name's first part is that reference.
+    ...composedRefs
+      .map((f) => modelNamed(ir, f.type.model))
+      .filter(
+        (m) =>
+          composedName(model) && referenced && firstPart(model, ir).includes(`${nameFunction(m)}(`),
+      ),
+  ]),
+]
+  .map(
+    (m) =>
+      `import { ${[...(composedName(m) ? [nameFunction(m)] : []), ...(m === model && lined ? [linesFunction(m)] : [])].join(", ")} } from "./${kebab(m.name)}.name";\n`,
+  )
+  .join(
+    "",
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
+${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
+${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[...others]
+  .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`)
+  .join("\n")}${others.size ? "\n" : ""}${[...labelledKinds]
+  .filter((m) => m !== model)
+  .map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";\n`)
+  .join(
+    "",
+  )}import { ${[...(labelledKinds.has(model) ? [n.ui] : []), ...(sided ? [n.ours] : [])].map((x) => `${x}, `).join("")}type ${n.settableValues} } from "./${kebab(model.name)}";
+${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+}
+
+/** count: how many records the viewer may read, for a data page's overview. */
+function countFunction(c: NamesBlock): string {
+  const { n } = c;
+  const self = n.data;
+  return `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a data page's overview; none to read: null. */
+  count(viewer: Viewer | null): number | null {
+    if (readScope(${n.access}.read, viewer) === "none") return null;
+    return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
+  },
+
+`;
+}
+
+/** shownTo, for a record whose owner the app keeps: who owns it only for its owner and roles that read every record. */
+function shownToFunction(c: NamesBlock): string {
+  const { n } = c;
+  return `
+/** A record as the viewer gets it: who owns it only for its owner and roles that read every record. */
+function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, row: R): R {
+  if ((viewer && row.ownerId === viewer.id) || (!!viewer && (!!viewer.system || ${n.access}.read.roles.includes(viewer.role)))) return row;
+  return { ...row, ownerId: null };
+}
+`;
+}
+
+/** What uses reads of the model: whether a record still shows a file. */
+interface UsesBlock {
+  stillShown: (k: string, file: string) => string;
+}
+
+/** uses, for a model with pictures or documents: whether a stored file is on any record. */
+function usesFunction(c: UsesBlock): string {
+  const { stillShown } = c;
+  return `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`;
+}
+
+/** What a model's trash functions read of it (docs/design/trash.md). */
+interface TrashBlock extends DataBlock {
+  ownedAuto: boolean;
+  sends: boolean;
+  held: string[];
+  veils: string[];
+  rowOwner: string;
+  selectOwner: string;
+  titleKey: string;
+  listWith: string[];
+  getWith: string[];
+  unmerge: string;
+  roots: ModelIR[];
+  together: boolean;
+  group: GroupEdge[];
+  members: ModelIR[];
+  eraseMembers: string;
+  pictures: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+  shownOne: (v: string) => string;
+  compute: (expr: string) => string;
+  dataOf: (m: ModelIR) => string;
+  tell: (what: string, record: string, before?: string) => string;
+  dropPictures: (after: (key: string) => string, afterList: (key: string) => string) => string;
+}
+
+/** The trash's functions on a model's data object: its trash, restore and erase, and its group's. */
+function trashFunctions(c: TrashBlock): string {
+  const { model, n, signedIn, ownedAuto, sends, held, veils, rowOwner, selectOwner, titleKey } = c;
+  const { listWith, getWith, unmerge, roots, together, group, members, eraseMembers, pictures } = c;
+  const { asListed, shownOne, compute, dataOf, tell, dropPictures } = c;
+  const self = n.data;
+  // In the trash view: the record a member went with, by name, and how many went with a root.
+  const groupShown = `${
+    roots.length
+      ? `
+    const withTitle = new Map<string, string>();
+${roots
+  .map((r) => {
+    const tr = tableRef(r);
+    const rt = titleField(r);
+    return `    for (const r of db.select({ id: ${tr}.id${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(inArray(${tr}.id, rows.flatMap((row) => (row.deletedWith?.startsWith("${r.name}:") ? [Number(row.deletedWith.slice(${r.name.length + 1}))] : [])))).all())
+      withTitle.set(\`${r.name}:\${r.id}\`, ${rt === "id" ? "`#${r.id}`" : "String(r.title ?? r.id)"});`;
+  })
+  .join("\n")}`
+      : ""
+  }${
+    together && group.length
+      ? `
+    const withCount = new Map<string, number>();
+    const tags = rows.map((row) => \`${model.name}:\${row.id}\`);
+${members
+  .map((m) => {
+    const tm = tableRef(m);
+    return `    for (const r of db.select({ tag: ${tm}.deletedWith, n: count() }).from(${tm}).where(inArray(${tm}.deletedWith, tags)).groupBy(${tm}.deletedWith).all())
+      withCount.set(r.tag as string, (withCount.get(r.tag as string) ?? 0) + r.n);`;
+  })
+  .join("\n")}`
+      : ""
+  }`;
+  const trashedRows = `and(isNotNull(${n.table}.deletedAt), ${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer))`;
+  const allowed = `.filter((row) => allows(${n.access}.delete, viewer, ${rowOwner}))`;
+  const named = signedIn
+    ? `
+    const ids = [...new Set(rows.map((row) => row.deletedBy).filter((id): id is string => Boolean(id)))];
+    const people = new Map(
+      db.select({ id: schema.user.id, name: schema.user.name }).from(schema.user).where(inArray(schema.user.id, ids)).all().map((p) => [p.id, p.name]),
+    );`
+    : "";
+  const byName = signedIn ? "(row.deletedBy && people.get(row.deletedBy)) ?? null" : "null";
+  return `
+
+  /**
+   * The viewer's trash (docs/design/trash.md): the ${inert(n.pluralLabel.toLowerCase())} in it they may delete, the
+   * latest first, with when and by whom, kept for thirty days.
+   */
+  async trash(viewer: Viewer | null) {
+    const rows = ${self}.shownRefs(
+      viewer,
+      await db.query.${n.tableKey}.findMany({
+        where: ${trashedRows},${withClause(listWith, "        ")}
+        orderBy: (t) => [desc(t.deletedAt)],
+        limit: ${TRASH_SHOWN},
+      }),
+    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}
+    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""} }))`, "return ")}
+  },
+
+  /** A ${inert(n.label.toLowerCase())} in the trash, as its page shows it read-only, with when and by whom; else nothing. */
+  async trashed(viewer: Viewer | null, id: number) {
+    const fetched = await db.query.${n.tableKey}.findFirst({
+      where: and(eq(${n.table}.id, id), ${trashedRows}),${withClause(getWith, "      ")}
+    });
+    const row = fetched && ${shownOne("fetched")};
+    if (!row || !allows(${n.access}.delete, viewer, ${rowOwner})) return null;
+    const rows = [row];${named.replace(/\n {4}/g, "\n    ")}
+    const shown = ${ownedAuto ? "shownTo(viewer, row)" : "row"};
+    return {
+      row: ${compute(veils.length ? "veiled(viewer, [shown])[0]" : "shown")},
+      deletedAt: row.deletedAt as Date,
+      by: ${byName},
+      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+    };
+  },
+
+  /** Takes the chosen ${inert(n.pluralLabel.toLowerCase())} out of the trash, those the viewer may delete. */
+  restore(viewer: Viewer | null, ids: number[]): { restored: number; skipped: number${unmerge ? "; stayed: number" : ""} } {
+    const rows = db
+      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, ${roots.length ? `deletedWith: ${n.table}.deletedWith, ` : ""}${unmerge || sends ? `deletedAt: ${n.table}.deletedAt, ` : ""}`)})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
+      .all()${allowed};${
+        roots.length
+          ? `
+    // One that went to the trash with another record comes back with it, not alone (delete-together.md).
+    for (const row of rows) {
+      const root = row.deletedWith && rootInTrash(row.deletedWith);
+      if (root) throw new Conflict(\`restore-root-first:\${root}\`);
+    }`
+          : ""
+      }
+    // A unique value a live record has taken since refuses it, as it refuses a new record.${unmerge ? "\n    let stayed = 0;" : ""}
+    try {
+      db.transaction((tx) => {
+        for (const row of rows) {${unmerge ? "\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt);" : ""}${
+          sends
+            ? `
+          // A link made before it went to the trash ends now, as its trash ends one today.
+          if (row.deletedAt) endLinks(tx, viewer, "${model.name}", row.id, "trashed", row.deletedAt);`
+            : ""
+        }
+          const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.id, row.id)).returning().get();
+          audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: back.${titleKey} });${
+            together && group.length
+              ? `
+          // What went to the trash with it comes back with it.
+${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.name}:\${row.id}\`);`).join("\n")}`
+              : ""
+          }
+        }
+      });
+    } catch (error) {
+      throw refusal(error);
+    }
+    return { restored: rows.length, skipped: new Set(ids).size - rows.length${unmerge ? ", stayed" : ""} };
+  },
+
+  /** Removes the chosen ${inert(n.pluralLabel.toLowerCase())} in the trash for good, with their pictures and documents. */
+  removeForGood(viewer: Viewer | null, ids: number[]): { deleted: number; skipped: number } {
+    const rows = db
+      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
+      .all()${allowed};
+    ${self}.erase(viewer, rows.map((row) => row.id));
+    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+  },
+
+  /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
+  erase(viewer: Viewer | null, ids: number[], app = false): void {
+    let after: (() => void)[] = [];
+    try {
+      db.transaction((tx) => {
+        after = ${self}.eraseIn(tx, viewer, app, ids);
+      });
+    } catch (error) {
+      throw refusal(error);
+    }
+    // The files only once the rows are gone for good: a refused erase keeps them.
+    for (const done of after) done();
+  },
+
+  /**
+   * The erase, in a transaction of the caller's: what is in the trash pointing to the records
+   * first, deepest first (docs/design/delete-together.md), all of it refused unless the viewer may
+   * delete every record (only the app itself, the daily job, need not); returns what to do once it
+   * commits.
+   */
+  eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
+    const after: (() => void)[] = [];
+    if (ids.length === 0) return after;${
+      eraseMembers
+        ? `
+${eraseMembers}`
+        : ""
+    }
+    const rows = tx
+      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, ids), isNotNull(${n.table}.deletedAt)))
+      .all();
+    if (!app && rows.some((row) => !allows(${n.access}.delete, viewer, ${rowOwner}))) throw new AccessDenied(viewer !== null);
+    for (const row of rows) {
+      const gone = tx.delete(${n.table}).where(eq(${n.table}.id, row.id)).returning().get();
+      if (gone) audit(tx, viewer, { action: "removed", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${sends ? `\n      if (gone) removeCopies(tx, "${model.name}", row.id);` : ""}
+    }${
+      pictures.length
+        ? `
+    after.push(() => {
+      for (const row of rows) {
+${dropPictures(
+  () => "undefined",
+  () => "([] as string[])",
+).replace(/^ {4}/gm, "        ")}      }
+    });`
+        : ""
+    }
+    return after;
+  },
+
+  /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
+  purge(now = Date.now()): number {
+    const old = db
+      .select({ id: ${n.table}.id })
+      .from(${n.table})
+      .where(lt(${n.table}.deletedAt, new Date(now - TRASH_DAYS * DAY)))
+      .all()
+      .map((row) => row.id);
+    ${self}.erase(null, old, true);
+    return old.length;
+  },${
+    roots.length
+      ? `
+
+  /**
+   * Moves the live ${inert(n.pluralLabel.toLowerCase())} the condition fits to the trash with another record
+   * (docs/design/delete-together.md), marked as its group; the viewer must be allowed to delete each.
+   */
+  trashWith(tx: Tx, viewer: Viewer | null, fits: SQL, tag: string, when: Date): void {
+    const rows = tx.select().from(${n.table}).where(and(fits, isNull(${n.table}.deletedAt))).all();
+    for (const row of rows)
+      if (!allows(${n.access}.delete, viewer, ${rowOwner})) throw new Conflict(${JSON.stringify(`no-right:${n.label}`)});
+    if (rows.length === 0) return;
+    tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer), deletedWith: tag }).where(and(fits, isNull(${n.table}.deletedAt))).run();
+    for (const row of rows) {
+      audit(tx, viewer, { action: "trashed", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });${tell('"deleted"', "row").replace("\n        ", "\n      ")}${sends ? `\n      endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : ""}
+    }
+  },
+
+  /** Takes the ${inert(n.pluralLabel.toLowerCase())} that went to the trash with a record out of it again. */
+  restoreWith(tx: Tx, viewer: Viewer | null, tag: string): void {${
+    sends
+      ? `
+    for (const row of tx.select({ id: ${n.table}.id, deletedAt: ${n.table}.deletedAt }).from(${n.table}).where(eq(${n.table}.deletedWith, tag)).all())
+      if (row.deletedAt) endLinks(tx, viewer, "${model.name}", row.id, "trashed", row.deletedAt);`
+      : ""
+  }
+    const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.deletedWith, tag)).returning().all();
+    for (const row of back)
+      audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });
+  },`
+      : ""
+  }`;
 }
 
 /**

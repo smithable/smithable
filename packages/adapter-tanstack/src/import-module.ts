@@ -85,8 +85,17 @@ ${refs
 const lookup = async () => () => undefined;`
 }
 
-/** A file's rows as ${inert(n.pluralLabel.toLowerCase())}, or with \`dryRun\` what would go in. */
-export function ${i.rows}(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as ${inert(n.pluralLabel.toLowerCase())}, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function ${i.rows}(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: ${n.ui},
@@ -98,6 +107,7 @@ export function ${i.rows}(viewer: Viewer | null, file: string, rows: string[][],
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -147,12 +157,18 @@ export const ${i.run} = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return ${i.rows}(viewer, data.file, data.rows, data.dryRun);
+    return ${i.rows}(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const ${i.undo} = createServerFn({ method: "POST" })

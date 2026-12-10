@@ -7981,8 +7981,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as notes, or with \`dryRun\` what would go in. */
-export function importNotesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as notes, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importNotesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: noteUi,
@@ -7994,6 +8003,7 @@ export function importNotesRows(viewer: Viewer | null, file: string, rows: strin
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -8042,12 +8052,18 @@ export const importNotes = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importNotesRows(viewer, data.file, data.rows, data.dryRun);
+    return importNotesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportNotes = createServerFn({ method: "POST" })
@@ -8789,8 +8805,17 @@ import { projectSchema } from "./project.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as projects, or with \`dryRun\` what would go in. */
-export function importProjectsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as projects, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importProjectsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: projectUi,
@@ -8802,6 +8827,7 @@ export function importProjectsRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -8850,12 +8876,18 @@ export const importProjects = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importProjectsRows(viewer, data.file, data.rows, data.dryRun);
+    return importProjectsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportProjects = createServerFn({ method: "POST" })
@@ -9564,8 +9596,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as tasks, or with \`dryRun\` what would go in. */
-export function importTasksRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as tasks, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importTasksRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: taskUi,
@@ -9577,6 +9618,7 @@ export function importTasksRows(viewer: Viewer | null, file: string, rows: strin
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -9625,12 +9667,18 @@ export const importTasks = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importTasksRows(viewer, data.file, data.rows, data.dryRun);
+    return importTasksRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportTasks = createServerFn({ method: "POST" })
@@ -14305,20 +14353,20 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/keys.test.ts": "7ca89ff5 generated",
   "src/generated/mcp.server.ts": "96926378 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/note.import.server.ts": "7b3f75d9 generated",
-  "src/generated/note.import.ts": "13466794 generated",
+  "src/generated/note.import.server.ts": "5540e4c1 generated",
+  "src/generated/note.import.ts": "3e2b3aba generated",
   "src/generated/note.schema.ts": "a44e751a generated",
   "src/generated/note.server.ts": "2b0268d4 generated",
   "src/generated/note.ts": "ddbffce8 generated",
   "src/generated/pages.ts": "3984a4bc generated",
-  "src/generated/project.import.server.ts": "a327a846 generated",
-  "src/generated/project.import.ts": "972cb779 generated",
+  "src/generated/project.import.server.ts": "50723178 generated",
+  "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "b7c6c8ff generated",
   "src/generated/project.server.ts": "14602017 generated",
   "src/generated/project.ts": "e4720b35 generated",
   "src/generated/roles.ts": "03e26a94 generated",
-  "src/generated/task.import.server.ts": "6df64d29 generated",
-  "src/generated/task.import.ts": "1c316273 generated",
+  "src/generated/task.import.server.ts": "bb24e601 generated",
+  "src/generated/task.import.ts": "ddfa3fd1 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
   "src/generated/task.server.ts": "f456218e generated",
   "src/generated/task.ts": "eb8e7957 generated",
@@ -14339,7 +14387,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
@@ -14375,8 +14423,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -14402,7 +14450,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -16046,8 +16094,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as appointments, or with \`dryRun\` what would go in. */
-export function importAppointmentsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as appointments, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importAppointmentsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: appointmentUi,
@@ -16059,6 +16116,7 @@ export function importAppointmentsRows(viewer: Viewer | null, file: string, rows
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -16107,12 +16165,18 @@ export const importAppointments = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importAppointmentsRows(viewer, data.file, data.rows, data.dryRun);
+    return importAppointmentsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportAppointments = createServerFn({ method: "POST" })
@@ -16725,8 +16789,17 @@ import { barberSchema } from "./barber.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as barbers, or with \`dryRun\` what would go in. */
-export function importBarbersRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as barbers, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importBarbersRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: barberUi,
@@ -16738,6 +16811,7 @@ export function importBarbersRows(viewer: Viewer | null, file: string, rows: str
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -16786,12 +16860,18 @@ export const importBarbers = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importBarbersRows(viewer, data.file, data.rows, data.dryRun);
+    return importBarbersRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportBarbers = createServerFn({ method: "POST" })
@@ -18144,8 +18224,17 @@ import { serviceSchema } from "./service.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as services, or with \`dryRun\` what would go in. */
-export function importServicesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as services, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importServicesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: serviceUi,
@@ -18157,6 +18246,7 @@ export function importServicesRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -18205,12 +18295,18 @@ export const importServices = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importServicesRows(viewer, data.file, data.rows, data.dryRun);
+    return importServicesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportServices = createServerFn({ method: "POST" })
@@ -18723,8 +18819,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as time offs, or with \`dryRun\` what would go in. */
-export function importTimeOffsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as time offs, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importTimeOffsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: timeOffUi,
@@ -18736,6 +18841,7 @@ export function importTimeOffsRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -18784,12 +18890,18 @@ export const importTimeOffs = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importTimeOffsRows(viewer, data.file, data.rows, data.dryRun);
+    return importTimeOffsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportTimeOffs = createServerFn({ method: "POST" })
@@ -22292,13 +22404,13 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/actions/confirm.ts": "a55f9024 generated",
   "src/generated/activity.server.ts": "67591829 generated",
   "src/generated/app.ts": "97916622 generated",
-  "src/generated/appointment.import.server.ts": "eee34c8a generated",
-  "src/generated/appointment.import.ts": "bd211139 generated",
+  "src/generated/appointment.import.server.ts": "1abcc278 generated",
+  "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
   "src/generated/appointment.server.ts": "91502b0c generated",
   "src/generated/appointment.ts": "304e49b7 generated",
-  "src/generated/barber.import.server.ts": "ba93731a generated",
-  "src/generated/barber.import.ts": "76b4b2ca generated",
+  "src/generated/barber.import.server.ts": "81979e64 generated",
+  "src/generated/barber.import.ts": "01285ddc generated",
   "src/generated/barber.schema.ts": "4548571f generated",
   "src/generated/barber.server.ts": "1ebde3f1 generated",
   "src/generated/barber.ts": "c7b37c1d generated",
@@ -22309,14 +22421,14 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/outgoing.server.ts": "ecc3987a generated",
   "src/generated/pages.ts": "efdc3236 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
-  "src/generated/service.import.server.ts": "b222252e generated",
-  "src/generated/service.import.ts": "647b7017 generated",
+  "src/generated/service.import.server.ts": "4db7b00c generated",
+  "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "9c839b79 generated",
   "src/generated/service.server.ts": "71a7cf05 generated",
   "src/generated/service.ts": "3c9c6d1d generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/time-off.import.server.ts": "2d8ccb72 generated",
-  "src/generated/time-off.import.ts": "b7017dfb generated",
+  "src/generated/time-off.import.server.ts": "c86689c0 generated",
+  "src/generated/time-off.import.ts": "48ac1dd9 generated",
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
   "src/generated/time-off.server.ts": "8bf8517f generated",
   "src/generated/time-off.ts": "8160ce81 generated",
@@ -22334,7 +22446,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
@@ -22368,8 +22480,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -22395,7 +22507,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "86f8f526 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -25318,8 +25430,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as bookings, or with \`dryRun\` what would go in. */
-export function importBookingsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as bookings, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importBookingsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: bookingUi,
@@ -25331,6 +25452,7 @@ export function importBookingsRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -25379,12 +25501,18 @@ export const importBookings = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importBookingsRows(viewer, data.file, data.rows, data.dryRun);
+    return importBookingsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportBookings = createServerFn({ method: "POST" })
@@ -26160,8 +26288,17 @@ import { classTypeSchema } from "./class-type.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as class types, or with \`dryRun\` what would go in. */
-export function importClassTypesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as class types, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importClassTypesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: classTypeUi,
@@ -26173,6 +26310,7 @@ export function importClassTypesRows(viewer: Viewer | null, file: string, rows: 
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -26221,12 +26359,18 @@ export const importClassTypes = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importClassTypesRows(viewer, data.file, data.rows, data.dryRun);
+    return importClassTypesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportClassTypes = createServerFn({ method: "POST" })
@@ -27839,8 +27983,17 @@ import { instructorSchema } from "./instructor.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as instructors, or with \`dryRun\` what would go in. */
-export function importInstructorsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as instructors, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importInstructorsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: instructorUi,
@@ -27852,6 +28005,7 @@ export function importInstructorsRows(viewer: Viewer | null, file: string, rows:
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -27900,12 +28054,18 @@ export const importInstructors = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importInstructorsRows(viewer, data.file, data.rows, data.dryRun);
+    return importInstructorsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportInstructors = createServerFn({ method: "POST" })
@@ -28678,8 +28838,17 @@ import { messageSchema } from "./message.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as messages, or with \`dryRun\` what would go in. */
-export function importMessagesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as messages, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importMessagesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: messageUi,
@@ -28691,6 +28860,7 @@ export function importMessagesRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -28739,12 +28909,18 @@ export const importMessages = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importMessagesRows(viewer, data.file, data.rows, data.dryRun);
+    return importMessagesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportMessages = createServerFn({ method: "POST" })
@@ -29723,8 +29899,17 @@ import { postSchema } from "./post.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as posts, or with \`dryRun\` what would go in. */
-export function importPostsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as posts, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importPostsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: postUi,
@@ -29736,6 +29921,7 @@ export function importPostsRows(viewer: Viewer | null, file: string, rows: strin
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -29784,12 +29970,18 @@ export const importPosts = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importPostsRows(viewer, data.file, data.rows, data.dryRun);
+    return importPostsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportPosts = createServerFn({ method: "POST" })
@@ -30595,8 +30787,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as sessions, or with \`dryRun\` what would go in. */
-export function importSessionsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as sessions, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importSessionsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: sessionUi,
@@ -30608,6 +30809,7 @@ export function importSessionsRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -30656,12 +30858,18 @@ export const importSessions = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importSessionsRows(viewer, data.file, data.rows, data.dryRun);
+    return importSessionsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportSessions = createServerFn({ method: "POST" })
@@ -38042,14 +38250,14 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/activity.server.ts": "b8ebc789 generated",
   "src/generated/app.ts": "7320a04b generated",
   "src/generated/ask.server.ts": "b6328eaf generated",
-  "src/generated/booking.import.server.ts": "5dd23f09 generated",
-  "src/generated/booking.import.ts": "19831a63 generated",
+  "src/generated/booking.import.server.ts": "470b652d generated",
+  "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
   "src/generated/booking.server.ts": "3e15b17d generated",
   "src/generated/booking.ts": "e6ebb748 generated",
-  "src/generated/class-type.import.server.ts": "e71ffddd generated",
-  "src/generated/class-type.import.ts": "584de0f9 generated",
+  "src/generated/class-type.import.server.ts": "009fb685 generated",
+  "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
   "src/generated/class-type.server.ts": "d6c1641d generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
@@ -38059,28 +38267,28 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/home-estimate-calculator.formulas.ts": "d1c9ac2f generated",
   "src/generated/home-estimate-calculator.ts": "bbc3bd53 generated",
   "src/generated/hooks.ts": "dd3048e6 generated",
-  "src/generated/instructor.import.server.ts": "fccf980a generated",
-  "src/generated/instructor.import.ts": "73c07c95 generated",
+  "src/generated/instructor.import.server.ts": "6844b9d4 generated",
+  "src/generated/instructor.import.ts": "127741af generated",
   "src/generated/instructor.schema.ts": "8a3547d1 generated",
   "src/generated/instructor.server.ts": "b7f7f41e generated",
   "src/generated/instructor.ts": "0f2b6dce generated",
-  "src/generated/message.import.server.ts": "529f366e generated",
-  "src/generated/message.import.ts": "63ded8df generated",
+  "src/generated/message.import.server.ts": "0f94b4e0 generated",
+  "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "3ae9ea6f generated",
   "src/generated/message.server.ts": "b4579ae7 generated",
   "src/generated/message.ts": "acdd8577 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "b61401f0 generated",
   "src/generated/pages.ts": "c08f710d generated",
-  "src/generated/post.import.server.ts": "779addc6 generated",
-  "src/generated/post.import.ts": "d5299966 generated",
+  "src/generated/post.import.server.ts": "ed0b4560 generated",
+  "src/generated/post.import.ts": "ecea506c generated",
   "src/generated/post.schema.ts": "ee860383 generated",
   "src/generated/post.server.ts": "1ea26890 generated",
   "src/generated/post.ts": "66309712 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
   "src/generated/session.formulas.ts": "26cfcc26 generated",
-  "src/generated/session.import.server.ts": "913e06cb generated",
-  "src/generated/session.import.ts": "4b3e59f0 generated",
+  "src/generated/session.import.server.ts": "932f86cb generated",
+  "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "81a9b22f generated",
   "src/generated/session.schema.ts": "ea859e10 generated",
   "src/generated/session.server.ts": "2d84d37d generated",
@@ -38108,7 +38316,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
@@ -38151,8 +38359,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -38181,7 +38389,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -40665,8 +40873,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as enquiries, or with \`dryRun\` what would go in. */
-export function importEnquiriesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as enquiries, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importEnquiriesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: enquiryUi,
@@ -40678,6 +40895,7 @@ export function importEnquiriesRows(viewer: Viewer | null, file: string, rows: s
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -40726,12 +40944,18 @@ export const importEnquiries = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importEnquiriesRows(viewer, data.file, data.rows, data.dryRun);
+    return importEnquiriesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportEnquiries = createServerFn({ method: "POST" })
@@ -41463,8 +41687,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as projects, or with \`dryRun\` what would go in. */
-export function importProjectsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as projects, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importProjectsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: projectUi,
@@ -41476,6 +41709,7 @@ export function importProjectsRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -41524,12 +41758,18 @@ export const importProjects = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importProjectsRows(viewer, data.file, data.rows, data.dryRun);
+    return importProjectsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportProjects = createServerFn({ method: "POST" })
@@ -42088,8 +42328,17 @@ import { serviceSchema } from "./service.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as services, or with \`dryRun\` what would go in. */
-export function importServicesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as services, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importServicesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: serviceUi,
@@ -42101,6 +42350,7 @@ export function importServicesRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -42149,12 +42399,18 @@ export const importServices = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importServicesRows(viewer, data.file, data.rows, data.dryRun);
+    return importServicesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportServices = createServerFn({ method: "POST" })
@@ -46283,22 +46539,22 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "1fa3e519 generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
-  "src/generated/enquiry.import.server.ts": "a633861c generated",
-  "src/generated/enquiry.import.ts": "913f16b7 generated",
+  "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
+  "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
   "src/generated/enquiry.server.ts": "d0fc5f85 generated",
   "src/generated/enquiry.ts": "e07f3bf3 generated",
   "src/generated/hooks.ts": "5476c7df generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "d3e2e1f0 generated",
-  "src/generated/project.import.server.ts": "36667ca1 generated",
-  "src/generated/project.import.ts": "972cb779 generated",
+  "src/generated/project.import.server.ts": "8b54e651 generated",
+  "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
   "src/generated/project.server.ts": "91cc25a4 generated",
   "src/generated/project.ts": "0160cb38 generated",
   "src/generated/roles.ts": "2040923c generated",
-  "src/generated/service.import.server.ts": "b222252e generated",
-  "src/generated/service.import.ts": "647b7017 generated",
+  "src/generated/service.import.server.ts": "4db7b00c generated",
+  "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "73f0d11e generated",
   "src/generated/service.server.ts": "916c4390 generated",
   "src/generated/service.ts": "9a7c74b4 generated",
@@ -46320,7 +46576,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
@@ -46353,8 +46609,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -46375,7 +46631,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "b498b974 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -47704,8 +47960,17 @@ import { employeeSchema } from "./employee.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as employees, or with \`dryRun\` what would go in. */
-export function importEmployeesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as employees, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importEmployeesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: employeeUi,
@@ -47717,6 +47982,7 @@ export function importEmployeesRows(viewer: Viewer | null, file: string, rows: s
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -47765,12 +48031,18 @@ export const importEmployees = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importEmployeesRows(viewer, data.file, data.rows, data.dryRun);
+    return importEmployeesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportEmployees = createServerFn({ method: "POST" })
@@ -48350,8 +48622,17 @@ import { messageSchema } from "./message.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as messages, or with \`dryRun\` what would go in. */
-export function importMessagesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as messages, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importMessagesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: messageUi,
@@ -48363,6 +48644,7 @@ export function importMessagesRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -48411,12 +48693,18 @@ export const importMessages = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importMessagesRows(viewer, data.file, data.rows, data.dryRun);
+    return importMessagesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportMessages = createServerFn({ method: "POST" })
@@ -51930,14 +52218,14 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/app.ts": "c1c059ca generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "09dbd2ac generated",
-  "src/generated/employee.import.server.ts": "066dffae generated",
-  "src/generated/employee.import.ts": "21ed7024 generated",
+  "src/generated/employee.import.server.ts": "c62aa810 generated",
+  "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
   "src/generated/employee.server.ts": "ce499303 generated",
   "src/generated/employee.ts": "b9cc42eb generated",
   "src/generated/hooks.ts": "74e44b3c generated",
-  "src/generated/message.import.server.ts": "529f366e generated",
-  "src/generated/message.import.ts": "63ded8df generated",
+  "src/generated/message.import.server.ts": "0f94b4e0 generated",
+  "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "18dbd80b generated",
   "src/generated/message.server.ts": "dcbf1a89 generated",
   "src/generated/message.ts": "da06294c generated",
@@ -51960,7 +52248,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
@@ -51992,8 +52280,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -52014,7 +52302,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -54312,8 +54600,17 @@ import { customerSchema } from "./customer.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as customers, or with \`dryRun\` what would go in. */
-export function importCustomersRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as customers, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importCustomersRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: customerUi,
@@ -54325,6 +54622,7 @@ export function importCustomersRows(viewer: Viewer | null, file: string, rows: s
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -54373,12 +54671,18 @@ export const importCustomers = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importCustomersRows(viewer, data.file, data.rows, data.dryRun);
+    return importCustomersRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportCustomers = createServerFn({ method: "POST" })
@@ -55947,8 +56251,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as follow ups, or with \`dryRun\` what would go in. */
-export function importFollowUpsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as follow ups, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importFollowUpsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: followUpUi,
@@ -55960,6 +56273,7 @@ export function importFollowUpsRows(viewer: Viewer | null, file: string, rows: s
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -56008,12 +56322,18 @@ export const importFollowUps = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importFollowUpsRows(viewer, data.file, data.rows, data.dryRun);
+    return importFollowUpsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportFollowUps = createServerFn({ method: "POST" })
@@ -57134,8 +57454,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as orders, or with \`dryRun\` what would go in. */
-export function importOrdersRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as orders, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importOrdersRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: orderUi,
@@ -57147,6 +57476,7 @@ export function importOrdersRows(viewer: Viewer | null, file: string, rows: stri
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -57195,12 +57525,18 @@ export const importOrders = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importOrdersRows(viewer, data.file, data.rows, data.dryRun);
+    return importOrdersRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportOrders = createServerFn({ method: "POST" })
@@ -62028,15 +62364,15 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/app.ts": "4f89cb6c generated",
   "src/generated/ask.server.ts": "048dd510 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
-  "src/generated/customer.import.server.ts": "6460f913 generated",
-  "src/generated/customer.import.ts": "53f4b1d0 generated",
+  "src/generated/customer.import.server.ts": "205e9c05 generated",
+  "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
   "src/generated/customer.server.ts": "96c41f5d generated",
   "src/generated/customer.ts": "a20fcbb7 generated",
   "src/generated/dev-door.server.ts": "2011c475 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
-  "src/generated/follow-up.import.server.ts": "747d6cf1 generated",
-  "src/generated/follow-up.import.ts": "39b736bf generated",
+  "src/generated/follow-up.import.server.ts": "2733d3b3 generated",
+  "src/generated/follow-up.import.ts": "4e37c3a3 generated",
   "src/generated/follow-up.schema.ts": "a4599e2b generated",
   "src/generated/follow-up.server.ts": "071ca50a generated",
   "src/generated/follow-up.ts": "5c86f158 generated",
@@ -62044,8 +62380,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/order.formulas.test.ts": "e73715fb generated",
   "src/generated/order.formulas.ts": "f74d6edc generated",
-  "src/generated/order.import.server.ts": "afc9f15e generated",
-  "src/generated/order.import.ts": "efdb6114 generated",
+  "src/generated/order.import.server.ts": "b4f64f0e generated",
+  "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
   "src/generated/order.server.ts": "042922b8 generated",
   "src/generated/order.ts": "4899c177 generated",
@@ -62070,7 +62406,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Dashboard.tsx": "dd3bb09a kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
@@ -62109,8 +62445,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -62133,7 +62469,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -65694,8 +66030,17 @@ import { clientSchema } from "./client.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as clients, or with \`dryRun\` what would go in. */
-export function importClientsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as clients, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importClientsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: clientUi,
@@ -65707,6 +66052,7 @@ export function importClientsRows(viewer: Viewer | null, file: string, rows: str
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -65755,12 +66101,18 @@ export const importClients = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importClientsRows(viewer, data.file, data.rows, data.dryRun);
+    return importClientsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportClients = createServerFn({ method: "POST" })
@@ -67393,8 +67745,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as invoices, or with \`dryRun\` what would go in. */
-export function importInvoicesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as invoices, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importInvoicesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: invoiceUi,
@@ -67406,6 +67767,7 @@ export function importInvoicesRows(viewer: Viewer | null, file: string, rows: st
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -67454,12 +67816,18 @@ export const importInvoices = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importInvoicesRows(viewer, data.file, data.rows, data.dryRun);
+    return importInvoicesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportInvoices = createServerFn({ method: "POST" })
@@ -72614,8 +72982,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
   "src/generated/business-profile.server.ts": "2403509c generated",
   "src/generated/business-profile.ts": "a519ad5a generated",
-  "src/generated/client.import.server.ts": "254b9c3a generated",
-  "src/generated/client.import.ts": "343dac71 generated",
+  "src/generated/client.import.server.ts": "88c127e4 generated",
+  "src/generated/client.import.ts": "a34abacb generated",
   "src/generated/client.schema.ts": "45fa8d56 generated",
   "src/generated/client.server.ts": "8048b622 generated",
   "src/generated/client.ts": "06c9c07c generated",
@@ -72629,8 +72997,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.ts": "35aa4522 generated",
   "src/generated/invoice.document.server.ts": "8b530637 generated",
   "src/generated/invoice.formulas.ts": "ac175676 generated",
-  "src/generated/invoice.import.server.ts": "5d63bdd7 generated",
-  "src/generated/invoice.import.ts": "92bad053 generated",
+  "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
+  "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "fc241430 generated",
   "src/generated/invoice.server.ts": "6bc38e4a generated",
   "src/generated/invoice.ts": "cf661d8c generated",
@@ -72658,7 +73026,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
@@ -72700,8 +73068,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -72730,7 +73098,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eacbd913 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -75907,8 +76275,17 @@ import { cateringEnquirySchema } from "./catering-enquiry.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as catering enquiries, or with \`dryRun\` what would go in. */
-export function importCateringEnquiriesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as catering enquiries, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importCateringEnquiriesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: cateringEnquiryUi,
@@ -75920,6 +76297,7 @@ export function importCateringEnquiriesRows(viewer: Viewer | null, file: string,
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -75968,12 +76346,18 @@ export const importCateringEnquiries = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importCateringEnquiriesRows(viewer, data.file, data.rows, data.dryRun);
+    return importCateringEnquiriesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportCateringEnquiries = createServerFn({ method: "POST" })
@@ -77398,8 +77782,17 @@ import { dishSchema } from "./dish.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as dishes, or with \`dryRun\` what would go in. */
-export function importDishesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as dishes, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importDishesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: dishUi,
@@ -77411,6 +77804,7 @@ export function importDishesRows(viewer: Viewer | null, file: string, rows: stri
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -77459,12 +77853,18 @@ export const importDishes = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importDishesRows(viewer, data.file, data.rows, data.dryRun);
+    return importDishesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportDishes = createServerFn({ method: "POST" })
@@ -78215,8 +78615,17 @@ import { orderSchema } from "./order.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as orders, or with \`dryRun\` what would go in. */
-export function importOrdersRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as orders, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importOrdersRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: orderUi,
@@ -78228,6 +78637,7 @@ export function importOrdersRows(viewer: Viewer | null, file: string, rows: stri
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -78276,12 +78686,18 @@ export const importOrders = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importOrdersRows(viewer, data.file, data.rows, data.dryRun);
+    return importOrdersRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportOrders = createServerFn({ method: "POST" })
@@ -79631,8 +80047,17 @@ import { stopSchema } from "./stop.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as stops, or with \`dryRun\` what would go in. */
-export function importStopsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as stops, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importStopsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: stopUi,
@@ -79644,6 +80069,7 @@ export function importStopsRows(viewer: Viewer | null, file: string, rows: strin
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -79692,12 +80118,18 @@ export const importStops = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importStopsRows(viewer, data.file, data.rows, data.dryRun);
+    return importStopsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportStops = createServerFn({ method: "POST" })
@@ -84553,15 +84985,15 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/activity.server.ts": "18365fef generated",
   "src/generated/app.ts": "26d2d3d8 generated",
   "src/generated/catering-enquiry.formulas.ts": "959c625b generated",
-  "src/generated/catering-enquiry.import.server.ts": "60679c14 generated",
-  "src/generated/catering-enquiry.import.ts": "2cc61e53 generated",
+  "src/generated/catering-enquiry.import.server.ts": "faa6ebb8 generated",
+  "src/generated/catering-enquiry.import.ts": "3d02cd81 generated",
   "src/generated/catering-enquiry.schema.ts": "e10bf0d6 generated",
   "src/generated/catering-enquiry.server.ts": "fd1fcc10 generated",
   "src/generated/catering-enquiry.ts": "6e190749 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a88b402e generated",
-  "src/generated/dish.import.server.ts": "aee46d8b generated",
-  "src/generated/dish.import.ts": "44be2252 generated",
+  "src/generated/dish.import.server.ts": "ed0608e1 generated",
+  "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "95d2ee27 generated",
   "src/generated/dish.server.ts": "078a9be1 generated",
   "src/generated/dish.ts": "6f9b13cd generated",
@@ -84573,8 +85005,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/order-line.server.ts": "0c07815e generated",
   "src/generated/order-line.ts": "a13eae70 generated",
   "src/generated/order.formulas.ts": "53904802 generated",
-  "src/generated/order.import.server.ts": "c25ea634 generated",
-  "src/generated/order.import.ts": "efdb6114 generated",
+  "src/generated/order.import.server.ts": "aaf4e686 generated",
+  "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "cf6bfc1f generated",
   "src/generated/order.server.ts": "59a3788f generated",
   "src/generated/order.ts": "1ffdc1e8 generated",
@@ -84583,8 +85015,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/push.ts": "22b841d2 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "d79f67e3 generated",
-  "src/generated/stop.import.server.ts": "5aca6a4a generated",
-  "src/generated/stop.import.ts": "1d2a5d38 generated",
+  "src/generated/stop.import.server.ts": "0e88e6d0 generated",
+  "src/generated/stop.import.ts": "4062b642 generated",
   "src/generated/stop.schema.ts": "5a7ccc63 generated",
   "src/generated/stop.server.ts": "7e968ad0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
@@ -84603,7 +85035,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
@@ -84639,8 +85071,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/hours.ts": "fac9ba0f kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -84670,7 +85102,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "d20208f8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -86363,8 +86795,17 @@ import { itemSchema } from "./item.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as items, or with \`dryRun\` what would go in. */
-export function importItemsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as items, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importItemsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: itemUi,
@@ -86376,6 +86817,7 @@ export function importItemsRows(viewer: Viewer | null, file: string, rows: strin
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -86424,12 +86866,18 @@ export const importItems = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importItemsRows(viewer, data.file, data.rows, data.dryRun);
+    return importItemsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportItems = createServerFn({ method: "POST" })
@@ -90133,8 +90581,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
   "src/generated/hooks.ts": "e9f6bbae generated",
-  "src/generated/item.import.server.ts": "0fe6563a generated",
-  "src/generated/item.import.ts": "0cb7ece1 generated",
+  "src/generated/item.import.server.ts": "7ff35424 generated",
+  "src/generated/item.import.ts": "d70a4c2b generated",
   "src/generated/item.schema.ts": "b554672d generated",
   "src/generated/item.server.ts": "93f12505 generated",
   "src/generated/item.ts": "cb9fe869 generated",
@@ -90160,7 +90608,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
@@ -90197,8 +90645,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -90224,7 +90672,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -92540,8 +92988,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as enquiries, or with \`dryRun\` what would go in. */
-export function importEnquiriesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as enquiries, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importEnquiriesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: enquiryUi,
@@ -92553,6 +93010,7 @@ export function importEnquiriesRows(viewer: Viewer | null, file: string, rows: s
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -92601,12 +93059,18 @@ export const importEnquiries = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importEnquiriesRows(viewer, data.file, data.rows, data.dryRun);
+    return importEnquiriesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportEnquiries = createServerFn({ method: "POST" })
@@ -93238,8 +93702,17 @@ import { jobSchema } from "./job.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as jobs, or with \`dryRun\` what would go in. */
-export function importJobsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as jobs, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importJobsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: jobUi,
@@ -93251,6 +93724,7 @@ export function importJobsRows(viewer: Viewer | null, file: string, rows: string
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -93299,12 +93773,18 @@ export const importJobs = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importJobsRows(viewer, data.file, data.rows, data.dryRun);
+    return importJobsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportJobs = createServerFn({ method: "POST" })
@@ -97211,14 +97691,14 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "771b4b59 generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
-  "src/generated/enquiry.import.server.ts": "0d228f50 generated",
-  "src/generated/enquiry.import.ts": "913f16b7 generated",
+  "src/generated/enquiry.import.server.ts": "d8694334 generated",
+  "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
   "src/generated/enquiry.server.ts": "44bfeefd generated",
   "src/generated/enquiry.ts": "ed811c87 generated",
   "src/generated/hooks.ts": "ce6afbc5 generated",
-  "src/generated/job.import.server.ts": "1cd5fe7e generated",
-  "src/generated/job.import.ts": "96b96a57 generated",
+  "src/generated/job.import.server.ts": "29c50380 generated",
+  "src/generated/job.import.ts": "ac8b8693 generated",
   "src/generated/job.schema.ts": "4fde69c0 generated",
   "src/generated/job.server.ts": "12109446 generated",
   "src/generated/job.ts": "ad3ec017 generated",
@@ -97243,7 +97723,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
@@ -97276,8 +97756,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -97298,7 +97778,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "4e982bfe kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -98418,7 +98898,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/ModelForm.tsx": "8e306a93 kit",
@@ -98444,8 +98924,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -98463,7 +98943,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -100043,8 +100523,17 @@ import { itemSchema } from "./item.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as items, or with \`dryRun\` what would go in. */
-export function importItemsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as items, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importItemsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: itemUi,
@@ -100056,6 +100545,7 @@ export function importItemsRows(viewer: Viewer | null, file: string, rows: strin
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -100104,12 +100594,18 @@ export const importItems = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importItemsRows(viewer, data.file, data.rows, data.dryRun);
+    return importItemsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportItems = createServerFn({ method: "POST" })
@@ -102556,8 +103052,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/dev-door.server.ts": "8d9bb3d1 generated",
   "src/generated/hooks.ts": "e9f6bbae generated",
   "src/generated/item.formulas.ts": "8ef8c196 generated",
-  "src/generated/item.import.server.ts": "0fe6563a generated",
-  "src/generated/item.import.ts": "0cb7ece1 generated",
+  "src/generated/item.import.server.ts": "7ff35424 generated",
+  "src/generated/item.import.ts": "d70a4c2b generated",
   "src/generated/item.schema.ts": "0eb30681 generated",
   "src/generated/item.server.ts": "1e4adcd8 generated",
   "src/generated/item.ts": "04e96c33 generated",
@@ -102578,7 +103074,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
@@ -102613,8 +103109,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -102637,7 +103133,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -104392,8 +104888,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as dishes, or with \`dryRun\` what would go in. */
-export function importDishesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as dishes, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importDishesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: dishUi,
@@ -104405,6 +104910,7 @@ export function importDishesRows(viewer: Viewer | null, file: string, rows: stri
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -104453,12 +104959,18 @@ export const importDishes = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importDishesRows(viewer, data.file, data.rows, data.dryRun);
+    return importDishesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportDishes = createServerFn({ method: "POST" })
@@ -105074,8 +105586,17 @@ import { menuSchema } from "./menu.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as menus, or with \`dryRun\` what would go in. */
-export function importMenusRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as menus, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importMenusRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: menuUi,
@@ -105087,6 +105608,7 @@ export function importMenusRows(viewer: Viewer | null, file: string, rows: strin
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -105135,12 +105657,18 @@ export const importMenus = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importMenusRows(viewer, data.file, data.rows, data.dryRun);
+    return importMenusRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportMenus = createServerFn({ method: "POST" })
@@ -105774,8 +106302,17 @@ import { serviceHourSchema } from "./service-hour.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as service hours, or with \`dryRun\` what would go in. */
-export function importServiceHoursRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as service hours, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importServiceHoursRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: serviceHourUi,
@@ -105787,6 +106324,7 @@ export function importServiceHoursRows(viewer: Viewer | null, file: string, rows
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -105835,12 +106373,18 @@ export const importServiceHours = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importServiceHoursRows(viewer, data.file, data.rows, data.dryRun);
+    return importServiceHoursRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportServiceHours = createServerFn({ method: "POST" })
@@ -110040,22 +110584,22 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/app.ts": "460919da generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "0c8d62da generated",
-  "src/generated/dish.import.server.ts": "76a8902e generated",
-  "src/generated/dish.import.ts": "44be2252 generated",
+  "src/generated/dish.import.server.ts": "5f15766a generated",
+  "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "bbb03cb1 generated",
   "src/generated/dish.server.ts": "d6e79904 generated",
   "src/generated/dish.ts": "7ab17148 generated",
   "src/generated/hooks.ts": "62b6ea45 generated",
-  "src/generated/menu.import.server.ts": "b249159e generated",
-  "src/generated/menu.import.ts": "92ea81bd generated",
+  "src/generated/menu.import.server.ts": "73d38a4c generated",
+  "src/generated/menu.import.ts": "dee34d2f generated",
   "src/generated/menu.schema.ts": "018a735f generated",
   "src/generated/menu.server.ts": "d82e8b6f generated",
   "src/generated/menu.ts": "55e3c9ac generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "b1c929dd generated",
   "src/generated/roles.ts": "6b44c69a generated",
-  "src/generated/service-hour.import.server.ts": "a0414a09 generated",
-  "src/generated/service-hour.import.ts": "de8e7d9a generated",
+  "src/generated/service-hour.import.server.ts": "cf0b65dd generated",
+  "src/generated/service-hour.import.ts": "80216648 generated",
   "src/generated/service-hour.name.ts": "9493f747 generated",
   "src/generated/service-hour.schema.ts": "e504a4c4 generated",
   "src/generated/service-hour.server.ts": "37717c8c generated",
@@ -110077,7 +110621,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/ModelForm.tsx": "8e306a93 kit",
@@ -110107,8 +110651,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -110127,7 +110671,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -115044,8 +115588,17 @@ import { componentSchema } from "./component.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as components, or with \`dryRun\` what would go in. */
-export function importComponentsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as components, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importComponentsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: componentUi,
@@ -115057,6 +115610,7 @@ export function importComponentsRows(viewer: Viewer | null, file: string, rows: 
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -115105,12 +115659,18 @@ export const importComponents = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importComponentsRows(viewer, data.file, data.rows, data.dryRun);
+    return importComponentsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportComponents = createServerFn({ method: "POST" })
@@ -116540,8 +117100,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as incidents, or with \`dryRun\` what would go in. */
-export function importIncidentsRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as incidents, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importIncidentsRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: incidentUi,
@@ -116553,6 +117122,7 @@ export function importIncidentsRows(viewer: Viewer | null, file: string, rows: s
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -116601,12 +117171,18 @@ export const importIncidents = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importIncidentsRows(viewer, data.file, data.rows, data.dryRun);
+    return importIncidentsRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportIncidents = createServerFn({ method: "POST" })
@@ -117437,8 +118013,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as incident updates, or with \`dryRun\` what would go in. */
-export function importIncidentUpdatesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as incident updates, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importIncidentUpdatesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: incidentUpdateUi,
@@ -117450,6 +118035,7 @@ export function importIncidentUpdatesRows(viewer: Viewer | null, file: string, r
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -117498,12 +118084,18 @@ export const importIncidentUpdates = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importIncidentUpdatesRows(viewer, data.file, data.rows, data.dryRun);
+    return importIncidentUpdatesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportIncidentUpdates = createServerFn({ method: "POST" })
@@ -118397,8 +118989,17 @@ async function lookup(viewer: Viewer | null) {
   return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
 }
 
-/** A file's rows as maintenances, or with \`dryRun\` what would go in. */
-export function importMaintenancesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as maintenances, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importMaintenancesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: maintenanceUi,
@@ -118410,6 +119011,7 @@ export function importMaintenancesRows(viewer: Viewer | null, file: string, rows
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -118458,12 +119060,18 @@ export const importMaintenances = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importMaintenancesRows(viewer, data.file, data.rows, data.dryRun);
+    return importMaintenancesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportMaintenances = createServerFn({ method: "POST" })
@@ -124834,28 +125442,28 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/api.server.ts": "612331e0 generated",
   "src/generated/app.ts": "c7fc730f generated",
   "src/generated/ask.server.ts": "b733e4d9 generated",
-  "src/generated/component.import.server.ts": "25ae311e generated",
-  "src/generated/component.import.ts": "53644553 generated",
+  "src/generated/component.import.server.ts": "ed7a7b38 generated",
+  "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
   "src/generated/component.server.ts": "7a635788 generated",
   "src/generated/component.ts": "0a27ff9c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "62de424a generated",
   "src/generated/hooks.ts": "27731632 generated",
-  "src/generated/incident-update.import.server.ts": "05597fda generated",
-  "src/generated/incident-update.import.ts": "2512bea4 generated",
+  "src/generated/incident-update.import.server.ts": "15fefd94 generated",
+  "src/generated/incident-update.import.ts": "536b0158 generated",
   "src/generated/incident-update.schema.ts": "cc47d218 generated",
   "src/generated/incident-update.server.ts": "c73b6a16 generated",
   "src/generated/incident-update.ts": "d3184748 generated",
-  "src/generated/incident.import.server.ts": "f466f13d generated",
-  "src/generated/incident.import.ts": "f56f7242 generated",
+  "src/generated/incident.import.server.ts": "ff19c0ad generated",
+  "src/generated/incident.import.ts": "ee487d68 generated",
   "src/generated/incident.schema.ts": "45d7d984 generated",
   "src/generated/incident.server.ts": "eb7ce203 generated",
   "src/generated/incident.ts": "6092aa90 generated",
   "src/generated/keys.server.ts": "1ace9914 generated",
   "src/generated/keys.test.ts": "238ec175 generated",
-  "src/generated/maintenance.import.server.ts": "7f9a3b5d generated",
-  "src/generated/maintenance.import.ts": "d0b5690b generated",
+  "src/generated/maintenance.import.server.ts": "75685111 generated",
+  "src/generated/maintenance.import.ts": "ee42e48b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
   "src/generated/maintenance.server.ts": "c944fc08 generated",
   "src/generated/maintenance.ts": "d30ee97f generated",
@@ -124881,7 +125489,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Dashboard.tsx": "dd3bb09a kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
@@ -124922,8 +125530,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f1f04255 kit",
@@ -124947,7 +125555,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -129124,8 +129732,17 @@ import { supportCaseSchema } from "./support-case.schema";
 /** No references: nothing to look up. */
 const lookup = async () => () => undefined;
 
-/** A file's rows as support cases, or with \`dryRun\` what would go in. */
-export function importSupportCasesRows(viewer: Viewer | null, file: string, rows: string[][], dryRun: boolean) {
+/**
+ * A file's rows as support cases, or with \`dryRun\` what would go in; with \`mapping\` the
+ * field each column fills, by place, and then the preview's \`digest\`.
+ */
+export function importSupportCasesRows(
+  viewer: Viewer | null,
+  file: string,
+  rows: string[][],
+  dryRun: boolean,
+  chosen: { mapping?: (string | null)[]; digest?: string } = {},
+) {
   return importRows({
     viewer,
     ui: supportCaseUi,
@@ -129137,6 +129754,7 @@ export function importSupportCasesRows(viewer: Viewer | null, file: string, rows
     file,
     rows,
     dryRun,
+    ...chosen,
     timeZone: app.timeZone,
   });
 }
@@ -129185,12 +129803,18 @@ export const importSupportCases = createServerFn({ method: "POST" })
       // A cell, a row and the file bounded: the rows, their columns and each cell's length.
       rows: z.array(z.array(z.string().max(10_000)).max(200)).max(IMPORT_MAX + 1),
       dryRun: z.boolean(),
+      // The field each column fills, by place (null: left out); left out, the headers decide.
+      mapping: z.array(z.string().max(200).nullable()).max(200).optional(),
+      digest: z.string().max(200).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!data.dryRun) writeAllowed(viewer, getRequestHeaders());
-    return importSupportCasesRows(viewer, data.file, data.rows, data.dryRun);
+    return importSupportCasesRows(viewer, data.file, data.rows, data.dryRun, {
+      ...(data.mapping ? { mapping: data.mapping } : {}),
+      ...(data.digest !== undefined ? { digest: data.digest } : {}),
+    });
   });
 
 export const undoImportSupportCases = createServerFn({ method: "POST" })
@@ -133245,8 +133869,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
   "src/generated/pages.ts": "f7a896bd generated",
   "src/generated/roles.ts": "19b94e12 generated",
-  "src/generated/support-case.import.server.ts": "1d171fe5 generated",
-  "src/generated/support-case.import.ts": "84512c28 generated",
+  "src/generated/support-case.import.server.ts": "bdc78941 generated",
+  "src/generated/support-case.import.ts": "739c0ebe generated",
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
   "src/generated/support-case.server.ts": "6329b3b0 generated",
   "src/generated/support-case.ts": "5907cc67 generated",
@@ -133269,7 +133893,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
-  "src/kit/ImportDialog.tsx": "07f5864f kit",
+  "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
@@ -133307,8 +133931,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "889830b2 kit",
-  "src/kit/import.ts": "3f48e858 kit",
+  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -133337,7 +133961,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "296b09f4 kit",
+  "src/kit/words/en.ts": "738024d4 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",

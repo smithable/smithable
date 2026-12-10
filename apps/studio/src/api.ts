@@ -66,6 +66,8 @@ export interface Making {
   files?: Project["files"];
   /** What the draft assumed, to be asked at the part of Smith's presentation it concerns. */
   assumptions?: Assumption[];
+  /** While a local model reads or drafts: which, how long so far, how much it wrote. */
+  model?: { model: string; seconds: number; characters: number };
   /** What went wrong, when it failed. */
   error?: string;
 }

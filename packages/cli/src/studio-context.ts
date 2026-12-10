@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Io } from "./io.js";
 import type { LibraryVersion } from "./picture-style.js";
 import type { StudioInkWash } from "./studio-ink-wash.js";
 
@@ -31,6 +32,17 @@ export interface StudioContext {
   /** The catalog's thumbnails as the last catalog listed them: only these are served. */
   catalogPreviews: Set<string>;
   pictureOffers: Map<string, PictureOffer>;
+  /** Whether old versions are offered here (not in a hosted workspace yet). */
+  oldVersions: boolean;
+  log: (text: string) => void;
+  /** Aborted when Studio closes the preview for good. */
+  previewClosed: AbortSignal;
+  /** What decides the install, to tell whether a change put other packages in place. */
+  installed: () => string;
+  /** Runs a command with its output captured for the response. */
+  capture: (fn: (io: Io) => number | Promise<number>) => Promise<{ ok: boolean; output: string }>;
+  /** After the database was put back: the preview opens it again, or starts again. */
+  restored: (packagesBefore: string) => Promise<void>;
 }
 
 /** One request as a route group answers it. */

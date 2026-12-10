@@ -133,6 +133,11 @@ export interface ModelIR extends SemanticText {
    */
   trash?: boolean;
   /**
+   * Each record may have a time to appear and a time to go; outside them only those who may change
+   * it see it (docs/design/show-window.md).
+   */
+  window?: boolean;
+  /**
    * The picture and file fields whose uploads wait for a reviewer before others see them
    * (docs/design/file-review.md), `all` already read as every such field. A required one holds
    * the record; an optional one only the file.

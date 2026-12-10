@@ -17,6 +17,8 @@ export interface Clarification {
   starter?: string;
   questions: Question[];
   usage: Usage[];
+  /** Why the model gave no questions, when its call failed (a timeout, say): shown, not hidden. */
+  failure?: string;
 }
 
 const SYSTEM = `Someone describes an app they want in one or two sentences. Smithable will draft it from a starter app that serves as the example of the format, adapted to the description.
@@ -91,8 +93,12 @@ export async function clarifyProject(options: {
           }))
       : [];
     return { ...(starter ? { starter } : {}), questions, usage };
-  } catch {
-    return { questions: [], usage };
+  } catch (error) {
+    return {
+      questions: [],
+      usage,
+      failure: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 

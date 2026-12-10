@@ -549,6 +549,10 @@
             ],
             "description": "Pictures and files that wait for a reviewer before others see them: all (every picture and file field) or a list of them. A required one holds the whole record until it is approved; an optional one only the file."
           },
+          "window": {
+            "type": "boolean",
+            "description": "Each record may have a time to appear and a time to go; outside them only the people who may change it see it."
+          },
           "trash": {
             "type": "boolean",
             "description": "Deleted records stay in a trash for thirty days, where whoever may delete them can restore them; then they are removed for good."

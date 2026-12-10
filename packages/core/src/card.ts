@@ -73,6 +73,8 @@ export interface CardModel {
   ownedBy?: string;
   /** Deleted records go to a trash first. */
   trash?: true;
+  /** Each record may have a time to appear and a time to go (show-window.md). */
+  window?: true;
   rules?: string[];
 }
 
@@ -333,6 +335,7 @@ export function appCard(input: CardInput): CardFacts {
     })),
     ...(m.ownedBy ? { ownedBy: fieldLabel(m.name, m.ownedBy) } : {}),
     ...(m.trash ? { trash: true as const } : {}),
+    ...(m.window ? { window: true as const } : {}),
     ...rules(m.rules),
   }));
   const pages: CardPage[] = ir.pages.map((p) => {
