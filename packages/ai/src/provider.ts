@@ -151,8 +151,10 @@ interface ChatAnswer {
 /**
  * The answer from a response: read as server-sent events when the server streamed it, telling
  * `heard` and `onProgress` at each piece; as one JSON body when it did not (telling `heard` as
- * its bytes come in too). A stream is done at `[DONE]`; an error event, or a stream that ends with
- * neither `[DONE]` nor a finish reason, is an error, never a shorter answer.
+ * its bytes come in too). A stream is done at `[DONE]`; an error (an `error` field, or an event named
+ * `error`), or a stream that ends with neither `[DONE]` nor a finish reason, is an error, never a
+ * shorter answer. An event the stream ends inside, with no blank line after it, is dropped, as
+ * server-sent events define it.
  */
 async function readAnswer(
   name: string,
@@ -173,6 +175,7 @@ async function readAnswer(
   }
   let pending = "";
   let data: string[] = [];
+  let kind = "";
   let content = "";
   let model: string | undefined;
   let finish: string | undefined;
@@ -181,7 +184,11 @@ async function readAnswer(
   // One event: its data lines joined, as server-sent events define it.
   const event = () => {
     const payload = data.join("\n").trim();
+    const named = kind;
     data = [];
+    kind = "";
+    if (named === "error")
+      throw new Error(`${name} answered with an error: ${payload || "(no message)"}`);
     if (!payload) return;
     if (payload === "[DONE]") {
       ended = true;
@@ -211,21 +218,28 @@ async function readAnswer(
       if (ended) return;
       if (line === "") event();
       else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+      else if (line.startsWith("event:")) kind = line.slice(6).trim();
     }
+  };
+  // Lines end at CR, LF or CRLF; a CR at the end of a piece waits, in case an LF follows it.
+  const take = (final: boolean) => {
+    const held = !final && pending.endsWith("\r") ? "\r" : "";
+    const lines = pending.slice(0, pending.length - held.length).split(/\r\n|\r|\n/);
+    pending = (lines.pop() ?? "") + held;
+    feed(lines);
   };
   try {
     while (!ended) {
       const { done, value } = await reader.read();
       if (done) {
-        // What is left ends the last event, as a closed stream does.
-        feed([...`${pending}${decoder.decode()}`.split(/\r?\n/), ""]);
+        // Lines the stream ended on still count; an event without its blank line does not.
+        pending += decoder.decode();
+        take(true);
         break;
       }
       heard();
       pending += decoder.decode(value, { stream: true });
-      const lines = pending.split(/\r?\n/);
-      pending = lines.pop() ?? "";
-      feed(lines);
+      take(false);
     }
   } finally {
     // A server that keeps the stream open after [DONE], or one left on an error: let it go.

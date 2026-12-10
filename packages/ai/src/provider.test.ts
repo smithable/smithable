@@ -571,3 +571,36 @@ test("a local server that ignores stream answers in one body, heard as it comes"
     vi.useRealTimers();
   }
 });
+
+test("an event named error is an error, even when [DONE] follows", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":{"content":"{}"}}]}\n\n',
+      'event: error\ndata: {"message":"failed"}\n\n',
+      "data: [DONE]\n\n",
+    ]),
+  );
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    'local answered with an error: {"message":"failed"}',
+  );
+});
+
+test("a stream cut inside its last event, [DONE] unconfirmed, is unfinished", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse(['data: {"choices":[{"delta":{"content":"{"}}]}\n\n', "data: [DONE]"]),
+  );
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "local stopped sending before its answer was finished.",
+  );
+});
+
+test("lines may end in a lone CR, and a CRLF split between pieces is one line end", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":\r',
+      '\ndata: {"content":"{}"},"finish_reason":"stop"}]}\r\r',
+      "data: [DONE]\r\r",
+    ]),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
