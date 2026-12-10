@@ -16,8 +16,9 @@
 # again when it is merely behind main), and an administrator's merge past the check. It is
 # skipped when main's
 # head already has a full run (scheduled or by hand) whose full job passed or is going, and fails
-# again when the last scheduled run of that head failed (a cancelled one is run again), so the
-# latest scheduled run always tells main's state. Run workflow (workflow_dispatch) runs the full check on any branch; merging a pull
+# again when the full job of the last scheduled run of that head failed (a cancelled one, one whose
+# plan step failed and one that cannot be read are run again), so the latest scheduled run tells
+# main's state. Run workflow (workflow_dispatch) runs the full check on any branch; merging a pull
 # request labelled `release-fix` with scripts/merge-green.sh starts it on main at once, and the
 # scheduled run then skips that head while its run is green or going. A newer push
 # to a pull request cancels its older run; adding any other label runs nothing and cancels nothing.
@@ -92,13 +93,14 @@ jobs:
             # Only when main's head has no other full run (scheduled, or started by hand or by a merged
             # pull request labelled release-fix) whose full job passed or is still going. A run that
             # skipped its full job is no check: it ended green without one. A failed one is not
-            # retried here, as with the scheduled runs.
+            # retried here, as with the scheduled runs. A run that cannot be read (a GitHub API
+            # error) is no check either, and the full runs.
             have=0
             for id in $(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 \
               --json databaseId,event,status,conclusion \
               --jq ".[] | select(.databaseId != $GITHUB_RUN_ID and (.event == \"schedule\" or .event == \"workflow_dispatch\") and (.status != \"completed\" or .conclusion == \"success\")) | .databaseId"); do
               state=$(gh run view "$id" --json status,jobs \
-                --jq '(.jobs | map(select((.name == "full" or .name == "full-result") and .conclusion != "skipped")) | first) as $f | if $f then "\($f.status) \($f.conclusion // "")" else .status end')
+                --jq '(.jobs | map(select((.name == "full" or .name == "full-result") and .conclusion != "skipped")) | first) as $f | if $f then "\($f.status) \($f.conclusion // "")" else .status end') || continue
               case "$state" in
                 "completed success") have=1; break ;;
                 completed*) ;;
@@ -112,15 +114,18 @@ jobs:
             fi
           fi
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            # The scheduled run before this one (this one is listed first, still running).
-            last=$(gh run list --workflow ci.yml --event schedule --limit 2 --json headSha,conclusion \
-              --jq '.[1] // {} | "\(.headSha) \(.conclusion)"')
-            if [ "${last% *}" = "$GITHUB_SHA" ]; then
-              case "${last#* }" in
-                failure)
-                  echo "main is still $GITHUB_SHA, whose last scheduled run failed" | tee -a "$GITHUB_STEP_SUMMARY"
-                  exit 1 ;;
-              esac
+            # The scheduled run before this one (this one is listed first, still running). Only its
+            # full job failing counts: a run whose plan step failed (the full job skipped), a
+            # cancelled one and a lookup that fails are no check, so the full runs.
+            last=$(gh run list --workflow ci.yml --event schedule --limit 2 --json databaseId,headSha \
+              --jq '.[1] // {} | "\(.databaseId) \(.headSha)"') || last=
+            if [ "${last#* }" = "$GITHUB_SHA" ]; then
+              result=$(gh run view "${last% *}" --json jobs \
+                --jq '[.jobs[] | select(.name == "full-result") | .conclusion] | first // ""') || result=
+              if [ "$result" = failure ]; then
+                echo "main is still $GITHUB_SHA, whose last scheduled run failed" | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
             fi
           fi
           studio=false
