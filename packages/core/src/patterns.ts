@@ -3,6 +3,7 @@
 // its own operations, and how its pages follow a change made elsewhere (a field renamed or
 // removed). A new pattern is one entry here; menus, icons, texts, access and the index ask it.
 import { isMap, isSeq, type ParsedNode } from "yaml";
+import "./condition.js";
 import {
   type At,
   checkKeys,
@@ -27,14 +28,12 @@ import {
 } from "./ir.js";
 import { capitalize } from "./naming.js";
 import type { AnyOperation, Effect, Note, Refusal } from "./operation.js";
-import { calculator } from "./patterns/calculator.js";
-import { custom } from "./patterns/custom.js";
-import { dashboard } from "./patterns/dashboard.js";
-import { crud, data, review } from "./patterns/records.js";
-import { followSections, landing, partSections, sectionsPage } from "./patterns/sections.js";
-import { DATES, fieldEffect, followInList } from "./patterns/shared.js";
 import { titleField } from "./samples.js";
 import type { JsonSchema } from "./section.js";
+import "./sections/document.js";
+import "./sections/list-keys.js";
+import "./sections/models.js";
+import "./sections/names.js";
 import {
   articlesOperations,
   calendarOperations,
@@ -45,14 +44,6 @@ import {
   usersOperations,
 } from "./sections/page-operations.js";
 import { didYouMean } from "./suggest.js";
-
-export {
-  followSections,
-  isOwnSection,
-  LANDING_SECTIONS,
-  partSections,
-  readSections,
-} from "./patterns/sections.js";
 
 export interface PagePattern<K extends PatternKind = PatternKind> {
   kind: K;
@@ -96,6 +87,23 @@ export interface PagePattern<K extends PatternKind = PatternKind> {
     ir: SpecIR,
   ): Refusal | Note | undefined;
 }
+
+// The families load after the modules above, which load in the order they always have: core's
+// modules import one another, and a family loaded first would reach them in another order.
+import { calculator } from "./patterns/calculator.js";
+import { custom } from "./patterns/custom.js";
+import { dashboard } from "./patterns/dashboard.js";
+import { crud, data, review } from "./patterns/records.js";
+import { followSections, landing, partSections, sectionsPage } from "./patterns/sections.js";
+import { DATES, fieldEffect, followInList } from "./patterns/shared.js";
+
+export {
+  followSections,
+  isOwnSection,
+  LANDING_SECTIONS,
+  partSections,
+  readSections,
+} from "./patterns/sections.js";
 
 const settings: PagePattern<"settings"> = {
   kind: "settings",
