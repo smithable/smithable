@@ -10335,6 +10335,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -14322,7 +14324,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.schema.ts": "777642e1 generated",
   "src/generated/task.server.ts": "f456218e generated",
   "src/generated/task.ts": "eb8e7957 generated",
-  "src/generated/uploads.ts": "4c667ab4 generated",
+  "src/generated/uploads.ts": "6ec68493 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "83f3f37a generated",
   "src/generated/users.test.ts": "1b241b8a generated",
@@ -14396,9 +14398,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -14447,8 +14449,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/api/v1/users.ts": "0798ee24 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "aafcc5e4 generated",
   "src/routes/mcp.ts": "911cee15 generated",
@@ -19249,6 +19251,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -22320,7 +22324,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
   "src/generated/time-off.server.ts": "8bf8517f generated",
   "src/generated/time-off.ts": "8160ce81 generated",
-  "src/generated/uploads.ts": "40a253ac generated",
+  "src/generated/uploads.ts": "5bb6db2d generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -22390,9 +22394,9 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/slots.ts": "911e04a7 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "ee318992 kit",
@@ -22419,8 +22423,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/day/index.tsx": "d7a12fe7 generated",
   "src/routes/events.ts": "cdf9dd08 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6a31552f generated",
   "src/routes/privacy/index.tsx": "9fcb262e generated",
@@ -31842,6 +31846,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -38088,7 +38094,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/site.ts": "8c9e5581 generated",
   "src/generated/timers.server.ts": "63dcf160 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
-  "src/generated/uploads.ts": "11494e99 generated",
+  "src/generated/uploads.ts": "c9709b7a generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -38175,9 +38181,9 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -38228,8 +38234,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8141551e generated",
   "src/routes/instructors/$id.tsx": "8125c286 generated",
@@ -38607,6 +38613,9 @@ export const projects = sqliteTable(
       .notNull()
       .$defaultFn(() => new Date())
       .$onUpdate(() => new Date()),
+    /** On show from, and until (docs/design/show-window.md §3): empty is no limit; outside them only those who may change it read it. */
+    windowFrom: integer({ mode: "timestamp_ms" }),
+    windowUntil: integer({ mode: "timestamp_ms" }),
   },
   (t) => [index("projects_owner_id_idx").on(t.ownerId), index("projects_service_id_idx").on(t.serviceId)],
 );
@@ -39016,6 +39025,49 @@ describe("Enquiry", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+});
+
+describe("Project: on show between its times", () => {
+  test("admin: outside its times only for those who may change it", async () => {
+    const viewer = signedIn("admin");
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    expect([await reads(projectData, viewer, before.id), await reads(projectData, viewer, inside.id), await reads(projectData, viewer, after.id)]).toEqual([true,true,true]);
+    // A reading page shows what is on show now, to everyone, the crew too (show-window.md §5).
+    const reading = (await projectData.list(viewer as never, projectData.reading(viewer as never))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => reading.includes(id))).toEqual([false, true, false]);
+    const ended = insertProject(viewer.id, { windowUntil: earlier });
+    expect(await reads(projectData, viewer, ended.id)).toBe(true);
+  });
+  test("crew: outside its times only for those who may change it", async () => {
+    const viewer = signedIn("crew");
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    expect([await reads(projectData, viewer, before.id), await reads(projectData, viewer, inside.id), await reads(projectData, viewer, after.id)]).toEqual([true,true,true]);
+    // A reading page shows what is on show now, to everyone, the crew too (show-window.md §5).
+    const reading = (await projectData.list(viewer as never, projectData.reading(viewer as never))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => reading.includes(id))).toEqual([false, true, false]);
+    const ended = insertProject(viewer.id, { windowUntil: earlier });
+    expect(await reads(projectData, viewer, ended.id)).toBe(true);
+  });
+  test("a visitor who has not signed in: outside its times only for those who may change it", async () => {
+    const viewer = null;
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    expect([await reads(projectData, viewer, before.id), await reads(projectData, viewer, inside.id), await reads(projectData, viewer, after.id)]).toEqual([false,true,false]);
+    // A reading page shows what is on show now, to everyone, the crew too (show-window.md §5).
+    const reading = (await projectData.list(viewer as never, projectData.reading(viewer as never))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => reading.includes(id))).toEqual([false, true, false]);
   });
 });
 
@@ -41567,12 +41619,13 @@ export type ProjectValues = z.output<typeof projectSchema>;
 
 exports[`../../../examples/builder/smithable.yml > file list and generated code > src/generated/project.server.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
-import { and, asc, count, eq, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { requestNow } from "#/kit/trace.server";
 import { contains } from "#/kit/search";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
@@ -41671,6 +41724,43 @@ export const projectData = {
 
   /** A condition for the projects the viewer may read. */
   readable(viewer: Viewer | null) {
+    // Outside its window a record is only for those who may change it (docs/design/show-window.md §4).
+    return and(projectData.shown(viewer), projectData.scoped(viewer));
+  },
+
+  /**
+   * Records on show at the request's time, and every record the viewer may change (the update
+   * rule, weighed per record: their own where they change only their own). The read scope still
+   * applies to both (docs/design/show-window.md §4).
+   */
+  shown(viewer: Viewer | null) {
+    const change = readScope(projectAccess.write, viewer);
+    if (change === "all") return undefined;
+    const onShow = projectData.onShow();
+    return change === "own" && viewer ? or(onShow, eq(schema.projects.ownerId, viewer.id)) : onShow;
+  },
+
+  /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
+  onShow() {
+    const at = requestNow();
+    return and(
+      or(isNull(schema.projects.windowFrom), lte(schema.projects.windowFrom, at)),
+      or(isNull(schema.projects.windowUntil), gt(schema.projects.windowUntil, at)),
+    );
+  },
+
+  /**
+   * The reading pages' read (the public pages, sections, articles, the calendar): what is on show
+   * now, for the people who keep the records too, so a page looks to its owner as to a guest.
+   * \`crewSeesAll\` is each person's own choice on their profile page (show-window.md §5): true
+   * gives the keeping read. Never taken from a request; off until the profile page offers it.
+   */
+  reading(_viewer: Viewer | null, crewSeesAll = false) {
+    return crewSeesAll ? undefined : projectData.onShow();
+  },
+
+  /** The records the viewer may read by the read rule, the trashed ones too. */
+  scoped(viewer: Viewer | null) {
     const scope = readScope(projectAccess.read, viewer);
     if (scope === "all") return undefined;
     // Nothing to read (a key whose role does not read this kind, where nothing is public): no row.
@@ -42022,10 +42112,16 @@ export const projectUi: RecordUi<ProjectRow> = {
 export const projectDeleteRule: Rule = { public: false, roles: ["admin"], owner: true };
 
 
-export const listProjects = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
-  return { rows: await projectData.list(viewer), canCreate: allows(projectAccess.create, viewer) };
-});
+/**
+ * The records the viewer may read, for a list page; \`reading\` for a reading page's section, which
+ * shows only what is on show now (show-window.md §5). It only ever takes records away.
+ */
+export const listProjects = createServerFn()
+  .validator(z.object({ reading: z.boolean().optional() }).optional())
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    return { rows: await projectData.list(viewer, data?.reading ? projectData.reading(viewer) : undefined), canCreate: allows(projectAccess.create, viewer) };
+  });
 
 export const getProject = createServerFn()
   .validator(z.number().int())
@@ -42672,11 +42768,13 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
   "project": {
-    "photos": { kind: "picture", data: projectData, access: projectAccess, key: "photos" },
+    "photos": { kind: "picture", data: projectData, access: projectAccess, key: "photos", windowed: true },
   },
 };
 "
@@ -43167,6 +43265,7 @@ export const CARDS: Record<string, CardFacts> = {
             { name: "photos", label: "Photos", kind: "pictures", required: false },
           ],
           unique: [],
+          window: true,
         },
         {
           name: "Enquiry",
@@ -44528,7 +44627,7 @@ export const Route = createFileRoute("/")({
   head: () => pageHead("home"),
   loader: async () => {
     const services = (await listServices()).rows;
-    const projects = (await listProjects()).rows;
+    const projects = (await listProjects({ data: { reading: true } })).rows;
     return { "services": services.slice(0, 6), "latest": projects.slice(0, 6) };
   },
   component: HomePage,
@@ -46265,9 +46364,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ba378d34 kit",
-  "src/db/schema.ts": "dcdffe74 generated",
+  "src/db/schema.ts": "0bd0a797 generated",
   "src/db/seed.ts": "263f799f generated",
-  "src/generated/access.test.ts": "fd4c9cdb generated",
+  "src/generated/access.test.ts": "dc733c9d generated",
   "src/generated/actions/contacted.server.ts": "a8328751 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
   "src/generated/actions/lost.server.ts": "78c2046e generated",
@@ -46294,8 +46393,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "36667ca1 generated",
   "src/generated/project.import.ts": "972cb779 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "91cc25a4 generated",
-  "src/generated/project.ts": "0160cb38 generated",
+  "src/generated/project.server.ts": "64bed2c8 generated",
+  "src/generated/project.ts": "0b8ff48b generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/service.import.server.ts": "b222252e generated",
   "src/generated/service.import.ts": "647b7017 generated",
@@ -46303,7 +46402,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.server.ts": "916c4390 generated",
   "src/generated/service.ts": "9a7c74b4 generated",
   "src/generated/site.ts": "6c048661 generated",
-  "src/generated/uploads.ts": "d2883bc8 generated",
+  "src/generated/uploads.ts": "947c5c8c generated",
   "src/generated/users.server.ts": "d575adba generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -46370,14 +46469,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "ee318992 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
-  "src/lib/app-card.server.ts": "b498b974 generated",
+  "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "74358ecd generated",
@@ -46394,10 +46493,10 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/enquiries/index.tsx": "7b3042e4 generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "16096104 generated",
+  "src/routes/index.tsx": "fc035314 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "e7b510c9 generated",
   "src/routes/projects/index.tsx": "8e19c5ac generated",
@@ -48971,6 +49070,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -51945,7 +52046,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/pages.ts": "913c179a generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
-  "src/generated/uploads.ts": "996d781c generated",
+  "src/generated/uploads.ts": "d0f959f1 generated",
   "src/generated/users.server.ts": "ba11d538 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -52009,9 +52110,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "ee318992 kit",
@@ -52031,8 +52132,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "830226c4 generated",
   "src/routes/messages/$id.tsx": "74691aa2 generated",
@@ -62128,7 +62229,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
@@ -69650,6 +69751,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -72641,7 +72744,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/site.ts": "97fb8041 generated",
   "src/generated/timers.server.ts": "6058e339 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
-  "src/generated/uploads.ts": "a6f745ae generated",
+  "src/generated/uploads.ts": "5d013cc3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -72724,9 +72827,9 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -72751,8 +72854,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "c2dc8302 generated",
   "src/routes/invoices/$id.tsx": "cf2e010f generated",
@@ -80196,6 +80299,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -84588,7 +84693,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.schema.ts": "5a7ccc63 generated",
   "src/generated/stop.server.ts": "7e968ad0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
-  "src/generated/uploads.ts": "3e6715e1 generated",
+  "src/generated/uploads.ts": "56eb93d6 generated",
   "src/generated/users.server.ts": "261fc206 generated",
   "src/generated/users.test.ts": "bbe41681 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -84665,9 +84770,9 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/sequence.server.ts": "89a0dd0d kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "ee318992 kit",
@@ -84695,8 +84800,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/events.ts": "e5bcb4f0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
@@ -87618,6 +87723,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -90144,7 +90251,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/review.ts": "c0f62730 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "40202615 generated",
-  "src/generated/uploads.ts": "ca55296a generated",
+  "src/generated/uploads.ts": "70648c83 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
   "src/kit/AiMark.tsx": "f9eb07a2 kit",
@@ -90218,9 +90325,9 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -90242,8 +90349,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "fce6c009 generated",
   "src/routes/my-items/$id.tsx": "28cd403a generated",
@@ -93954,6 +94061,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -97226,7 +97335,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "8c045975 generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
-  "src/generated/uploads.ts": "3af32af5 generated",
+  "src/generated/uploads.ts": "d176eeee generated",
   "src/generated/users.server.ts": "50340fc0 generated",
   "src/generated/users.test.ts": "cce68f5b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -97293,9 +97402,9 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "ee318992 kit",
@@ -97317,8 +97426,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/enquiries/index.tsx": "7602842e generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6d135f0c generated",
   "src/routes/jobs/$id.tsx": "9d421cd4 generated",
@@ -98459,7 +98568,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -102632,7 +102741,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
@@ -110123,7 +110232,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -124942,7 +125051,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
@@ -129993,6 +130102,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
@@ -133250,7 +133361,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
   "src/generated/support-case.server.ts": "6329b3b0 generated",
   "src/generated/support-case.ts": "5907cc67 generated",
-  "src/generated/uploads.ts": "8e5fb9e5 generated",
+  "src/generated/uploads.ts": "09e49778 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "9aae7c06 generated",
   "src/generated/users.test.ts": "a153d273 generated",
@@ -133331,9 +133442,9 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "709800d5 kit",
+  "src/kit/trace.server.ts": "fdf87364 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "4e982bfe kit",
+  "src/kit/uploads.ts": "a52ef160 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -133358,8 +133469,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/cases/new.tsx": "0befc28f generated",
   "src/routes/events.ts": "f683a575 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "296e557c kit",
+  "src/routes/files/$model.$id.$field.ts": "52b5e3c0 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/incoming/support.ts": "27809ccc generated",
   "src/routes/index.tsx": "cc5bad02 generated",
