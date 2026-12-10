@@ -33,6 +33,7 @@ export {
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
+import { named, readTexts } from "./content/shared.js";
 import { notText, textPaths, textsToTranslate, translationMap } from "./content/texts.js";
 
 /**
@@ -1338,27 +1339,6 @@ function readItems(
   });
 }
 
-/** Entries of a mapping whose keys must name things that exist in the spec. */
-function named(
-  ctx: ParseContext,
-  node: ParsedNode | null,
-  what: string,
-  known: string[],
-  kind: string,
-): Entry[] {
-  const entries = mapEntries(ctx, node, what) ?? [];
-  return entries.filter((entry) => {
-    if (known.includes(entry.key)) return true;
-    ctx.error(
-      entry.keyNode,
-      `unknown-${kind}`,
-      `There is no ${kind} named "${entry.key}" in smithable.yml.`,
-      didYouMean(entry.key, known),
-    );
-    return false;
-  });
-}
-
 /**
  * An action's question before it runs (record-documents.md §6): only for one that asks
  * (`confirm: true`), with placeholders of the record it runs on.
@@ -1681,23 +1661,6 @@ export function placeholderProblem(
 }
 
 type OutgoingFieldType = SpecIR["models"][number]["fields"][number]["type"];
-
-/** Reads plain text keys of a mapping (or the given entries). */
-function readTexts(
-  ctx: ParseContext,
-  node: ParsedNode | null,
-  where: string,
-  allowed: string[],
-  given?: Entry[],
-): Record<string, string> {
-  const entries = given ?? checkKeys(ctx, mapEntries(ctx, node, where) ?? [], where, { allowed });
-  const texts: Record<string, string> = {};
-  for (const { key, value } of entries) {
-    const text = readString(ctx, value, `"${key}" of ${where}`);
-    if (text !== undefined) texts[key] = text;
-  }
-  return texts;
-}
 
 /** The document a crud page of the model has, if any (record-documents.md §4). */
 function documentOf(model: string, ir: SpecIR) {
