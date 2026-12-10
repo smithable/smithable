@@ -192,6 +192,12 @@ test("latest undo counts records edited since, and says when a reshaped table hi
     "It puts back the earlier values of 1 record edited since (customers: 1).",
   );
   expect(io.stdout).toContain('Edits since to two"keys are undone too.');
+  // Only a reshaped table (a field added): nothing to count, nothing asked.
+  const reshaped = snapshotHistory();
+  reshaped.sql("ALTER TABLE customers ADD COLUMN phone TEXT");
+  const quiet = captureIo();
+  expect(await undoLatest(reshaped.dir, quiet)).toBe(0);
+  expect(quiet.stderr).toBe("");
 });
 
 test("the changes that can be undone, newest first, without the start of history", () => {

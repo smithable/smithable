@@ -847,7 +847,7 @@ async function clockFlow(dir, base) {
   } finally {
     await browser.close();
     if (changed) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`clock put back: ${back.out}`);
     }
   }
@@ -1731,7 +1731,7 @@ async function kioskLandingFlow(dir, base) {
   } finally {
     await browser.close();
     for (; changed > 0; changed--) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`kiosk landing put back: ${back.out}`);
     }
   }
@@ -4767,7 +4767,7 @@ async function kioskScheduleFlow(dir, base) {
   } finally {
     await browser.close();
     if (changed) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`kiosk schedule put back: ${back.out}`);
     }
   }
@@ -6782,7 +6782,7 @@ async function topbarFlow(dir, base) {
   } finally {
     await browser.close();
     if (set) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`topbar put back: ${back.out}`);
       // The sidebar back before the next step: the dev server takes the undo up by itself.
       const check = await (await chromium.launch()).newPage({
@@ -6997,7 +6997,7 @@ async function filmFlow(dir, base) {
   } finally {
     await browser.close();
     for (; changed > 0; changed--) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`film put back: ${back.out}`);
     }
     rmSync(film, { force: true });
@@ -7652,7 +7652,7 @@ async function rowMenuFlow(dir, base) {
   } finally {
     await browser.close();
     if (set) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`row menu put back: ${back.out}`);
     }
   }

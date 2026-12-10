@@ -410,7 +410,9 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
   let preview: UndoPreview | undefined;
   try {
     const rows = target.snapshot ? snapshotRows(dir, target.snapshot) : undefined;
-    if (rows && (rows.tables.length || rows.unknown.length || rows.reshaped.length)) {
+    // A table whose columns changed asks nothing by itself (adding a field does that): it is
+    // only named beside records that are counted.
+    if (rows && (rows.tables.length || rows.unknown.length)) {
       const added = rows.tables.reduce((total, table) => total + table.added, 0);
       const changed = rows.tables.reduce((total, table) => total + table.changed, 0);
       const records = (n: number) => `${n} ${n === 1 ? "record" : "records"}`;
