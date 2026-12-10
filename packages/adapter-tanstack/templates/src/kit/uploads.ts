@@ -651,7 +651,11 @@ export function cacheControl(
   tag: string,
   everyone: boolean,
   shared: boolean,
+  windowed = false,
 ): string {
+  // A record on show only between two times: kept by nobody, so after "until" it is asked for
+  // again and refused (docs/design/show-window.md §4).
+  if (windowed) return "private, no-store";
   return everyone && shared && `"${new URL(request.url).searchParams.get("v")}"` === tag
     ? "public, max-age=86400, immutable"
     : "private, no-cache";
@@ -668,6 +672,7 @@ export function uploadResponse(
   kind: "picture" | "file",
   stored: unknown,
   everyone: boolean,
+  windowed = false,
 ): Response {
   let found = stored as (Picture & StoredFile) | null | undefined;
   // ?w= asks for a smaller copy: only one of PICTURE_WIDTHS, and only one the picture lists; the
@@ -691,7 +696,7 @@ export function uploadResponse(
     ...(kind === "picture"
       ? { "Content-Type": "image/webp", "X-Content-Type-Options": "nosniff" }
       : fileHeaders(found)),
-    "Cache-Control": cacheControl(request, tag, everyone, ownDataDir() === dataDir),
+    "Cache-Control": cacheControl(request, tag, everyone, ownDataDir() === dataDir, windowed),
     ETag: tag,
   };
   if (request.headers.get("if-none-match") === tag)

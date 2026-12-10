@@ -593,7 +593,7 @@ function uploadsModule(ir: SpecIR, t: Texts): string {
       .filter(isUpload)
       .map(
         (f) =>
-          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))} },`,
+          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))}${model.window ? ", windowed: true" : ""} },`,
       );
     return `  ${JSON.stringify(kebab(model.name))}: {\n${fields.join("\n")}\n  },`;
   });
@@ -607,6 +607,8 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {

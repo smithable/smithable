@@ -960,7 +960,7 @@ export const Route = createFileRoute("/api/v1/${path}/$id/$field")({
         fileCall(request, async (viewer) => {
           const { field, value } = await target(viewer, params.id, params.field);
           const n = Number(new URL(request.url).searchParams.get("n") ?? 0);
-          return uploadResponse(request, field.kind, field.many ? (Array.isArray(value) ? value[n] : undefined) : value, false);
+          return uploadResponse(request, field.kind, field.many ? (Array.isArray(value) ? value[n] : undefined) : value, false${model.window ? ", true" : ""});
         }${reads === "openApiCall" ? ", true" : ""}),
       PUT: ({ request, params }) =>
         fileCall(request, async (viewer) => {

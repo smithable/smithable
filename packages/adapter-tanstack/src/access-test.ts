@@ -551,6 +551,49 @@ ${tests.join("\n\n")}
       break;
     }
   }
+  // A show window (docs/design/show-window.md §4): a record before, inside and after its times.
+  // Whoever may change it reads all three; anyone else who may read it, only the one on show. A
+  // person who changes only their own reads their own at any time and others' only while on show.
+  for (const model of ir.models.filter((m) => m.window)) {
+    const access = modelAccess(model, auth);
+    const data = `${camel(model.name)}Data`;
+    const where = access.read.where
+      ? Object.fromEntries(
+          Object.entries(access.read.where).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+        )
+      : undefined;
+    const fits = where ? `...${JSON.stringify(where)}, ` : "";
+    const cases = roles.flatMap((role) => {
+      const e = expected(access, role);
+      if (!e.readOthers && !e.readOwn) return [];
+      const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
+      const title = role === null ? "a visitor who has not signed in" : role;
+      const others = e.readOthers
+        ? `
+    const before = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowFrom: later });
+    const inside = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowFrom: earlier, windowUntil: later });
+    const after = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowUntil: earlier });
+    expect([await reads(${data}, viewer, before.id), await reads(${data}, viewer, inside.id), await reads(${data}, viewer, after.id)]).toEqual(${JSON.stringify(e.changeOthers ? [true, true, true] : [false, true, false])});`
+        : "";
+      const own =
+        role !== null && e.readOwn
+          ? `
+    const ended = insert${model.name}(viewer.id, { ${fits}windowUntil: earlier });
+    expect(await reads(${data}, viewer, ended.id)).toBe(${e.changeOwn});`
+          : "";
+      return [
+        `  test(${JSON.stringify(`${title}: outside its times only for those who may change it`)}, async () => {
+    const viewer = ${viewer};
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);${others}${own}
+  });`,
+      ];
+    });
+    if (cases.length)
+      describes.push(`describe(${JSON.stringify(`${model.name}: on show between its times`)}, () => {
+${cases.join("\n")}
+});`);
+  }
   // A standard action: who may run it on others' records and on their own (whoever may edit,
   // narrowed by "allow"), and that it is refused on a record its condition does not fit.
   // A condition on a computed field (LAST of a list, record-rules.md §5) is fitted by related

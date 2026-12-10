@@ -1095,6 +1095,7 @@ export function dataModule(
     ...(access.read.where && signedIn && access.read.owner ? ["or"] : []),
     ...(paged ? ["avg", "desc", "isNotNull", "max", "min", "sum"] : []),
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
+    ...(model.window ? ["and", "gt", "isNull", "lte", "or"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
   ];
   // Visitors (and anyone reading only because it is public) read the records the public
@@ -2115,7 +2116,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${model.window ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called
@@ -2443,10 +2444,30 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   }${writeChecks}
   /** A condition for the ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
   readable(viewer: Viewer | null) {${
-    model.trash || held.length || model.heldByPayment
+    model.trash || held.length || model.heldByPayment || model.window
       ? `
-${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer));
+${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${model.window ? "    // Outside its window a record is only for those who may change it (docs/design/show-window.md §4).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${model.window ? `${self}.shown(viewer), ` : ""}${self}.scoped(viewer));
   },${
+    model.window
+      ? `
+
+  /**
+   * Records on show at the request's time, and every record the viewer may change (the update
+   * rule, weighed per record: their own where they change only their own). The read scope still
+   * applies to both (docs/design/show-window.md §4).
+   */
+  shown(viewer: Viewer | null) {
+    const change = readScope(${n.access}.write, viewer);
+    if (change === "all") return undefined;
+    const at = requestNow();
+    const onShow = and(
+      or(isNull(${n.table}.windowFrom), lte(${n.table}.windowFrom, at)),
+      or(isNull(${n.table}.windowUntil), gt(${n.table}.windowUntil, at)),
+    );
+    return change === "own" && viewer ? or(onShow, ${ownCondition(model, n)}) : onShow;
+  },`
+      : ""
+  }${
     held.length
       ? `
 
