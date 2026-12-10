@@ -172,8 +172,14 @@ export function dashboardParts(
     }
     if (item.kind === "chart") {
       view.add("#/kit/Dashboard", "BarChart");
+      // An average leaves a missing number out, as the single-number tile does (T2880).
+      const mean = item.measure === "average";
       const amount =
-        item.measure === "count" ? "() => 1" : `(row) => Number(row.${item.field}) || 0`;
+        item.measure === "count"
+          ? "() => 1"
+          : mean
+            ? `(row) => (row.${item.field} === null || row.${item.field} === undefined ? null : Number(row.${item.field}))`
+            : `(row) => Number(row.${item.field}) || 0`;
       // By a choice (intents.md §5): a bar per value, on the model or one reference away.
       const choice = item.choice;
       if (choice) {
@@ -189,11 +195,11 @@ export function dashboardParts(
           route.add(`${tn.module}.server`, tn.data).add("#/kit/access", "AccessDenied");
           const map = `${item.name}Of`;
           values.push(
-            `${item.name}: await ${tn.data}.list(viewer).then((referred) => { const ${map} = new Map(referred.map((r) => [r.id, r.${choice.field}])); return byValue(${filtered}, (row) => ${map}.get(row.${choice.reference}Id as number), ${amount}, ${literal(options)}); }, (error) => { if (error instanceof AccessDenied) return null; throw error; })`,
+            `${item.name}: await ${tn.data}.list(viewer).then((referred) => { const ${map} = new Map(referred.map((r) => [r.id, r.${choice.field}])); return byValue(${filtered}, (row) => ${map}.get(row.${choice.reference}Id as number), ${amount}, ${literal(options)}${mean ? ", true" : ""}); }, (error) => { if (error instanceof AccessDenied) return null; throw error; })`,
           );
         } else
           values.push(
-            `${item.name}: byValue(${filtered}, (row) => row.${choice.field}, ${amount}, ${literal(options)})`,
+            `${item.name}: byValue(${filtered}, (row) => row.${choice.field}, ${amount}, ${literal(options)}${mean ? ", true" : ""})`,
           );
         return {
           block: "chart",
@@ -212,7 +218,7 @@ export function dashboardParts(
       route.add("#/kit/aggregate", "byPeriod");
       const span = item.period ?? "month";
       values.push(
-        `${item.name}: byPeriod(${filtered}, (row) => row.${item.by}, ${amount}, ${JSON.stringify(span)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}${period?.[item.model] ? ", Boolean(data.period)" : ""})`,
+        `${item.name}: byPeriod(${filtered}, (row) => row.${item.by}, ${amount}, ${JSON.stringify(span)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}${period?.[item.model] ? ", Boolean(data.period)" : mean ? ", false" : ""}${mean ? ", true" : ""})`,
       );
       return {
         block: "chart",
