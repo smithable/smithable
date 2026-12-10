@@ -66,6 +66,7 @@ import {
 import { ensureRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { exec, type Io, tool } from "./io.js";
+import { nextModelHint, withProgress } from "./model-progress.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, dropMissingPictures, placePictures } from "./pictures.js";
 import { childOptions } from "./secrets.js";
@@ -381,7 +382,7 @@ export async function create(
     return 2;
   }
   let description = options.describe;
-  const rawAvailable = description ? providersFor() : [];
+  const rawAvailable = description ? withProgress(providersFor(), io) : [];
   const available = privacy
     ? websitePrivateProviders(
         rawAvailable,
@@ -447,6 +448,8 @@ export async function create(
       askIn: askIn(description),
     });
     if (budgetFailed()) return 1;
+    // A model that failed is said, so a slow local model is not mistaken for no questions.
+    if (asked.failure) io.err(`No questions were asked: ${asked.failure}\n`);
     if (asked.starter && starter === undefined) name = asked.starter;
     // Who it is for weighed against a public starter, whoever picked it (T767).
     if (starter === undefined)
@@ -567,11 +570,13 @@ export async function create(
               ? { harness: process.env.SMITHABLE_HARNESS }
               : {}),
           });
-    io.out(`${usageLine(draft.usage)}\n`);
+    // A draft no model answered says why below, not "No model was used".
+    if (draft.usage.length || draft.kind !== "failed") io.out(`${usageLine(draft.usage)}\n`);
     if (budgetFailed()) return 1;
     if (draft.kind === "failed") {
+      const next = nextModelHint(providers);
       io.err(
-        `${draft.message}\nWithout a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
+        `${draft.message}\n${next ? `${next}\n` : ""}Without a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
       );
       return 1;
     }
@@ -1313,7 +1318,9 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
                 `${i + 1}. ${q.question}${q.options.length ? ` (${q.options.join(" / ")})` : ""}\n`,
             )
             .join("")
-        : "No questions: the description says enough.\n",
+        : asked.failure
+          ? `No questions: ${asked.failure}\n`
+          : "No questions: the description says enough.\n",
     );
   }
   return 0;
