@@ -1656,22 +1656,7 @@ ${
 
 `
     : ""
-}${
-  capacity && signedIn
-    ? `  /** How many of a ${capacity.per}'s places are taken, and how many it has: numbers only, never whose. */
-  places(${capacity.per}Id: number): { taken: number; max: number; closesAt?: Date; cancelUntilAt?: Date } {
-    const taken = db.select({ n: count() }).from(${n.table}).where(and(${capacityCounted.map((c) => c.replace(`values.${capacity.per}Id`, `${capacity.per}Id`)).join(", ")})).get()?.n ?? 0;
-    return { taken, max: ${capacityMax.replaceAll("tx.", "db.").replace(`values.${capacity.per}Id`, `${capacity.per}Id`)}, closesAt: ${deadlineOf("closes", `${capacity.per}Id`).replaceAll("tx.", "db.")}, cancelUntilAt: ${deadlineOf("cancelUntil", `${capacity.per}Id`).replaceAll("tx.", "db.")} };
-  },
-
-  /** The viewer's own ${inert(n.label.toLowerCase())} for a ${capacity.per}, if they have one. */
-  mine(viewer: Viewer, ${capacity.per}Id: number): number | undefined {
-    return db.select({ id: ${n.table}.id }).from(${n.table}).where(and(eq(${n.table}.${capacity.per}Id, ${capacity.per}Id), ${ownCondition(model, n)}${model.trash ? `, isNull(${n.table}.deletedAt)` : ""})).get()?.id;
-  },
-
-`
-    : ""
-}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
+}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${
   mailsOwner
     ? `  /** Who owns a ${inert(n.label.toLowerCase())} the viewer may read, for the server only (a message to its owner). */
@@ -3426,6 +3411,33 @@ function shownRefsFunction(c: ShownRefsBlock): string {
       }, "rows"),
     )};
   },
+`;
+}
+
+/** What the places of a model with a capacity read of it (docs/design/booking.md). */
+interface PlacesBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  capacity: NonNullable<ModelIR["capacity"]>;
+  capacityCounted: string[];
+  capacityMax: string;
+  deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
+}
+
+/** places and mine: how many of a referenced record's places are taken, and the viewer's own. */
+function placesFunctions(c: PlacesBlock): string {
+  const { model, n, capacity, capacityCounted, capacityMax, deadlineOf } = c;
+  return `  /** How many of a ${capacity.per}'s places are taken, and how many it has: numbers only, never whose. */
+  places(${capacity.per}Id: number): { taken: number; max: number; closesAt?: Date; cancelUntilAt?: Date } {
+    const taken = db.select({ n: count() }).from(${n.table}).where(and(${capacityCounted.map((c) => c.replace(`values.${capacity.per}Id`, `${capacity.per}Id`)).join(", ")})).get()?.n ?? 0;
+    return { taken, max: ${capacityMax.replaceAll("tx.", "db.").replace(`values.${capacity.per}Id`, `${capacity.per}Id`)}, closesAt: ${deadlineOf("closes", `${capacity.per}Id`).replaceAll("tx.", "db.")}, cancelUntilAt: ${deadlineOf("cancelUntil", `${capacity.per}Id`).replaceAll("tx.", "db.")} };
+  },
+
+  /** The viewer's own ${inert(n.label.toLowerCase())} for a ${capacity.per}, if they have one. */
+  mine(viewer: Viewer, ${capacity.per}Id: number): number | undefined {
+    return db.select({ id: ${n.table}.id }).from(${n.table}).where(and(eq(${n.table}.${capacity.per}Id, ${capacity.per}Id), ${ownCondition(model, n)}${model.trash ? `, isNull(${n.table}.deletedAt)` : ""})).get()?.id;
+  },
+
 `;
 }
 
