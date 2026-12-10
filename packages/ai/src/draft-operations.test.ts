@@ -84,6 +84,11 @@ test("field shorthand slips are mended", () => {
   expect(repairFieldShorthand("attachments")).toBe("files");
   expect(repairFieldShorthand("image!")).toBe("picture!");
   expect(repairFieldShorthand("photo | video")).toBe("photo | video");
+  // A choice written as its label is its value (T2499); one in other letters goes back as before.
+  expect(repairFieldShorthand("Garden | Hand tools | POWER")).toBe("garden | handTools | power");
+  expect(repairFieldShorthand("card | bank transfer = bank")).toBe("card | bankTransfer");
+  expect(repairFieldShorthand("Open | Closed = Closed")).toBe("closed | open");
+  expect(repairFieldShorthand("öppen | stängd")).toBe("öppen | stängd");
 });
 
 test("a draft starts with the starter's access default and sees the starter as its example", async () => {

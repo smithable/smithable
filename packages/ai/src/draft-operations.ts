@@ -91,8 +91,9 @@ Keep it small: what the description needs, nothing for later. Every model needs 
 /**
  * Slips models make in the field shorthand, mended without a model: "unique!" for "! unique",
  * "required" for "!", a choice default written with "=" (the first value is the default),
- * prefixes like "choices:", other libraries' type names, and "file[]" or "picture[]" for the
- * list types files and pictures.
+ * prefixes like "choices:", other libraries' type names, "file[]" or "picture[]" for the
+ * list types files and pictures, and a choice written as its label ("Garden", "needs repair") for
+ * its value (garden, needsRepair; T2499: the commonest refusal that cost a draft a second call).
  */
 export function repairFieldShorthand(text: string): string {
   let t = text.trim().replace(/^(?:choices?|enum|options?|type)\s*:\s*/i, "");
@@ -118,17 +119,31 @@ export function repairFieldShorthand(text: string): string {
     .replace(/!\s*!/g, "!");
   if (t.includes("|")) {
     const m = /^(.*?)\s*=\s*["']?([A-Za-z0-9]+)["']?\s*$/.exec(t);
-    const chosen = m?.[2];
+    const chosen = m?.[2] && choiceValue(m[2]);
     let values = (m?.[1] ?? t)
       .replace(/!|\bunique\b|["']/g, "")
       .split("|")
-      .map((v) => v.trim())
+      .map((v) => choiceValue(v.trim()))
       .filter(Boolean);
     if (chosen && values.includes(chosen)) values = [chosen, ...values.filter((v) => v !== chosen)];
     t = values.join(" | ");
   }
   return t.replace(/\s+/g, " ").trim();
 }
+
+/** A choice's value from its label: plain words of letters and digits camelCased, others kept. */
+const choiceValue = (label: string): string =>
+  /^[a-z][a-zA-Z0-9]*$/.test(label) || !/^[A-Za-z][A-Za-z0-9]*(?:[ _-]+[A-Za-z0-9]+)*$/.test(label)
+    ? label
+    : label
+        .split(/[ _-]+/)
+        .map((word, i) =>
+          i === 0
+            ? word.toLowerCase()
+            : word[0]?.toUpperCase() +
+              (word === word.toUpperCase() ? word.slice(1).toLowerCase() : word.slice(1)),
+        )
+        .join("");
 
 /** The step with its field shorthand mended, or undefined when nothing changed. */
 /**
