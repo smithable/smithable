@@ -221,11 +221,15 @@ async function readAnswer(
       else if (line.startsWith("event:")) kind = line.slice(6).trim();
     }
   };
-  // Lines end at CR, LF or CRLF; a CR at the end of a piece waits, in case an LF follows it.
-  const take = (final: boolean) => {
-    const held = !final && pending.endsWith("\r") ? "\r" : "";
-    const lines = pending.slice(0, pending.length - held.length).split(/\r\n|\r|\n/);
-    pending = (lines.pop() ?? "") + held;
+  // Lines end at CR, LF or CRLF. A CR ends its line at once; an LF that opens the next piece
+  // after it is the rest of that CRLF.
+  let afterCr = false;
+  const take = () => {
+    if (afterCr && pending.startsWith("\n")) pending = pending.slice(1);
+    if (pending === "") return;
+    afterCr = pending.endsWith("\r");
+    const lines = pending.split(/\r\n|\r|\n/);
+    pending = lines.pop() ?? "";
     feed(lines);
   };
   try {
@@ -234,12 +238,12 @@ async function readAnswer(
       if (done) {
         // Lines the stream ended on still count; an event without its blank line does not.
         pending += decoder.decode();
-        take(true);
+        take();
         break;
       }
       heard();
       pending += decoder.decode(value, { stream: true });
-      take(false);
+      take();
     }
   } finally {
     // A server that keeps the stream open after [DONE], or one left on an error: let it go.

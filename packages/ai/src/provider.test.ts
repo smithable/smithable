@@ -594,6 +594,19 @@ test("a stream cut inside its last event, [DONE] unconfirmed, is unfinished", as
   );
 });
 
+test("a stream ending [DONE] with lone CRs is done, even when the server keeps it open", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse(
+      [
+        'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\r\r',
+        "data: [DONE]\r\r",
+      ],
+      false,
+    ),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
 test("lines may end in a lone CR, and a CRLF split between pieces is one line end", async () => {
   vi.stubGlobal("fetch", async () =>
     sse([
