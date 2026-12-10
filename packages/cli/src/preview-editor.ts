@@ -913,6 +913,7 @@ interface DevServer {
 /** A connect middleware, as Vite's dev server takes them: every request, before Vite's own. */
 /** What the guard reads and strips of a request: its headers, parsed and raw. */
 export interface GuardedRequest {
+  url?: string;
   headers: Record<string, string | string[] | undefined>;
   rawHeaders?: string[];
   /** Node's per-name lists of the same headers (headersDistinct), kept apart from `headers`. */
@@ -942,6 +943,22 @@ export const framedLocally: Middleware = (req, res, next) => {
       "Content-Security-Policy",
       "frame-ancestors 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*",
     );
+  next();
+};
+
+/**
+ * A picture opened on its own runs nothing (as the app's own server, server.mjs): an SVG with a
+ * script in it is only a picture, and none is read as anything but its type.
+ */
+export const picturesSandboxed: Middleware = (req, res, next) => {
+  const path = (req.url ?? "").split("?")[0] ?? "";
+  if (/^\/(images|media|uploads)\//.test(path) || path.endsWith(".svg")) {
+    res.setHeader(
+      "Content-Security-Policy",
+      "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
+    );
+    res.setHeader("X-Content-Type-Options", "nosniff");
+  }
   next();
 };
 
@@ -1137,6 +1154,8 @@ export function smithableEditor(
           lookPreviewHandler(look, dir, boot, process.env.SMITHABLE_LOOK_KEY ?? ""),
         );
       }
+      // Last of the headers, so a picture's policy is the one sent.
+      server.middlewares.use(picturesSandboxed);
       if (options.holdUpdates) holdFullReloads(server);
       let changed = 0;
       let tree: string | undefined;

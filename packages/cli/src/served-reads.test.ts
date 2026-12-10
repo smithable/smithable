@@ -54,15 +54,21 @@ test.runIf(linux)(
 );
 
 test.runIf(linux)(
-  "a declared plugin's code: its own file is served, a link in its place is not",
+  "a declared plugin's code: served on one's own machine, nothing where children run as the project's user",
   () => {
     writeFileSync(join(dir, "smithable.context.yml"), "plugins: [own, planted]\n");
     for (const name of ["own", "planted"])
       mkdirSync(join(dir, "smithable", "plugins", name), { recursive: true });
     writeFileSync(join(dir, "smithable", "plugins", "own", "plugin.mjs"), "export default {};");
     symlinkSync(secret, join(dir, "smithable", "plugins", "planted", "plugin.mjs"));
-    expect(projectPlugin(dir, "own")?.toString()).toBe("export default {};");
+    // Where children run as the project's user, Studio serves no plugin code at all.
+    expect(projectPlugin(dir, "own")).toBeUndefined();
     expect(projectPlugin(dir, "planted")).toBeUndefined();
+    delete process.env.SMITHABLE_PROJECT_UID;
+    delete process.env.SMITHABLE_PROJECT_GID;
+    forgetProjectUserForTests();
+    // On one's own machine the project's code is one's own: its plugin is served.
+    expect(projectPlugin(dir, "own")?.toString()).toBe("export default {};");
   },
 );
 
