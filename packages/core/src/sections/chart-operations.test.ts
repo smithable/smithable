@@ -198,3 +198,30 @@ test("addChartSection puts a chart on a page of sections or a landing page, abov
     }),
   ).toMatchObject({ ok: false, message: 'The report page already has a section named "intro".' });
 });
+
+test("a chart section's title and its line are texts, in each language", () => {
+  const start = {
+    spec: spec(`  report:
+    route: /report
+    sections:
+      weekly: { chart: { count: Sample, by: receivedOn } }
+`),
+    content: "smithableContent: 0.1\nlanguages: [sv]\n",
+    translations: { sv: "smithableContent: 0.1\n" },
+  };
+  const titled = applyOperation(start, "setText", {
+    path: ["pages", "report", "weekly", "title"],
+    text: "Samples a week",
+  });
+  if (!titled.ok) throw new Error(titled.message);
+  expect(titled.files.content).toContain("weekly:\n      title: Samples a week");
+  const swedish = applyOperation(titled.files, "setText", {
+    path: ["pages", "report", "weekly", "text"],
+    text: "Prover per vecka",
+    language: "sv",
+  });
+  expect(swedish).toMatchObject({ ok: true });
+  expect(
+    applyOperation(start, "setText", { path: ["pages", "report", "weekly", "button"], text: "Go" }),
+  ).toMatchObject({ ok: false });
+});

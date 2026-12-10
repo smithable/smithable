@@ -259,7 +259,7 @@ const setChart: Operation<{
   },
   positional: ["page", "chart"],
   describe: ({ page, chart, ...set }) =>
-    `Draw the ${chart} chart of ${page} ${CHART_KEYS.filter((k) => set[k] !== undefined)
+    `Draw the ${chart} chart of ${page} with ${CHART_KEYS.filter((k) => set[k] !== undefined)
       .map((k) => `${k} ${set[k]}`)
       .join(", ")}`,
   destructive: () => false,

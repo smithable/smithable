@@ -911,3 +911,97 @@ test("a page's kind key reads in Studio's words, not the spec's (T1669)", () => 
   expect(kindLabel(["pages", "visits", "calendar", "model"])).toBeUndefined();
   expect(kindLabel(["models", "Order", "crud"])).toBeUndefined();
 });
+
+test("a chart's choices go through setChart, so Studio and the command line write the same files (T2910)", () => {
+  const spec = `smithable: 0.1
+app: { name: Kiln }
+models:
+  Firing:
+    fields:
+      firedOn: date
+      glaze: matte | gloss | raw
+      kiln: gas | wood
+      hours: decimal
+pages:
+  firings: { crud: Firing }
+  overview:
+    dashboard:
+      glazes: { sum: Firing.hours, by: glaze }
+      total: { count: Firing }
+  log:
+    route: /log
+    sections:
+      intro: { text: }
+      weekly: { chart: { count: Firing, by: firedOn, period: week } }
+      outro: { text: }
+`;
+  const content = `smithableContent: 0.1
+languages: [sv]
+pages:
+  log:
+    title: Log
+    weekly: { title: Firings a week }
+  overview:
+    glazes: { label: Hours by glaze }
+`;
+  const translations = {
+    sv: `smithableContent: 0.1\npages:\n  log:\n    title: Logg\n    weekly: { title: Bränningar i veckan }\n  overview:\n    glazes: { label: Timmar per glasyr }\n`,
+  };
+  const files = { spec, content, translations };
+  const whole = parse(spec);
+  const steps: [(string | number)[], unknown, Record<string, unknown>][] = [
+    [["pages", "log", "sections", "weekly", "chart", "view"], "line", { view: "line" }],
+    [["pages", "log", "sections", "weekly", "chart", "period"], undefined, { period: "none" }],
+    [["pages", "overview", "dashboard", "glazes", "view"], "donut", { view: "donut" }],
+    [["pages", "overview", "dashboard", "glazes", "view"], undefined, { view: "bar" }],
+  ];
+  for (const [path, value, args] of steps) {
+    const chart = path[3] as string;
+    const page = path[1] as string;
+    const form = operationFor("smithable.yml", path, value, whole);
+    expect(form).toEqual(["setChart", { page, chart, ...args }]);
+    const studio = applyOperation(files, "setChart", form?.[1] ?? {});
+    const line = applyOperation(files, "setChart", { page, chart, ...args });
+    if (!studio.ok || !line.ok)
+      throw new Error(JSON.stringify(studio.ok ? line : studio).slice(0, 600));
+    expect(studio.files).toEqual(line.files);
+    // The measure, the order of the sections and of the keys, and every language's texts kept.
+    expect(line.files.content).toBe(content);
+    expect(line.files.translations).toEqual(translations);
+    const changed = line.files.spec;
+    expect(changed.indexOf("intro:")).toBeLessThan(changed.indexOf("weekly:"));
+    expect(changed.indexOf("weekly:")).toBeLessThan(changed.indexOf("outro:"));
+    expect(changed.indexOf("glazes:")).toBeLessThan(changed.indexOf("total:"));
+  }
+  expect(
+    applyOperation(
+      files,
+      "setChart",
+      steps[0]?.[2] && { page: "log", chart: "weekly", view: "line" },
+    ),
+  ).toMatchObject({
+    ok: true,
+    files: {
+      spec: expect.stringContaining(
+        "weekly: { chart: { count: Firing, by: firedOn, period: week, view: line } }",
+      ),
+    },
+  });
+  // Not a chart yet, or a by taken away: the file's own edit, as before.
+  expect(
+    operationFor(
+      "smithable.yml",
+      ["pages", "overview", "dashboard", "total", "view"],
+      "line",
+      whole,
+    )?.[0],
+  ).not.toBe("setChart");
+  expect(
+    operationFor(
+      "smithable.yml",
+      ["pages", "log", "sections", "weekly", "chart", "by"],
+      undefined,
+      whole,
+    )?.[0],
+  ).not.toBe("setChart");
+});

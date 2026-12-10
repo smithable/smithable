@@ -451,6 +451,25 @@ export function operationFor(
     if (first === "pages") return ["removePage", { page: key }];
     if (first === "actions") return ["removeAction", { action: key }];
   }
+  // A chart's choices, as the command line's setChart makes them (T2910): a dashboard tile that
+  // is a chart (it has by), or a chart section's chart. Unsaid is the default: none takes a
+  // period or a series away, bar is the view unsaid; a by taken away is left to the file's edit.
+  if (file === "smithable.yml" && first === "pages" && typeof key === "string") {
+    const tile = path.length === 5 && path[2] === "dashboard";
+    const section =
+      path.length === 6 && (path[2] === "sections" || path[2] === "landing") && path[4] === "chart";
+    const leaf = path.at(-1);
+    const chart = path[3];
+    const away: Record<string, string> = { period: "none", view: "bar", series: "none" };
+    if (
+      (section || (tile && at(whole, [...path.slice(0, 4), "by"]) !== undefined)) &&
+      typeof chart === "string" &&
+      typeof leaf === "string" &&
+      ["by", "period", "view", "series"].includes(leaf) &&
+      (typeof value === "string" || (value === undefined && away[leaf]))
+    )
+      return ["setChart", { page: key, chart, [leaf]: value ?? away[leaf] }];
+  }
   // A page's look, one key to one operation: [operation, its argument, what takes the key away
   // (undefined: the argument left out)].
   if (file === "smithable.ux.yml" && first === "pages" && typeof key === "string") {
