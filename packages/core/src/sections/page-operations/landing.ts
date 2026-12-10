@@ -5,7 +5,13 @@ import { conditionArgs, conditionText } from "../../condition.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { isOwnSection, partSections } from "../../patterns.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
-import { addSection, changeSectionKind, moveSection, removeSection } from "./sections.js";
+import {
+  addChartSection,
+  addSection,
+  changeSectionKind,
+  moveSection,
+  removeSection,
+} from "./sections.js";
 import { sectionsPath } from "./shared.js";
 
 const addLandingPage: Operation<{ page: string; route?: string; public?: boolean }> = {
@@ -326,6 +332,7 @@ const setSectionList: Operation<{
 export const landingOperations: AnyOperation[] = [
   addLandingPage,
   addSection,
+  addChartSection,
   removeSection,
   moveSection,
   setSectionWhere,

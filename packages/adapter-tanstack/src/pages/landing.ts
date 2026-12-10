@@ -242,6 +242,7 @@ export function landingRoute(
         {
           label,
           kind: tileKind(item, ir),
+          texts: `pages.${page.id}.${s.name}`,
         },
       );
       chartCode.set(s.name, chart.code(`data.charts[${JSON.stringify(s.name)}]`));

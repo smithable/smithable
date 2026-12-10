@@ -42,6 +42,8 @@ export function chartParts(
     kind: string;
     /** A period's charts count the rows inside it: the expression saying one is chosen. */
     inside?: string;
+    /** A chart section's: where its texts are kept ("pages.<page>.<section>"). */
+    texts?: string;
   },
 ): { value: string; code: (data: string) => string } {
   const { label, kind } = shown;
@@ -65,10 +67,11 @@ export function chartParts(
       : "";
   // The new views (line, pie, donut, grouped or stacked bars) are drawn by the chart kit; bars by
   // the dashboard's own.
+  const texts = shown.texts ? ` texts=${attr(shown.texts)}` : "";
   const drawn = (data: string, more: string) =>
     item.view
-      ? `<Chart view="${item.view}" label=${attr(label)} kind="${kind}" app={app} buckets={${data}.buckets}${split(data)}${more} />`
-      : `<BarChart label=${attr(label)} kind="${kind}" app={app} bars={${data}.buckets}${more} />`;
+      ? `<Chart view="${item.view}" label=${attr(label)} kind="${kind}" app={app} buckets={${data}.buckets}${split(data)}${more}${texts} />`
+      : `<BarChart label=${attr(label)} kind="${kind}" app={app} bars={${data}.buckets}${more}${texts} />`;
   view.add(item.view ? "#/kit/Chart" : "#/kit/Dashboard", item.view ? "Chart" : "BarChart");
   // By a choice (intents.md §5): a bar per value, on the model or one reference away.
   const choice = item.choice;
