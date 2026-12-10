@@ -29,11 +29,10 @@ import {
   fieldLowContrast,
   type ThemeIR,
   themeNamed,
-  themeNames,
   tokensOf,
   withBackground,
 } from "./theme.js";
-import { PICKED_THEME_NAMES } from "./theme-picked.js";
+import "./theme-picked.js";
 import {
   ACTIVES,
   CHROMES,
@@ -61,6 +60,7 @@ export {
   weekBy,
 } from "./ux/fields.js";
 export { ICONS, type Icon, pageIcon } from "./ux/icons.js";
+export { THEME_PRESETS, type ThemePreset } from "./ux/theme.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
@@ -77,6 +77,7 @@ import {
   weekBy,
 } from "./ux/fields.js";
 import { ICONS, type Icon } from "./ux/icons.js";
+import { readTheme } from "./ux/theme.js";
 
 /**
  * How the app looks, from smithable.ux.yml (ARCHITECTURE §3.2). Technology-neutral:
@@ -322,38 +323,6 @@ export const RECORD_GRID_COLUMNS = 4;
 export const UX_VERSION = "0.1";
 export const TONES = ["neutral", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
-
-/** The built-in themes' names: the design delivery's four, then the theme library's nine and the theme lab's three. */
-export const THEME_PRESETS = [
-  ...PICKED_THEME_NAMES,
-  "modern",
-  "minimal",
-  "playful",
-  "corporate",
-  "coastal",
-  "navy",
-  "editorial",
-  "woodland",
-  "contrast",
-  "nordic",
-  "pastel",
-  "midnight",
-  "craft",
-  "restaurant",
-  "street-food",
-  "cafe",
-  "warm-service",
-  "quiet-workspace",
-  "ink-and-brass",
-  "workbench",
-  "stillwater",
-  "brass",
-  "paperwork",
-  "monochrome",
-  "softbox",
-  "helpdesk",
-] as const;
-export type ThemePreset = (typeof THEME_PRESETS)[number];
 
 export { FONTS };
 
@@ -1946,95 +1915,6 @@ function readSectionLooks(
     looks[entry.key] = look;
   }
   return looks;
-}
-
-/** A theme's keys (preset, brand, density, motion) into `target`: the app's, or a landing page's own. */
-function readTheme(
-  ctx: ParseContext,
-  value: ParsedNode | null,
-  where: string,
-  themes: readonly ThemeIR[] | undefined,
-  target: Partial<UxIR["theme"]>,
-): void {
-  let densityGiven = false;
-  let motionGiven = false;
-  let backgroundAt: ParsedNode | null = null;
-  for (const entry of checkKeys(ctx, mapEntries(ctx, value, where) ?? [], where, {
-    allowed: ["preset", "brand", "density", "motion"],
-    later: ["radius", "darkMode"],
-  })) {
-    if (entry.key === "preset") {
-      const preset = readString(ctx, entry.value, `"preset"`);
-      const names = themeNames(themes);
-      if (preset !== undefined && !names.includes(preset)) {
-        ctx.error(
-          entry.value,
-          "unknown-preset",
-          `There is no theme "${preset}".`,
-          didYouMean(preset, names) ?? `Available: ${names.join(", ")}.`,
-        );
-      } else if (preset !== undefined) target.preset = preset;
-    } else if (entry.key === "density") {
-      const density = readString(ctx, entry.value, `"density"`);
-      densityGiven = true;
-      if (density === "comfortable" || density === "standard" || density === "compact")
-        target.density = density;
-      else if (density !== undefined)
-        ctx.error(
-          entry.value,
-          "invalid-value",
-          `"density" must be comfortable, standard or compact.`,
-        );
-    } else if (entry.key === "motion") {
-      const motion = readString(ctx, entry.value, `"motion"`);
-      motionGiven = true;
-      if (motion === "none" || motion === "subtle" || motion === "lively") target.motion = motion;
-      else if (motion !== undefined)
-        ctx.error(entry.value, "invalid-value", `"motion" must be none, subtle or lively.`);
-    } else {
-      for (const brand of checkKeys(ctx, mapEntries(ctx, entry.value, `"brand"`) ?? [], `"brand"`, {
-        allowed: ["primary", "background", "font"],
-      })) {
-        const text = readString(ctx, brand.value, `"${brand.key}"`);
-        if (text === undefined) continue;
-        if (brand.key === "primary" || brand.key === "background") {
-          if (/^#[0-9a-fA-F]{6}$/.test(text)) target[brand.key] = text.toLowerCase();
-          else
-            ctx.error(
-              brand.value,
-              "invalid-color",
-              `"${brand.key}" must be a color like "#2563eb".`,
-            );
-          if (brand.key === "background") backgroundAt = brand.value;
-        } else if ((FONTS as readonly string[]).includes(text)) {
-          target.font = text;
-        } else {
-          ctx.error(
-            brand.value,
-            "unknown-font",
-            `"${text}" is not one of the available fonts.`,
-            didYouMean(text, FONTS) ?? `Available: ${FONTS.join(", ")}.`,
-          );
-        }
-      }
-    }
-  }
-  // A background the theme cannot keep readable (a color too loud for text) is said, not used.
-  const theme = themeNamed(target.preset ?? "modern", themes);
-  if (target.background && theme && !withBackground(theme, target.background)) {
-    ctx.warning(
-      backgroundAt,
-      "unreadable-background",
-      `On the background ${target.background}, the ${theme.name} theme's text would not read; it keeps its own background.`,
-    );
-    delete target.background;
-  }
-  // Without a density of its own, a theme's own (corporate is compact).
-  const own = target.preset ? themeNamed(target.preset, themes)?.density : undefined;
-  if (!densityGiven && own) target.density = own;
-  // The same for motion (playful is lively).
-  const moves = target.preset ? themeNamed(target.preset, themes)?.motion : undefined;
-  if (!motionGiven && moves) target.motion = moves;
 }
 
 /** A form's groups: a list of { name, fields }, no field in two of them. */
