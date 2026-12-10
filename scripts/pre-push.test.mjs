@@ -90,6 +90,11 @@ echo "$*" >> "$GH_LOG"
   cpSync(join(repoRoot, ".githooks"), join(work, ".githooks"), { recursive: true });
   for (const script of ["mark-verified.sh", "walk-record.mjs"])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
+  // No heavy job unless a test says so: what runs on the machine does not change these tests.
+  writeFileSync(
+    join(work, "scripts", "walk-guard.mjs"),
+    "export const fullRunRunning = () => undefined;\n",
+  );
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
     git push -q origin main 2>&1 && git config core.hooksPath .githooks && git switch -q -c c/x`);
@@ -111,6 +116,26 @@ test("a code change is refused until lint and the units are marked on its tree",
   assert.match(r.stderr, /Run: scripts\/verify\.sh --maxWorkers=4/);
   assert.equal(run("scripts/mark-verified.sh").status, 0);
   assert.equal(run("git push -q origin c/x").status, 0);
+});
+
+test("beside a heavy job the units are left to CI, and lint is still asked for (T2837)", () => {
+  const { work, run } = scratch();
+  // The scratch copy of the check says a walk runs; no real process, which other pushes would see.
+  writeFileSync(
+    join(work, "scripts", "walk-guard.mjs"),
+    'export const fullRunRunning = () => "A full unit run does not start beside other heavy work (test-apps.mjs runs outside the queue (pid 41)). Never a second full suite.";\n',
+  );
+  run("echo 'export const a = 3;' > code.ts && git commit -qam change");
+  let r = run("git push -q origin c/x");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /lint has not passed on this tree/);
+  assert.equal(run("scripts/mark-verified.sh --lint").status, 0);
+  r = run("git push -q origin c/x");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stderr,
+    /the unit tests are left to CI's units job for c\/x: .*test-apps\.mjs runs outside the queue \(pid \d+\)/,
+  );
 });
 
 test("a run before an amend does not stand for the amended tree", () => {

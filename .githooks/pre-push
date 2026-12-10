@@ -17,7 +17,10 @@
 #      the unit tests must have passed on the pushed tree (T2374; a warning was cut off by a pipe),
 #      recorded by scripts/verify.sh or a gate that exits 0 (a gate that only waits or runs is no record).
 #      A branch with no pull request, or a draft one, needs no test record, so unfinished work can always
-#      be pushed. When gh cannot say, the push goes with a one-line warning.
+#      be pushed. When gh cannot say, the push goes with a one-line warning. While a heavy job runs or
+#      waits, read as the vitest setup reads it when it refuses a full run (scripts/walk-guard.mjs
+#      fullRunRunning), no unit run could start, so the push goes with one line naming the job, and
+#      GitHub's units job decides (T2837). Lint's record is still asked for.
 #
 #   4. A push that adds or changes a browser walk's file (scripts/test-apps.mjs, test-studio.mjs and
 #      the runner test-apps-parallel.mjs, test-studio-look.mjs and what they import) needs a passing run of it with that content, noted by the walk itself, or a
@@ -113,8 +116,15 @@ while read -r _ lsha rref rsha; do
   linted "$lsha" || merge_of_main "$lsha" "$rsha" linted ||
     refuse "lint has not passed on this tree ($(git rev-parse "$lsha^{tree}"))." \
       "scripts/verify.sh --lint (commit everything first, or run it on the files as they will be committed)"
-  ! reviewed_branch "$rref" ||
-    refuse "${rref#refs/heads/} has an open pull request and the unit tests have no passing run on this tree ($(git rev-parse "$lsha^{tree}"))." \
+  reviewed_branch "$rref" || continue
+  # Exit 3 alone says a heavy job is there (its reason on stdout); anything else asks for the units.
+  heavy=$(node --input-type=module -e 'const {fullRunRunning} = await import(process.argv[1]); const why = fullRunRunning(); if (why) { console.log(why); process.exit(3); }' \
+    "$(git rev-parse --show-toplevel)/scripts/walk-guard.mjs" 2>/dev/null)
+  if [ $? -eq 3 ] && [ -n "$heavy" ]; then
+    echo "pre-push: the unit tests are left to CI's units job for ${rref#refs/heads/}: ${heavy%% Never a second*}" >&2
+    continue
+  fi
+  refuse "${rref#refs/heads/} has an open pull request and the unit tests have no passing run on this tree ($(git rev-parse "$lsha^{tree}"))." \
       "scripts/verify.sh --maxWorkers=4 (commit everything first, or run it on the files as they will be committed)"
 done
 exit 0
