@@ -7,6 +7,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fullRunRunning, heavyRunning, startsFewFiles, walkRunning } from "./walk-guard.mjs";
 
+// The machine's own load must not hold the gates these tests run up (T2817).
+process.env.GATE_LOAD_WAIT = "0";
+
 const folder = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-walk-guard-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

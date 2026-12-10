@@ -18,6 +18,8 @@ import { fileURLToPath } from "node:url";
 const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
 // verify.sh exports this to its own children: the tests below ask for the real answer.
 delete process.env.GATE_IDLE_GATES_ONLY;
+// The machine's own load must not hold these gates up (T2817): the one test of the wait sets it itself.
+process.env.GATE_LOAD_WAIT = "0";
 // Only to end a test that hangs: a loaded machine must never reach it (T2299). What would hold a
 // gate up in a broken one sleeps longer, so it is r.error that tells.
 const HANG = 300_000;
@@ -257,6 +259,54 @@ test("a gate waits while the boot's clean-up of /tmp runs, and no longer than it
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("a gate waits for the load to fall below the cores, no longer than its limit, and not at 0 (T2817)", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-load-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const loadfile = join(home, "loadavg");
+  const gateRun = (load, env = {}, then) =>
+    new Promise((resolve) => {
+      writeFileSync(loadfile, `${load} 1.00 1.00 1/100 1\n`);
+      const child = spawn("bash", [gate], {
+        env: {
+          ...process.env,
+          GATE_HOME: home,
+          SESSION: "t",
+          GATE_RUN: "echo job-ran",
+          GATE_LOADAVG: loadfile,
+          GATE_LOAD_POLL: "1",
+          GATE_LOAD_WAIT: "900",
+          TEST_PATIENCE: "",
+          ...env,
+        },
+      });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.on("close", (status) => resolve({ status, out }));
+      then?.();
+    });
+  const quiet = await gateRun("0.10");
+  assert.equal(quiet.status, 0);
+  assert.doesNotMatch(quiet.out, /waiting for it to fall/);
+  const off = await gateRun("999.00", { GATE_LOAD_WAIT: "0" });
+  assert.equal(off.status, 0);
+  assert.doesNotMatch(off.out, /waiting for it to fall/);
+  const fell = await gateRun("999.00", {}, () =>
+    setTimeout(() => writeFileSync(loadfile, "0.20 1.00 1.00 1/100 1\n"), 2500),
+  );
+  assert.equal(fell.status, 0);
+  assert.match(
+    fell.out,
+    /load 999.00 on \d+ cores: waiting for it to fall below the cores, 900 seconds at most[\s\S]*went on after [2-5] seconds, load 0.20\.[\s\S]*job-ran/,
+  );
+  assert.match(fell.out, /TEST_PATIENCE=2/);
+  const limited = await gateRun("999.00", { GATE_LOAD_WAIT: "2" });
+  assert.equal(limited.status, 0);
+  assert.match(
+    limited.out,
+    /went on after [2-4] seconds, load 999.00\.[\s\S]*TEST_PATIENCE=3[\s\S]*job-ran/,
+  );
 });
 
 // The change is GATE_CHANGED alone: HEAD against HEAD, so no output differs and nothing is stale.
