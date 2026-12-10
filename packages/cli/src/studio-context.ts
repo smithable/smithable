@@ -53,6 +53,8 @@ export interface StudioContext {
   changed: (data: unknown, timing?: ChangeTiming) => Promise<void>;
   /** "offer" when Studio offers the report of a failure recorded since then. */
   offerReport: (since?: string) => "offer" | undefined;
+  /** The preview's last 500 log lines, for a failure's report. */
+  logs: string[];
 }
 
 /** One request as a route group answers it. */
