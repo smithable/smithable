@@ -2473,19 +2473,37 @@ export async function studio(
             );
           const packages = installed();
           let revision: string | undefined;
+          let lost: UndoPreview | undefined;
           const timing = timeChange("undo");
           const result = await undoing(timing, () =>
             capture((io) =>
-              undo(dir, io, {
-                change: expectedChange,
-                revision: expectedRevision,
-                onResult: (value) => {
-                  revision = value;
+              undo(
+                dir,
+                io,
+                {
+                  change: expectedChange,
+                  revision: expectedRevision,
+                  onResult: (value) => {
+                    revision = value;
+                  },
                 },
-              }),
+                // Records added or edited since would be lost: Look does not drop them unasked,
+                // it says so and leaves the choice to Changes, where it can be confirmed (T2846).
+                {
+                  requirePreview: true,
+                  onPreview: (value: UndoPreview) => {
+                    lost = value;
+                  },
+                },
+              ),
             ),
           );
           if (result.ok) undoResult(restored(packages, timing));
+          if (!result.ok && lost)
+            return json({
+              ok: false,
+              output: `${lost.warning} Look left its changes in place: undo them from Changes to confirm.`,
+            });
           return json({ ...result, revision });
         }
         const packages = installed();

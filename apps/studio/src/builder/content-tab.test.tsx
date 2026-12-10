@@ -46,9 +46,18 @@ for (const [at, content] of Object.entries(files)) {
       languages: ___,
       ...shown
     } = parse(content) as Record<string, unknown>;
-    const missing = texts(shown)
-      .filter(([path]) => !/^smithableContent$|\.(src|asset|kind)$/.test(path))
-      .filter(([, text]) => !html.includes(escaped(text)))
+    const listed = texts(shown).filter(
+      ([path]) => !/^smithableContent$|\.(src|asset|kind)$/.test(path),
+    );
+    // Each text in a control of its own (an input, a text area, a list's item): two fields with
+    // the same words need two holding them, not one match for both (T2822).
+    const holding = (text: string) =>
+      html.split(`value="${escaped(text)}"`).length -
+      1 +
+      html.split(`>${escaped(text)}<`).length -
+      1;
+    const missing = listed
+      .filter(([, text]) => holding(text) < listed.filter(([, other]) => other === text).length)
       .map(([path]) => path);
     expect(missing).toEqual([]);
   });

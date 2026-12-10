@@ -389,7 +389,7 @@ async function runOperationLocked(
   if (code === 0 && flags.onSuccessRevision) flags.onSuccessRevision(projectRevision(dir));
   if (result.r) flags.onResult?.(result.r);
   if (code !== FAILED) return code;
-  recordFailure(dir, name, args, said.join(""), flags.trace);
+  recordFailure(dir, name, given.args, said.join(""), flags.trace);
   if (!flags.reportLater) afterFailure(dir, io);
   return 1;
 }
@@ -1061,7 +1061,10 @@ async function applyAndCheckpoint(
       name === "applyTheme" && flags.requestId
         ? `Smithable-Apply: ${JSON.stringify({ requestId: flags.requestId, revision: applyBaseRevision })}\n`
         : "";
-    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot ? id : "none"}\nSmithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
+    // A look is presentation only: its snapshot rolls back a failed apply, but its undo puts no
+    // database back and asks nothing about records added since, a sign-in among them (T2846).
+    const lookOnly = name === "applyTheme";
+    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\nSmithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     const commit = git(dir, ["commit", "-q", "-m", message]);
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
     committed = true;
