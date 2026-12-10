@@ -84655,7 +84655,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/push-browser.test.ts": "7b43fe8f kit",
-  "src/kit/push-browser.ts": "100f33bf kit",
+  "src/kit/push-browser.ts": "87ee5e9e kit",
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
   "src/kit/push.server.ts": "38f4b235 kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",

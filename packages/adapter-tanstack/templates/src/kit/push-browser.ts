@@ -25,7 +25,7 @@ export function homeScreenFirst(): boolean {
 
 export interface Prepared {
   registration: ServiceWorkerRegistration;
-  key: Uint8Array;
+  key: Uint8Array<ArrayBuffer>;
   kept: PushSubscription | null;
 }
 
