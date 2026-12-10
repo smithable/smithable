@@ -44,7 +44,7 @@ import { hostedLevel } from "./hosted-level.js";
 import { type Io, lapFrom, tool } from "./io.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
-import { milestones, nameMilestone } from "./milestones.js";
+import { milestones } from "./milestones.js";
 import { modelUsage } from "./model-usage.js";
 import { openQuestions } from "./new.js";
 import {
@@ -95,6 +95,7 @@ import {
 import type { StudioContext } from "./studio-context.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import { askRoutes } from "./studio-routes-ask.js";
+import { changesRoutes } from "./studio-routes-changes.js";
 import { contentRoutes, labAdmin } from "./studio-routes-content.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { opRoute } from "./studio-routes-op.js";
@@ -1469,47 +1470,7 @@ export async function studio(
         startMaking(asked);
         return json({ ok: true, accepted: true }, 202);
       }
-      // A change named as a milestone, renamed, or (an empty name) unnamed (A 232).
-      if (req.method === "POST" && url.pathname === "/api/milestone") {
-        const { change, name } = await body();
-        if (typeof change !== "string" || typeof name !== "string")
-          return json({ ok: false, output: "A milestone needs a change and a name." }, 400);
-        return json(nameMilestone(dir, change, name));
-      }
-      // Each change's verification as kept for its revision (change-verified.md §5.2): Studio's
-      // own, else the command line's; a revision with none is left out.
-      if (req.method === "POST" && url.pathname === "/api/verified") {
-        const { ids } = await body();
-        const found: Record<string, Verification> = {};
-        for (const id of Array.isArray(ids) ? ids.slice(0, 60) : []) {
-          if (typeof id !== "string" || !/^[0-9a-f]{40}$/.test(id)) continue;
-          const v = readKept(dir, id, "studio") ?? readKept(dir, id, "local");
-          if (v) found[id] = v;
-        }
-        return json(found);
-      }
-      // "Test it": the next depth on the newest revision, kept beside its result.
-      if (req.method === "POST" && url.pathname === "/api/verify") {
-        const { depth } = await body();
-        if (depth !== "tests" && depth !== "browser")
-          return json({ ok: false, output: "Test it runs depth tests or browser." }, 400);
-        // The result on stdout alone, its words for a refusal on stderr.
-        const out: string[] = [];
-        const err: string[] = [];
-        const code = verify(
-          dir,
-          { out: (t) => out.push(t), err: (t) => err.push(t) },
-          { depth, json: true, where: "studio" },
-        );
-        let verification: Verification | undefined;
-        try {
-          verification = JSON.parse(out.join(""));
-        } catch {}
-        return json({
-          ok: code === 0,
-          ...(verification ? { verification } : { output: err.join("").trim() }),
-        });
-      }
+      if (await changesRoutes(ctx, exchange)) return;
       // A held fix (fixes-reach-apps §5, A 245): the upgraded version the service kept as
       // refs/smithable/fix/<id> when the app's own code no longer fit it, opened on a branch of its
       // own (made once, kept after) to repair src/custom/ and publish as any change.
