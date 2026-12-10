@@ -16,7 +16,7 @@ import {
 } from "./context.js";
 import { UxDefaultContext } from "./default-context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
-import type { FieldIR, ModelIR, NamePartIR, PageIR, SpecIR } from "./ir.js";
+import type { ModelIR, NamePartIR, PageIR, SpecIR } from "./ir.js";
 import { finishUxDefaults, prepareUxDefaults, type UxInherited } from "./look-defaults.js";
 import { capitalize, humanize } from "./naming.js";
 import { pageModel, patternInfo } from "./patterns.js";
@@ -46,6 +46,35 @@ import {
 export { ACTIVES, CHROMES, HEADER_LOOKS, LANDING_WIDTHS, NAVIGATIONS } from "./ux-capabilities.js";
 
 import { threadBindings } from "./thread.js";
+
+export {
+  CONTROLS,
+  type Control,
+  cardCover,
+  cardLine,
+  controlUnfit,
+  inlineFields,
+  notPickable,
+  RECORD_LISTS,
+  type RecordList,
+  recordPicture,
+  weekBy,
+} from "./ux/fields.js";
+
+// The parts load after the modules above, which load in the order they always have: core's
+// modules import one another, and a part loaded first would reach them in another order.
+import {
+  CONTROLS,
+  type Control,
+  cardLine,
+  controlUnfit,
+  inlineFields,
+  notPickable,
+  RECORD_LISTS,
+  type RecordList,
+  recordPicture,
+  weekBy,
+} from "./ux/fields.js";
 
 /**
  * How the app looks, from smithable.ux.yml (ARCHITECTURE §3.2). Technology-neutral:
@@ -219,101 +248,6 @@ export interface PageUx {
   detail?: NamePartIR[];
 }
 
-/**
- * The fields a row of an inline list shows (`record.lists: { lines: inline }`, A 215): its values,
- * the entered ones as inputs and the computed ones as text, and its references as pickers. Not the
- * reference back to the parent (the row is on it, the first one as addable takes it), nor lists,
- * files, pictures, the record's owner or what the app fills.
- */
-export function inlineFields(target: ModelIR, parent: string): FieldIR[] {
-  const back = target.fields.find(
-    (f) => f.type.kind === "relation" && !f.type.many && f.type.model === parent,
-  );
-  return target.fields.filter(
-    (f) =>
-      f !== back &&
-      !f.byApp &&
-      f.name !== target.ownedBy &&
-      !(f.type.kind === "relation" && f.type.many) &&
-      !(f.type.kind === "scalar" && ["file", "files", "picture", "pictures"].includes(f.type.name)),
-  );
-}
-
-/** The field a record's pictures come from (record.pictures, A 215): its first picture field, by type. */
-export function recordPicture(model: ModelIR): FieldIR | undefined {
-  return model.fields.find(
-    (f) =>
-      !f.formula &&
-      f.type.kind === "scalar" &&
-      (f.type.name === "picture" || f.type.name === "pictures"),
-  );
-}
-
-/**
- * The picture field on top of a list's cards: the one `cover` names, else the model's first
- * picture field in the spec's order, never one picked by its name.
- */
-export function cardCover(
-  model: ModelIR,
-  look: Pick<PageUx, "cover"> | undefined,
-): { field: FieldIR; byRule: boolean } | undefined {
-  const named = look?.cover && model.fields.find((f) => f.name === look.cover);
-  if (named) return { field: named, byRule: false };
-  const first = recordPicture(model);
-  return first && { field: first, byRule: true };
-}
-
-/** How a record page shows a list of related records (`record.lists`). */
-export const RECORD_LISTS = ["table", "thread", "inline"] as const;
-export type RecordList = (typeof RECORD_LISTS)[number];
-
-/** The ways a field can be entered, chosen by name in the ux file. */
-export const CONTROLS = [
-  "input",
-  "slider",
-  "stepper",
-  "radio",
-  "select",
-  "combobox",
-  "textarea",
-  "switch",
-] as const;
-export type Control = (typeof CONTROLS)[number];
-
-/** Why a control does not fit a field, or undefined when it does. */
-export function controlUnfit(field: FieldIR, control: Control): string | undefined {
-  const scalar = field.type.kind === "scalar" ? field.type.name : undefined;
-  const number = scalar === "int" || scalar === "decimal" || scalar === "money";
-  switch (control) {
-    case "input":
-      return undefined;
-    case "slider":
-      return number && field.min !== undefined && field.max !== undefined
-        ? undefined
-        : "a slider needs a number field with both min and max";
-    case "stepper":
-      return scalar === "int" ? undefined : "a stepper needs a whole-number field";
-    case "radio":
-      return (field.type.kind === "choice" && field.type.values.length <= 5) || scalar === "bool"
-        ? undefined
-        : "radio buttons need a choice of at most five values, or a yes/no";
-    case "select":
-      return field.type.kind === "choice" || (field.type.kind === "relation" && !field.type.many)
-        ? undefined
-        : "a select needs a choice or a reference";
-    case "combobox":
-      return field.type.kind === "relation" && !field.type.many
-        ? undefined
-        : "a combobox needs a reference";
-    case "textarea":
-      return scalar === "string" || scalar === "text" || scalar === "markdown"
-        ? undefined
-        : "a textarea needs a text field";
-    case "switch":
-      return scalar === "bool" ? undefined : "a switch needs a yes/no field";
-  }
-}
-
 /** How a landing section looks; which keys a section takes depends on its kind (SECTION_LOOKS). */
 export interface SectionLook {
   rhythm?: "standard" | "compact" | "airy";
@@ -347,32 +281,6 @@ export interface SectionLook {
   by?: string;
   /** A records card's second line, under its title: the field it shows; unsaid, none. */
   line?: string;
-}
-
-/**
- * The field a records card shows as its second line (`line`): a stored field read as words, a
- * choice or a number, never a picture, a file or a list.
- */
-export function cardLine(model: ModelIR, line?: string): FieldIR | undefined {
-  const f = line === undefined ? undefined : model.fields.find((x) => x.name === line);
-  if (!f) return undefined;
-  if (f.type.kind === "choice") return f;
-  return f.type.kind === "scalar" &&
-    ["string", "text", "int", "decimal", "email", "phone", "url"].includes(f.type.name)
-    ? f
-    : undefined;
-}
-
-/**
- * The field a records section laid out as a week places each record by (A 215): the one its
- * `by` names, else the model's first date or date-time field, by type.
- */
-export function weekBy(model: ModelIR, by?: string): FieldIR | undefined {
-  const dated = (f: FieldIR) =>
-    f.type.kind === "scalar" && (f.type.name === "date" || f.type.name === "datetime");
-  return by === undefined
-    ? model.fields.find(dated)
-    : model.fields.find((f) => f.name === by && dated(f));
 }
 
 /**
@@ -766,23 +674,6 @@ function readRecord(
 }
 
 /** Parses smithable.ux.yml and checks every page and field it names against the spec. */
-/**
- * Why a page's filter cannot be picked by `filters.pick` (A 208), in the words the ux file's check
- * and setFilterPick both give; undefined for a filter on a reference to a record.
- */
-export function notPickable(name: string, field: FieldIR | undefined): string | undefined {
-  if (field?.type.kind === "relation" && field.type.model === "User")
-    return `${name} refers to a person; its filter is Mine, Unassigned and the people by name, never a search.`;
-  if (field?.type.kind === "relation" && !field.type.many) return undefined;
-  const kind =
-    field?.type.kind === "choice"
-      ? "a choice"
-      : field
-        ? `a ${field.type.kind === "scalar" ? field.type.name : "list"}`
-        : "not a field";
-  return `${name} is ${kind}; only a filter on a reference can be a search.`;
-}
-
 /**
  * The list page a stage hero shows (look-breadth §3): the one named, if it is a list everyone
  * sees (not a page of the viewer's own or saved records), else (unsaid) the first such list page
