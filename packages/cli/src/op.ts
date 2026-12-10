@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { columnOf, plural } from "@smithable/adapter-tanstack";
+import "@smithable/adapter-tanstack";
 import {
   AI_BADGE_OFF_REFUSAL,
   applyOperation,
@@ -26,7 +26,6 @@ import {
   type SpecIR,
   setCheck,
   slotName,
-  storageOf,
   translationPath,
   validateAuth,
   validateContent,
@@ -35,14 +34,7 @@ import {
   verificationBefore,
   YamlEditor,
 } from "@smithable/core";
-import {
-  countOutside,
-  countValue,
-  countValues,
-  pruneSnapshots,
-  restoreDatabase,
-  snapshotDatabase,
-} from "./database.js";
+import { pruneSnapshots, restoreDatabase, snapshotDatabase } from "./database.js";
 import { generate, type MigrationPlan } from "./generate.js";
 import {
   discardChanges,
@@ -86,9 +78,17 @@ import {
   typecheckCheck,
 } from "./verify.js";
 
+export { lostFields, outsideBounds, requiredButEmpty } from "./op-data.js";
 export type { OpFlags, Outcome } from "./op-flags.js";
 export type { FilesPlan, PlanBuilder } from "./op-plan.js";
 
+import {
+  choicesInUse,
+  dataImpact,
+  lostFields,
+  outsideBounds,
+  requiredButEmpty,
+} from "./op-data.js";
 import type { OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 
@@ -1025,118 +1025,12 @@ async function applyAndCheckpoint(
   }
 }
 
-/** The stored fields `before` has and `after` has not: columns a change from files drops. */
-export function lostFields(before: SpecIR, after: SpecIR): string[] {
-  return before.models.flatMap((model) =>
-    model.fields
-      .filter((f) => storageOf(f) !== "none")
-      .filter(
-        (f) =>
-          !after.models.find((m) => m.name === model.name)?.fields.some((g) => g.name === f.name),
-      )
-      .map((f) => `${model.name}.${f.name}`),
-  );
-}
-
 /** A new custom action does nothing until its code is written: where, and what it can look like. */
 export function actionNote(action: string): string {
   return `This action needs its code: src/custom/actions/${kebab(action)}.ts (until then it says it is not implemented). For example, to send a mail:
   import { sendMail } from "#/kit/mail";
   await sendMail({ to: "orders@example.com", subject: "New order", text: JSON.stringify(input) });
 `;
-}
-
-/**
- * The records a narrowed bound leaves outside, for each field whose min or max now lets less in
- * (T758): a number by its value (an amount in its stored cents), a text by its length.
- */
-export function outsideBounds(dir: string, before: SpecIR, after: SpecIR): string[] {
-  const told: string[] = [];
-  for (const model of after.models)
-    for (const field of model.fields) {
-      if (field.min === undefined && field.max === undefined) continue;
-      const old = before.models
-        .find((m) => m.name === model.name)
-        ?.fields.find((f) => f.name === field.name);
-      if (!old) continue;
-      // Only the bounds that now let less in: a record already outside an unchanged one is not
-      // this change's doing.
-      const min =
-        field.min !== undefined && (old.min === undefined || field.min > old.min)
-          ? field.min
-          : undefined;
-      const max =
-        field.max !== undefined && (old.max === undefined || field.max < old.max)
-          ? field.max
-          : undefined;
-      if ((min === undefined && max === undefined) || field.type.kind !== "scalar") continue;
-      const name = field.type.name;
-      const text = ["string", "text", "markdown"].includes(name);
-      const scale = name === "money" ? 100 : 1;
-      if (!text && !["int", "decimal", "money"].includes(name)) continue;
-      const { table, column } = columnOf(model.name, field.name);
-      const n = countOutside(dir, table, column, {
-        // An amount in its stored cents, rounded (0.14 * 100 is 14.000000000000002).
-        ...(min !== undefined ? { min: Math.round(min * scale) } : {}),
-        ...(max !== undefined ? { max: Math.round(max * scale) } : {}),
-        length: text,
-      });
-      if (!n) continue;
-      const bounds = [
-        min !== undefined ? `${text ? "shorter than" : "below"} ${min}` : "",
-        max !== undefined ? `${text ? "longer than" : "above"} ${max}` : "",
-      ]
-        .filter(Boolean)
-        .join(" or ");
-      told.push(
-        `${n} ${n === 1 ? model.name.toLowerCase() : plural(model.name).toLowerCase()} already ${n === 1 ? "has" : "have"} ${field.name} ${bounds}${text ? " characters" : ""}; ${n === 1 ? "it keeps" : "they keep"} it until edited, when the new bounds apply.`,
-      );
-    }
-  return told;
-}
-
-/**
- * Stops a choice field losing a value that records or samples still hold, unless the change
- * says what they get instead: it names the value, how many hold it, and how to say it.
- */
-function choicesInUse(
-  dir: string,
-  before: SpecIR,
-  after: SpecIR,
-  effects: Effect[],
-): string | undefined {
-  for (const effect of effects) {
-    if (effect.kind !== "change-field" || !effect.choices.length) continue;
-    const old = before.models
-      .find((m) => m.name === effect.model)
-      ?.fields.find((f) => f.name === effect.field);
-    if (old?.type.kind !== "choice") continue;
-    const gone = old.type.values.filter(
-      (v) => !effect.choices.includes(v) && !(v in (effect.renamed ?? {})),
-    );
-    const { table, column } = columnOf(effect.model, effect.field);
-    const file = join(dir, "samples", `${effect.model}.yml`);
-    const rows = existsSync(file) ? new YamlEditor(treeText(file)).get([]) : [];
-    const samples = Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
-    for (const value of gone) {
-      const records = countValue(dir, table, column, value) ?? 0;
-      const inSamples = samples.filter((row) => row?.[effect.field] === value).length;
-      if (!records && !inSamples) continue;
-      const held = [
-        records ? `${records} ${records === 1 ? "record" : "records"}` : "",
-        inSamples ? `${inSamples} ${inSamples === 1 ? "sample" : "samples"}` : "",
-      ]
-        .filter(Boolean)
-        .join(" and ");
-      // Left empty only where the field may be empty.
-      const field = after.models
-        .find((m) => m.name === effect.model)
-        ?.fields.find((f) => f.name === effect.field);
-      const empty = field && !field.required ? ` (or ${value}= to leave them empty)` : "";
-      return `${held} of ${effect.model} still hold "${value}" in ${effect.field}. Say what they get instead: --renames ${value}=${effect.choices[0]}${empty}.`;
-    }
-  }
-  return undefined;
 }
 
 /**
@@ -1191,82 +1085,6 @@ function migrationName(description: string): string {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_|_$/g, "")
     .slice(0, 60);
-}
-
-/**
- * Stops changes the migration could not apply to existing rows: a field becoming required
- * while some rows have no value, or a new required column without a default on a table that
- * already has rows (including a field whose storage changes).
- */
-export function requiredButEmpty(
-  dir: string,
-  before: SpecIR,
-  after: SpecIR,
-  effects: Effect[],
-): string | undefined {
-  // A renamed field is not new: look it up under its old name.
-  const oldName = new Map(
-    effects.flatMap((e) =>
-      e.kind === "rename-field" ? [[`${e.model}.${e.to}`, e.from] as const] : [],
-    ),
-  );
-  for (const model of after.models) {
-    for (const field of model.fields) {
-      const storage = storageOf(field);
-      if (!field.required || field.default !== undefined || storage === "none") continue;
-      const name = oldName.get(`${model.name}.${field.name}`) ?? field.name;
-      const old = before.models
-        .find((m) => m.name === model.name)
-        ?.fields.find((f) => f.name === name);
-      const reference = storage === "reference";
-      const noun = (n: number) =>
-        n === 1 ? model.name.toLowerCase() : plural(model.name).toLowerCase();
-      if (!old || storageOf(old) !== storage) {
-        const rows = countValues(dir, columnOf(model.name, "id").table, "id")?.total ?? 0;
-        if (rows > 0) {
-          const change = old
-            ? `Change ${field.name} to optional first`
-            : `Add ${field.name} as optional first`;
-          return `There ${rows === 1 ? "is" : "are"} already ${rows} ${noun(rows)}, and a new required column needs a value for each. ${change} (without "!"), fill it in, then make it required${reference ? "" : ", or give it a default"}.`;
-        }
-        continue;
-      }
-      if (old.required) continue;
-      const { table, column } = columnOf(model.name, name, reference);
-      const counts = countValues(dir, table, column);
-      const empty = counts ? counts.total - counts.filled : 0;
-      if (empty > 0) {
-        return `${empty} ${noun(empty)} ${empty === 1 ? "has" : "have"} no ${field.name}. Fill ${empty === 1 ? "it" : "them"} in${reference ? "" : ", or give the field a default,"} before making it required.`;
-      }
-    }
-  }
-  return undefined;
-}
-
-/** What a destructive change does to existing data, in plain words. */
-function dataImpact(dir: string, effects: Effect[], args: Record<string, unknown>): string {
-  // Turning a model's trash off: what is in it goes for good.
-  if (args.trash === false && typeof args.model === "string") {
-    const { table } = columnOf(args.model, "id");
-    const counts = countValues(dir, table, "deleted_at");
-    const n = counts?.filled ?? 0;
-    return `this removes the ${n} ${n === 1 ? plural(args.model).toLowerCase().replace(/s$/, "") : plural(args.model).toLowerCase()} in the trash for good.`;
-  }
-  const removed = effects.find((e) => e.kind === "remove-field");
-  const changed = effects.find((e) => e.kind === "change-field");
-  const model = removed?.model ?? changed?.model ?? args.model;
-  const field = removed?.field ?? changed?.field ?? args.field;
-  // An operation that loses something other than a field's values (a section's kind, a language,
-  // a timer) names it in its own description; no field is invented for it.
-  if (typeof model !== "string" || typeof field !== "string")
-    return "what it takes away is lost; undo brings it back.";
-  const { table, column } = columnOf(model, field, removed?.storage === "reference");
-  const counts = countValues(dir, table, column);
-  const values = counts
-    ? `${counts.filled} of ${counts.total} ${plural(model).toLowerCase()} have a value for it`
-    : "";
-  if (removed) return `this deletes the ${field} column${values ? `; ${values}` : ""}.`;
-  return `this converts ${model}.${field} to a different type; values that do not fit are lost${values ? ` (${values})` : ""}.`;
 }
 
 /** Stable payload identity for a retry with the same object keys in a different order. */
