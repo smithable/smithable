@@ -80,18 +80,21 @@ imports:
       - { header: Booking date, to: date }
       - { header: Amount, to: amount }
       - { header: Text, to: description }
+      - { header: Reference, to: reference }
       - { header: Balance, ignore: true }
     read: { dates: day-month-year, decimals: comma }
     shared: account
     existing: skip
+    key: [account, reference]
 ```
 
 - `into` is one of the app's kinds of record. `to` is one of its fields. A rename of either follows through reference following, as for timers and queries; removing a field a job fills is refused until the job is changed.
-- `accepts` lists file types from a fixed set (the first slice: `csv`; then `xlsx`). Nothing else is read.
+- `accepts` lists file types from a fixed set (the first slice: `csv`; then `xlsx`; documents and pictures as below). Nothing else is read.
 - `columns` names every column the owner reviewed: the header text and the field it fills, or `ignore`. A second column with the same header carries `position`, counted from the left among those with that header.
 - `read` says how dates and decimals are written in this source.
 - `shared` names the field that takes one value for the whole file (the parent, below). The value is chosen at each run and never saved.
-- `existing` says what a row does when a record with the same key is already there: `add` (the default when the kind has no unique key: every row is a new record), `skip` (the row is left out and counted), or `update` (the mapped fields of that record are written, through the ordinary update, with the rights of the person running it). The key is the kind's own `unique` declaration; a job offers `skip` and `update` only when every field of one such key is mapped or shared. Deleting records that are missing from the file is not offered.
+- `existing` says what a row does when a record with the same key is already there: `add` (the default: every row is a new record), `skip` (the row is left out and counted), or `update` (the mapped fields of that record are written, through the ordinary update, with the rights of the person running it). Deleting records that are missing from the file is not offered.
+- `key` is required with `skip` and `update`: the fields of exactly one of the kind's own `unique` declarations, written out in the job (`key: [account, reference]`). The owner picks it in the review when the kind has several. Every field of it is mapped or shared, or the job does not validate; removing or changing that `unique` declaration is refused until the job is changed, as for a field it fills. A row matches at most one record, by that key alone. A row that would also break another unique declaration of the kind is refused by line by the ordinary write, never matched by it.
 
 The visible name of a job and its help text are content (`smithable.content.yml`), keyed by the job's name. Nothing about a job is presentation or sign-in: who may run it follows from who may add that kind of record.
 
@@ -101,7 +104,7 @@ The earlier revision argued a job is like a saved filter and needs no spec key. 
 
 The principle is the assistant's ([assistant.md](assistant.md) §1): the model chooses, the app computes.
 
-- **Only in Studio.** The running app never calls a model for an import.
+- **Only in Studio**, for a table and for a document of a fixed layout: the running app calls no model for those. The one exception is a job the owner set up to be read by a model at each run (Documents and pictures, below).
 - **Rules first.** The existing header match (labels and field names, [column planner](../../packages/adapter-tanstack/templates/src/kit/import.ts#L37)) runs on every kind of record. A sample file whose headers all match exactly one kind needs no model; when they match several, the view lists them in the spec's order and the owner chooses.
 - **One model call for the rest.** The model gets the app's summary, the header and the first twenty rows of the sample. It has no tools in this call and answers with one proposal: the kind of record, a field or "ignore" per column, the date and decimal form, and for an uncertain choice one of a fixed set of reasons. Studio words each reason itself; no text written by the model is shown. A choice the model made is marked "AI" and a rule's match is not. It never sees the rest of the file and never converts a value: the same [cell reading](../../packages/adapter-tanstack/templates/src/kit/import.ts#L106) the app uses does, so Studio's preview shows what a run would store.
 - **The proposal becomes operations.** What the owner accepts is applied as an `addImport` or `changeImport` operation, dry-run first, as Studio's other proposals are ([propose.ts](../../packages/ai/src/propose.ts)). A field or kind the app does not have fails validation there. A sentence planted in a cell can at worst produce a wrong proposal, which the preview shows and the owner changes.
@@ -110,7 +113,7 @@ The principle is the assistant's ([assistant.md](assistant.md) §1): the model c
 
 ### Running a job in the app
 
-The list page's existing **Import** lists the jobs for that kind above "Another file" (the plain import, unchanged). A run:
+On a kind of record with at least one job, the list page's **Import** offers those jobs and nothing else: the owner chose which files the app takes, so the free column picker is not shown and the import endpoint refuses a request without a job's name, or with a mapping of its own, whatever the page sent. A kind with no job keeps today's plain import unchanged (the picker below), so existing apps behave as before; the owner turns that off for a kind by giving it a job. A run:
 
 1. Refuses a file whose type is not in `accepts`, before reading it.
 2. Finds each saved column by its header text, compared as the header rules compare (a byte-order mark dropped, Unicode composed, case, spaces and underscores ignored), and by position among equal headers.
@@ -122,9 +125,12 @@ A job that fills a field the person may not write is not offered to them. A job 
 
 ### What the owner sees afterwards
 
-Every refused run and every run with refused lines writes one line to the app's log ([log.server.ts](../../packages/adapter-tanstack/templates/src/kit/log.server.ts)) with the event `import.problem`: the job's name, the file type, the reason from a fixed set (type not accepted, column missing, column ambiguous, lines refused), the header names concerned, the counts, who ran it and the request's trace id. It never holds a cell's value or the file's name.
+Every refused run and every run with refused lines writes one line to the app's log ([log.server.ts](../../packages/adapter-tanstack/templates/src/kit/log.server.ts)) with the event `import.problem`: the job's name, the file type, the reason from a fixed set (type not accepted, column missing, column ambiguous, lines refused), the job's own columns concerned (named by the field they fill, or by their place in the job's list), the counts, who ran it and the request's trace id. Nothing read from the file is in the line: no cell, no header text (a header is the file's content too, and a file's first line can be anything) and not the file's name. The person running it sees the header that was not found on their own screen, since it is their file; the log does not.
 
-Studio's Imports view lists these lines beside the job, newest first, with "Test a file" next to them. Where Studio can read the app's log today, that is the local development server's lines ([logs.ts](../../apps/studio/src/logs.ts)). For a published app the lines reach the owner through what [logging.md](logging.md) §5 already gives the hosted service to build: the app's lines of the last 90 days on the project page. Showing them inside Studio for a published app depends on that part; until then the project page shows them.
+Studio's Imports view lists these lines beside the job, newest first, with "Test a file" next to them. Two paths, kept apart:
+
+- **While developing.** Studio already reads the local development server's lines ([logs.ts](../../apps/studio/src/logs.ts)); the view filters them. This ships with the view.
+- **A published app.** Nothing reads a published app's lines for its owner yet: [logging.md](logging.md) §5 describes the hosted service's part (the app's lines of the last 90 days on the project page) and it is not built. Until it is, an import that fails in a published app is seen by the person running it and by nobody else, which does not meet his words ("logged so the owner can fix this in Studio later"). So that part is a condition of this design, and an acceptance case: a refused run in a published app is visible to its owner, on the project page first and in Studio's view when Studio can read it.
 
 ### Who may do what
 
@@ -132,7 +138,7 @@ Making, changing and removing a job: the app's owner, in Studio. Running one: wh
 
 ### The review screen
 
-The plain import ("Another file", no job) keeps its column picker in the app and needs **no spec key**; Studio's review of a job applies the same checks. Extend the existing generated import panel for a signed-in user with create access. Offer its existing header guesses, a labeled field selector per column, an explicit “Ignore” choice and a preview. Send source column positions and target field identities. Bind the preview to the submitted file and mapping with a server-computed digest on preview and commit, including the kind of record, the selected parent and the date and decimal form: everything that changes how a value is read. Require a new preview if they differ. Every column is mapped or explicitly ignored. A missing required input without a default is a file error. The server independently checks bounds, uniqueness of assignments, permitted writable fields, required values and the existing import limits. Files with duplicate header text remain distinguishable by position. Existing callers can omit the mapping.
+The plain import (a kind with no job) keeps its column picker in the app and needs **no spec key**; Studio's review of a job applies the same checks. Extend the existing generated import panel for a signed-in user with create access. Offer its existing header guesses, a labeled field selector per column, an explicit “Ignore” choice and a preview. Send source column positions and target field identities. Bind the preview to the submitted file and mapping with a server-computed digest on preview and commit, including the kind of record, the selected parent and the date and decimal form: everything that changes how a value is read. Require a new preview if they differ. Every column is mapped or explicitly ignored. A missing required input without a default is a file error. The server independently checks bounds, uniqueness of assignments, permitted writable fields, required values and the existing import limits. Files with duplicate header text remain distinguishable by position. Existing callers can omit the mapping.
 
 For a file whose rows share a parent, use the existing model contract. For example, on a model with required single relation `shipment` and required stored string `scanId`:
 
@@ -166,6 +172,18 @@ Show invalid lines and duplicate IDs within the file. The first valid row for a 
 
 A period balance still requires grouping by a calendar period and comparing totals with a separate allowance. Classifying free-form descriptions requires ordered matching and a fallback. Neither behavior follows from date generation or column mapping. Both remain app code.
 
-## Open question
+## Documents and pictures
 
-His second answer names "image/docs imports". A table (CSV, a spreadsheet) is read by rules alone, so a run needs no model. A picture of a receipt or a PDF invoice is not: its values can only be read by a model, at each run. Two readings fit his words. One: documents and pictures are sample material in Studio only, and the app takes tables. Two: a job may accept `pdf` and picture types, and a run then asks a model to read that one file into the job's named fields and nothing else, under the app's AI policy and limits, with the preview before anything is written. The second sends each file's content to a model at run time, which the first never does. This note builds the first and leaves the second to his decision.
+His second answer names "image/docs imports", and his third settles how far they go: any reasonable format can be tried in Studio, with an estimate of the AI use before it is spent; later files are taken to be of the tested kind and layout; where the layout is exactly the same a fixed reader is made instead, chosen when the job is set up; a photo cannot have one.
+
+Three ways a file is read, and the job says which (`reader`), chosen by the owner in the review:
+
+- **`table`** (CSV, a spreadsheet): columns by header, as above. No model, in Studio after the proposal or in the app.
+- **`layout`** (a PDF with text in it, of one fixed layout): the values are found by saved rules, not by a model: a label and the text beside or under it, a table by its header row. Studio's model call proposes those rules from the sample once; the owner tests them on further files; the app then reads each file by the rules alone. A file the rules do not fit (a label not found, a table header missing) is refused whole, as a missing column is. This is his "importer script", as saved rules in the spec and not as code: a script written by a model would run unread in the app, and rules can be shown, validated and undone like the rest of a job. A scanned PDF has no text and cannot be read this way.
+- **`model`** (a photo, a scan, a document whose layout varies): a model reads the file at each run, in the running app, into the job's named fields and nothing else, with the preview before anything is written. It runs under the app's AI policy and limits, and a job of this kind is refused where the policy allows no model. This is the only reader that sends a file's content to a model after Studio, so the review says so in plain words before the owner saves it.
+
+**The estimate.** Before Studio sends a sample document or picture to the model, it shows what would go (the pages or the picture) and an estimate of the use (from the page count and size, deterministic, in the units the plan counts), and the owner confirms. A large document can be cut to chosen pages. A `model` job's review also shows the estimate for one run, and the app counts each run against the app's limits.
+
+**Order of work.** `table` is the first slice and `layout` the second: neither calls a model in the app. `model` comes last and is on the sensitive list (a person's file goes to a model at run time): it needs the app's AI use to be metered and its policy enforced in the running app first, and its own review. Whether the first version ships `model` at all is his to say when the first two exist; his answer allows it and this note does not build it yet.
+
+My reading of his third answer, to be corrected if wrong: "this won't work for photos" means a photo cannot have a fixed reader, so a photo job is the `model` kind, not that photos are left out.
