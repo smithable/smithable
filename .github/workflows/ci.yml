@@ -50,8 +50,8 @@ on:
     - cron: "11 17 * * *"
     # One spare, 1 h later (T2102): GitHub drops scheduled runs (2026-12-01 to -03). The scope job
     # ends it early when main's head already has a full run that is green or still running. 18:11 UTC
-    # is 20:11 Mariehamn, so a 3 h check still ends by 23:30. The machine's timer (T2219) asks for the
-    # check between 19:30 and 20:30 Mariehamn when none came. Summer time moves all of these an hour
+    # is 20:11 Mariehamn, so a 3 h check still ends by 23:30. No timer asks for the check when
+    # neither comes: the one proposed (T2219) was never installed. Summer time moves all of these an hour
     # later in Mariehamn; the times are looked at again in March.
     - cron: "11 18 * * *"
   workflow_dispatch:
