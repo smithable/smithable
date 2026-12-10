@@ -28,6 +28,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Guide, guideFirst } from "./Guide";
 import { Notes } from "./Notes";
+import { PreviewUnavailable } from "./PreviewUnavailable";
 import { openProjectLook, previewProjectLook } from "./project-look";
 import { ThemeFile } from "./ThemeFile";
 import {
@@ -1257,46 +1258,19 @@ export function LookEditor({
             data-structural={structural || undefined}
           >
             {(!start || loadError) && (
-              <section className="preview-unavailable" aria-label="Look preview">
-                <h2>{loadError ? "Preview unavailable" : "Opening the saved look…"}</h2>
-                {loadError ? (
-                  <>
-                    <p role="alert">{loadError}</p>
-                    <p role="status">
-                      {keptDraft
-                        ? "This draft is kept. You can edit or download it. Reopening the current project leaves this draft."
-                        : "Your draft is kept here. Retry the connection, or reopen the current project."}
-                    </p>
-                    <button type="button" onClick={() => setKeptDraft(true)}>
-                      Keep this draft
-                    </button>{" "}
-                    <button type="button" onClick={() => setLoadAttempt((n) => n + 1)}>
-                      Retry opening project
-                    </button>{" "}
-                    {host.onReopenProject && (
-                      <button
-                        type="button"
-                        disabled={openingLook || applyBusy || saving || switchBusy}
-                        onClick={async () => {
-                          try {
-                            const reopened = host.onReopenProject?.();
-                            setOpeningLook(true);
-                            await reopened;
-                          } catch (error) {
-                            setLoadError(error instanceof Error ? error.message : String(error));
-                          } finally {
-                            setOpeningLook(false);
-                          }
-                        }}
-                      >
-                        Reopen current project
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <p role="status">Connecting to the project's preview…</p>
-                )}
-              </section>
+              <PreviewUnavailable
+                loadError={loadError}
+                keptDraft={keptDraft}
+                setKeptDraft={setKeptDraft}
+                setLoadAttempt={setLoadAttempt}
+                host={host}
+                openingLook={openingLook}
+                applyBusy={applyBusy}
+                saving={saving}
+                switchBusy={switchBusy}
+                setOpeningLook={setOpeningLook}
+                setLoadError={setLoadError}
+              />
             )}
             {structural && (
               <div className="structural-unavailable" role="status">
