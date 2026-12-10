@@ -1822,30 +1822,7 @@ ${
       orderBy: (t, { desc }) => [${ordered ? "...(order ? [order] : []), " : ""}desc(t.id)],${capped ? "\n      limit," : ""}
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return ")}
-  },${single ? `${firstMember(false)}${read ? firstMember(true) : ""}` : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}
-  /** Development candidates: check all eligible rows, fetching at most 200 at once. */
-  async candidateIds(viewer: Viewer | null, accepts: (row: Record<string, unknown>) => boolean = () => true): Promise<number[]> {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ids: number[] = [];
-    let before: number | undefined;
-    while (ids.length < 50) {
-      const batch = await db.query.${n.tableKey}.findMany({
-        where: and(${self}.readable(viewer), before === undefined ? undefined : lt(${n.table}.id, before)),${withClause(listWith, "        ")}
-        orderBy: (t, { desc }) => [desc(t.id)],
-        limit: 200,
-      });
-      const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, batch);${ownedAuto ? `\n      const rows = found.map((row) => shownTo(viewer, row));` : ""}
-      ${asListed("rows", "const listed = ")}
-      for (const row of listed) {
-        if (accepts(row)) ids.push(row.id);
-        if (ids.length === 50) break;
-      }
-      if (batch.length < 200) break;
-      before = batch[batch.length - 1].id;
-    }
-    return ids;
-  },
-${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
+  },${single ? `${firstMember(false)}${read ? firstMember(true) : ""}` : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${
   capped
@@ -3243,6 +3220,44 @@ function savedFunctions(c: SavedBlock): string {
     if (db.delete(${favorites}).where(mark).run().changes) return false;
     db.insert(${favorites}).values({ userId: viewer.id, recordId: id }).onConflictDoNothing().run();
     return true;
+  },
+`;
+}
+
+/** What the development candidates read of the model. */
+interface CandidatesBlock {
+  n: ReturnType<typeof names>;
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** candidateIds: up to fifty records the viewer may read that a development check accepts. */
+function candidatesFunction(c: CandidatesBlock): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /** Development candidates: check all eligible rows, fetching at most 200 at once. */
+  async candidateIds(viewer: Viewer | null, accepts: (row: Record<string, unknown>) => boolean = () => true): Promise<number[]> {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ids: number[] = [];
+    let before: number | undefined;
+    while (ids.length < 50) {
+      const batch = await db.query.${n.tableKey}.findMany({
+        where: and(${self}.readable(viewer), before === undefined ? undefined : lt(${n.table}.id, before)),${withClause(listWith, "        ")}
+        orderBy: (t, { desc }) => [desc(t.id)],
+        limit: 200,
+      });
+      const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, batch);${ownedAuto ? `\n      const rows = found.map((row) => shownTo(viewer, row));` : ""}
+      ${asListed("rows", "const listed = ")}
+      for (const row of listed) {
+        if (accepts(row)) ids.push(row.id);
+        if (ids.length === 50) break;
+      }
+      if (batch.length < 200) break;
+      before = batch[batch.length - 1].id;
+    }
+    return ids;
   },
 `;
 }
