@@ -54,6 +54,7 @@ export { notSendable, workedOutFrom, workedOutRefused } from "./outgoing/body.js
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
 import { readBody, readFields, readShow } from "./outgoing/body.js";
+import { andList, capital } from "./outgoing/shared.js";
 
 /**
  * Outgoing: something happens to a record and the app tells someone (docs/design/integrations.md
@@ -246,10 +247,6 @@ const toArg = (to: string): string | string[] =>
 /** How the spec writes an entry's `to`: a target, one channel, or the list of them. */
 const toValue = (t: { channels: Channel[] } | { target: string }): YamlValue =>
   "target" in t ? t.target : t.channels.length === 1 ? (t.channels[0] as Channel) : [...t.channels];
-
-/** "a and b", "a, b and c". */
-const andList = (words: string[]) =>
-  words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : (words[0] ?? "");
 
 /**
  * What a recipient is reached by: a person (the owner, a role's users, a field that refers to
@@ -1525,8 +1522,6 @@ export const outgoingSection: SpecSection<"outgoing"> = {
     return undefined;
   },
 };
-
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** An entry's `to` as the spec gives it, checked; said and undefined when wrong. */
 function readToNode(
