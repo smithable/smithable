@@ -1813,31 +1813,7 @@ ${
   },
 `
     : ""
-}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${
-  favorites
-    ? `
-  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer saved, by id: their own marks, never anyone else's. */
-  saved(viewer: Viewer | null): number[] {
-    if (!viewer) return [];
-    return db
-      .select({ id: ${favorites}.recordId })
-      .from(${favorites})
-      .where(eq(${favorites}.userId, viewer.id))
-      .all()
-      .map((r) => r.id);
-  },
-
-  /** Saves a ${inert(n.label.toLowerCase())} the viewer may read, or unsaves it; whether it is saved now. */
-  toggleSaved(viewer: Viewer | null, id: number): boolean {
-    if (!viewer || !${self}.canRead(viewer, id)) throw new AccessDenied(viewer !== null);
-    const mark = and(eq(${favorites}.userId, viewer.id), eq(${favorites}.recordId, id));
-    if (db.delete(${favorites}).where(mark).run().changes) return false;
-    db.insert(${favorites}).values({ userId: viewer.id, recordId: id }).onConflictDoNothing().run();
-    return true;
-  },
-`
-    : ""
-}
+}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}
   /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search${capped ? "; `limit` keeps the newest (a data page)" : ""}${ordered ? "; `order` sorts them before the newest-first rest" : ""}. */
   async list(viewer: Viewer | null, where?: SQL${capped ? ", limit?: number" : ""}${ordered ? ", order?: SQL" : ""}) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
@@ -3235,6 +3211,39 @@ ${loose
   };
   return { id, title, ${labelled(model).replace(/, plural: .*$/, "")}, with: with_, loose, together: ${together}, missing: [${missing().join(", ")}] };
 }
+`;
+}
+
+/** What the viewer's saved records read of the model. */
+interface SavedBlock {
+  n: ReturnType<typeof names>;
+  favorites: string;
+}
+
+/** saved and toggleSaved: the records the viewer saved, their own marks only. */
+function savedFunctions(c: SavedBlock): string {
+  const { n, favorites } = c;
+  const self = n.data;
+  return `
+  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer saved, by id: their own marks, never anyone else's. */
+  saved(viewer: Viewer | null): number[] {
+    if (!viewer) return [];
+    return db
+      .select({ id: ${favorites}.recordId })
+      .from(${favorites})
+      .where(eq(${favorites}.userId, viewer.id))
+      .all()
+      .map((r) => r.id);
+  },
+
+  /** Saves a ${inert(n.label.toLowerCase())} the viewer may read, or unsaves it; whether it is saved now. */
+  toggleSaved(viewer: Viewer | null, id: number): boolean {
+    if (!viewer || !${self}.canRead(viewer, id)) throw new AccessDenied(viewer !== null);
+    const mark = and(eq(${favorites}.userId, viewer.id), eq(${favorites}.recordId, id));
+    if (db.delete(${favorites}).where(mark).run().changes) return false;
+    db.insert(${favorites}).values({ userId: viewer.id, recordId: id }).onConflictDoNothing().run();
+    return true;
+  },
 `;
 }
 
