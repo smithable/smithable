@@ -17,7 +17,7 @@ export interface ImportAnswer {
   ignored: string[];
   refusals: ImportRefusal[];
   mapping: (string | null)[];
-  digest: string;
+  digest?: string;
   count: number;
   undo?: number;
   mail?: "held" | "testers" | "all";
@@ -239,7 +239,7 @@ export function ImportDialog({
                         rows: file.rows,
                         dryRun: false,
                         mapping: preview.mapping,
-                        digest: preview.digest,
+                        ...(preview.digest ? { digest: preview.digest } : {}),
                       }),
                     ),
                   )

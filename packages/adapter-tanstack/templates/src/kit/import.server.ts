@@ -32,8 +32,11 @@ export interface ImportAnswer {
   refusals: ImportRefusal[];
   /** The field each column fills, by its place in the file, or null where it is left out. */
   mapping: (string | null)[];
-  /** The preview's digest of the file and the choice of columns, which the import is sent with. */
-  digest: string;
+  /**
+   * The preview's digest of the file and the choice of columns, which the import is sent with: a
+   * dry run's answer only, so no refused import hands out the digest that would let it in.
+   */
+  digest?: string;
   /** The rows that go in (a dry run) or went in. */
   count: number;
   /** The activity line to undo it by, when records went in. */
@@ -94,7 +97,7 @@ export async function importRows(o: {
     ignored: plan.ignored,
     refusals: [...plan.refusals],
     mapping: plan.mapping,
-    digest,
+    ...(o.dryRun ? { digest } : {}),
     count: 0,
   };
   const mail = mailMode();

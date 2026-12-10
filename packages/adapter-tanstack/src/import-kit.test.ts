@@ -106,7 +106,7 @@ vi.mock("../templates/src/kit/audit.server", () => ({ audit: () => 7 }));
 vi.mock("../templates/src/kit/log.server", () => ({ log: { warn() {}, info() {}, error() {} } }));
 vi.mock("../templates/src/kit/mail", () => ({ mailMode: () => undefined }));
 
-type Answer = Plan & { count: number; digest: string; undo?: number };
+type Answer = Plan & { count: number; digest?: string; undo?: number };
 const serverPath: string = "../templates/src/kit/import.server.ts";
 const { importRows } = (await import(serverPath)) as {
   importRows: (o: Record<string, unknown>) => Promise<Answer>;
@@ -149,6 +149,8 @@ test("an import with a choice of columns goes in only with its preview's digest"
     const refused = await run(made, { rows, dryRun: false, ...sent });
     expect(refused.count).toBe(0);
     expect(made).toEqual([]);
+    // A refused import does not hand out the digest that would let the next one in.
+    expect(refused.digest).toBeUndefined();
   }
   const changed = await run(made, {
     rows: [...rows, ["A-3", "third"]],
