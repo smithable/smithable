@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 
 const repo = resolve(import.meta.dirname, "..");
 const require = createRequire(join(repo, "package.json"));
@@ -22,12 +23,7 @@ test("complete creation returns a current reference and preserves its requesting
     cli = join(repo, "packages/cli/dist/bin.js");
   const port = Number(process.env.REFERENCE_CREATION_PORT ?? 5820),
     base = `http://localhost:${port}`;
-  const env = { ...process.env, XDG_CONFIG_HOME: join(root, "config") };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
+  const env = studioEnv(root);
   const operationsFor = (request) => {
     if (request.includes("two kinds"))
       return ["VendorOne", "VendorTwo"].map((model) => ({
@@ -89,10 +85,7 @@ test("complete creation returns a current reference and preserves its requesting
   await new Promise((resolve) => fake.listen(0, "127.0.0.1", resolve));
   env.SMITHABLE_LOCAL_MODEL = "fake-model";
   env.SMITHABLE_LOCAL_URL = `http://127.0.0.1:${fake.address().port}/v1`;
-  let server,
-    browser,
-    page,
-    log = "";
+  let studio, browser, page;
   const source = join(root, "probe.tsx");
   writeFileSync(
     source,
@@ -162,28 +155,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       [cli, "new", dir, "--starter", "crm", "--admin", "creation-test@example.invalid"],
       { cwd: repo, env, stdio: "pipe", timeout: 120000 },
     );
-    server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
-      cwd: repo,
-      env,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        log = (log + data).slice(-15000);
-      });
-    const until = Date.now() + 120000;
-    let ready = false;
-    while (Date.now() < until) {
-      try {
-        if ((await (await fetch(`${base}/api/preview/answers`)).json()).ok) {
-          ready = true;
-          break;
-        }
-      } catch {}
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-    assert.ok(ready, log);
+    studio = await startStudio({ dir, port, env });
     const html = await (await fetch(base)).text();
     const css = /<link[^>]+href="([^"]+\.css)"/.exec(html)?.[1];
     browser = await chromium.launch();
@@ -570,21 +542,11 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   } catch (error) {
     if (page)
       await page.screenshot({ path: join(root, "failure.png"), fullPage: true }).catch(() => {});
-    console.error(root, log);
+    console.error(root, studio?.log ?? "");
     throw error;
   } finally {
     await browser?.close();
-    if (server?.pid) {
-      const gone = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
-    }
+    await stop(studio);
     await new Promise((resolve) => fake.close(resolve));
   }
 });

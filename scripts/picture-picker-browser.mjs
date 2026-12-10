@@ -11,6 +11,7 @@ import { chromium } from "playwright";
 import { YamlEditor } from "../packages/core/dist/index.js";
 import { pastOverlay } from "./first-look-checks.mjs";
 import { checkPorts } from "./ports.mjs";
+import { stop, studioEnv } from "./studio-fixture.mjs";
 
 const repo = resolve(import.meta.dirname, "..");
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -122,16 +123,8 @@ export async function checkPicturePicker(port = 5840) {
   const root = mkdtempSync(join(tmpdir(), "smithable-picture-picker-"));
   const dir = join(root, "app");
   const cli = join(repo, "packages/cli/dist/bin.js");
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: join(root, "config"),
-    XDG_CACHE_HOME: join(root, "cache"),
-  };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
+  const env = studioEnv(root);
+  env.XDG_CACHE_HOME = join(root, "cache");
   env.SMITHABLE_IMAGE_LIBRARY = library.base;
   let server,
     browser,
@@ -409,16 +402,7 @@ export async function checkPicturePicker(port = 5840) {
     throw error;
   } finally {
     await browser?.close();
-    if (server?.pid && server.exitCode === null) {
-      const ended = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
-    }
+    await stop({ server });
     await library.close();
     if (process.env.FIRST_LOOK_EVIDENCE) {
       mkdirSync(process.env.FIRST_LOOK_EVIDENCE, { recursive: true });
