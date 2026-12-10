@@ -1,0 +1,67 @@
+import type { IncomingMessage } from "node:http";
+import { customize } from "./customize.js";
+import type { Io } from "./io.js";
+import { labOf, proposalOf, reloadPicture, reloadSamples, reloadTexts } from "./proposal.js";
+import { studioToken } from "./secrets.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+import { translate } from "./translate.js";
+
+/**
+ * Whether the person is an administrator, for the content lab (T2471). On a person's own machine
+ * Studio has one person and no sign-in: whoever runs it. Behind the service, only when the
+ * service says so with its own header, which it sets for an administrator and strips from what
+ * the browser sends; Studio trusts it only with its token set, so nobody reaching Studio
+ * directly can claim it (with --insecure, nobody is an administrator).
+ */
+export const labAdmin = (
+  headers: IncomingMessage["headers"],
+  host: string | undefined,
+  token: string | undefined,
+): boolean => !host || (Boolean(token) && headers["x-smithable-service-admin"] === "1");
+
+/**
+ * Changes made by one command: a page customized, a language translated, the content view's
+ * pictures and samples, and the content lab's texts. True when one answered.
+ */
+export async function contentRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
+  const { req, url, json, body } = x;
+  const { dir, host, capture, changed } = ctx;
+  /** A change made by one command, answered with its output; the preview follows when it went through. */
+  const changeBy = async (fn: (io: Io) => number | Promise<number>) => {
+    const result = await capture(fn);
+    if (result.ok) changed({});
+    return json(result);
+  };
+  if (req.method === "POST" && url.pathname === "/api/customize") {
+    const { page } = await body();
+    return await changeBy((io) => customize(dir, io, `page:${String(page)}`));
+  }
+  // A language's empty texts drafted by the configured model, as one change.
+  if (req.method === "POST" && url.pathname === "/api/translate") {
+    const { language } = await body();
+    return await changeBy((io) => translate(dir, io, String(language)));
+  }
+  // The content view (T2344): what the proposal placed, and a slot's next picture.
+  if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
+  if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
+    const { file } = await body();
+    return await changeBy((io) => reloadPicture(dir, io, String(file)));
+  }
+  if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
+    const { model } = await body();
+    return await changeBy((io) => reloadSamples(dir, io, String(model)));
+  }
+  // The content lab (T2471): administrators only, its endpoints refuse anyone else.
+  if (url.pathname.startsWith("/api/lab")) {
+    if (!labAdmin(req.headers, host, studioToken()))
+      return json({ ok: false, output: "The content lab is for administrators." }, 403);
+    if (req.method === "GET" && url.pathname === "/api/lab") return json(labOf(dir));
+    if (req.method === "POST" && url.pathname === "/api/lab/texts") {
+      const { page, section } = await body();
+      return await changeBy((io) =>
+        reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section)),
+      );
+    }
+  }
+  return false;
+}
