@@ -3,7 +3,6 @@
 // one operation: editSpec with the key's path (the specific operations come per key next), so
 // it is checked as a whole, refused in the validator's words, and taken back by undo.
 import {
-  buildJsonSchema,
   COMPANION_SCHEMAS,
   type EditableFile,
   humanize,
@@ -66,6 +65,7 @@ import {
   wordOrList,
 } from "./spec-form";
 import { choicesOf, type Path, read, renamerOf, writeKey } from "./spec-keys";
+import { schemaAt, specSchema } from "./spec-schema";
 import { TimerForm } from "./TimerForm";
 
 const FILES: [Exclude<keyof Project["files"], "translations">, EditableFile, string][] = [
@@ -1497,37 +1497,6 @@ const HARD: Record<string, HelpTopic> = {
   merge: "merge",
   touches: "contract",
   ai: "aiPolicy",
-};
-
-/** The schema of the part at `path`, walking groups, entries, lists and the value's alternative. */
-function schemaAt(root: JsonSchema, value: unknown, path: Path): JsonSchema | undefined {
-  let schema: JsonSchema | undefined = root;
-  let here = value;
-  for (const step of path) {
-    if (!schema) return undefined;
-    let control = controlOf(schema);
-    if (control?.kind === "alternatives") {
-      schema = alternativeFor(control.options, here);
-      control = schema && controlOf(schema);
-    }
-    schema =
-      control?.kind === "group"
-        ? (control.keys.find(([key]) => key === step)?.[1] ?? control.entry)
-        : control?.kind === "entries"
-          ? control.entry
-          : control?.kind === "list"
-            ? control.items
-            : undefined;
-    here = (here as Record<string | number, unknown> | undefined)?.[step];
-  }
-  return schema;
-}
-
-/** The spec's JSON Schema: the same for every part, so made once. */
-let builtSchema: JsonSchema | undefined;
-const specSchema = () => {
-  builtSchema ??= buildJsonSchema() as JsonSchema;
-  return builtSchema;
 };
 
 /**
