@@ -8,6 +8,7 @@ import {
   type AnyOperation,
   type AuthIR,
   applyOperation,
+  checkJson,
   forModels,
   type Language,
   type OperationArgs,
@@ -1101,16 +1102,18 @@ export async function draftProjectByOperations(options: {
       refused = outcome.refused;
       const last = round === MAX_ROUNDS;
       // After the flaws went back, the draft was already valid: a refused remedy is left out.
-      // A listed-only operation refused is asked for once more, now with its arguments.
+      // A listed-only operation refused for its arguments (not for what it names) is asked for
+      // once more, now with them; one refused for anything else is an extra, as before.
       const unshown = last
         ? []
-        : [
-            ...new Set(
-              refused
-                .map((r) => r.step.op)
-                .filter((name) => !detailed.has(name) && !shown.has(name)),
-            ),
-          ].flatMap((name) => operations.filter((op) => op.name === name));
+        : operations.filter(
+            (op) =>
+              !detailed.has(op.name) &&
+              !shown.has(op.name) &&
+              refused.some(
+                (r) => r.step.op === op.name && checkJson(op.schema, r.step.args, "").length > 0,
+              ),
+          );
       const essential = told.size
         ? []
         : refused.filter(

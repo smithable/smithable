@@ -1356,3 +1356,29 @@ test("an operation listed by name only and refused goes back once, with its argu
   expect(prompts[1]).toMatch(/Their arguments:\n- addTimer: \{/);
   expect(prompts[0]).not.toContain("Their arguments");
 });
+
+test("an operation listed by name only, refused for what it names and not its arguments, costs no second call (T2499)", async () => {
+  const prompts: string[] = [];
+  const draft = await draftProjectByOperations({
+    description: "event registration, with the talks as articles",
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = {
+            operations: [
+              { op: "setApp", args: { name: "Events" } },
+              { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+              { op: "addPage", args: { page: "talks", model: "Talk" } },
+              { op: "setArticles", args: { page: "history" } },
+            ],
+          };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(draft.kind).toBe("draft");
+  expect(prompts).toHaveLength(1);
+});
