@@ -465,8 +465,11 @@ test("Review and Publish use current evidence and preserve the release destinati
       "PASS current review, stale and unreadable refusal, self-host guide and hosted destination",
     );
   } finally {
-    await browser?.close();
-    await stop({ server });
-    rmSync(root, { recursive: true, force: true });
+    try {
+      await browser?.close();
+    } finally {
+      await stop({ server });
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });

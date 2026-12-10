@@ -401,12 +401,15 @@ export async function checkPicturePicker(port = 5840) {
     }
     throw error;
   } finally {
-    await browser?.close();
-    await stop({ server });
-    await library.close();
-    if (process.env.FIRST_LOOK_EVIDENCE) {
-      mkdirSync(process.env.FIRST_LOOK_EVIDENCE, { recursive: true });
-      writeFileSync(join(process.env.FIRST_LOOK_EVIDENCE, "picture-server.log"), log);
+    try {
+      await browser?.close();
+    } finally {
+      await stop({ server });
+      await library.close();
+      if (process.env.FIRST_LOOK_EVIDENCE) {
+        mkdirSync(process.env.FIRST_LOOK_EVIDENCE, { recursive: true });
+        writeFileSync(join(process.env.FIRST_LOOK_EVIDENCE, "picture-server.log"), log);
+      }
     }
   }
 }

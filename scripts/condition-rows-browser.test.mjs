@@ -556,8 +556,11 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
-    await browser?.close();
-    await stop(studio);
-    if (passed) rmSync(root, { recursive: true, force: true });
+    try {
+      await browser?.close();
+    } finally {
+      await stop(studio);
+      if (passed) rmSync(root, { recursive: true, force: true });
+    }
   }
 });

@@ -545,8 +545,11 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     console.error(root, studio?.log ?? "");
     throw error;
   } finally {
-    await browser?.close();
-    await stop(studio);
-    await new Promise((resolve) => fake.close(resolve));
+    try {
+      await browser?.close();
+    } finally {
+      await stop(studio);
+      await new Promise((resolve) => fake.close(resolve));
+    }
   }
 });

@@ -297,8 +297,11 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
-    await browser?.close();
-    await stop(studio);
-    if (passed) rmSync(root, { recursive: true, force: true });
+    try {
+      await browser?.close();
+    } finally {
+      await stop(studio);
+      if (passed) rmSync(root, { recursive: true, force: true });
+    }
   }
 });

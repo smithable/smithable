@@ -239,6 +239,9 @@ try {
   console.error(root, studio?.log ?? "");
   throw error;
 } finally {
-  await browser?.close();
-  await stop(studio);
+  try {
+    await browser?.close();
+  } finally {
+    await stop(studio);
+  }
 }
