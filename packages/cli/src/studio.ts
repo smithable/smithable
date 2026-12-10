@@ -30,7 +30,6 @@ import {
   type Followed,
   lapped,
 } from "./change-timing.js";
-import { customize } from "./customize.js";
 import { devServerEnv } from "./dev.js";
 import { backFromFix, rememberBeforeFix } from "./fix-open.js";
 import {
@@ -71,7 +70,6 @@ import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
-import { labOf, proposalOf, reloadPicture, reloadSamples, reloadTexts } from "./proposal.js";
 import { redo, redoTarget } from "./redo.js";
 import { releaseReview } from "./release-review.js";
 import {
@@ -97,17 +95,18 @@ import {
 import type { StudioContext } from "./studio-context.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import { askRoutes } from "./studio-routes-ask.js";
+import { contentRoutes, labAdmin } from "./studio-routes-content.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { opRoute } from "./studio-routes-op.js";
 import { reportRoutes } from "./studio-routes-report.js";
 import { versionRoutes } from "./studio-routes-versions.js";
-import { translate } from "./translate.js";
 import { changeTree } from "./tree-files.js";
 import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
 import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
 
+export { labAdmin } from "./studio-routes-content.js";
 export { cleanSvg, pictureBytes, pictureRefusal, unchangedEdit } from "./studio-routes-op.js";
 
 /** The built Studio app (apps/studio), next to the CLI in the repository. */
@@ -400,20 +399,6 @@ export function refusal(
   const ok = typeof given === "string" && timingSafeEqual(digest(given), digest(token));
   return ok ? undefined : { status: 401, message: "Studio needs its token." };
 }
-
-/**
- * Whether the person is an administrator, for the content lab (T2471). On a person's own machine
- * Studio has one person and no sign-in: whoever runs it. Behind the service, only when the
- * service says so with its own header, which it sets for an administrator and strips from what
- * the browser sends; Studio trusts it only with its token set, so nobody reaching Studio
- * directly can claim it (with --insecure, nobody is an administrator).
- */
-export const labAdmin = (
-  headers: IncomingMessage["headers"],
-  host: string | undefined,
-  token: string | undefined,
-): boolean => !host || (Boolean(token) && headers["x-smithable-service-admin"] === "1");
-
 /**
  * `smithable studio [dir]`: the local daemon (ARCHITECTURE §11). It runs the app's dev
  * server as the preview (the Local runtime) and serves the Studio app with a small API:
@@ -939,6 +924,7 @@ export async function studio(
     logs,
     pending,
     proposalVerification,
+    host: options.host,
   };
 
   // A message for the first to open Studio, left by whoever made the project (a hosted
@@ -1197,12 +1183,6 @@ export async function studio(
       return true as const;
     };
     const body = () => readJson(req, req.headers["content-length"]);
-    /** A change made by one command, answered with its output; the preview follows when it went through. */
-    const changeBy = async (fn: (io: Io) => number | Promise<number>) => {
-      const result = await capture(fn);
-      if (result.ok) changed({});
-      return json(result);
-    };
     try {
       const url = studioRequestUrl(req.url, json);
       if (!url) return;
@@ -1393,37 +1373,7 @@ export async function studio(
         return json({ said });
       }
       if (await askRoutes(ctx, exchange)) return;
-      if (req.method === "POST" && url.pathname === "/api/customize") {
-        const { page } = await body();
-        return await changeBy((io) => customize(dir, io, `page:${String(page)}`));
-      }
-      // A language's empty texts drafted by the configured model, as one change.
-      if (req.method === "POST" && url.pathname === "/api/translate") {
-        const { language } = await body();
-        return await changeBy((io) => translate(dir, io, String(language)));
-      }
-      // The content view (T2344): what the proposal placed, and a slot's next picture.
-      if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
-      if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
-        const { file } = await body();
-        return await changeBy((io) => reloadPicture(dir, io, String(file)));
-      }
-      if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
-        const { model } = await body();
-        return await changeBy((io) => reloadSamples(dir, io, String(model)));
-      }
-      // The content lab (T2471): administrators only, its endpoints refuse anyone else.
-      if (url.pathname.startsWith("/api/lab")) {
-        if (!labAdmin(req.headers, options.host, studioToken()))
-          return json({ ok: false, output: "The content lab is for administrators." }, 403);
-        if (req.method === "GET" && url.pathname === "/api/lab") return json(labOf(dir));
-        if (req.method === "POST" && url.pathname === "/api/lab/texts") {
-          const { page, section } = await body();
-          return await changeBy((io) =>
-            reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section)),
-          );
-        }
-      }
+      if (await contentRoutes(ctx, exchange)) return;
       if (req.method === "POST" && url.pathname === "/api/redo") {
         // As an operation: the app regenerates and the preview follows.
         const packages = installed();

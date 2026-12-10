@@ -69,6 +69,8 @@ export interface StudioContext {
     base: string;
     verification?: Verification;
   };
+  /** Where Studio listens behind a proxy (--host); none on the person's own machine. */
+  host: string | undefined;
 }
 
 /** One request as a route group answers it. */
