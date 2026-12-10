@@ -71,6 +71,10 @@ export interface StudioContext {
   };
   /** Where Studio listens behind a proxy (--host); none on the person's own machine. */
   host: string | undefined;
+  /** Runs an undo inside its timing, what is left of its run being its lap. */
+  undoing: <T>(timing: ChangeTiming, run: () => Promise<T>) => Promise<T>;
+  /** Keeps an undo's result once the preview is ready again. */
+  undoResult: (ready: Promise<void>) => void;
 }
 
 /** One request as a route group answers it. */

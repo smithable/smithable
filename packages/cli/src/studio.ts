@@ -55,7 +55,7 @@ import {
   openVersion,
   SUPERSEDED,
 } from "./old-version.js";
-import { type Outcome, projectFiles } from "./op.js";
+import { projectFiles } from "./op.js";
 import { readOutbox } from "./outbox.js";
 import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
 import {
@@ -70,7 +70,7 @@ import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
-import { redo, redoTarget } from "./redo.js";
+import { redoTarget } from "./redo.js";
 import { releaseReview } from "./release-review.js";
 import {
   type AskingStage,
@@ -99,9 +99,9 @@ import { contentRoutes, labAdmin } from "./studio-routes-content.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { opRoute } from "./studio-routes-op.js";
 import { reportRoutes } from "./studio-routes-report.js";
+import { redoRoute, undoRoute } from "./studio-routes-undo.js";
 import { versionRoutes } from "./studio-routes-versions.js";
 import { changeTree } from "./tree-files.js";
-import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
 import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
@@ -925,6 +925,8 @@ export async function studio(
     pending,
     proposalVerification,
     host: options.host,
+    undoing,
+    undoResult,
   };
 
   // A message for the first to open Studio, left by whoever made the project (a hosted
@@ -1374,15 +1376,7 @@ export async function studio(
       }
       if (await askRoutes(ctx, exchange)) return;
       if (await contentRoutes(ctx, exchange)) return;
-      if (req.method === "POST" && url.pathname === "/api/redo") {
-        // As an operation: the app regenerates and the preview follows.
-        const packages = installed();
-        const timing = timeChange("redo");
-        const outcome: Outcome = {};
-        const result = await during(timing, () => capture((io) => redo(dir, io, { outcome })));
-        if (result.ok) restored(packages, timing);
-        return json({ ...result, ...outcome });
-      }
+      if (await redoRoute(ctx, exchange)) return;
       // A workspace that waited for whoever claims it gets their app: once, and only when
       // Studio was started for that. The app comes in under the running preview, which takes
       // it in as it takes in any change (only what differs is written): a finished project
@@ -1556,104 +1550,7 @@ export async function studio(
           });
         });
       }
-      if (req.method === "POST" && url.pathname === "/api/undo") {
-        const {
-          change,
-          check,
-          confirm,
-          undoConfirmation,
-          expectedChange,
-          expectedRevision,
-          lookProject: expectedProject,
-        } = await body();
-        if (expectedChange !== undefined || expectedRevision !== undefined) {
-          if (
-            typeof expectedChange !== "string" ||
-            !/^[a-f0-9]{40}$/.test(expectedChange) ||
-            typeof expectedRevision !== "string" ||
-            !/^[a-f0-9]{64}$/.test(expectedRevision) ||
-            expectedProject !== ctx.lookProject
-          )
-            return json(
-              { ok: false, output: "The look picker no longer matches this app. Reopen Look." },
-              409,
-            );
-          const packages = installed();
-          let revision: string | undefined;
-          let lost: UndoPreview | undefined;
-          const timing = timeChange("undo");
-          const result = await undoing(timing, () =>
-            capture((io) =>
-              undo(
-                dir,
-                io,
-                {
-                  change: expectedChange,
-                  revision: expectedRevision,
-                  onResult: (value) => {
-                    revision = value;
-                  },
-                },
-                // Records added or edited since would be lost: Look does not drop them unasked,
-                // it says so and leaves the choice to Changes, where it can be confirmed (T2846).
-                {
-                  requirePreview: true,
-                  onPreview: (value: UndoPreview) => {
-                    lost = value;
-                  },
-                },
-              ),
-            ),
-          );
-          if (result.ok) undoResult(restored(packages, timing));
-          if (!result.ok && lost)
-            return json({
-              ok: false,
-              output: `${lost.warning} Look left its changes in place: undo them from Changes to confirm.`,
-            });
-          return json({ ...result, revision });
-        }
-        const packages = installed();
-        let undoPreview: UndoPreview | undefined;
-        let restoredSnapshot = false;
-        const outcome: Outcome = {};
-        const flags = {
-          check: check === true,
-          outcome,
-          requirePreview: true,
-          ...(typeof undoConfirmation === "string" ? { confirmation: undoConfirmation } : {}),
-          onPreview: (value: UndoPreview) => {
-            undoPreview = value;
-          },
-          onRestored: () => {
-            restoredSnapshot = true;
-          },
-        };
-        // One change by id can also be undone forward, with the ordinary change confirmation.
-        const timing = timeChange("undo");
-        const result = await undoing(timing, () =>
-          capture((io) =>
-            typeof change === "string"
-              ? undoChange(dir, io, change, {
-                  ...flags,
-                  yes: confirm === true && !undoConfirmation,
-                })
-              : undoLatest(dir, io, flags),
-          ),
-        );
-        if (result.ok && !check)
-          undoResult(
-            restoredSnapshot || typeof change !== "string"
-              ? restored(packages, timing)
-              : changed({ description: result.output }, timing),
-          );
-        return json({
-          ...result,
-          ...outcome,
-          needsConfirm: outcome.needsConfirm === true,
-          undoPreview,
-        });
-      }
+      if (await undoRoute(ctx, exchange)) return;
       // The Studio app itself; unknown paths get index.html (a single-page app).
       const path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");
       let file = join(STUDIO, path);
