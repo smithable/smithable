@@ -182,9 +182,12 @@ export function Ask({
         onClose={() => {
           setOpen(false);
           // Opened from the hint, which is gone now, the dialog has nothing to give the focus back
-          // to: the launcher takes it.
-          if (document.activeElement === document.body)
-            document.querySelector<HTMLElement>('[data-kit="ask-launch"]')?.focus();
+          // to: the launcher takes it, once the browser has put the focus where it can.
+          setTimeout(() => {
+            const at = document.activeElement;
+            if (!at || at === document.body || sheet.current?.contains(at))
+              document.querySelector<HTMLElement>('[data-kit="ask-launch"]')?.focus();
+          });
         }}
         aria-labelledby="ask-title"
         className="m-0 mt-auto w-full max-w-none rounded-t-xl border bg-background p-0 text-foreground backdrop:bg-black/40 sm:m-auto sm:max-w-xl sm:rounded-xl"
