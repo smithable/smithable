@@ -1798,11 +1798,6 @@ ${roots
     : "";
   // A merged record's Restore puts back what the merge moved (docs/design/intents.md §3).
   const unmerge = unmergeCode(ir, model, auth, t, sending);
-  const referenceChecks = refs.map(
-    (ref) =>
-      `  if (values.${ref.name}Id != null && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
-    throw new AccessDenied(viewer !== null);`,
-  );
   const singles = model.fields.filter(isPicture).map(dataKey);
   const pictureLists = model.fields.filter(isPictures).map(dataKey);
   const docSingles = model.fields.filter(isFile).map(dataKey);
@@ -2096,104 +2091,7 @@ const BY: string[] = ${JSON.stringify(stored.filter((f) => f.type.kind === "choi
 `
     : ""
 }
-${
-  addressOwned(model) && signedIn
-    ? `
-/** Whether the viewer chooses whose record it is: a role that may change everyone's, or the app. */
-const chooses = (viewer: Viewer | null) => !!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role));
-
-/** An address as it is stored and compared: lower-case and trimmed; empty is none. */
-const asAddress = (given: string | null | undefined) => given?.trim().toLowerCase() || null;
-
-/**
- * Whose record it is (support-portal-path.md §2): the address given, for a visitor's form (what
- * someone wrote to us) and for a role that may change everyone's; anyone else's own proven
- * address, whatever the form sent, and a refusal while theirs is not proven.
- */
-function ownerFor(viewer: Viewer | null, given: string | null | undefined): string${ownerRequired ? "" : " | null"} {
-  // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
-  const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
-  if (viewer && !chooses(viewer) && owner && !viewer.proven)
-    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");${
-      ownerRequired
-        ? `
-  // The record must have one: a key or a timer, who is no person, cannot be it; a chooser names it.
-  if (!owner)
-    throw new AccessDenied(
-      viewer !== null,
-      viewer ? (personOf(viewer) ? \`Name the ${templateText(ownerLabel)} (${model.ownedBy}).\` : \`A \${viewer.system ? "timer" : "key"} owns nothing: name the ${templateText(ownerLabel)} (${model.ownedBy}).\`) : undefined,
-    );`
-        : ""
-    }
-  return owner;
-}
-
-/**
- * Whose a record made beside another is (an action's add, a copy, a split, a merge into a new
- * record): a chooser's choice, else the other record's address, never the viewer's own.
- */
-function ownerLike(viewer: Viewer | null, given: string | null | undefined, from: string | null | undefined): string${ownerRequired ? "" : " | null"} {
-  // A chooser's explicit value wins; anyone else gets the other record's address, else their own
-  // as ownerFor gives it (the proof, the key's refusal), never a value they supplied.
-  if (viewer && chooses(viewer) && given !== undefined) {
-    const owner = asAddress(given);${
-      ownerRequired
-        ? `
-    if (!owner) throw new AccessDenied(true, \`Name the ${templateText(ownerLabel)} (${model.ownedBy}).\`);`
-        : ""
-    }
-    return owner;
-  }
-  return asAddress(from) ?? ownerFor(viewer, undefined);
-}
-`
-    : ownerField && signedIn
-      ? `
-/**
- * Whose record it is: anyone's for a role that may change everyone's, otherwise the viewer's
- * own, whatever the form sent.
- */
-${
-  ownerRequired
-    ? `function ownerFor(viewer: Viewer | null, given: string | null | undefined): string {
-  const owner = (!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? (given ?? personOf(viewer)) : personOf(viewer);
-  // The record must have one: a visitor, a key or a timer, who is no person, cannot be it.
-  if (!owner)
-    throw new AccessDenied(
-      viewer !== null,
-      viewer ? \`A \${viewer.system ? "timer" : "key"} owns nothing: name the ${templateText(ownerLabel)} (${model.ownedBy}).\` : undefined,
-    );
-  return owner;
-}`
-    : `function ownerFor(viewer: Viewer | null, given: string | null | undefined): string | null {
-  if ((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role)))) return given ?? personOf(viewer);
-  return personOf(viewer);
-}`
-}
-`
-      : ""
-}${
-  uploadFields.length
-    ? `
-/** Each picture or document new to the record must come with the receipt its upload gave the viewer (src/kit/receipts.server.ts); the receipts are not kept. */
-function checkFiles<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, values: V, before?: Record<string, unknown>): V {
-  return {
-    ...values,
-${uploadFields.map((f) => `    ...("${dataKey(f)}" in values ? { ${dataKey(f)}: acceptFiles(viewer, ${JSON.stringify(kebab(model.name))}, ${JSON.stringify(f.name)}, values.${dataKey(f)}, before?.${dataKey(f)}${model.review?.includes(f.name) ? ", false" : ""}) } : {}),`).join("\n")}
-  };
-}
-`
-    : ""
-}${
-  refs.length
-    ? `
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<${n.settableValues}>): void {
-${referenceChecks.join("\n")}
-}
-`
-    : ""
-}
+${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
 ${
   trashing
     ? `/** How long a record stays in the trash, and the most a trash view shows. */
@@ -3030,11 +2928,135 @@ ${
 `;
 }
 
-/** What a model's trash functions read of it (docs/design/trash.md). */
-interface TrashBlock {
+/** What every block of a model's data module reads: the model, its names, and whether people sign in. */
+interface DataBlock {
   model: ModelIR;
   n: ReturnType<typeof names>;
   signedIn: boolean;
+}
+
+/** What a model's owner and reference checks read of it. */
+interface OwnersBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  ownerField: FieldIR | undefined;
+  ownerRequired: boolean;
+  ownerLabel: string;
+  uploadFields: FieldIR[];
+  refs: ReturnType<typeof references>;
+}
+
+/** Whose a new record is (ownerFor, ownerLike), and the checks of its files and references. */
+function ownersAndReferences(c: OwnersBlock): string {
+  const { model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs } =
+    c;
+  const referenceChecks = refs.map(
+    (ref) =>
+      `  if (values.${ref.name}Id != null && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
+    throw new AccessDenied(viewer !== null);`,
+  );
+  return `${
+    addressOwned(model) && signedIn
+      ? `
+/** Whether the viewer chooses whose record it is: a role that may change everyone's, or the app. */
+const chooses = (viewer: Viewer | null) => !!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role));
+
+/** An address as it is stored and compared: lower-case and trimmed; empty is none. */
+const asAddress = (given: string | null | undefined) => given?.trim().toLowerCase() || null;
+
+/**
+ * Whose record it is (support-portal-path.md §2): the address given, for a visitor's form (what
+ * someone wrote to us) and for a role that may change everyone's; anyone else's own proven
+ * address, whatever the form sent, and a refusal while theirs is not proven.
+ */
+function ownerFor(viewer: Viewer | null, given: string | null | undefined): string${ownerRequired ? "" : " | null"} {
+  // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
+  const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
+  if (viewer && !chooses(viewer) && owner && !viewer.proven)
+    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");${
+      ownerRequired
+        ? `
+  // The record must have one: a key or a timer, who is no person, cannot be it; a chooser names it.
+  if (!owner)
+    throw new AccessDenied(
+      viewer !== null,
+      viewer ? (personOf(viewer) ? \`Name the ${templateText(ownerLabel)} (${model.ownedBy}).\` : \`A \${viewer.system ? "timer" : "key"} owns nothing: name the ${templateText(ownerLabel)} (${model.ownedBy}).\`) : undefined,
+    );`
+        : ""
+    }
+  return owner;
+}
+
+/**
+ * Whose a record made beside another is (an action's add, a copy, a split, a merge into a new
+ * record): a chooser's choice, else the other record's address, never the viewer's own.
+ */
+function ownerLike(viewer: Viewer | null, given: string | null | undefined, from: string | null | undefined): string${ownerRequired ? "" : " | null"} {
+  // A chooser's explicit value wins; anyone else gets the other record's address, else their own
+  // as ownerFor gives it (the proof, the key's refusal), never a value they supplied.
+  if (viewer && chooses(viewer) && given !== undefined) {
+    const owner = asAddress(given);${
+      ownerRequired
+        ? `
+    if (!owner) throw new AccessDenied(true, \`Name the ${templateText(ownerLabel)} (${model.ownedBy}).\`);`
+        : ""
+    }
+    return owner;
+  }
+  return asAddress(from) ?? ownerFor(viewer, undefined);
+}
+`
+      : ownerField && signedIn
+        ? `
+/**
+ * Whose record it is: anyone's for a role that may change everyone's, otherwise the viewer's
+ * own, whatever the form sent.
+ */
+${
+  ownerRequired
+    ? `function ownerFor(viewer: Viewer | null, given: string | null | undefined): string {
+  const owner = (!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? (given ?? personOf(viewer)) : personOf(viewer);
+  // The record must have one: a visitor, a key or a timer, who is no person, cannot be it.
+  if (!owner)
+    throw new AccessDenied(
+      viewer !== null,
+      viewer ? \`A \${viewer.system ? "timer" : "key"} owns nothing: name the ${templateText(ownerLabel)} (${model.ownedBy}).\` : undefined,
+    );
+  return owner;
+}`
+    : `function ownerFor(viewer: Viewer | null, given: string | null | undefined): string | null {
+  if ((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role)))) return given ?? personOf(viewer);
+  return personOf(viewer);
+}`
+}
+`
+        : ""
+  }${
+    uploadFields.length
+      ? `
+/** Each picture or document new to the record must come with the receipt its upload gave the viewer (src/kit/receipts.server.ts); the receipts are not kept. */
+function checkFiles<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, values: V, before?: Record<string, unknown>): V {
+  return {
+    ...values,
+${uploadFields.map((f) => `    ...("${dataKey(f)}" in values ? { ${dataKey(f)}: acceptFiles(viewer, ${JSON.stringify(kebab(model.name))}, ${JSON.stringify(f.name)}, values.${dataKey(f)}, before?.${dataKey(f)}${model.review?.includes(f.name) ? ", false" : ""}) } : {}),`).join("\n")}
+  };
+}
+`
+      : ""
+  }${
+    refs.length
+      ? `
+/** Checks that the viewer may read the records the values refer to. */
+function checkReferences(viewer: Viewer | null, values: Partial<${n.settableValues}>): void {
+${referenceChecks.join("\n")}
+}
+`
+      : ""
+  }`;
+}
+
+/** What a model's trash functions read of it (docs/design/trash.md). */
+interface TrashBlock extends DataBlock {
   ownedAuto: boolean;
   sends: boolean;
   held: string[];
