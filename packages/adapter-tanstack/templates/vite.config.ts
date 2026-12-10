@@ -60,6 +60,7 @@ export default defineConfig({
       "class-variance-authority",
       "zod",
       "react-markdown",
+      "recharts",
     ],
   },
 });

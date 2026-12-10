@@ -454,6 +454,14 @@ function readPage(
         "duplicate-name",
         `${capitalize(where)} already has a part named "${section.name}" (a ${pattern.kind === "dashboard" ? "tile" : "step"}); give the section another name.`,
       );
+    // Beside a kind's own page a part loads nothing of its own (page-sections.md §2).
+    if (pattern.kind !== "sections")
+      for (const section of added.filter((s) => s.kind === "chart"))
+        ctx.error(
+          sectionsNode.keyNode,
+          "invalid-value",
+          `"${section.name}" of ${where} is a chart: charts go on a page of sections or a landing page; beside a ${pattern.kind} page, add the chart to a dashboard.`,
+        );
     if (pattern.kind === "sections" && sections.length === 0)
       ctx.error(
         sectionsNode.keyNode,
