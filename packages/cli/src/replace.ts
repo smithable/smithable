@@ -24,6 +24,7 @@ import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
 import { SPEC_FILES } from "./managed.js";
+import type { ModelProgress } from "./model-progress.js";
 import {
   administered,
   create,
@@ -72,6 +73,8 @@ export type Progress = (
   draft?: Record<string, string>,
   /** The draft's choices where the description left the shape open (smith-first.md §4). */
   assumptions?: Assumption[],
+  /** Where a local model's call is, while one runs (T2913). */
+  model?: ModelProgress,
 ) => void;
 
 /**
@@ -341,10 +344,13 @@ export async function replaceProject(
       said += text;
     },
   };
+  // The stage the watcher was last told, so a local model's progress does not move it back.
+  let watched: MakingStage = "drafting";
   try {
     fresh();
     progress("drafting");
     let made = await create(beside, kept, to.starter, {
+      onModelProgress: (model) => progress(watched, undefined, undefined, model),
       ...options,
       describe: to.describe,
       answers: to.answers,
@@ -376,6 +382,7 @@ export async function replaceProject(
             },
           }),
       onDraft: (files, assumptions) => {
+        watched = "building";
         if (!control) progress("building", files, assumptions);
       },
     });

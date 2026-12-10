@@ -59,6 +59,7 @@ import { type Io, lapFrom, tool } from "./io.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, hostRecord, mediaSyncer } from "./media-cache.js";
 import { milestones, nameMilestone } from "./milestones.js";
+import type { ModelProgress } from "./model-progress.js";
 import { modelUsage } from "./model-usage.js";
 import { openQuestions } from "./new.js";
 import {
@@ -1058,6 +1059,8 @@ export async function studio(
         since: string;
         usual?: number;
         files?: { spec?: string; auth?: string; content?: string; ux?: string; context?: string };
+        /** While a local model reads or drafts: which, how long so far, how much it wrote (T2913). */
+        model?: ModelProgress;
         error?: string;
       }
     | undefined;
@@ -1234,11 +1237,14 @@ export async function studio(
     // then the file may be the new app's.
     replacing = true;
     const result = await capture((io) =>
-      replaceProject(dir, io, to, (stage, draft, assumptions) => {
+      replaceProject(dir, io, to, (stage, draft, assumptions, model) => {
         if (!making) return;
+        // A local model's progress while its call runs; gone once it ends (T2913).
+        const { model: _, ...was } = making;
         making = {
-          ...making,
+          ...was,
           stage,
+          ...(model ? { model } : {}),
           ...(assumptions?.length ? { assumptions } : {}),
           ...(draft
             ? {
@@ -1296,7 +1302,12 @@ export async function studio(
   const settle = async (to: Asked): Promise<Asked> => {
     const description = (to.describe ?? "").trim();
     if (!to.ask || to.answers?.trim()) return to;
-    const open = await openQuestions(description);
+    const open = await openQuestions(description, (model) => {
+      if (!making || making.stage !== "reading") return;
+      const { model: _, ...was } = making;
+      making = { ...was, ...(model ? { model } : {}) };
+      send("making", making);
+    });
     const starter = to.starter ?? open.starter;
     if (open.questions.length === 0) return { ...to, ...(starter ? { starter } : {}) };
     if (making) making = { ...making, stage: "asking", questions: open.questions };
