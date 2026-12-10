@@ -76,7 +76,14 @@ echo "$*" >> "$GH_LOG"
     GH_DRAFTS: "false",
     GH_LOG: join(dir, "gh.log"),
     GH_REPO: "",
+    // No gate and no process of this machine's: a heavy job here would let the units' refusal go.
+    GATE_HOME: join(dir, "gate"),
+    PRE_PUSH_PROC: join(dir, "proc"),
   };
+  mkdirSync(join(dir, "gate"));
+  // The gate's lock file is always there on the machine; nobody holds this one.
+  writeFileSync(join(dir, "gate", ".gate-lock"), "");
+  mkdirSync(join(dir, "proc"));
   delete env.GIT_DIR;
   delete env.GIT_INDEX_FILE;
   const run = (script, extra = {}) =>
@@ -88,13 +95,13 @@ echo "$*" >> "$GH_LOG"
   writeFileSync(join(work, ".github", "workflows", "ci.yml"), ci);
   writeFileSync(join(work, ".github", "gitleaks.toml"), "[extend]\nuseDefault = true\n");
   cpSync(join(repoRoot, ".githooks"), join(work, ".githooks"), { recursive: true });
-  for (const script of ["mark-verified.sh", "walk-record.mjs"])
+  for (const script of ["mark-verified.sh", "walk-record.mjs", "walk-guard.mjs"])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
     git push -q origin main 2>&1 && git config core.hooksPath .githooks && git switch -q -c c/x`);
   assert.equal(r.status, 0, r.stderr);
-  return { work, run };
+  return { work, run, dir };
 }
 
 test("a code change is refused until lint and the units are marked on its tree", () => {
@@ -111,6 +118,25 @@ test("a code change is refused until lint and the units are marked on its tree",
   assert.match(r.stderr, /Run: scripts\/verify\.sh --maxWorkers=4/);
   assert.equal(run("scripts/mark-verified.sh").status, 0);
   assert.equal(run("git push -q origin c/x").status, 0);
+});
+
+test("beside a heavy job the units are left to CI, and lint is still asked for (T2837)", () => {
+  const { run, dir } = scratch();
+  // Another session's browser walk, as /proc shows it.
+  mkdirSync(join(dir, "proc", "41"));
+  writeFileSync(join(dir, "proc", "41", "cmdline"), "node\0scripts/test-apps.mjs\0api\0");
+  writeFileSync(join(dir, "proc", "41", "stat"), "41 (node) S 1");
+  run("echo 'export const a = 3;' > code.ts && git commit -qam change");
+  let r = run("git push -q origin c/x");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /lint has not passed on this tree/);
+  assert.equal(run("scripts/mark-verified.sh --lint").status, 0);
+  r = run("git push -q origin c/x");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stderr,
+    /the unit tests are left to CI's units job for c\/x: .*test-apps\.mjs runs outside the queue \(pid 41\)/,
+  );
 });
 
 test("a run before an amend does not stand for the amended tree", () => {
