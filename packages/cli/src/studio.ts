@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -8,12 +8,10 @@ import { type Assumption, describedWith, type Proposal, searchPhrases } from "@s
 import {
   applyOperations,
   BUILT_IN_THEMES,
-  type Diagnostic,
   EDITABLE_FILES,
   editAsOperations,
   findOperation,
   type OperationArgs,
-  sameContent,
   themeThumbnail,
   type Verification,
   validateContent,
@@ -44,7 +42,6 @@ import {
 import { logTokens } from "./context.js";
 import { customize } from "./customize.js";
 import { devServerEnv } from "./dev.js";
-import { readFilm, sizeProblems } from "./film-check.js";
 import { backFromFix, rememberBeforeFix } from "./fix-open.js";
 import {
   generationId,
@@ -57,7 +54,7 @@ import { asMade, git, ownRepository, trailer, uncommittedRefusal } from "./git.j
 import { hostedLevel } from "./hosted-level.js";
 import { type Io, lapFrom, tool } from "./io.js";
 import { mcpServer } from "./mcp.js";
-import { hostedMediaSource, hostRecord, mediaSyncer } from "./media-cache.js";
+import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
 import { milestones, nameMilestone } from "./milestones.js";
 import { modelUsage } from "./model-usage.js";
 import { openQuestions } from "./new.js";
@@ -69,9 +66,8 @@ import {
   openVersion,
   SUPERSEDED,
 } from "./old-version.js";
-import { BATCH_STEPS, type Outcome, projectFiles, runOperation } from "./op.js";
+import { type Outcome, projectFiles } from "./op.js";
 import { readOutbox } from "./outbox.js";
-import { libraryVersion, linkedRecordPath } from "./picture-style.js";
 import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -122,9 +118,8 @@ import {
 } from "./secrets.js";
 import type { StudioContext } from "./studio-context.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
-import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-checks.js";
-import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
+import { opRoute } from "./studio-routes-op.js";
 import { versionRoutes } from "./studio-routes-versions.js";
 import { translate } from "./translate.js";
 import { changeTree } from "./tree-files.js";
@@ -133,16 +128,7 @@ import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
 
-/** The changes a Look panel or a section form tries on, which Cancel undoes by their id. */
-const TRY_ONS = [
-  "setTheme",
-  "resetThemeOverride",
-  "setPictureStyle",
-  "setAiBadge",
-  "setSectionLook",
-  "setSectionPicture",
-  "setSectionFilm",
-];
+export { cleanSvg, pictureBytes, pictureRefusal, unchangedEdit } from "./studio-routes-op.js";
 
 /** The built Studio app (apps/studio), next to the CLI in the repository. */
 /** A message shown once when Studio next opens, e.g. why a description could not be used. */
@@ -204,94 +190,6 @@ export interface TraceEntry {
 
 /** A file a person edits, as opposed to the generated ones (docs/design/studio-changes.md §3). */
 export const ownFile = (path: string) => path in EDITABLE_FILES || path.startsWith("src/custom/");
-
-/**
- * An editSpec of a whole file whose text says the same as the file (formatting, whitespace or
- * comments apart): formatting is never a change (docs/design/studio-v3.md §7), so the daemon
- * answers as if done and writes nothing; the formatted text reaches the file with the next edit.
- */
-/**
- * Whether the bytes begin as a file of the extension's kind does (webp, avif, jpeg, png): its
- * header, not its name. An AVIF may name itself mif1 first and avif among its other brands.
- */
-export function pictureBytes(bytes: Uint8Array, ext: string): boolean {
-  if (bytes.byteLength < 16) return false;
-  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
-  if (ext === "webp") return ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP";
-  if (ext === "png") return ascii(0, 8) === "\x89PNG\r\n\x1a\n";
-  if (ext === "jpg" || ext === "jpeg")
-    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  if (ext !== "avif" || ascii(4, 8) !== "ftyp") return false;
-  // The ftyp box: its length, the major brand at 8, the minor version at 12, other brands from 16.
-  const box = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
-  if (box < 16 || box > bytes.byteLength || box % 4) return false;
-  const brands = [8, ...Array.from({ length: (box - 16) / 4 }, (_, k) => 16 + 4 * k)];
-  return brands.some((at) => /^avi[fs]$/.test(ascii(at, at + 4)));
-}
-
-/**
- * Why a picture a change brings is refused, or undefined. The Look tab's logo brings one, and a
- * section's picture (setSectionPicture): under public/images/, at most 2 MB. The logo has no
- * smaller copies, so a file written over one with the same name never leaves another picture's
- * widths pointing at the old picture. A section's picture is a new file, named as its src, never
- * one that is there (a library picture with its record, or another section's), and a picture file
- * by its bytes, not only by its name. A hero's film (setSectionFilm) is a new MP4 named as its
- * src, read against section-film.md §2 as `smithable validate` reads it, each broken rule named.
- */
-export function pictureRefusal(
-  operation: string,
-  path: unknown,
-  bytes: Uint8Array | undefined,
-  args: Record<string, unknown> = {},
-  there: (path: string) => boolean = () => false,
-): string | undefined {
-  if (operation === "setSectionPicture") {
-    if (
-      typeof path !== "string" ||
-      !/^public\/images\/[\w-][\w.-]*\.(webp|avif|jpe?g|png)$/.test(path) ||
-      path !== `public/${String(args.src)}` ||
-      !bytes ||
-      bytes.byteLength > 2 * 1024 * 1024 ||
-      !pictureBytes(bytes, path.slice(path.lastIndexOf(".") + 1))
-    )
-      return "A picture must be a webp, avif, jpg or png file of at most 2 MB.";
-    if (there(path)) return `${path} is already there: a new picture gets a name of its own.`;
-    return undefined;
-  }
-  if (operation === "setSectionFilm") {
-    if (
-      typeof path !== "string" ||
-      !/^public\/images\/[\w-][\w.-]*\.mp4$/.test(path) ||
-      path !== `public/${String(args.src)}` ||
-      !bytes
-    )
-      return "A film must be an MP4 file.";
-    if (bytes.byteLength > 50_000_000) return sizeProblems(bytes.byteLength).join(" ");
-    const { problems } = readFilm(bytes);
-    if (problems.length) return problems.join(" ");
-    if (there(path)) return `${path} is already there: a new film gets a name of its own.`;
-    return undefined;
-  }
-  if (operation !== "setLogo")
-    return "Only the logo, a section's picture and a hero's film are uploaded with a change.";
-  if (
-    typeof path !== "string" ||
-    !/^public\/images\/[\w-][\w.-]*\.(webp|avif|jpe?g|png|svg)$/.test(path) ||
-    !bytes ||
-    bytes.byteLength === 0 ||
-    bytes.byteLength > 2 * 1024 * 1024
-  )
-    return "A picture must be a webp, avif, jpg, png or svg file of at most 2 MB.";
-  return undefined;
-}
-
-export function unchangedEdit(dir: string, name: string, args: Record<string, unknown>): boolean {
-  if (name !== "editSpec" || typeof args.text !== "string" || args.path) return false;
-  const file = typeof args.file === "string" ? args.file : "smithable.yml";
-  if (!(file in EDITABLE_FILES)) return false;
-  const path = join(dir, file);
-  return existsSync(path) && sameContent(readFileSync(path, "utf8"), args.text);
-}
 
 const ENGINES = {
   generator: "generator",
@@ -548,47 +446,6 @@ export class TooLarge extends Error {
   constructor() {
     super(`The request is larger than ${BODY_MAX / 1_000_000} MB.`);
   }
-}
-
-/**
- * An SVG without obvious scripts, objects, handlers or script links. Each pass may bring a new one
- * together from the pieces around what it took out, so it runs until nothing changes; one still
- * changing after ten passes is refused (undefined). Full defence is the sandbox every server sends
- * with a picture.
- */
-export function cleanSvg(text: string): string | undefined {
-  let rounds = 0;
-  let before: string;
-  do {
-    if (++rounds > 10) return undefined;
-    before = text;
-    let previous: string;
-    let passes = 0;
-    do {
-      if (++passes > 10) return undefined;
-      previous = text;
-      text = text.replace(
-        /<(script|foreignObject|iframe|object|embed|animate|set|handler)[\s\S]*?(<\/\1>|\/>|>)/gi,
-        "",
-      );
-    } while (text !== previous);
-    passes = 0;
-    do {
-      if (++passes > 10) return undefined;
-      previous = text;
-      text = text.replace(/\bon[a-z]+\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+)/gi, "");
-    } while (text !== previous);
-    passes = 0;
-    do {
-      if (++passes > 10) return undefined;
-      previous = text;
-      text = text.replace(
-        /(?:href|xlink:href)\s*=\s*['"]?(?:&#[xX]?[0-9a-fA-F]+;|javascript:|data:text\/html)[^'">\s]*/gi,
-        "",
-      );
-    } while (text !== previous);
-  } while (text !== before);
-  return text;
 }
 
 /**
@@ -1095,6 +952,10 @@ export async function studio(
     installed,
     capture,
     restored,
+    timeChange,
+    mediaSource,
+    changed,
+    offerReport,
   };
 
   // A message for the first to open Studio, left by whoever made the project (a hosted
@@ -1472,193 +1333,7 @@ export async function studio(
           { ok: false, output: "Your app is being made. This can be done once it is in place." },
           409,
         );
-      if (req.method === "POST" && url.pathname === "/api/op") {
-        // The look editor's Apply brings its envelope beside the arguments: the project it opened,
-        // the source revision its draft was opened on and its request id (OpFlags).
-        const {
-          name,
-          args,
-          confirm,
-          confirmationDigest,
-          file,
-          lookProject: expectedLookProject,
-          expectedRevision,
-          requestId,
-          pictureOffer,
-          inkWashOffer,
-        } = await body();
-        const openedProject = ctx.lookProject;
-        const timing = timeChange(String(name));
-        const op = {
-          name,
-          args,
-          lookProject: expectedLookProject,
-          expectedRevision,
-          pictureOffer,
-          inkWashOffer,
-        };
-        const early = projectRefusal(op, ctx.lookProject);
-        if (early) return json({ ok: false, output: early.output }, early.status);
-        // A stored file's sizes or film record are the service's, never the caller's
-        // (media-storage.md §2, §7): read here, and given as the host's.
-        let filled = false;
-        // A batch's steps each, so a list that places stored files gets their records too.
-        const listed = args as { operations?: { op?: unknown; args?: unknown }[] } | undefined;
-        const steps =
-          name === "batch" && Array.isArray(listed?.operations)
-            ? listed.operations
-            : [{ op: name, args }];
-        // Over the cap, refused below before any step is looked up.
-        try {
-          if (steps.length <= BATCH_STEPS)
-            for (const step of steps)
-              if (await hostRecord(String(step?.op), step?.args, mediaSource)) filled = true;
-        } catch {
-          return json(
-            { ok: false, output: "The photo library could not be reached. Try again in a moment." },
-            503,
-          );
-        }
-        const offeredPictures =
-          typeof pictureOffer === "string" ? ctx.pictureOffers.get(pictureOffer) : undefined;
-        const preparedInkWash =
-          typeof inkWashOffer === "string"
-            ? ctx.inkWash.read(dir, ctx.lookProject, inkWashOffer)
-            : undefined;
-        const offerRefused = opRefusal(op, {
-          lookProject: ctx.lookProject,
-          offeredPictures,
-          preparedInkWash,
-          now: Date.now(),
-        });
-        if (offerRefused)
-          return json({ ok: false, output: offerRefused.output }, offerRefused.status);
-        // An Ink wash offer holds only for the library version it was prepared on.
-        if (preparedInkWash) {
-          // The project as it is once the library answered: it may have been replaced meanwhile.
-          const version = await libraryVersion(fetch);
-          const late = inkWashVersionRefusal(op, ctx.lookProject, preparedInkWash, version);
-          if (late?.clearOffer && typeof inkWashOffer === "string") ctx.inkWash.clear(inkWashOffer);
-          if (late) return json({ ok: false, output: late.output }, late.status);
-        }
-        const given = file as { path?: unknown; data?: unknown } | undefined;
-        let bytes = typeof given?.data === "string" ? Buffer.from(given.data, "base64") : undefined;
-        const refused =
-          given &&
-          pictureRefusal(
-            String(name),
-            given.path,
-            bytes,
-            (args ?? {}) as Record<string, unknown>,
-            // A link for public/ or images/ would lead the write out of the project: refused as there.
-            (path) =>
-              linkedRecordPath(dir) !== undefined ||
-              lstatSync(join(dir, path), { throwIfNoEntry: false }) !== undefined,
-          );
-        if (refused) return json({ ok: false, output: refused }, 400);
-
-        if (given?.path && typeof given.path === "string" && given.path.endsWith(".svg") && bytes) {
-          const text = cleanSvg(bytes.toString("utf8"));
-          if (text === undefined)
-            return json(
-              {
-                ok: false,
-                output: "This SVG could not be cleaned of scripts and links: save it without them.",
-              },
-              400,
-            );
-          bytes = Buffer.from(text, "utf8");
-        }
-
-        const asked = new Date().toISOString();
-        const packages = installed();
-        let diagnostics: Diagnostic[] | undefined;
-        let themeChange: { change: string; revision: string } | undefined;
-        let confirmation: { digest: string; impact: string } | undefined;
-        let unchanged = false;
-        const outcome: Outcome = {};
-        const result = await during(timing, () =>
-          capture((io) =>
-            runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
-              yes: confirm === true,
-              confirmation: {
-                project: openedProject,
-                digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
-                mediaChoice:
-                  expectedLookProject === openedProject && typeof expectedRevision === "string",
-                offer: (digest, impact) => {
-                  confirmation = { digest, impact };
-                },
-              },
-              skipUnchanged: (root) => {
-                unchanged = unchangedEdit(root, String(name), (args ?? {}) as OperationArgs);
-                return unchanged;
-              },
-              ...(filled ? { from: "host" as const } : {}),
-              onResult: (result) => {
-                if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
-                if (
-                  // Look's and a section form's try-on (T1196): the change, so Cancel can undo it;
-                  // a batch of try-ons too, as the one change it is (T1818).
-                  steps.length > 0 &&
-                  steps.every((step) => TRY_ONS.includes(String(step?.op))) &&
-                  result.ok &&
-                  result.verification?.revision
-                )
-                  themeChange = {
-                    change: result.verification.revision,
-                    revision: projectRevision(dir),
-                  };
-              },
-              projectCheck: () =>
-                openedProject === ctx.lookProject &&
-                (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
-              ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
-              ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
-              ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
-              ...(typeof requestId === "string" ? { requestId } : {}),
-              reportLater: true,
-              outcome,
-              where: "studio",
-              trace: traceIdOf(req.headers.traceparent),
-              ...(given && bytes
-                ? {
-                    files: [
-                      {
-                        path: given.path as string,
-                        bytes,
-                        fresh: ["setSectionPicture", "setSectionFilm"].includes(String(name)),
-                      },
-                    ],
-                  }
-                : {}),
-            }),
-          ),
-        );
-        if (unchanged) return json({ ...result, unchanged: true });
-        // The change the edit made, for the Changes window to open at.
-        const change =
-          result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
-        if (result.ok) {
-          ctx.inkWash.clear();
-          changed({ description: result.output }, timing);
-        }
-        // A change that failed halfway was rolled back, its database included: the preview
-        // reopens it, as after an undo.
-        else if (outcome.rolledBack) restored(packages, { ...timing, rolledBack: true });
-        // A failure of this change (not a refusal, and not an earlier failure).
-        const report = result.ok ? undefined : offerReport(asked);
-        return json({
-          ...result,
-          ...outcome,
-          needsConfirm: confirmation !== undefined,
-          ...(confirmation ? { confirmation } : {}),
-          report,
-          ...(change ? { change } : {}),
-          ...themeChange,
-          ...(diagnostics ? { diagnostics } : {}),
-        });
-      }
+      if (await opRoute(ctx, exchange)) return;
       // Builder showed the one-time notice: it is not given again. Only that one, by its id, so a
       // newer notice that came meanwhile stays to be shown, even in the same words (T1599, T1602).
       if (req.method === "POST" && url.pathname === "/api/notice/seen") {

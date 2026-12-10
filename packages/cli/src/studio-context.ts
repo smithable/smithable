@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ChangeTiming } from "./change-timing.js";
 import type { Io } from "./io.js";
+import type { MediaSource } from "./media-cache.js";
 import type { LibraryVersion } from "./picture-style.js";
 import type { StudioInkWash } from "./studio-ink-wash.js";
 
@@ -42,7 +44,15 @@ export interface StudioContext {
   /** Runs a command with its output captured for the response. */
   capture: (fn: (io: Io) => number | Promise<number>) => Promise<{ ok: boolean; output: string }>;
   /** After the database was put back: the preview opens it again, or starts again. */
-  restored: (packagesBefore: string) => Promise<void>;
+  restored: (packagesBefore: string, timing?: ChangeTiming) => Promise<void>;
+  /** Starts a change's timing line (SMITHABLE_TIMINGS). */
+  timeChange: (operation: string) => ChangeTiming;
+  /** The project's stored pictures in a hosted workspace; none locally. */
+  mediaSource: MediaSource | undefined;
+  /** Resolves once the preview has answered again after a change and Studio was told. */
+  changed: (data: unknown, timing?: ChangeTiming) => Promise<void>;
+  /** "offer" when Studio offers the report of a failure recorded since then. */
+  offerReport: (since?: string) => "offer" | undefined;
 }
 
 /** One request as a route group answers it. */
