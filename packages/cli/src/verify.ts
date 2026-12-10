@@ -8,7 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
 import {
   type Check,
@@ -602,7 +602,7 @@ export function verify(
       if (flags.inProject) {
         const at = resolve(dir, flags.record);
         const rel = relative(dir, at);
-        if (!rel || rel.startsWith("..") || isAbsolute(rel))
+        if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
           throw new Error("it is not a file of the project");
         report = JSON.parse(treeText(at));
       } else report = JSON.parse(readFileSync(flags.record, "utf8"));

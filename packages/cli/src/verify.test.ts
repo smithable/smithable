@@ -298,4 +298,12 @@ test("over MCP a report is a file of the project, and a refusal quotes none of t
   expect(verify(dir, io, { json: true, record: outside, inProject: true })).toBe(1);
   expect(io.stderr).toContain("not a JSON report among the project's files");
   expect(io.stderr).not.toContain("PRIVATE");
+  // Inside the project too, a file that is no report is refused without its text.
+  writeFileSync(join(dir, "..notes.json"), "{ PRIVATE-TEXT");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "notes"]);
+  const inside = captureIo();
+  expect(verify(dir, inside, { json: true, record: "..notes.json", inProject: true })).toBe(1);
+  expect(inside.stderr).toContain("not a JSON report among the project's files");
+  expect(inside.stderr).not.toContain("PRIVATE");
 });
