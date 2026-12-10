@@ -1000,21 +1000,6 @@ export function dataModule(
       const taken = tx.select({ n: count() }).from(${n.table}).where(and(${[...capacityCounted, ...(except ? [`ne(${n.table}.id, ${except})`] : [])].join(", ")})).get()?.n ?? 0;
       if (taken >= ${capacityMax}) throw new Conflict("full");`
       : "";
-  const holdChecks = holds.map((m) => {
-    const c = m.capacity as { per: string; max: string; where?: Condition };
-    const tn = { table: tableRef(m) };
-    const field = c.max.split(".")[1];
-    const conditions = [
-      `eq(${tn.table}.${c.per}Id, id)`,
-      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry)),
-      ...(m.trash ? [`isNull(${tn.table}.deletedAt)`] : []),
-    ];
-    return `
-      if (values.${field} != null) {
-        const booked = tx.select({ n: count() }).from(${tn.table}).where(and(${conditions.join(", ")})).get()?.n ?? 0;
-        if (values.${field} < booked) throw new Conflict(\`booked:\${booked}\`);
-      }`;
-  });
   const rowOwner = signedIn ? ownerOf(model, n) : "undefined";
   // A number counting up (`sequence: true`, orders.md §4): from the field's counter (per owner
   // where the number is unique per owner), kept ahead of the records' highest, in the change's
@@ -1264,7 +1249,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holdChecks, closedCheck, capacityCheck, deadlineOf, sideRule })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sideRule })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -3075,7 +3060,7 @@ interface WriteChecksBlock {
   needs: (record: string) => string[];
   namesComputed: boolean;
   ruled: boolean;
-  holdChecks: string[];
+  holds: ModelIR[];
   closedCheck: string;
   capacityCheck: (except?: string) => string;
   deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
@@ -3086,7 +3071,7 @@ interface WriteChecksBlock {
 function writeChecksFunction(c: WriteChecksBlock): string {
   const { model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks } =
     c;
-  const { choiceDefaults, needs, namesComputed, ruled, holdChecks, closedCheck } = c;
+  const { choiceDefaults, needs, namesComputed, ruled, holds, closedCheck } = c;
   const { capacityCheck, deadlineOf, sideRule } = c;
   // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
   // lock alone never reads `next` (a required field's rule does).
@@ -3114,6 +3099,21 @@ function writeChecksFunction(c: WriteChecksBlock): string {
         .map((l) => `    ${l}\n`)
         .join("")}`
     : "";
+  const holdChecks = holds.map((m) => {
+    const c = m.capacity as { per: string; max: string; where?: Condition };
+    const tn = { table: tableRef(m) };
+    const field = c.max.split(".")[1];
+    const conditions = [
+      `eq(${tn.table}.${c.per}Id, id)`,
+      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry)),
+      ...(m.trash ? [`isNull(${tn.table}.deletedAt)`] : []),
+    ];
+    return `
+      if (values.${field} != null) {
+        const booked = tx.select({ n: count() }).from(${tn.table}).where(and(${conditions.join(", ")})).get()?.n ?? 0;
+        if (values.${field} < booked) throw new Conflict(\`booked:\${booked}\`);
+      }`;
+  });
   /** Whether a row is counted by the capacity's `where`, as code over a row object. */
   const countedJs = capacity?.where
     ? Object.entries(capacity.where)
