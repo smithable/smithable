@@ -5,7 +5,7 @@
 // selected as its field, never changed in place as text. The app's own builds never include it.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fontImportRuntime } from "@smithable/adapter-tanstack";
 import { lookCommandRuntime } from "@smithable/core";
@@ -29,51 +29,27 @@ export {
   tokenGuard,
   type UpgradeServer,
 } from "./preview-guard.js";
+export { holdFullReloads, reloadServer, unseen } from "./preview-reload.js";
 export { BADGES_HIDDEN, RUNTIME } from "./preview-runtime.js";
 
 import {
   framedLocally,
   guardUpgrades,
-  type Middleware,
   PREVIEW_TOKEN_DIGEST,
   picturesSandboxed,
   tokenGuard,
-  type UpgradeServer,
 } from "./preview-guard.js";
+import {
+  browser,
+  type DevServer,
+  fileStamp,
+  holdFullReloads,
+  reloadServer,
+  unseen,
+} from "./preview-reload.js";
 import { BADGES_HIDDEN, RUNTIME } from "./preview-runtime.js";
 
 const ID = "virtual:smithable-editor";
-
-/** The Vite plugin: serves the runtime and imports it from the app's router module. */
-/** The parts of Vite's dev server the plugin uses. */
-interface DevServer {
-  watcher: { on(event: string, listener: (file: string) => void): void };
-  /** Node's HTTP server under the dev server; none in middleware mode. */
-  httpServer?: UpgradeServer | null;
-  /** Vite's environments (client, ssr), each with the channel to its hot-reload clients. */
-  environments?: Record<
-    string,
-    {
-      hot: { send: (...args: unknown[]) => void };
-      /** Whom the environment serves: the browser ("client") or the server. */
-      config?: { consumer?: "client" | "server" };
-      /** The module runner in this process (a runnable environment, as TanStack Start's ssr). */
-      runner?: { evaluatedModules: { clear(): void } };
-      moduleGraph?: {
-        getModulesByFile(file: string): Set<unknown> | undefined;
-        invalidateModule(module: unknown): void;
-        invalidateAll(): void;
-      };
-    }
-  >;
-  middlewares: {
-    use(
-      path: string,
-      handler: (req: unknown, res: { end(body: string): void }) => void | Promise<void>,
-    ): void;
-    use(handler: Middleware): void;
-  };
-}
 
 /**
  * A generated module without components, read by the pages for its words: `pages.ts`, `app.ts`,
@@ -82,6 +58,7 @@ interface DevServer {
  */
 export const WORDS_MODULE = /\/src\/generated\/[a-z0-9-]+\.ts$/;
 
+/** The Vite plugin: serves the runtime and imports it from the app's router module. */
 export function smithableEditor(
   options: { holdUpdates?: boolean; token?: boolean; look?: LookPreviewConfig } = {},
 ) {
@@ -254,85 +231,6 @@ if (typeof window !== "undefined") {
       return id.endsWith("/src/router.tsx") ? `${code}\nimport "${ID}";\n` : undefined;
     },
   };
-}
-
-/**
- * Full reloads the dev server's plugins send on their own (TanStack Start reloads every client
- * when it has generated the route tree again, on any change under src/routes) are dropped, as
- * the hot updates are (`hotUpdate` above): Studio makes the one reload. A reload for the app's
- * maker's own code (`triggeredBy` under src/custom) passes. Held in the browser only: on the
- * server, a full reload is how Vite's module runner drops the modules it has run.
- */
-export function holdFullReloads(server: Pick<DevServer, "environments">) {
-  for (const [name, environment] of Object.entries(server.environments ?? {})) {
-    if (!browser(name, environment)) continue;
-    const send = environment.hot.send.bind(environment.hot);
-    environment.hot.send = (...args: unknown[]) => {
-      const payload = args[0] as { type?: string; triggeredBy?: string } | undefined;
-      if (
-        payload?.type === "full-reload" &&
-        !(payload.triggeredBy && /\/src\/custom\//.test(payload.triggeredBy))
-      )
-        return;
-      send(...args);
-    };
-  }
-}
-
-/**
- * Once a change has settled, the server side (every environment but the browser's) forgets
- * every module it has compiled and run, and loads them again from the files, as Vite does
- * itself when tsconfig.json changes. Without it, a burst of changes (undos one after another,
- * under load) could leave a module compiled from a file the moment before its last write: the
- * route tree without a page that is there, and that page answered 404 until the next change
- * (T1792). A runner in this process forgets its modules here and now, before settled answers;
- * a full reload through the hot channel waits in the runner's queue behind updates, with no
- * word back when it is done, so it is only for a runner outside the process. The browser's
- * reload stays Studio's, after this.
- */
-export function reloadServer(server: Pick<DevServer, "environments">) {
-  for (const [name, environment] of Object.entries(server.environments ?? {})) {
-    if (browser(name, environment)) continue;
-    environment.moduleGraph?.invalidateAll();
-    if (environment.runner) environment.runner.evaluatedModules.clear();
-    else environment.hot.send({ type: "full-reload", path: "*" });
-  }
-}
-
-/**
- * Writes the dev server's watcher has not reported (T2369): a compiled file whose stamp moved.
- * Its modules are dropped in the browser's environments, and the server side starts again from
- * the files, so the reload that follows renders what is on disk.
- */
-export function unseen(server: Pick<DevServer, "environments">, compiled: Map<string, string>) {
-  const moved = [...compiled].filter(([file, stamp]) => fileStamp(file) !== stamp);
-  if (!moved.length) return;
-  for (const [file] of moved) {
-    compiled.delete(file);
-    for (const [name, environment] of Object.entries(server.environments ?? {}))
-      if (browser(name, environment))
-        for (const module of environment.moduleGraph?.getModulesByFile(file) ?? [])
-          environment.moduleGraph?.invalidateModule(module);
-  }
-  reloadServer(server);
-}
-
-/** A file's identity and last write (inode, size, modified time), or "none". */
-function fileStamp(path: string): string {
-  try {
-    const { ino, size, mtimeMs } = statSync(path);
-    return `${ino}:${size}:${mtimeMs}`;
-  } catch {
-    return "none";
-  }
-}
-
-/** Whether an environment serves the browser: Vite's own `consumer`, else the name "client". */
-function browser(
-  name: string,
-  environment: { config?: { consumer?: "client" | "server" } },
-): boolean {
-  return (environment.config?.consumer ?? (name === "client" ? "client" : "server")) === "client";
 }
 
 /**
