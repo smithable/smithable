@@ -751,35 +751,6 @@ export function dataModule(
   const stored = model.fields.filter(
     (f) => !f.formula && !isUpload(f) && !(f.type.kind === "relation" && f.type.many),
   );
-  const filterable = (paged ? stored : []).map((f) => {
-    const column = `${n.table}.${dataKey(f)}`;
-    if (f.type.kind === "choice")
-      return `${f.name}: { kind: "choice", column: ${column}, values: ${JSON.stringify(f.type.values)} }`;
-    if (f.type.kind === "relation") {
-      const target = f.type.model;
-      // A person by their name, which a signed-in viewer sees anyway; a record of another kind by
-      // its title only through that kind's named(), among the records the viewer may read.
-      const title =
-        target === USER_MODEL
-          ? `, title: { table: schema.user, column: schema.user.${relatedTitle(ir, target)} }`
-          : "";
-      return `${f.name}: { kind: "reference", column: ${column}${title} }`;
-    }
-    const name = f.type.kind === "scalar" ? f.type.name : "string";
-    const kind =
-      name === "int" || name === "decimal"
-        ? "number"
-        : name === "money"
-          ? "money"
-          : name === "date"
-            ? "date"
-            : name === "datetime"
-              ? "instant"
-              : name === "bool"
-                ? "bool"
-                : "text";
-    return `${f.name}: { kind: "${kind}", column: ${column} }`;
-  });
   // A stored text column, searched by words (a computed one is not in the table).
   const textual = (f?: FieldIR) =>
     !f?.formula &&
@@ -841,14 +812,6 @@ export function dataModule(
       `${f.name}: { find: (text: string) => ${data}.named(viewer, text), titles: () => ${data}.titles(viewer) }`,
     ];
   });
-  const numeric = stored.filter(
-    (f) => f.type.kind === "scalar" && ["int", "decimal", "money"].includes(f.type.name),
-  );
-  // Computed number fields (an invoice's total): worked out in the app, so added up there too.
-  const computedNumbers = model.fields.filter(
-    (f) =>
-      f.formula && f.type.kind === "scalar" && ["int", "decimal", "money"].includes(f.type.name),
-  );
   // A model with a list page: it is read a page at a time (docs/design/paging.md).
   const hasListPage = ir.pages.some(
     (p) => p.pattern.kind === "crud" && p.pattern.model === model.name,
@@ -1000,11 +963,6 @@ export function dataModule(
       : `${lead}${formulas ? `${rows}.map(${withFormulasName(model)})` : rows}${tail};`;
   };
   const titleColumn = titleField(model);
-  // The references measureBy can name its groups by: those whose model has a title.
-  const titled = references(model)
-    .map((f) => ({ f, target: modelNamed(ir, f.type.model) }))
-    .map(({ f, target }) => ({ f, target, title: titleField(target) }))
-    .filter(({ title }) => title !== "id");
   const referenced = needsRecordOptions(ir, model);
   // A list or calendar page filters by a reference to these records (A 208): its filter counts
   // them, and finds them by their title as the person types, without listing them all. A
@@ -1902,43 +1860,7 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 `
     : ""
 }
-${
-  paged
-    ? `
-/** What \`where\` may name, and how: the stored fields, by kind. */
-const FILTERABLE: Record<string, Filterable> = {
-${filterable.map((f) => `  ${f},`).join("\n")}
-};
-
-/** What the records can be sorted by. */
-const SORTABLE = { ${["id", ...stored.filter((f) => f.type.kind !== "relation").map((f) => f.name), "createdAt"].map((k) => `${k}: ${n.table}.${k}`).join(", ")} };
-
-/** The number fields \`measure\` adds up; amounts are stored in cents. */
-const NUMBERS: Record<string, AnyColumn> = { ${numeric.map((f) => `${f.name}: ${n.table}.${f.name}`).join(", ")} };
-const MONEY: string[] = ${JSON.stringify([...numeric, ...computedNumbers].filter((f) => f.type.kind === "scalar" && f.type.name === "money").map((f) => f.name))};
-
-/** Computed number fields \`measure\` adds up from the records themselves. */
-const COMPUTED: string[] = ${JSON.stringify(computedNumbers.map((f) => f.name))};
-
-/** The titles of the referenced records \`measureBy\` splits by, to name its groups. */
-function titlesOf(${titled.length ? "viewer" : "_viewer"}: Viewer | null, ${titled.length ? "by" : "_by"}: string, ${titled.length ? "ids" : "_ids"}: number[]): Map<unknown, string> {
-  switch (${titled.length ? "by" : "_by"}) {${titled
-    .map(
-      ({ target, f, title }) => `
-    case "${f.name}":
-      return new Map(db.select({ id: ${tableRef(target)}.id, title: ${tableRef(target)}.${title} }).from(${tableRef(target)}).where(and(inArray(${tableRef(target)}.id, ids), ${target === model ? self : names(target, t).data}.readable(viewer))).all().map((r) => [r.id, String(r.title)]));`,
-    )
-    .join("")}
-    default:
-      return new Map();
-  }
-}
-
-/** What \`measureBy\` may split by: choices, yes/no, references, and dates by month. */
-const BY: string[] = ${JSON.stringify(stored.filter((f) => f.type.kind === "choice" || f.type.kind === "relation" || (f.type.kind === "scalar" && ["bool", "date", "datetime"].includes(f.type.name))).map((f) => f.name))};
-`
-    : ""
-}
+${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
 ${
   trashing
@@ -3137,6 +3059,96 @@ ${
 }
   },
 
+`;
+}
+
+/** What the constants of a model read a page at a time read of it (assistant.md §3). */
+interface PagedBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ir: SpecIR;
+  t: Texts;
+  stored: FieldIR[];
+}
+
+/** What `where`, `sort`, `measure` and `measureBy` may name, for a model read a page at a time. */
+function pagedConstants(c: PagedBlock): string {
+  const { model, n, ir, t, stored } = c;
+  const self = n.data;
+  const filterable = stored.map((f) => {
+    const column = `${n.table}.${dataKey(f)}`;
+    if (f.type.kind === "choice")
+      return `${f.name}: { kind: "choice", column: ${column}, values: ${JSON.stringify(f.type.values)} }`;
+    if (f.type.kind === "relation") {
+      const target = f.type.model;
+      // A person by their name, which a signed-in viewer sees anyway; a record of another kind by
+      // its title only through that kind's named(), among the records the viewer may read.
+      const title =
+        target === USER_MODEL
+          ? `, title: { table: schema.user, column: schema.user.${relatedTitle(ir, target)} }`
+          : "";
+      return `${f.name}: { kind: "reference", column: ${column}${title} }`;
+    }
+    const name = f.type.kind === "scalar" ? f.type.name : "string";
+    const kind =
+      name === "int" || name === "decimal"
+        ? "number"
+        : name === "money"
+          ? "money"
+          : name === "date"
+            ? "date"
+            : name === "datetime"
+              ? "instant"
+              : name === "bool"
+                ? "bool"
+                : "text";
+    return `${f.name}: { kind: "${kind}", column: ${column} }`;
+  });
+  const numeric = stored.filter(
+    (f) => f.type.kind === "scalar" && ["int", "decimal", "money"].includes(f.type.name),
+  );
+  // Computed number fields (an invoice's total): worked out in the app, so added up there too.
+  const computedNumbers = model.fields.filter(
+    (f) =>
+      f.formula && f.type.kind === "scalar" && ["int", "decimal", "money"].includes(f.type.name),
+  );
+  // The references measureBy can name its groups by: those whose model has a title.
+  const titled = references(model)
+    .map((f) => ({ f, target: modelNamed(ir, f.type.model) }))
+    .map(({ f, target }) => ({ f, target, title: titleField(target) }))
+    .filter(({ title }) => title !== "id");
+  return `
+/** What \`where\` may name, and how: the stored fields, by kind. */
+const FILTERABLE: Record<string, Filterable> = {
+${filterable.map((f) => `  ${f},`).join("\n")}
+};
+
+/** What the records can be sorted by. */
+const SORTABLE = { ${["id", ...stored.filter((f) => f.type.kind !== "relation").map((f) => f.name), "createdAt"].map((k) => `${k}: ${n.table}.${k}`).join(", ")} };
+
+/** The number fields \`measure\` adds up; amounts are stored in cents. */
+const NUMBERS: Record<string, AnyColumn> = { ${numeric.map((f) => `${f.name}: ${n.table}.${f.name}`).join(", ")} };
+const MONEY: string[] = ${JSON.stringify([...numeric, ...computedNumbers].filter((f) => f.type.kind === "scalar" && f.type.name === "money").map((f) => f.name))};
+
+/** Computed number fields \`measure\` adds up from the records themselves. */
+const COMPUTED: string[] = ${JSON.stringify(computedNumbers.map((f) => f.name))};
+
+/** The titles of the referenced records \`measureBy\` splits by, to name its groups. */
+function titlesOf(${titled.length ? "viewer" : "_viewer"}: Viewer | null, ${titled.length ? "by" : "_by"}: string, ${titled.length ? "ids" : "_ids"}: number[]): Map<unknown, string> {
+  switch (${titled.length ? "by" : "_by"}) {${titled
+    .map(
+      ({ target, f, title }) => `
+    case "${f.name}":
+      return new Map(db.select({ id: ${tableRef(target)}.id, title: ${tableRef(target)}.${title} }).from(${tableRef(target)}).where(and(inArray(${tableRef(target)}.id, ids), ${target === model ? self : names(target, t).data}.readable(viewer))).all().map((r) => [r.id, String(r.title)]));`,
+    )
+    .join("")}
+    default:
+      return new Map();
+  }
+}
+
+/** What \`measureBy\` may split by: choices, yes/no, references, and dates by month. */
+const BY: string[] = ${JSON.stringify(stored.filter((f) => f.type.kind === "choice" || f.type.kind === "relation" || (f.type.kind === "scalar" && ["bool", "date", "datetime"].includes(f.type.name))).map((f) => f.name))};
 `;
 }
 
