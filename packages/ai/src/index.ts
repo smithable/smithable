@@ -52,6 +52,7 @@ export {
   CutOffAnswerError,
   cached,
   completeJson,
+  FailedAnswerError,
   listPrice,
   openAICompatible,
   type Paused,

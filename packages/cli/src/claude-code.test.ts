@@ -1,0 +1,53 @@
+import { FailedAnswerError } from "@smithable/ai";
+import { expect, test } from "vitest";
+import { answerOf } from "./claude-code.js";
+
+const envelope = (extra: Record<string, unknown>) =>
+  JSON.stringify({
+    type: "result",
+    usage: { input_tokens: 100, cache_read_input_tokens: 20, output_tokens: 7 },
+    total_cost_usd: 0.002,
+    modelUsage: { "claude-haiku-5-5": {} },
+    ...extra,
+  });
+
+const noisy = "warning: strictTypes is deprecated\nwarning: another\n";
+
+test("an answer is read from its envelope", () => {
+  const answer = answerOf(0, envelope({ subtype: "success", structured_output: { a: 1 } }), "");
+  expect(answer).toMatchObject({ text: '{"a":1}', model: "claude-haiku-5-5", inputTokens: 120 });
+});
+
+test.each([
+  ["a non-zero exit with noisy stderr", 1],
+  ["a zero exit", 0],
+])("%s with an error envelope keeps the reason and the usage", (_, code) => {
+  let thrown: unknown;
+  try {
+    answerOf(
+      code,
+      envelope({ subtype: "error_max_structured_output_retries", is_error: true }),
+      noisy,
+    );
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(FailedAnswerError);
+  const failed = thrown as FailedAnswerError;
+  expect(failed.reason).toBe("error_max_structured_output_retries");
+  expect(failed.malformed).toBe(true);
+  expect(failed.message).toContain("error_max_structured_output_retries");
+  expect(failed.message).not.toContain("strictTypes");
+  expect(failed.completion).toMatchObject({ inputTokens: 120, outputTokens: 7 });
+  expect(failed.completion.cost?.amount).toBe(0.002);
+});
+
+test("another error subtype is a failure that is not asked again", () => {
+  expect(() => answerOf(1, envelope({ subtype: "error_during_execution" }), noisy)).toThrow(
+    expect.objectContaining({ reason: "error_during_execution", malformed: false }),
+  );
+});
+
+test("a non-zero exit with no envelope says the exit and stderr's last line", () => {
+  expect(() => answerOf(2, "", noisy)).toThrow("claude exited with 2: warning: another");
+});
