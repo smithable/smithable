@@ -1773,37 +1773,7 @@ ${
 
 `
     : ""
-}  /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
-  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
-    check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
-${
-  access.create.public
-    ? `    // Visitors add these without an account: at most ${VISITOR_ROWS.toLocaleString("en")} of theirs, so a flood stops here.
-    const made = ${addressOwned(model) ? `db.select({ n: count() }).from(schema.auditLog).where(and(inArray(schema.auditLog.who, ["visitor", "the app"]), eq(schema.auditLog.action, "created"), eq(schema.auditLog.model, ${JSON.stringify(model.name)}), gt(schema.auditLog.at, new Date(Date.now() - 24 * 60 * 60 * 1000))))` : `db.select({ n: count() }).from(${n.table})${signedIn ? `.where(isNull(${n.table}.${owner}))` : ""}`}.get();
-    // The cap is a setting of the server (VISITOR_ROWS), ${VISITOR_ROWS.toLocaleString("en")} unless said.
-    if (viewer === null && (made?.n ?? 0) >= (Number(process.env.VISITOR_ROWS) || ${VISITOR_ROWS})) throw new AccessDenied(false);
-`
-    : ""
-}    let row: typeof ${n.table}.$inferSelect;
-    try {
-      // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
-      row = db.transaction((tx) => {
-        guard?.(tx);
-        values = ${self}.checkCreate(tx, viewer, values);
-        ${insertAudited}
-      });
-    } catch (error) {
-      throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
-    }
-    ${payEntry ? "if (!row.payHeldAt) " : ""}await afterChange("afterCreate", "${model.name}", row, viewer);
-    return row;
-  },
-
-  /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
-  createGuarded(viewer: Viewer | null, values: ${n.settableValues}, guard: (tx: Tx) => void) {
-    return ${self}.create(viewer, values${orderPage ? ", undefined" : ""}${payEntry ? ", undefined" : ""}, guard);
-  },
-
+}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -3310,6 +3280,67 @@ ${roots
       return undefined;
   }
 }
+`;
+}
+
+/** What a model's create reads of it. */
+interface CreateBlock extends DataBlock {
+  access: ReturnType<typeof modelAccess>;
+  owner: string;
+  capacity: ModelIR["capacity"];
+  occ: ReturnType<typeof occupying>;
+  orderPage: PatternOf<"order"> | undefined;
+  payEntry: ReturnType<typeof payToCreate>;
+  insertAudited: string;
+  pointers: FieldIR[];
+}
+
+/** create and createGuarded: a new record, checked and written in one transaction. */
+function createFunctions(c: CreateBlock): string {
+  const {
+    model,
+    n,
+    signedIn,
+    access,
+    owner,
+    capacity,
+    occ,
+    orderPage,
+    payEntry,
+    insertAudited,
+    pointers,
+  } = c;
+  const self = n.data;
+  return `  /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
+  async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
+    check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
+${
+  access.create.public
+    ? `    // Visitors add these without an account: at most ${VISITOR_ROWS.toLocaleString("en")} of theirs, so a flood stops here.
+    const made = ${addressOwned(model) ? `db.select({ n: count() }).from(schema.auditLog).where(and(inArray(schema.auditLog.who, ["visitor", "the app"]), eq(schema.auditLog.action, "created"), eq(schema.auditLog.model, ${JSON.stringify(model.name)}), gt(schema.auditLog.at, new Date(Date.now() - 24 * 60 * 60 * 1000))))` : `db.select({ n: count() }).from(${n.table})${signedIn ? `.where(isNull(${n.table}.${owner}))` : ""}`}.get();
+    // The cap is a setting of the server (VISITOR_ROWS), ${VISITOR_ROWS.toLocaleString("en")} unless said.
+    if (viewer === null && (made?.n ?? 0) >= (Number(process.env.VISITOR_ROWS) || ${VISITOR_ROWS})) throw new AccessDenied(false);
+`
+    : ""
+}    let row: typeof ${n.table}.$inferSelect;
+    try {
+      // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
+      row = db.transaction((tx) => {
+        guard?.(tx);
+        values = ${self}.checkCreate(tx, viewer, values);
+        ${insertAudited}
+      });
+    } catch (error) {
+      throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
+    }
+    ${payEntry ? "if (!row.payHeldAt) " : ""}await afterChange("afterCreate", "${model.name}", row, viewer);
+    return row;
+  },
+
+  /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
+  createGuarded(viewer: Viewer | null, values: ${n.settableValues}, guard: (tx: Tx) => void) {
+    return ${self}.create(viewer, values${orderPage ? ", undefined" : ""}${payEntry ? ", undefined" : ""}, guard);
+  },
 `;
 }
 
