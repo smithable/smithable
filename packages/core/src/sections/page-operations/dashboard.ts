@@ -57,6 +57,19 @@ const setPeriod: Operation<{
   },
 };
 
+/** A chart's view, as a tile and a chart section take it (docs/design/dashboard-and-section-charts.md). */
+const CHART_VIEW = {
+  type: "string",
+  enum: ["bar", "line", "pie", "donut", "groupedBar", "stackedBar"],
+  description:
+    "With by: how the chart is drawn: bar (unsaid), line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series.",
+} as const;
+const CHART_SERIES = {
+  type: "string",
+  description:
+    "With groupedBar or stackedBar: a choice field of the model itself, five values at most, that splits each bar.",
+} as const;
+
 const addTile: Operation<{
   page: string;
   tile: string;
@@ -65,6 +78,8 @@ const addTile: Operation<{
   where?: Record<string, string | boolean | string[]>;
   by?: string;
   period?: string;
+  view?: string;
+  series?: string;
   limit?: number;
   when?: string;
   within?: string;
@@ -83,6 +98,8 @@ const addTile: Operation<{
     "smithable.yml:pages.*.dashboard.*.where",
     "smithable.yml:pages.*.dashboard.*.by",
     "smithable.yml:pages.*.dashboard.*.period",
+    "smithable.yml:pages.*.dashboard.*.view",
+    "smithable.yml:pages.*.dashboard.*.series",
     "smithable.yml:pages.*.dashboard.*.limit",
     "smithable.yml:pages.*.dashboard.*.activity",
     "smithable.yml:pages.*.dashboard.*.when",
@@ -123,6 +140,8 @@ const addTile: Operation<{
         enum: ["week", "month", "quarter", "year"],
         description: "For a date by: the span of each bar; month unless said.",
       },
+      view: CHART_VIEW,
+      series: CHART_SERIES,
       limit: {
         type: "integer",
         minimum: 1,
@@ -144,7 +163,11 @@ const addTile: Operation<{
   describe: ({ page, tile, measure, of }) =>
     `Add tile ${tile} (${measure} of ${of}) to ${page === "dashboard" ? "the dashboard" : `the ${page} dashboard`}`,
   destructive: () => false,
-  apply({ spec }, { page, tile, measure, of, where, by, period, limit, when, within }, ir) {
+  apply(
+    { spec },
+    { page, tile, measure, of, where, by, period, view, series, limit, when, within },
+    ir,
+  ) {
     if (measure === "activity" && of !== "changes")
       throw new OperationError('An activity tile shows the app\'s changes: "activity changes".');
     if (measure === "activity" && ((where && Object.keys(where).length) || by || when))
@@ -163,6 +186,8 @@ const addTile: Operation<{
       ...(where && Object.keys(where).length ? { where: conditionArgs(where) } : {}),
       ...(by ? { by } : {}),
       ...(period ? { period } : {}),
+      ...(view && view !== "bar" ? { view } : {}),
+      ...(series ? { series } : {}),
       ...(limit ? { limit } : {}),
       ...(when ? { when } : {}),
       ...(within ? { within } : {}),
@@ -186,5 +211,91 @@ const addTile: Operation<{
   },
 };
 
+/** Where a chart's options are: a dashboard's tile, or a chart section's "chart". */
+const CHART_KEYS = ["by", "period", "view", "series"] as const;
+
+const setChart: Operation<{
+  page: string;
+  chart: string;
+  by?: string;
+  period?: string;
+  view?: string;
+  series?: string;
+}> = {
+  name: "setChart",
+  summary:
+    "Change how a dashboard tile's or a chart section's chart groups and draws its numbers: by, period, view and series (none takes a period or a series away; bar is the view unsaid).",
+  sets: CHART_KEYS.flatMap((key) => [
+    `smithable.yml:pages.*.dashboard.*.${key}`,
+    `smithable.yml:pages.*.sections.*.chart.${key}`,
+    `smithable.yml:pages.*.landing.*.chart.${key}`,
+  ]),
+  schema: {
+    type: "object",
+    required: ["page", "chart"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }, { description: "The chart's page." }),
+      chart: {
+        type: "string",
+        description: "The tile's or the chart section's name, e.g. intake.",
+      },
+      by: {
+        type: "string",
+        description:
+          "A date field (a bar or point per period), a choice field, or a reference's choice field like customer.segment.",
+      },
+      period: {
+        type: "string",
+        enum: ["week", "month", "quarter", "year", "none"],
+        description: "For a date by: the span of each bar (none: month, the default).",
+      },
+      view: CHART_VIEW,
+      series: {
+        type: "string",
+        description: `${CHART_SERIES.description} none takes it away.`,
+      },
+    },
+  },
+  positional: ["page", "chart"],
+  describe: ({ page, chart, ...set }) =>
+    `Draw the ${chart} chart of ${page} ${CHART_KEYS.filter((k) => set[k] !== undefined)
+      .map((k) => `${k} ${set[k]}`)
+      .join(", ")}`,
+  destructive: () => false,
+  apply({ spec }, { page, chart, ...set }, ir) {
+    const p = ir.pages.find((x) => x.id === page);
+    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    const tile =
+      p.pattern.kind === "dashboard"
+        ? p.pattern.items.find((i) => i.name === chart && i.kind === "chart")
+        : undefined;
+    const section = p.sections.find((s) => s.name === chart && s.chart);
+    const at = tile
+      ? ["pages", page, "dashboard", chart]
+      : section
+        ? ["pages", page, p.pattern.kind === "landing" ? "landing" : "sections", chart, "chart"]
+        : undefined;
+    if (!at)
+      throw new OperationError(
+        `The ${page} page has no chart named "${chart}": a tile with by, or a chart section.`,
+      );
+    const given = CHART_KEYS.filter((k) => set[k] !== undefined);
+    if (!given.length) throw new OperationError("Say what to change: by, period, view or series.");
+    for (const key of given) {
+      const value = set[key] as string;
+      // Unsaid is the default: month for a period, bar for a view, no series.
+      const gone =
+        (key === "period" && value === "none") ||
+        (key === "view" && value === "bar") ||
+        (key === "series" && value === "none");
+      if (gone) {
+        if (spec.has([...at, key])) spec.remove([...at, key]);
+      } else spec.put([...at, key], value);
+    }
+    return [];
+  },
+};
+
 /** Operations of the dashboard pattern. */
-export const dashboardOperations: AnyOperation[] = [addTile, setPeriod];
+export const dashboardOperations: AnyOperation[] = [addTile, setPeriod, setChart];
