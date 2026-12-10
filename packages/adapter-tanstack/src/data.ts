@@ -1444,17 +1444,6 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  const firstMember = (sync: boolean) => `
-  /** The viewer's ${inert(n.label.toLowerCase())} for a settings page: the first one they may read, or null. */
-  ${sync ? 'firstIn(q: Pick<typeof db, "query">, viewer: Viewer | null)' : "async first(viewer: Viewer | null)"} {
-    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, ${sync ? "q" : "await db"}.query.${n.tableKey}.findMany({
-      where: ${self}.readable(viewer),${withClause(listWith, "      ")}
-      orderBy: (t, { asc }) => [asc(t.id)],
-      limit: 1,
-    })${sync ? ".sync()" : ""});${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return ", "[0] ?? null")}
-  },`;
   return `${HEADER}import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
@@ -1575,7 +1564,7 @@ ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canRe
       orderBy: (t, { desc }) => [${ordered ? "...(order ? [order] : []), " : ""}desc(t.id)],${capped ? "\n      limit," : ""}
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return ")}
-  },${single ? `${firstMember(false)}${read ? firstMember(true) : ""}` : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
+  },${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ownedAuto, listWith, asListed, titleColumn, formulas, namedRefs, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${
   capped
@@ -3479,6 +3468,33 @@ ${pointers
   return undefined;
 }
 `;
+}
+
+/** What a settings page's one record reads of the model. */
+interface FirstBlock {
+  n: ReturnType<typeof names>;
+  read: boolean;
+  ownedAuto: boolean;
+  listWith: string[];
+  asListed: (given: string, lead: string, tail?: string) => string;
+}
+
+/** first, and firstIn for a model a document reads: the viewer's one record for a settings page. */
+function firstFunctions(c: FirstBlock): string {
+  const { n, read, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  const member = (sync: boolean) => `
+  /** The viewer's ${inert(n.label.toLowerCase())} for a settings page: the first one they may read, or null. */
+  ${sync ? 'firstIn(q: Pick<typeof db, "query">, viewer: Viewer | null)' : "async first(viewer: Viewer | null)"} {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, ${sync ? "q" : "await db"}.query.${n.tableKey}.findMany({
+      where: ${self}.readable(viewer),${withClause(listWith, "      ")}
+      orderBy: (t, { asc }) => [asc(t.id)],
+      limit: 1,
+    })${sync ? ".sync()" : ""});${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return ", "[0] ?? null")}
+  },`;
+  return `${member(false)}${read ? member(true) : ""}`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
