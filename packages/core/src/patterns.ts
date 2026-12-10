@@ -40,6 +40,7 @@ import {
 } from "./ir.js";
 import { capitalize, kebab, plural } from "./naming.js";
 import type { AnyOperation, Effect, Note, Refusal } from "./operation.js";
+import { DATES, fieldEffect, followInList } from "./patterns/shared.js";
 import { titleField } from "./samples.js";
 import type { JsonSchema } from "./section.js";
 import { followDocument } from "./sections/document.js";
@@ -146,29 +147,6 @@ function readComponent(ctx: ParseContext, value: ParsedNode | null, where: strin
 }
 
 const NUMBER_TYPES = ["int", "decimal", "money"];
-
-/** A rename or removal of a field in a list at `path`: the list follows, or goes when empty. */
-function followInList(
-  spec: YamlEditor,
-  path: string[],
-  from: string,
-  to: string | undefined,
-  keepDepth: number,
-): void {
-  const list = spec.has(path) ? (spec.get(path) as string[]) : undefined;
-  if (!list?.includes(from)) return;
-  const next = to ? list.map((f) => (f === from ? to : f)) : list.filter((f) => f !== from);
-  if (next.length) spec.set(path, next);
-  else spec.removeAndPrune(path, keepDepth);
-}
-
-/** The field an effect renames or removes, if it is one of those. */
-function fieldEffect(effect: Effect): { model: string; from: string; to?: string } | undefined {
-  if (effect.kind === "rename-field")
-    return { model: effect.model, from: effect.from, to: effect.to };
-  if (effect.kind === "remove-field") return { model: effect.model, from: effect.field };
-  return undefined;
-}
 
 const crud: PagePattern<"crud"> = {
   kind: "crud",
@@ -2001,7 +1979,6 @@ function readDashboard(
 
 const PERIODS: ChartPeriod[] = ["week", "month", "quarter", "year"];
 
-const DATES = ["date", "datetime"];
 const scalarKind = (f: FieldIR | undefined) =>
   f?.type.kind === "scalar" ? f.type.name : undefined;
 
