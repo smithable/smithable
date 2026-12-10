@@ -1229,6 +1229,13 @@ export async function studio(
   /** What the person typed while their app was being made, to be made once it is in place. */
   let waiting: string[] = [];
   let asked: Asked | undefined;
+  /** A local model's progress, while its call runs: the making's stage stays as it is (T2913). */
+  const showModel = (model?: ModelProgress) => {
+    if (!making || making.stage === "failed") return;
+    const { model: _, ...was } = making;
+    making = { ...was, ...(model ? { model } : {}) };
+    send("making", making);
+  };
   const replaceWith = async (to: Asked) => {
     // The notice file comes and goes with the app's other files (replace.ts writes the new app's
     // tree whole): an app that came in brings its own or none, and a replace refused or failed
@@ -1237,29 +1244,33 @@ export async function studio(
     // then the file may be the new app's.
     replacing = true;
     const result = await capture((io) =>
-      replaceProject(dir, io, to, (stage, draft, assumptions, model) => {
-        if (!making) return;
-        // A local model's progress while its call runs; gone once it ends (T2913).
-        const { model: _, ...was } = making;
-        making = {
-          ...was,
-          stage,
-          ...(model ? { model } : {}),
-          ...(assumptions?.length ? { assumptions } : {}),
-          ...(draft
-            ? {
-                files: {
-                  spec: draft["smithable.yml"],
-                  auth: draft["smithable.auth.yml"],
-                  content: draft["smithable.content.yml"],
-                  ux: draft["smithable.ux.yml"],
-                  context: draft["smithable.context.yml"],
-                },
-              }
-            : {}),
-        };
-        send("making", making);
-      }),
+      replaceProject(
+        dir,
+        io,
+        to,
+        (stage, draft, assumptions) => {
+          if (!making) return;
+          making = {
+            ...making,
+            stage,
+            ...(assumptions?.length ? { assumptions } : {}),
+            ...(draft
+              ? {
+                  files: {
+                    spec: draft["smithable.yml"],
+                    auth: draft["smithable.auth.yml"],
+                    content: draft["smithable.content.yml"],
+                    ux: draft["smithable.ux.yml"],
+                    context: draft["smithable.context.yml"],
+                  },
+                }
+              : {}),
+          };
+          send("making", making);
+        },
+        undefined,
+        showModel,
+      ),
     ).finally(() => {
       replacing = false;
     });
@@ -1302,12 +1313,7 @@ export async function studio(
   const settle = async (to: Asked): Promise<Asked> => {
     const description = (to.describe ?? "").trim();
     if (!to.ask || to.answers?.trim()) return to;
-    const open = await openQuestions(description, (model) => {
-      if (!making || making.stage !== "reading") return;
-      const { model: _, ...was } = making;
-      making = { ...was, ...(model ? { model } : {}) };
-      send("making", making);
-    });
+    const open = await openQuestions(description, showModel);
     const starter = to.starter ?? open.starter;
     if (open.questions.length === 0) return { ...to, ...(starter ? { starter } : {}) };
     if (making) making = { ...making, stage: "asking", questions: open.questions };
