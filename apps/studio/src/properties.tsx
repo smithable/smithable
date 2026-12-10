@@ -571,7 +571,9 @@ function FieldRules({
         Filled by the app, not in the form
       </label>
       {field.byApp && <FilledBy ir={ir} model={model} field={field} />}
-      {defaultable(field) && <DefaultBox model={model} field={field} run={run} />}
+      {defaultable(field) && (
+        <DefaultBox key={`${model.name}.${field.name}`} model={model} field={field} run={run} />
+      )}
       <Label text="Can be changed">
         <Select
           aria-label="Can be changed"
@@ -648,7 +650,7 @@ function FilledBy({ ir, model, field }: { ir: SpecIR; model: ModelIR; field: Fie
     <p data-part="filled-by" className="rounded-md bg-subtle p-2 text-xs">
       {sources.length
         ? `Its value comes from ${sources.join("; ")}.`
-        : "Nothing gives it a value yet: give it a default below, let an action set it, or let a step made for this app fill it."}
+        : `Nothing gives it a value yet: ${defaultable(field) ? "give it a default below, " : ""}let an action set it, or let a step made for this app fill it.`}
     </p>
   );
 }
@@ -660,7 +662,12 @@ export function defaultable(field: FieldIR): boolean {
 
 /** The type a Default box sends: the field's shorthand with the new default, or none. */
 export function withDefault(field: FieldIR, value: string): string {
-  const bare = shorthandOf({ ...field, default: undefined, defaultFormula: undefined });
+  const bare = shorthandOf({
+    ...field,
+    default: undefined,
+    defaultFormula: undefined,
+    defaultMe: undefined,
+  });
   return value.trim() ? `${bare} = ${value.trim()}` : bare;
 }
 

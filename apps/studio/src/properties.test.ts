@@ -34,6 +34,7 @@ test("a date's TODAY() default is shown, kept on a type change and set through c
   expect(defaultable(on)).toBe(true);
   expect(withDefault(on, "")).toBe("date!");
   expect(withDefault(note, "TODAY()")).toBe("string = TODAY()");
+  expect(withDefault({ ...note, defaultMe: true }, "")).toBe("string");
   const set = validateSpec({
     path: "smithable.yml",
     text: spec.replace("date! = TODAY()", withDefault(on, "TODAY()")),
