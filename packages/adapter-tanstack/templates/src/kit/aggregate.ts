@@ -61,25 +61,40 @@ function before(bucket: string, period: Period, steps: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** A bucket's running total and how many numbers it holds: an average is the one over the other. */
+type Tally = { total: number; count: number };
+const add = (tallies: Map<string, Tally>, key: string, n: number | null) => {
+  const tally = tallies.get(key) ?? { total: 0, count: 0 };
+  if (n !== null) {
+    tally.total += n;
+    tally.count += 1;
+  }
+  tallies.set(key, tally);
+};
+/** A bucket's figure: its total, or with `mean` its average, none for a bucket with no number. */
+const figure = (tally: Tally | undefined, mean: boolean): number | null =>
+  mean ? (tally?.count ? tally.total / tally.count : null) : (tally?.total ?? 0);
+
 /**
  * One total per period, up to the latest record's: eight weeks (from Monday), six months, four
  * quarters or three years, empty ones as 0, in the app's time zone. A record with no date is left out.
  * `inside` (a dashboard's period): only the bars from the first record's to the last's.
+ * `mean`: each bar the average of the numbers in it (a missing one left out), empty with none.
  */
 export function byPeriod<R>(
   rows: R[],
   date: (row: R) => unknown,
-  value: (row: R) => number,
+  value: (row: R) => number | null,
   period: Period,
   timeZone: string,
   inside = false,
-): { key: string; value: number }[] {
-  const totals = new Map<string, number>();
+  mean = false,
+): { key: string; value: number | null }[] {
+  const totals = new Map<string, Tally>();
   for (const row of rows) {
     const day = dayOf(date(row), timeZone);
     if (!day) continue;
-    const key = bucketOf(day, period);
-    totals.set(key, (totals.get(key) ?? 0) + value(row));
+    add(totals, bucketOf(day, period), value(row));
   }
   const last = [...totals.keys()].sort().at(-1);
   if (!last) return [];
@@ -88,27 +103,31 @@ export function byPeriod<R>(
   if (inside) for (count = 1; before(last, period, count - 1) > first; ) count++;
   return Array.from({ length: count }, (_, i) => {
     const key = before(last, period, count - 1 - i);
-    return { key, value: totals.get(key) ?? 0 };
+    return { key, value: figure(totals.get(key), mean) };
   });
 }
 
 /**
  * One total per value of a choice, in the choice's order; a record with no value is left out, and
- * so is a value no record has (the tile's `where` narrows first).
+ * so is a value no record has (the tile's `where` narrows first), and with `mean` (an average) a
+ * value whose records hold no number.
  */
 export function byValue<R>(
   rows: R[],
   choice: (row: R) => unknown,
-  value: (row: R) => number,
+  value: (row: R) => number | null,
   values: readonly string[],
-): { key: string; value: number }[] {
-  const totals = new Map<string, number>();
+  mean = false,
+): { key: string; value: number | null }[] {
+  const totals = new Map<string, Tally>();
   for (const row of rows) {
     const v = choice(row);
     if (v === null || v === undefined || v === "") continue;
-    totals.set(String(v), (totals.get(String(v)) ?? 0) + value(row));
+    add(totals, String(v), value(row));
   }
-  return values.filter((v) => totals.has(v)).map((v) => ({ key: v, value: totals.get(v) ?? 0 }));
+  return values
+    .filter((v) => totals.has(v) && figure(totals.get(v), mean) !== null)
+    .map((v) => ({ key: v, value: figure(totals.get(v), mean) }));
 }
 
 /** The newest records first: the highest ids. */

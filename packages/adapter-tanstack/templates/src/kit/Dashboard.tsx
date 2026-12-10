@@ -44,13 +44,14 @@ export function BarChart({
   kind: Kind;
   app: AppUi;
   /** One bar per period (its key from the kit's byPeriod) or per value of a choice. */
-  bars: { key: string; value: number }[];
+  /** An average's period with no number is empty: written as a dash, with no bar. */
+  bars: { key: string; value: number | null }[];
   /** A date's bars: their span; none for a choice's. */
   period?: "week" | "month" | "quarter" | "year";
   /** A choice's bars: each value's label. */
   labels?: Record<string, string>;
 }) {
-  const max = Math.max(...bars.map((b) => b.value), 1);
+  const max = Math.max(...bars.map((b) => b.value ?? 0), 1);
   // A bar's name: its week's Monday, its month, its quarter or year, or the choice's value.
   const named = (key: string) =>
     period === "week"
@@ -80,7 +81,7 @@ export function BarChart({
               <span
                 aria-hidden
                 className="w-full max-w-16 rounded-t-md bg-chart-1"
-                style={{ height: `${(bar.value / max) * 100}%` }}
+                style={{ height: `${((bar.value ?? 0) / max) * 100}%` }}
               />
               <span className="text-xs text-muted-foreground">{named(bar.key)}</span>
             </li>
