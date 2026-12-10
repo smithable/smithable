@@ -11263,7 +11263,7 @@ test("the session cookie's name and attributes", async () => {
     if (example === "crm")
       step("undo takes the list's filters, sort, hearts and contact block back off", () => {
         for (let i = 0; i < 4; i++) {
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0) throw new Error(undone.out);
         }
         // The customers page as written (the orders page keeps its own filter from the rules step).
