@@ -712,37 +712,6 @@ export function dataModule(
   const ownerLabel = ownerField
     ? (t.field(model, ownerField).label ?? humanize(ownerField.name)).toLowerCase()
     : "";
-  // An owner by address, or reading through the record one step away (support-portal-path.md §2):
-  // the records the viewer reads as their own, as a condition, and for an address whose a record
-  // is, as allows compares it.
-  const throughField =
-    model.ownerKind === "through"
-      ? model.fields.find((f) => f.name === model.ownedBy && f.type.kind === "relation")
-      : undefined;
-  const parent =
-    throughField?.type.kind === "relation" ? modelNamed(ir, throughField.type.model) : undefined;
-  const ownerMethods =
-    addressOwned(model) && signedIn
-      ? `
-  /** The ${inert(n.pluralLabel.toLowerCase())} that are the viewer's own: their proven address is the record's, stored as compared (support-portal-path.md §2). */
-  own(viewer: Viewer): SQL {
-    const address = viewer.proven ? addressOf(viewer) : null;
-    return address ? eq(${n.table}.${owner}, address) : sql\`false\`;
-  },
-
-  /** Whose a ${inert(n.label.toLowerCase())} is: whoever signed in with its ${inert(ownerLabel)}, proven; the viewer, or no one they can be. */
-  whose(viewer: Viewer | null, row: { ${owner}: string | null }): string | null {
-    return addressOwner(row.${owner}, viewer);
-  },
-`
-      : parent && throughField && signedIn
-        ? `
-  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer reads as their own: those they made, and those of the ${inert(names(parent, t).pluralLabel.toLowerCase())} they may read (support-portal-path.md §2: owning through a reference is reading). */
-  own(viewer: Viewer): SQL {
-    return or(eq(${n.table}.ownerId, viewer.id), inArray(${n.table}.${throughField.name}Id, db.select({ id: ${tableRef(parent)}.id }).from(${tableRef(parent)}).where(${names(parent, t).data}.readable(viewer)))) as SQL;
-  },
-`
-        : "";
   // A record page's contact block mails the owner, whom only the server may know.
   const mailsOwner =
     ownedAuto &&
@@ -1696,7 +1665,7 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
       ? `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`
       : ""
   }${writeChecks}
-${readFunctions({ model, n, signedIn, access, held })}${ownerMethods}
+${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}
   /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search${capped ? "; `limit` keeps the newest (a data page)" : ""}${ordered ? "; `order` sorts them before the newest-first rest" : ""}. */
   async list(viewer: Viewer | null, where?: SQL${capped ? ", limit?: number" : ""}${ordered ? ", order?: SQL" : ""}) {
@@ -3398,6 +3367,49 @@ ${
 `
     : ""
 }`;
+}
+
+/** What the viewer's own records read of the model (support-portal-path.md §2). */
+interface OwnBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
+  owner: string;
+  ownerLabel: string;
+}
+
+/** own, and whose for an address owner: the records the viewer reads as their own. */
+function ownFunctions(c: OwnBlock): string {
+  const { model, n, signedIn, ir, t, owner, ownerLabel } = c;
+  // An owner by address, or reading through the record one step away (support-portal-path.md §2):
+  // the records the viewer reads as their own, as a condition, and for an address whose a record
+  // is, as allows compares it.
+  const throughField =
+    model.ownerKind === "through"
+      ? model.fields.find((f) => f.name === model.ownedBy && f.type.kind === "relation")
+      : undefined;
+  const parent =
+    throughField?.type.kind === "relation" ? modelNamed(ir, throughField.type.model) : undefined;
+  return addressOwned(model) && signedIn
+    ? `
+  /** The ${inert(n.pluralLabel.toLowerCase())} that are the viewer's own: their proven address is the record's, stored as compared (support-portal-path.md §2). */
+  own(viewer: Viewer): SQL {
+    const address = viewer.proven ? addressOf(viewer) : null;
+    return address ? eq(${n.table}.${owner}, address) : sql\`false\`;
+  },
+
+  /** Whose a ${inert(n.label.toLowerCase())} is: whoever signed in with its ${inert(ownerLabel)}, proven; the viewer, or no one they can be. */
+  whose(viewer: Viewer | null, row: { ${owner}: string | null }): string | null {
+    return addressOwner(row.${owner}, viewer);
+  },
+`
+    : parent && throughField && signedIn
+      ? `
+  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer reads as their own: those they made, and those of the ${inert(names(parent, t).pluralLabel.toLowerCase())} they may read (support-portal-path.md §2: owning through a reference is reading). */
+  own(viewer: Viewer): SQL {
+    return or(eq(${n.table}.ownerId, viewer.id), inArray(${n.table}.${throughField.name}Id, db.select({ id: ${tableRef(parent)}.id }).from(${tableRef(parent)}).where(${names(parent, t).data}.readable(viewer)))) as SQL;
+  },
+`
+      : "";
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
