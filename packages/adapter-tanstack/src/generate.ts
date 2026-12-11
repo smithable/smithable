@@ -991,6 +991,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
                 ir,
                 auth,
                 viewEntries(ir, options.content).map((o) => o.when.model),
+                options.ux,
               ),
             ),
             // The hook points: after a record changes, and daily (see hooks.ts).

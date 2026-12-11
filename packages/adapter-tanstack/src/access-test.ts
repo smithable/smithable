@@ -16,6 +16,7 @@ import {
   type SpecIR,
   type StandardActionIR,
   USER_MODEL,
+  type UxIR,
   uniqueScope,
 } from "@smithable/core";
 import { askedKeys } from "./actions.js";
@@ -31,6 +32,7 @@ import {
   literal,
   ownerKey,
   references,
+  threadLists,
 } from "./shared.js";
 
 const HEADER =
@@ -173,6 +175,8 @@ export function accessTestSource(
   auth: AuthIR,
   /** The models whose mails send a link to their document (record-documents.md §5). */
   sends: string[] = [],
+  /** The ux file: which lists are conversations (conversation.md §1). */
+  ux?: UxIR,
 ): string {
   const signedIn = auth.signIn !== "none";
   // A send stores the document, whose `from` reads the settings record: refused while there is
@@ -676,6 +680,39 @@ ${tests.join("\n\n")}
       describes.push(`describe(${JSON.stringify(`${model.name}: on show between its times`)}, () => {
 ${cases.join("\n")}
 });`);
+  }
+  // A conversation's counts take only the messages the viewer may read, as their own model reads
+  // them: someone who reads only their own messages on a record counts theirs, not another's.
+  for (const model of signedIn && ux ? ir.models : []) {
+    for (const name of ux ? threadLists(model, ir, ux) : []) {
+      const list = model.fields.find((f) => f.name === name);
+      const child =
+        list?.type.kind === "relation"
+          ? ir.models.find((m) => m.name === (list.type as { model: string }).model)
+          : undefined;
+      const back = child?.fields.find(
+        (f) => f.type.kind === "relation" && !f.type.many && f.type.model === model.name,
+      );
+      if (!child || !back || !creatorOwned(child)) continue;
+      const parentAccess = modelAccess(model, auth);
+      const childAccess = modelAccess(child, auth);
+      const role = roles.find((r) => {
+        if (r === null) return false;
+        const parent = expected(parentAccess, r);
+        const message = expected(childAccess, r);
+        return parent.readOthers && message.readOwn && !message.readOthers;
+      });
+      if (!role) continue;
+      describes.push(`describe(${JSON.stringify(`${model.name}: its conversation's counts`)}, () => {
+  test(${JSON.stringify(`${role}: counts only the ${name} they may read`)}, async () => {
+    const viewer = signedIn(${JSON.stringify(role)});
+    const parent = insert${model.name}(stranger.id);
+    insert${child.name}(viewer.id, { ${back.name}Id: parent.id });
+    insert${child.name}(stranger.id, { ${back.name}Id: parent.id });
+    expect(${camel(model.name)}Data.threadCounts(viewer, [parent.id])[parent.id]?.count).toBe(1);
+  });
+});`);
+    }
   }
   // A standard action: who may run it on others' records and on their own (whoever may edit,
   // narrowed by "allow"), and that it is refused on a record its condition does not fit.

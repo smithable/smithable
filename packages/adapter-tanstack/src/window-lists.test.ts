@@ -94,18 +94,20 @@ function caseData(windowed: boolean): string {
   return files.find((x) => x.path === "src/generated/support-case.server.ts")?.content ?? "";
 }
 
-test("a conversation's counts and unread marks leave out a message outside its window (T3083)", () => {
-  const shown =
-    "or(isNull(target.windowFrom), lte(target.windowFrom, requestNow())), or(isNull(target.windowUntil), gt(target.windowUntil, requestNow()))";
-  const windowed = caseData(true);
-  expect(windowed).toContain("threadCounts(");
-  expect(windowed).toContain(`const theirs = and(inArray(parent, ids), ${shown});`);
-  expect(windowed).toContain(`.where(and(isNotNull(target.supportCaseId), ${shown},`);
-  expect(windowed).toContain('import { requestNow } from "#/kit/trace.server";');
-  // Without a window the conversation reads as before.
-  const plain = caseData(false);
-  expect(plain).toContain("const theirs = inArray(parent, ids);");
-  expect(plain).not.toContain("requestNow");
+test("a conversation's counts and unread marks take only the messages the viewer may read (T3083, T3090)", () => {
+  // Their own model's read: its read rule, the trash and, when it has one, its show window.
+  for (const windowed of [true, false]) {
+    const data = caseData(windowed);
+    expect(data).toContain("threadCounts(");
+    expect(data).toContain(
+      "const theirs = and(inArray(parent, ids), messageData.readable(viewer));",
+    );
+    expect(data).toContain(
+      ".where(and(isNotNull(target.supportCaseId), messageData.readable(viewer),",
+    );
+  }
+  // The window itself is weighed in the message model's readable, not here.
+  expect(caseData(true)).not.toContain("requestNow");
 });
 
 // Each reading page reads through reading(viewer), so a person sees there what visitors see
@@ -208,4 +210,58 @@ test("a windowed list has the mark, the keepers' filter and the banner; the form
   expect(record?.[1]).toContain(
     "{canWrite && windowBanner(row.windowFrom, row.windowUntil, app.timeZone) && (",
   );
+});
+
+// A member reads every topic but only their own notes, the notes a conversation: the generated
+// access test counts a topic with one note of theirs and one of another's as 1 (T3090).
+test("the generated access test counts only the messages a viewer may read (T3090)", () => {
+  const spec = `smithable: 0.1
+app: { name: Desk }
+models:
+  Topic:
+    fields:
+      title: string!
+      notes: Note[]
+  Note:
+    fields:
+      body: text!
+      topic: Topic!
+pages:
+  topics:
+    crud: Topic
+`;
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles:
+  admin: { description: Runs the desk. }
+  member:
+    description: Takes part.
+    read: [Topic]
+    create: [Note]
+defaultRole: member
+admins: [owner@desk.example]
+`,
+    },
+    ir,
+  ).auth as AuthIR;
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  topics:\n    record:\n      lists: { notes: thread }\n",
+    },
+    ir,
+  ).ux;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, ux });
+  const test = files.find((f) => f.path === "src/generated/access.test.ts")?.content ?? "";
+  expect(test).toContain('describe("Topic: its conversation\'s counts"');
+  expect(test).toContain(
+    "expect(topicData.threadCounts(viewer, [parent.id])[parent.id]?.count).toBe(1);",
+  );
+  const data = files.find((f) => f.path === "src/generated/topic.server.ts")?.content ?? "";
+  expect(data).toContain("const theirs = and(inArray(parent, ids), noteData.readable(viewer));");
 });
