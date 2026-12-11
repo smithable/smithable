@@ -614,13 +614,14 @@
 }
 
 /* A dark chapter (an inverse band on a landing page) with soft edges: it starts in the page's
-   colour, reaches its dark over 10rem, holds, and returns before it ends, as one still gradient.
-   Its padding keeps the text on the held dark, the color core checks; a field's streaks stay
-   there too. */
-[data-kit="landing"] [data-band="inverse"] {
-  --chapter-edge: 10rem;
+   colour, reaches its dark over 200px (6rem on a phone), holds, and returns before it ends, as
+   one still gradient. Its padding keeps the text on the held dark, the color core checks; a
+   field's streaks stay there too. The :is() lifts it to the rhythm's padding rule (0,3,0), which
+   it follows. */
+[data-kit="landing"] [data-band="inverse"]:is([data-band]) {
+  --chapter-edge: 12.5rem;
   --chapter-fade: linear-gradient(
-    to bottom,
+    to bottom in oklab,
     var(--background),
     var(--band-surface) var(--chapter-edge),
     var(--band-surface) calc(100% - var(--chapter-edge)),
@@ -629,6 +630,9 @@
   background-image: var(--chapter-fade);
   border-image-source: var(--chapter-fade);
   padding-block: calc(var(--chapter-edge) + 2rem);
+  @media (max-width: 40rem) {
+    --chapter-edge: 6rem;
+  }
 }
 [data-kit="landing"] [data-band="inverse"] > [data-field-layer] {
   inset-block: var(--chapter-edge);
@@ -689,9 +693,16 @@
     linear-gradient(to bottom, var(--background), var(--muted));
 }
 
+/* On paper every motion is off, as under reduced motion: the final state prints. */
 @media print {
-  [data-kit="landing"] * {
-    animation: none !important;
+  [data-kit="landing"] {
+    --landing-motion: none;
+    --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
+    --field-motion: none;
   }
 }
 
