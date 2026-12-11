@@ -181,7 +181,10 @@ missing images; no content dimensions or asset identity system is added.
 The new static mediaText section reuses the current section/content/operation pipeline. Text then
 image is the semantic and keyboard order; only visual column placement changes. Missing media
 leaves the text. It adds no data access; data-bound content continues to use existing guarded
-record sections. No arbitrary nested grids, HTML, custom CSS or theme-name branches.
+record sections. No arbitrary nested grids, HTML, custom CSS or theme-name branches. CSS stays
+out of the spec: a look no setting gives is a style rule (docs/design/smith-style-rules.md), checked
+in core (the kit's hooks only, looks only, each value within its bounds) and written by the host
+command `smithable style` into a marked block of `src/custom/styles.css`, one checkpoint a rule.
 
 Explicit record emphasis is a bounded extension of existing automatic status/amount/date
 inference, not a formula/access model. Each optional slot is a list of existing readable fields:
