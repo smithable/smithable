@@ -4811,9 +4811,17 @@ async function kioskScheduleFlow(dir, base) {
       throw new Error("the image-free hero heading is no larger than the pictured heading");
     if (
       await heading.evaluate(
-        (element) =>
-          element.scrollWidth > element.clientWidth ||
-          document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        (element) => {
+          // Clipped by a parent, the heading's own box could fit while it runs off the screen.
+          const box = element.getBoundingClientRect();
+          return (
+            window.innerWidth !== 390 ||
+            box.left < 0 ||
+            box.right > window.innerWidth ||
+            element.scrollWidth > element.clientWidth ||
+            document.documentElement.scrollWidth > document.documentElement.clientWidth
+          );
+        },
       )
     )
       throw new Error("the long image-free hero heading overflows the phone viewport");
