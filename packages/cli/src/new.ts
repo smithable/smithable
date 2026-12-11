@@ -81,7 +81,13 @@ import { addLibraryPictures, dropMissingPictures, placePictures } from "./pictur
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
-import { STARTER_ASSETS, STARTER_CODE, STARTER_SAMPLES, STARTERS } from "./starters.gen.js";
+import {
+  OFFERED_STARTERS,
+  STARTER_ASSETS,
+  STARTER_CODE,
+  STARTER_SAMPLES,
+  STARTERS,
+} from "./starters.gen.js";
 import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-assets.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
@@ -402,14 +408,16 @@ export async function create(
   const settled = selection ? readDescription(selection) : undefined;
   let name =
     starter ??
-    (settled?.read && settled.kind && STARTERS[settled.kind]
+    (settled?.read && settled.kind && OFFERED_STARTERS[settled.kind]
       ? settled.kind
       : selection
-        ? closestStarter(selection, STARTERS)
+        ? closestStarter(selection, OFFERED_STARTERS)
         : "crm");
   if (starter === undefined && selection) name = starterFor(selection, name).name;
   if (starter !== undefined && STARTERS[starter] === undefined) {
-    io.err(`Unknown starter "${starter}". Available: ${Object.keys(STARTERS).join(", ")}.\n`);
+    io.err(
+      `Unknown starter "${starter}". Available: ${Object.keys(OFFERED_STARTERS).join(", ")}.\n`,
+    );
     return 2;
   }
   let description = options.describe;
@@ -1384,7 +1392,7 @@ export async function openQuestions(
     return { starter: known.name, ...(note ? { note } : {}), questions: [], asked: false };
   }
   const reading = readDescription(description);
-  if (reading.read && reading.kind && STARTERS[reading.kind]) {
+  if (reading.read && reading.kind && OFFERED_STARTERS[reading.kind]) {
     const chosen = starterFor(description, reading.kind);
     return {
       starter: chosen.name,
@@ -1416,7 +1424,7 @@ function withLanguage<Q>(questions: Q[], description: string): (Q | Question)[] 
 /** Each starter as the questions step sees it: what it is, and its records. */
 function starterSummaries(): Record<string, { description: string; models: string[] }> {
   return Object.fromEntries(
-    Object.entries(STARTERS).map(([name, files]) => {
+    Object.entries(OFFERED_STARTERS).map(([name, files]) => {
       const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
       return [
         name,

@@ -27,7 +27,7 @@ import { runOperation } from "./op.js";
 import { previewConfig } from "./preview-editor.js";
 import { projectLook } from "./project-look.js";
 import { treeText } from "./secrets.js";
-import { STARTERS } from "./starters.gen.js";
+import { OFFERED_STARTERS } from "./starters.gen.js";
 import { loadSpec, projectThemeFiles } from "./validate.js";
 
 const PACKAGED = new URL("../theme-lab/", import.meta.url).pathname;
@@ -117,7 +117,7 @@ export async function themeLab(
   port: number,
   options: { project?: string; app?: string; starter?: string } = {},
 ): Promise<number> {
-  const starters = Object.keys(STARTERS);
+  const starters = Object.keys(OFFERED_STARTERS);
   if (options.starter && !starters.includes(options.starter)) {
     io.err(`There is no starter "${options.starter}": ${starters.join(", ")}.\n`);
     return 2;

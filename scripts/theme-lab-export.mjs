@@ -52,7 +52,9 @@ const identity = {
     )
     .digest("hex"),
 };
-const { STARTERS } = await import(join(repo, "packages/cli/dist/starters.gen.js"));
+const { OFFERED_STARTERS: STARTERS } = await import(
+  join(repo, "packages/cli/dist/starters.gen.js")
+);
 const all = ["booking", ...Object.keys(STARTERS).filter((s) => s !== "booking")];
 const chosen = process.argv.slice(2);
 for (const name of chosen)
