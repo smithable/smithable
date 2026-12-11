@@ -129,6 +129,25 @@
                 "description": "When the viewer has a place."
               }
             }
+          },
+          "window": {
+            "type": "object",
+            "description": "A model with window: true: its show window's words. setWindow fills them in the app's languages.",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "The form's group and the list's filter."
+              },
+              "from": {
+                "type": "string",
+                "description": "The time it appears, and the list's mark before that time."
+              },
+              "until": {
+                "type": "string",
+                "description": "The time it goes."
+              }
+            }
           }
         }
       }

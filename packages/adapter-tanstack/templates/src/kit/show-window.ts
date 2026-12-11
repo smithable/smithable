@@ -37,17 +37,22 @@ export function windowLine(from: Instant, until: Instant, zone?: string): string
   return w.alwaysShown;
 }
 
-/** A list's mark, and a reading page's badge, on a record not on show now: none when it is. */
+/**
+ * A list's mark, and a reading page's badge, on a record not on show now: none when it is.
+ * `fromWord` is the maker's word for From (show-window.md §9), said before the time.
+ */
 export function windowMark(
   from: Instant,
   until: Instant,
   zone?: string,
   now = new Date(),
+  fromWord?: string,
 ): string | undefined {
   const state = windowState(from, until, now);
   const start = at(from);
   const end = at(until);
-  if (state === "waiting" && start) return w.markFrom(short(start, zone));
+  if (state === "waiting" && start)
+    return fromWord ? `${fromWord} ${short(start, zone)}` : w.markFrom(short(start, zone));
   if (state === "ended" && end) return w.markEnded(dateText(whenAt(end, zone)));
   return undefined;
 }

@@ -134,6 +134,17 @@ export function texts(content: ContentIR) {
       Object.entries(content.models[model.name]?.reserve ?? {})
         .map(([key, text]) => ` ${key}Label=${attr(text)}`)
         .join(""),
+    /**
+     * The maker's word for From, as windowMark's last argument: read from the model's ui, in the
+     * language now; nothing when the kit's word stands (show-window.md §9).
+     */
+    windowFrom: (model: ModelIR, ui: string) =>
+      content.models[model.name]?.window?.from
+        ? `, undefined, ${ui}.fields.find((f) => f.name === "windowFrom")?.label`
+        : "",
+    /** A show window's words the maker gave (show-window.md §9): title, from, until; the kit's otherwise. */
+    window: (model: ModelIR): { title?: string; from?: string; until?: string } =>
+      content.models[model.name]?.window ?? {},
     pageTitle: (id: string) => pageTitle(content, id),
     /** A page's words as src/generated/pages.ts has them (`pageUi`), only those given. */
     page: (id: string) => {

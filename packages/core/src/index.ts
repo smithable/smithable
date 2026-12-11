@@ -141,6 +141,7 @@ export {
   textsToTranslate,
   translationMap,
   validateContent,
+  WINDOW_TEXTS,
 } from "./content.js";
 export {
   ANALYTICS,

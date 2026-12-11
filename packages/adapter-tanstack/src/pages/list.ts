@@ -160,7 +160,7 @@ export function filterCode(
     conditions.push(`data.f?.window ? ${n.data}.standing(data.f.window) : undefined`);
     controls.push({
       name: "window",
-      label: code("w.onShow"),
+      label: t.window(model).title ?? code("w.onShow"),
       kind: "chips",
       keepers: true,
       options: code(

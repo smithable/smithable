@@ -56,6 +56,8 @@ function shared(page: ArticlesPage, ctx: GenContext) {
   if (dateField && !dated) imports.add("#/generated/app", "app");
   // An article not on show now carries one badge, for a person who chose to see it (show-window.md §5).
   if (model.window) imports.add("#/generated/app", "app").add("#/kit/show-window", "windowMark");
+  const fromWord = model.window ? ctx.t.windowFrom(model, n.ui) : "";
+  if (fromWord) imports.add(n.module, n.ui);
   const picture = p.picture
     ? `row.${p.picture} ? { src: \`/files/${kebab(model.name)}/\${row.id}/${p.picture}?v=\${row.${p.picture}.file.slice(-29, -5)}\`, alt: row.${p.picture}.alt, width: row.${p.picture}.width, height: row.${p.picture}.height, generated: row.${p.picture}.generated, kind: row.${p.picture}.kind } : undefined`
     : "undefined";
@@ -84,7 +86,7 @@ const cardOf = (row: Row) => ({
   href: hrefOf(row),
   title: String(row.${p.title} ?? ""),
   summary: summaryOf(row),
-  date: dateText(row),${model.window ? "\n  badge: windowMark(row.windowFrom, row.windowUntil, app.timeZone)," : ""}
+  date: dateText(row),${model.window ? `\n  badge: windowMark(row.windowFrom, row.windowUntil, app.timeZone${fromWord}),` : ""}
   picture: ${picture},
 });
 `;

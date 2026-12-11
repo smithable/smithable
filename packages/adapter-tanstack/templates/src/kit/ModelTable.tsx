@@ -314,7 +314,14 @@ export function ModelTable<R extends Row>({
   const windowed = (row: R) => {
     const values = row as unknown as Record<string, Date | string | null | undefined>;
     const text = ui.window
-      ? windowMark(values.windowFrom, values.windowUntil, app.timeZone)
+      ? windowMark(
+          values.windowFrom,
+          values.windowUntil,
+          app.timeZone,
+          undefined,
+          // The maker's word for From, or the kit's, which says the same as the kit's mark.
+          ui.fields.find((f) => f.name === "windowFrom")?.label,
+        )
       : undefined;
     return (
       text && (

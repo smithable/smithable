@@ -108,6 +108,8 @@ export interface ModelUi {
   formColumns?: 1 | 2;
   /** A show window: the form ends with From and Until (docs/design/show-window.md §5). */
   window?: true;
+  /** The show window's group title, when the maker gave one (show-window.md §9); else the kit's. */
+  windowTitle?: string;
   /** Adds the computed fields to a record. */
   compute?: (row: Record<string, unknown>) => Record<string, unknown>;
   /** Values suggested for a new record, computed from the values entered so far. */

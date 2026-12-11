@@ -7,7 +7,13 @@ type Instant = Date | string | null | undefined;
 const kit = (await import(path)) as {
   windowState(from: Instant, until: Instant, now?: Date): "waiting" | "shown" | "ended";
   windowLine(from: Instant, until: Instant, zone?: string): string;
-  windowMark(from: Instant, until: Instant, zone?: string, now?: Date): string | undefined;
+  windowMark(
+    from: Instant,
+    until: Instant,
+    zone?: string,
+    now?: Date,
+    fromWord?: string,
+  ): string | undefined;
   windowBanner(from: Instant, until: Instant, zone?: string, now?: Date): string | undefined;
   lookable(at: number): boolean;
   lookAtTime(at: number | undefined): void;
@@ -45,6 +51,10 @@ test("the form's line says what the two times mean together, each line of words"
 test("a list's mark and the banner: only a record not on show now has one", () => {
   expect(kit.windowMark(saturday, null, zone, now)).toBe("From 12 Dec, 18:00");
   expect(kit.windowMark(null, monday, zone, now)).toBe("Ended 7 Dec");
+  // The maker's word for From (T3088), on a list's mark and a reading page's badge alike.
+  expect(kit.windowMark(saturday, null, zone, now, "Showing from")).toBe(
+    "Showing from 12 Dec, 18:00",
+  );
   expect(kit.windowMark(monday, saturday, zone, now)).toBeUndefined();
   expect(kit.windowBanner(saturday, null, zone, now)).toBe(
     "Not on show: visitors see this from Saturday 12 December, 18:00.",

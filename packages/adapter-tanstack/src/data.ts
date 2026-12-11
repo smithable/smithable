@@ -234,19 +234,20 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
         ...fieldUi(model, field, t, ir, ux),
         get: code(accessor(field)),
       })),
-      // A show window's two times, in the kit's words: the form closes with them (show-window.md §5).
+      // A show window's two times, in the maker's words or the kit's: the form closes with them
+      // (show-window.md §5, §9).
       ...(model.window
         ? [
             {
               name: "windowFrom",
-              label: new Getter("w.from"),
+              label: t.window(model).from ?? new Getter("w.from"),
               kind: "datetime",
               required: false,
               get: code("(row) => row.windowFrom"),
             },
             {
               name: "windowUntil",
-              label: new Getter("w.onShowUntil"),
+              label: t.window(model).until ?? new Getter("w.onShowUntil"),
               kind: "datetime",
               required: false,
               get: code("(row) => row.windowUntil"),
@@ -255,6 +256,7 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
         : []),
     ],
     ...(model.window ? { window: true } : {}),
+    ...(model.window && t.window(model).title ? { windowTitle: t.window(model).title } : {}),
   };
   // A record as the kit reads it: its columns, and the references and computed values it may
   // carry (a list's rows have them, a record's own list of related records does not).
@@ -628,6 +630,7 @@ function localized<U extends { label: string; pluralLabel: string; fields: objec
     ...ui,
     label: tx(ui.label),
     pluralLabel: tx(ui.pluralLabel),
+    ...("windowTitle" in ui ? { windowTitle: tx(ui.windowTitle) } : {}),
     fields: ui.fields.map((f) => {
       const field = f as { label?: string; help?: string; choices?: { label: string }[] };
       return {
