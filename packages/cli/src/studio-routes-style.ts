@@ -48,11 +48,8 @@ export function selectorOf(css: string): string {
 export function styleWarnings(dir: string, scoped: ScopedStyleRule): string[] {
   const { ux, themes } = loadSpec(dir, { out: () => {}, err: () => {} });
   if (!ux) return [];
-  return styleContrast(scoped.rule, themeOf(ux, themes ?? [])).map((c) =>
-    c.verdict === "low"
-      ? `Low contrast in ${c.mode} mode: ${c.text}.`
-      : `Contrast unknown in ${c.mode} mode: ${c.text}.`,
-  );
+  // Each line is already a whole sentence with its mode.
+  return styleContrast(scoped.rule, themeOf(ux, themes ?? [])).map((c) => c.text);
 }
 
 /** Applied style rules, adding a checked one and removing one: the host command's own checks. */
