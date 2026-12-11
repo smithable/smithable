@@ -65,7 +65,7 @@ type Bound = { least: number; most: number; unit: string };
 
 type Check = (value: string) => string | undefined;
 
-const NUMBER = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)$/;
+const NUMBER = /^(-?(?:\d+(?:\.\d+)?|\.\d+))([a-z%]*)$/;
 
 function length(bound: Bound, name: string): Check {
   return (value) => {
@@ -338,7 +338,12 @@ export function checkStyleRule(text: string): StyleChecked {
   let media: string | undefined;
   let body = source;
   if (body.startsWith("@")) {
-    const m = /^@media\s+([^{]+?)\s*\{([\s\S]*)\}$/.exec(body);
+    // Parsed by position, not one pattern: no regular expression here can be made to run slowly.
+    const open = body.indexOf("{");
+    const m =
+      body.startsWith("@media ") && open > 0 && body.endsWith("}")
+        ? [body, body.slice(7, open).trim(), body.slice(open + 1, -1)]
+        : undefined;
     if (!m)
       return refuse(
         body.slice(0, body.search(/[\s{]/)),
@@ -361,10 +366,13 @@ export function checkStyleRule(text: string): StyleChecked {
     .split(";")
     .map((l) => l.trim())
     .filter(Boolean)) {
-    const d = /^([a-z-]+)\s*:\s*(.+)$/i.exec(line);
-    if (!d) return refuse(line, "a declaration is property: value");
-    const property = (d[1] as string).toLowerCase();
-    const value = (d[2] as string).trim().replace(/\s+/g, " ");
+    const colon = line.indexOf(":");
+    const name = line.slice(0, colon).trim();
+    const raw = line.slice(colon + 1).trim();
+    if (colon < 0 || !/^[a-z-]+$/i.test(name) || !raw)
+      return refuse(line, "a declaration is property: value");
+    const property = name.toLowerCase();
+    const value = raw.split(/\s/).filter(Boolean).join(" ");
     const check = STYLE_PROPERTIES[property];
     if (!check)
       return refuse(
