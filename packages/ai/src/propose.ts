@@ -6,6 +6,7 @@ import {
   type AnyOperation,
   type AuthIR,
   applyOperation,
+  checkStyleRule,
   type Effect,
   forModels,
   type OperationArgs,
@@ -14,6 +15,7 @@ import {
   type ProjectFiles,
   type SpecIR,
   type SpecPlugin,
+  STYLE_PROPERTIES,
   validateAuth,
   validateContent,
   validatePeople,
@@ -62,6 +64,11 @@ export type Proposal =
   /** A question about the app, answered rather than applied (docs/design/studio-v2.md §4). */
   | { kind: "answer"; text: string; concepts: string[]; usage: Usage[]; generator?: string }
   | { kind: "none"; reason: string; usage: Usage[] }
+  /**
+   * A look no operation or theme setting gives: one style rule set on the kit's hooks, checked,
+   * written for any page; where it applies is asked next (docs/design/smith-style-rules.md).
+   */
+  | { kind: "style"; rule: string; note?: string; usage: Usage[] }
   | { kind: "failed"; message: string; usage: Usage[] }
   /** Free building is paused on the hosted service: what, until when, and where to invite. */
   | { kind: "paused"; paused: Paused; usage: Usage[] };
@@ -74,8 +81,9 @@ Answer with JSON only:
 - {"kind":"answer","text":"…"} also for a greeting, thanks or other small talk: one or two friendly sentences, like a chat, that suggest something to change or ask about this app. Never answer "none" to small talk.
 - {"kind":"answer","text":"…"} for a question about how Smithable works (publishing, keys, data, costs, the editor): answer from the parts "From the docs" in one to three sentences and name the page; a question about this app is answered from "From this app" and the parts of the app.
 - {"kind":"answer","text":"…"} for a question not about this app or Smithable: one sentence, then lead back with something to change or ask about this app.
+- {"kind":"style","rule":"…","note":"…"} when the request is a look (colour, background, border, radius, shadow, spacing inside a part, type size, weight or style, opacity) that no operation or theme setting gives: one CSS rule set on the kit's hooks only ([data-kit="…"], [data-part="…"], [data-field="…"], combined by descendant), never naming a page or section (the person is asked where it applies), with only these properties: ${Object.keys(STYLE_PROPERTIES).join(", ")}; colours as the theme's variables (var(--primary)) where one fits, sizes in rem, borders and shadows in px. In note, one sentence on what it changes. Never for moving, hiding or sizing a part.
 - {"kind":"none","reason":"…"} when the request is a change no offered operation can do. Check the operation arguments first: actions, outgoing messages, timers and formulas have built-in operations; only behavior beyond those needs custom code.
-The reason is said to the person, as you, in one to three friendly sentences: what cannot be done here, then the nearest thing that can (an operation that comes close, or custom code; a look the app has no setting for is custom CSS in src/custom/styles.css on the kit's hooks, naming the selector, e.g. [data-kit="app-shell"] [data-part="menu"]). When the app already does it by itself (the kit's list below), say so and how, not that it cannot be done.
+The reason is said to the person, as you, in one to three friendly sentences: what cannot be done here, then the nearest thing that can (an operation that comes close, or custom code; a look the app has no setting for is a "style" answer, not "none"). When the app already does it by itself (the kit's list below), say so and how, not that it cannot be done.
 Do only what is asked: add no fields, required flags (!), searches, pages or menus the request does not mention. A new field is optional (no "!") unless the request says it must always be filled in; "should have" is not "must".
 An instruction stays an instruction even when politely phrased as a question: "Can you add…", "I want…", Swedish "Kan du lägga till…", "Jag vill…", Finnish "Voitko lisätä…", "Haluan…". Propose it, rather than explaining how or asking whether to do it. Read follow-ups ("make it required", "no, by priority") with the conversation's previous target. Never invent a missing target or grant access to a role merely mentioned as the records being listed.
 If the app already does what is asked, answer {"kind":"none","reason":"Already done: …"}. Never change or remove an existing field, page, menu entry or rule unless the request asks for exactly that; a changed menu lists every page that stays in it.
@@ -165,7 +173,8 @@ export function answerSchema(operations: AnyOperation[], strict = true): object 
     type: "object",
     required: ["kind"],
     properties: {
-      kind: { enum: ["operations", "question", "answer", "none"] },
+      kind: { enum: ["operations", "question", "answer", "style", "none"] },
+      rule: { type: "string" },
       operations: { type: "array", items: item },
       question: { type: "string" },
       options: { type: "array", items: { type: "string" } },
@@ -243,6 +252,7 @@ interface Answer {
   text?: string;
   reason?: string;
   note?: string;
+  rule?: string;
 }
 
 /**
@@ -409,6 +419,27 @@ export async function proposeChange(options: {
           options: answer.options ?? [],
           usage,
         };
+      if (answer.kind === "style") {
+        // Checked as written for any page: a refusal names the part and goes back for repair.
+        const checked = checkStyleRule(String(answer.rule ?? ""));
+        const wrong = !checked.ok
+          ? `${checked.part}: ${checked.reason}`
+          : checked.where.kind !== "everywhere"
+            ? "the rule names a page or section; write it for any page, where it applies is asked"
+            : undefined;
+        if (!wrong)
+          return {
+            kind: "style",
+            rule: String(answer.rule).trim(),
+            ...(typeof answer.note === "string" && answer.note.trim()
+              ? { note: answer.note.trim() }
+              : {}),
+            usage,
+          };
+        problem = `The style rule is refused: ${wrong}`;
+        prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.`;
+        continue;
+      }
       if (answer.kind === "none") {
         // A small model's "cannot" is not the last word while a stronger one is allowed.
         none =

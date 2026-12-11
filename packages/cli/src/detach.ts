@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { readme } from "@smithable/adapter-tanstack";
+import { withoutStyleMarkers } from "@smithable/core";
 import { readRecord } from "./generate.js";
 import { ownRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
@@ -57,6 +58,13 @@ export function detach(dir: string, io: Io): number {
       writeFileSync(file, plain);
       cleaned++;
     }
+  }
+  // Applied style rules stay; Smithable's markers around them go.
+  const styles = join(dir, "src", "custom", "styles.css");
+  if (existsSync(styles)) {
+    const text = readFileSync(styles, "utf8");
+    const plain = withoutStyleMarkers(text);
+    if (plain !== text) writeFileSync(styles, plain);
   }
   writeFileSync(join(dir, "README.md"), readme(ir, true, auth));
 

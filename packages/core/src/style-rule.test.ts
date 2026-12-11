@@ -4,10 +4,12 @@ import {
   STYLE_BLOCK_END,
   STYLE_BLOCK_START,
   STYLE_BOUNDS,
+  STYLE_RULE_MAX,
   type StyleRule,
   serializeStyleRule,
   styleRuleId,
   styleRuleIds,
+  withoutStyleMarkers,
   withoutStyleRule,
   withStyleRule,
 } from "./style-rule.js";
@@ -134,6 +136,19 @@ describe("checkStyleRule", () => {
     expect(refused('@media (max-width: 500px) { [data-part="title"] { font-size: 1rem } }')).toBe(
       "(max-width: 500px)",
     );
+  });
+});
+
+describe("checkStyleRule's length", () => {
+  it("refuses a rule text over the cap before any other check, quickly", () => {
+    const long = `[data-part="title"] { color: ${"color-mix(in oklab, ".repeat(200)}#fff 1%, #000) }`;
+    const started = Date.now();
+    const r = checkStyleRule(long);
+    expect(r).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining(`at most ${STYLE_RULE_MAX}`),
+    });
+    expect(Date.now() - started).toBeLessThan(50);
   });
 });
 
@@ -265,4 +280,13 @@ describe("the marked block", () => {
       { ok: false },
     );
   });
+});
+
+it("a detached app keeps its rules without Smithable's markers", () => {
+  const added = withStyleRule("/* mine */\r\n", rule('[data-kit="card"] { color: #aa0000 }'));
+  if (!added.ok) throw new Error(added.reason);
+  const plain = withoutStyleMarkers(added.text);
+  expect(plain).toBe('/* mine */\r\n\n[data-kit="card"] {\n  color: #aa0000;\n}\n');
+  expect(plain).not.toContain("smithable");
+  expect(withoutStyleMarkers("/* mine */\n")).toBe("/* mine */\n");
 });

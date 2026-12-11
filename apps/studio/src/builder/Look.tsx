@@ -22,6 +22,7 @@ import { ThemeCards } from "../ThemeCards";
 import { cx, Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { PendingInput, usePendingEdit } from "./pending-edit";
+import { StyleRules } from "./StyleRules";
 import { UxLists } from "./UxLists";
 import { UxRecords } from "./UxRecords";
 import { AppShell, PageShell } from "./UxShell";
@@ -178,6 +179,9 @@ export function ThemeSettings({
       </Group>
       <Group title="App-wide menu">
         <AppShell ux={ux} run={run} />
+      </Group>
+      <Group title="Style rules">
+        <StyleRules ir={ir} />
       </Group>
     </div>
   );

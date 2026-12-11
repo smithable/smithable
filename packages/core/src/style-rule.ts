@@ -325,8 +325,16 @@ function whereOf(selector: StyleCompound[]): { ok: true; where: StyleWhere } | S
  * `@media` of STYLE_MEDIA. Comments, `!important`, `url(`, other at-rules and anything off the
  * allow-list are refused with the part named.
  */
+/** The longest rule text checked: one rule set is far shorter, and the checks stay quick. */
+export const STYLE_RULE_MAX = 2000;
+
 export function checkStyleRule(text: string): StyleChecked {
   const source = text.trim();
+  if (source.length > STYLE_RULE_MAX)
+    return refuse(
+      `${source.slice(0, 40)}…`,
+      `a rule is at most ${STYLE_RULE_MAX} characters; this one has ${source.length}`,
+    );
   for (const [needle, reason] of [
     ["/*", "comments are not written into the stylesheet"],
     ["!important", "!important is not allowed: the file's rules already win over the kit's"],
@@ -538,6 +546,17 @@ export function withoutStyleRule(text: string, id: string): StylesEdit {
   return { ok: true, text: text.slice(0, found.from) + text.slice(found.to) };
 }
 
+/** styles.css with Smithable's marker lines taken out and the rules kept, for a detached app. */
+export function withoutStyleMarkers(text: string): string {
+  return text
+    .split("\n")
+    .filter((raw) => {
+      const line = raw.replace(/\r$/, "");
+      return line !== STYLE_BLOCK_START && line !== STYLE_BLOCK_END && !RULE_MARK.test(line);
+    })
+    .join("\n");
+}
+
 /** The ids of the applied rules, in order; a refusal when the markers are broken. */
 export function styleRuleIds(
   text: string,
@@ -546,4 +565,20 @@ export function styleRuleIds(
   if (block && !block.ok)
     return { ok: false, reason: `src/custom/styles.css line ${block.line}: ${block.reason}` };
   return { ok: true, ids: block?.rules.map((r) => r.id) ?? [] };
+}
+
+/** The applied rules with their text, in order, for Studio's list; a refusal when the markers are broken. */
+export function appliedStyleRules(
+  text: string,
+): { ok: true; rules: { id: string; css: string }[] } | { ok: false; reason: string } {
+  const block = findBlock(text);
+  if (block && !block.ok)
+    return { ok: false, reason: `src/custom/styles.css line ${block.line}: ${block.reason}` };
+  return {
+    ok: true,
+    rules: (block?.rules ?? []).map((r) => ({
+      id: r.id,
+      css: text.slice(text.indexOf("\n", r.from) + 1, r.to).trim(),
+    })),
+  };
 }

@@ -1220,3 +1220,25 @@ test("overlapping loads of the styles stamp none current, in whichever order the
   expect(styleStamp(open, () => "boot:now")).toBe("overlap");
   expect(styleStamp([], () => "boot:now")).toBe("boot:now");
 });
+
+test("a proposed style rule is shown in its own sheet, says what it reaches, and leaves no trace on discard (T3060)", () => {
+  const { send, head, posted } = page();
+  const before = head.length;
+  send({
+    type: "smithable:style-css",
+    css: '[data-kit="card"] {\n  border-radius: 1rem;\n}\n',
+    selector: '[data-kit="card"]',
+  });
+  const sheet = head.find((e) => e.id === "sm-style-rule");
+  expect(sheet?.textContent).toContain("border-radius: 1rem");
+  // The theme's sheet is not touched: a tried theme and a proposed rule are apart.
+  expect(head.find((e) => e.id === "sm-theme")).toBeUndefined();
+  expect(posted.at(-1)).toMatchObject({ type: "style-matched", count: 0, path: "/" });
+  // Discard: the sheet is gone, the head as it was.
+  send({ type: "smithable:style-css", css: "" });
+  expect(head.find((e) => e.id === "sm-style-rule")).toBeUndefined();
+  expect(head.length).toBe(before);
+  // Only Studio may show one.
+  send({ type: "smithable:style-css", css: "a{}", selector: "a" }, "https://evil.example");
+  expect(head.find((e) => e.id === "sm-style-rule")).toBeUndefined();
+});
