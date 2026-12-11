@@ -2,11 +2,12 @@
 // migrations, on the project's one dev database. So opening it keeps a snapshot of that database,
 // and leaving the branch puts it back: the held version's migrations never stay on today's dev
 // data (T240, Fable M433; the full copy, with edits brought back, is an open design question).
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { restoreDatabase, snapshotDatabase } from "./database.js";
 import { git } from "./git.js";
 import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
+import { treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 
 const record = (dir: string) => join(dir, "data", ".smithable", "fix-open.json");
@@ -14,7 +15,7 @@ const record = (dir: string) => join(dir, "data", ".smithable", "fix-open.json")
 /** The fix whose dev data is kept, and the snapshot it is in, if any. */
 function keptFor(dir: string): { branch: string; snapshot: string } | undefined {
   try {
-    return JSON.parse(readFileSync(record(dir), "utf8")) as { branch: string; snapshot: string };
+    return JSON.parse(treeText(record(dir))) as { branch: string; snapshot: string };
   } catch {
     return undefined;
   }
