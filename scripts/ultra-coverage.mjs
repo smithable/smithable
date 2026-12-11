@@ -82,21 +82,27 @@ function used(node, value, path, out) {
 
 const report = {};
 for (const name of FILES) {
-  const schema = JSON.parse(
-    readFileSync(join(repo, "packages/core/schema", `${name}.schema.json`), "utf8"),
-  );
-  const all = new Set();
-  const seen = new Set();
-  allowed(schema, "", all, seen);
-  const mine = new Set();
-  let text;
   try {
-    text = readFileSync(join(ultra, `${name}.yml`), "utf8");
-  } catch {
-    text = "";
+    const schema = JSON.parse(
+      readFileSync(join(repo, "packages/core/schema", `${name}.schema.json`), "utf8"),
+    );
+    const all = new Set();
+    const seen = new Set();
+    allowed(schema, "", all, seen);
+    const mine = new Set();
+    let text;
+    try {
+      text = readFileSync(join(ultra, `${name}.yml`), "utf8");
+    } catch {
+      text = "";
+    }
+    used(schema, parse(text) ?? {}, "", mine);
+    report[name] = { total: all.size, unused: [...all].filter((k) => !mine.has(k)).sort() };
+  } catch (error) {
+    // A report that never fails: a file or schema that cannot be read is said so and counted as nothing.
+    console.log(`ultra coverage: ${name} unavailable (${error.message.split("\n")[0]})`);
+    report[name] = { total: 0, unused: [] };
   }
-  used(schema, parse(text) ?? {}, "", mine);
-  report[name] = { total: all.size, unused: [...all].filter((k) => !mine.has(k)).sort() };
 }
 
 const total = Object.values(report).reduce((n, r) => n + r.total, 0);

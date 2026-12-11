@@ -408,7 +408,7 @@ export async function create(
   const settled = selection ? readDescription(selection) : undefined;
   let name =
     starter ??
-    (settled?.read && settled.kind && STARTERS[settled.kind]
+    (settled?.read && settled.kind && OFFERED_STARTERS[settled.kind]
       ? settled.kind
       : selection
         ? closestStarter(selection, OFFERED_STARTERS)
@@ -1392,7 +1392,7 @@ export async function openQuestions(
     return { starter: known.name, ...(note ? { note } : {}), questions: [], asked: false };
   }
   const reading = readDescription(description);
-  if (reading.read && reading.kind && STARTERS[reading.kind]) {
+  if (reading.read && reading.kind && OFFERED_STARTERS[reading.kind]) {
     const chosen = starterFor(description, reading.kind);
     return {
       starter: chosen.name,
