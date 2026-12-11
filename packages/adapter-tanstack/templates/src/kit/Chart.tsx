@@ -1,0 +1,388 @@
+// Smithable app kit: line, pie, donut and split bar charts.
+// Drawn as plain SVG, as the bars are (docs/design/dashboard-and-section-charts.md): no chart library.
+// To change one, copy this file into src/custom/components/ and edit the copy.
+
+import { Card } from "#/components/ui/card";
+import { type Bucket, stack } from "./aggregate";
+import { bucketName, chartTitle, formatNumber } from "./Dashboard";
+import type { AppUi } from "./model";
+import { w } from "./words";
+
+type Kind = "money" | "int" | "decimal";
+const color = (i: number) => `var(--chart-${(i % 5) + 1})`;
+// The drawing's own units; the SVG scales to its box.
+const W = 320;
+const H = 160;
+const PAD = 12;
+/** Room under a line for its periods' names. */
+const LABELS = 18;
+
+/** Where a value falls on a span of the drawing, 0 at its start. */
+const scale = (value: number, max: number, span: number) => (max > 0 ? (value / max) * span : 0);
+
+/**
+ * A line over periods, or the shares of a choice's values as a pie or a donut. Each mark names
+ * its number on hover (its title), and the exact numbers are always in a table under it, so the
+ * chart reads without a pointer or color. Grouped or stacked bars split each bar by a series:
+ * each series keeps its color slot from the choice's order, is named in a legend, and has its own
+ * column in the table.
+ */
+export function Chart({
+  view,
+  label,
+  kind,
+  app,
+  buckets,
+  period,
+  labels,
+  series,
+  seriesLabels,
+  texts,
+}: {
+  view: "line" | "pie" | "donut" | "groupedBar" | "stackedBar";
+  label: string;
+  kind: Kind;
+  app: AppUi;
+  /** The buckets of the kit's aggregate; an average's bucket with no number is null. */
+  buckets: Bucket[];
+  /** A line's span; none for a pie's or a donut's. */
+  period?: "week" | "month" | "quarter" | "year";
+  /** A choice's values: each one's label. */
+  labels?: Record<string, string>;
+  /** Split bars: the series values some record has, in the choice's order. */
+  series?: string[];
+  /** Split bars: every value of the series' choice, in its order, with its label. */
+  seriesLabels?: Record<string, string>;
+  /** A chart section's: where its texts are kept, so its title is marked as one. */
+  texts?: string;
+}) {
+  const title = (
+    <h2 className="font-semibold" {...chartTitle(texts)}>
+      {label}
+    </h2>
+  );
+  if (view === "groupedBar" || view === "stackedBar") {
+    const order = Object.keys(seriesLabels ?? {});
+    const parts = (series ?? []).map((key) => ({
+      key,
+      name: seriesLabels?.[key] ?? key,
+      // The same value keeps the same color however many others are shown.
+      slot: order.includes(key) ? order.indexOf(key) : 0,
+    }));
+    const bars = buckets.map((b) => ({
+      key: b.key,
+      name: bucketName(b.key, period, labels),
+      parts: b.parts ?? {},
+    }));
+    const shown = (value: number | null) => formatNumber(kind, value, app);
+    return (
+      <Card data-kit="tile" data-chart={view} className="p-card">
+        {title}
+        {bars.length === 0 ||
+        parts.length === 0 ||
+        // An average with no number anywhere has nothing to draw; a real 0 does.
+        bars.every((b) => parts.every((p) => (b.parts[p.key] ?? null) === null)) ? (
+          <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
+        ) : (
+          <>
+            <SplitBars bars={bars} parts={parts} stacked={view === "stackedBar"} shown={shown} />
+            <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {parts.map((p) => (
+                <li key={p.key} className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="size-3 shrink-0 rounded-sm"
+                    style={{ background: color(p.slot) }}
+                  />
+                  {p.name}
+                </li>
+              ))}
+            </ul>
+            <details className="mt-4 text-sm">
+              <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr>
+                      <td />
+                      {parts.map((p) => (
+                        <th key={p.key} scope="col" className="py-1 text-right font-normal">
+                          {p.name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bars.map((b) => (
+                      <tr key={b.key}>
+                        <th scope="row" className="py-1 text-left font-normal">
+                          {b.name}
+                        </th>
+                        {parts.map((p) => (
+                          <td key={p.key} className="py-1 text-right tabular-nums">
+                            {shown(b.parts[p.key] ?? null)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </>
+        )}
+      </Card>
+    );
+  }
+  const rows = buckets.map((b) => ({
+    key: b.key,
+    name: bucketName(b.key, period, labels),
+    value: b.value,
+  }));
+  const shown = (value: number | null) => formatNumber(kind, value, app);
+  // A pie draws shares of a positive whole: a negative number, or nothing at all, has none.
+  const total = rows.reduce((sum, r) => sum + (r.value ?? 0), 0);
+  const shares = total > 0 && rows.every((r) => (r.value ?? 0) >= 0);
+  return (
+    <Card data-kit="tile" data-chart={view} className="p-card">
+      {title}
+      {rows.length === 0 ? (
+        <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
+      ) : (
+        <>
+          {view === "line" ? (
+            <LineMarks rows={rows} shown={shown} />
+          ) : shares ? (
+            <Shares rows={rows} total={total} donut={view === "donut"} shown={shown} />
+          ) : (
+            <p className="mt-4 text-muted-foreground">{w.noShares}</p>
+          )}
+          <details className="mt-4 text-sm">
+            <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
+            <table className="mt-2 w-full">
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.key}>
+                    <th scope="row" className="py-1 text-left font-normal">
+                      {r.name}
+                    </th>
+                    <td className="py-1 text-right tabular-nums">{shown(r.value)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </>
+      )}
+    </Card>
+  );
+}
+
+type Row = { key: string; name: string; value: number | null };
+
+/** The line: a point per period, broken where a period has no number, its names under it; below
+ * zero too, with the zero line drawn. */
+function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => string }) {
+  const values = rows.map((r) => r.value ?? 0);
+  const low = Math.min(...values, 0);
+  const high = Math.max(...values, 0);
+  const x = (i: number) =>
+    PAD + (rows.length > 1 ? scale(i, rows.length - 1, W - 2 * PAD) : (W - 2 * PAD) / 2);
+  const y = (v: number) => H - PAD - scale(v - low, high - low, H - 2 * PAD);
+  let d = "";
+  let moved = false;
+  rows.forEach((r, i) => {
+    if (r.value === null) moved = false;
+    else {
+      d += `${moved ? "L" : "M"}${x(i).toFixed(1)} ${y(r.value).toFixed(1)}`;
+      moved = true;
+    }
+  });
+  return (
+    <div className="mt-6">
+      <svg
+        viewBox={`0 0 ${W} ${H + LABELS}`}
+        className="w-full"
+        role="img"
+        aria-label={rows.map((r) => `${r.name}: ${shown(r.value)}`).join(", ")}
+      >
+        <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
+        <path d={d} fill="none" stroke={color(0)} strokeWidth={2} strokeLinejoin="round" />
+        {rows.map((r, i) =>
+          r.value === null ? null : (
+            <circle key={r.key} cx={x(i)} cy={y(r.value)} r={3.5} fill={color(0)}>
+              <title>{`${r.name}: ${shown(r.value)}`}</title>
+            </circle>
+          ),
+        )}
+        {/* Each period's name under its own point, at the same x, whatever the card's width. */}
+        {rows.map((r, i) => (
+          <text
+            key={r.key}
+            aria-hidden
+            x={x(i)}
+            y={H + LABELS - 4}
+            textAnchor={
+              rows.length > 1 && i === 0
+                ? "start"
+                : rows.length > 1 && i === rows.length - 1
+                  ? "end"
+                  : "middle"
+            }
+            className="fill-muted-foreground text-[10px]"
+          >
+            {r.name}
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+type Part = { key: string; name: string; slot: number };
+type SplitBar = { key: string; name: string; parts: Record<string, number | null> };
+
+/**
+ * Bars split by a series: side by side, one bar a value (a 0, or an average with no number,
+ * leaves its place empty), or stacked, the positive parts above zero and the negative ones below, with the
+ * zero line drawn. Each part names its bucket, series and number on hover.
+ */
+function SplitBars({
+  bars,
+  parts,
+  stacked,
+  shown,
+}: {
+  bars: SplitBar[];
+  parts: Part[];
+  stacked: boolean;
+  shown: (v: number | null) => string;
+}) {
+  const order = parts.map((p) => p.key);
+  const pieces = bars.map((b) =>
+    stacked
+      ? stack(b.parts, order)
+      : order.flatMap((key) => {
+          // A 0 or a missing number draws nothing; the table still says which it is.
+          const v = b.parts[key];
+          return v ? [{ key, from: 0, to: v }] : [];
+        }),
+  );
+  const ends = pieces.flat().flatMap((p) => [p.from, p.to]);
+  const low = Math.min(...ends, 0);
+  const high = Math.max(...ends, 0);
+  const y = (v: number) => H - PAD - scale(v - low, high - low, H - 2 * PAD);
+  const band = (W - 2 * PAD) / bars.length;
+  const gap = band * 0.2;
+  const width = stacked ? band - gap : (band - gap) / parts.length;
+  const slotOf = new Map(parts.map((p) => [p.key, p]));
+  return (
+    <div className="mt-6">
+      <svg
+        viewBox={`0 0 ${W} ${H + LABELS}`}
+        className="w-full"
+        role="img"
+        aria-label={bars
+          .map(
+            (b) =>
+              `${b.name}: ${parts.map((p) => `${p.name} ${shown(b.parts[p.key] ?? null)}`).join(", ")}`,
+          )
+          .join("; ")}
+      >
+        {bars.map((b, i) =>
+          (pieces[i] ?? []).map((piece) => {
+            const part = slotOf.get(piece.key);
+            const x = PAD + i * band + gap / 2 + (stacked ? 0 : order.indexOf(piece.key) * width);
+            const top = Math.min(y(piece.from), y(piece.to));
+            return (
+              <rect
+                key={`${b.key}-${piece.key}`}
+                x={x}
+                y={top}
+                width={width}
+                height={Math.abs(y(piece.to) - y(piece.from))}
+                fill={color(part?.slot ?? 0)}
+                className="stroke-background"
+                strokeWidth={stacked ? 1 : 0}
+              >
+                <title>{`${b.name}, ${part?.name ?? piece.key}: ${shown(b.parts[piece.key] ?? null)}`}</title>
+              </rect>
+            );
+          }),
+        )}
+        <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
+        {bars.map((b, i) => (
+          <text
+            key={b.key}
+            aria-hidden
+            x={PAD + i * band + band / 2}
+            y={H + LABELS - 4}
+            textAnchor="middle"
+            className="fill-muted-foreground text-[10px]"
+          >
+            {b.name}
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+/** A pie or a donut: each share an arc of one circle's stroke, with its color named beside it. */
+function Shares({
+  rows,
+  total,
+  donut,
+  shown,
+}: {
+  rows: Row[];
+  total: number;
+  donut: boolean;
+  shown: (v: number | null) => string;
+}) {
+  const r = donut ? 36 : 25;
+  const width = donut ? 24 : 50;
+  let start = 0;
+  const arcs = rows.flatMap((row, i) => {
+    const share = scale(row.value ?? 0, total, 100);
+    if (share === 0) return [];
+    const arc = { row, i, share, start };
+    start += share;
+    return [arc];
+  });
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-6">
+      <svg
+        viewBox="0 0 100 100"
+        className="size-40 shrink-0 -rotate-90"
+        role="img"
+        aria-label={arcs.map((a) => `${a.row.name}: ${shown(a.row.value)}`).join(", ")}
+      >
+        {arcs.map((a) => (
+          <circle
+            key={a.row.key}
+            cx={50}
+            cy={50}
+            r={r}
+            fill="none"
+            stroke={color(a.i)}
+            strokeWidth={width}
+            pathLength={100}
+            strokeDasharray={`${a.share} ${100 - a.share}`}
+            strokeDashoffset={-a.start}
+          >
+            <title>{`${a.row.name}: ${shown(a.row.value)}`}</title>
+          </circle>
+        ))}
+      </svg>
+      <ul aria-hidden className="space-y-1 text-sm">
+        {arcs.map((a) => (
+          <li key={a.row.key} className="flex items-center gap-2">
+            <span className="size-3 shrink-0 rounded-sm" style={{ background: color(a.i) }} />
+            {a.row.name}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

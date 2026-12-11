@@ -1,13 +1,13 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
   applyOperations,
-  BUILT_IN_THEMES,
+  builtInThemes,
   EDITABLE_FILES,
   editAsOperations,
   findOperation,
@@ -45,14 +45,7 @@ import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
 import { milestones } from "./milestones.js";
 import type { ModelProgress } from "./model-progress.js";
 import { openQuestions } from "./new.js";
-import {
-  closeOldVersion,
-  OLD_HOST,
-  oldVersionsOffered,
-  openOldVersion,
-  openVersion,
-  SUPERSEDED,
-} from "./old-version.js";
+import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import { projectFiles } from "./op.js";
 import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
 import {
@@ -76,7 +69,6 @@ import {
   replaceProject,
 } from "./replace.js";
 import { buildReport, recordFailure, reportChoice, traceIdOf } from "./report.js";
-import { restore } from "./restore.js";
 import { projectIndex } from "./rules.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { sampleRunner } from "./sample-run.js";
@@ -956,7 +948,7 @@ export async function studio(
     return {
       name: ir?.app.name ?? "",
       // The themes the ux file may name, each with its picture, for the Look tab's cards.
-      themes: [...BUILT_IN_THEMES, ...(themes ?? [])].map((t) => ({
+      themes: [...builtInThemes(), ...(themes ?? [])].map((t) => ({
         name: t.name,
         source: t.source,
         font: t.font,

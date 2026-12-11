@@ -1,0 +1,234 @@
+// The ux file's landing page operations (../ux-operations.ts): a page's frame, a landing page's
+// width and its sections' looks.
+import { type Operation, OperationError, refTo } from "../../operation.js";
+import { HEADER_LOOKS, SECTION_LOOKS } from "../../ux.js";
+import { UX_CAPABILITIES } from "../../ux-capabilities.js";
+
+export const setFrame: Operation<{ page: string; frame: "site" | "app" | "none" | "default" }> = {
+  name: "setFrame",
+  sets: ["smithable.ux.yml:pages.*.frame"],
+  summary:
+    "Which frame a page shows in: site (the public frame with the top menu), app (the workspace with the side menu) or none (the page alone); default returns to its kind's.",
+  schema: {
+    type: "object",
+    required: ["page", "frame"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      frame: {
+        type: "string",
+        enum: ["site", "app", "none", "default"],
+        description:
+          "site: the public frame; app: the workspace; none: no menu and no header; default: the page kind's own.",
+      },
+    },
+  },
+  positional: ["page", "frame"],
+  describe: ({ page, frame }) =>
+    frame === "default"
+      ? `Show the ${page} page in its usual frame`
+      : `Show the ${page} page ${frame === "none" ? "alone, without a frame" : `in the ${frame} frame`}`,
+  destructive: () => false,
+  apply({ ux }, { page, frame }, ir) {
+    if (!ir.pages.some((p) => p.id === page))
+      throw new OperationError(`There is no page named "${page}".`);
+    ux.put(["pages", page, "frame"], frame === "default" ? undefined : frame, { prune: 0 });
+    return [];
+  },
+};
+
+export const setLandingWidth: Operation<{
+  page: string;
+  width: "contained" | "wide" | "full" | "inherit";
+}> = {
+  name: "setLandingWidth",
+  sets: ["smithable.ux.yml:pages.*.width"],
+  summary:
+    "How wide a landing page's content runs: contained (72rem, the default), wide (80rem) or full (edge to edge). contained keeps an explicit choice; inherit leaves it to the theme.",
+  schema: {
+    type: "object",
+    required: ["page", "width"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      width: {
+        enum: [...UX_CAPABILITIES.width.values, "inherit"],
+        description: "contained, wide, full, or inherit.",
+      },
+    },
+  },
+  positional: ["page", "width"],
+  describe: ({ page, width }) =>
+    width === "inherit"
+      ? `Inherit the page width of ${page} from its theme`
+      : `Run the ${page} page's content ${width === "full" ? "edge to edge" : width}`,
+  destructive: () => false,
+  apply(editors, { page, width }, ir) {
+    const found = ir.pages.find((p) => p.id === page);
+    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (found.pattern.kind !== "landing")
+      throw new OperationError(`A width is for a landing page; ${page} is not one.`);
+    editors.ux.put(["pages", page, "width"], width === "inherit" ? undefined : width, { prune: 0 });
+    return [];
+  },
+};
+
+/** A landing section's look (docs/design/look.md §1.4), e.g. a split hero or a carousel. */
+export const setSectionLook: Operation<{
+  page: string;
+  section: string;
+  key: string;
+  value: string;
+}> = {
+  name: "setSectionLook",
+  summary:
+    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, any section but the hero and footer band none|muted|inverse|primary; and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page ("default" removes it).',
+  sets: [
+    "smithable.ux.yml:pages.*.sections.*.rhythm",
+    "smithable.ux.yml:pages.*.sections.*.fit",
+    "smithable.ux.yml:pages.*.sections.*.aspect",
+    "smithable.ux.yml:pages.*.sections.*.focal",
+    "smithable.ux.yml:pages.*.sections.*.measure",
+    "smithable.ux.yml:pages.*.sections.*.layout",
+    "smithable.ux.yml:pages.*.sections.*.image",
+    "smithable.ux.yml:pages.*.sections.*.band",
+    "smithable.ux.yml:pages.*.sections.*.overlay",
+    "smithable.ux.yml:pages.*.sections.*.field",
+    "smithable.ux.yml:pages.*.sections.*.mark",
+    "smithable.ux.yml:pages.*.sections.*.eyebrow",
+    "smithable.ux.yml:pages.*.sections.*.facts",
+    "smithable.ux.yml:pages.*.sections.*.stage",
+    "smithable.ux.yml:pages.*.sections.*.height",
+    "smithable.ux.yml:pages.*.sections.*.columns",
+    "smithable.ux.yml:pages.*.sections.*.by",
+    "smithable.ux.yml:pages.*.sections.*.line",
+    "smithable.ux.yml:pages.*.sections.*.highlight",
+    "smithable.ux.yml:pages.*.header.position",
+    "smithable.ux.yml:pages.*.header.over",
+    "smithable.ux.yml:pages.*.header.compact",
+  ],
+  schema: {
+    type: "object",
+    required: ["page", "section", "key", "value"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      section: {
+        type: "string",
+        description: "The section's name, e.g. hero, or \"header\" for the page's header.",
+      },
+      key: {
+        type: "string",
+        description:
+          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, mark, eyebrow and facts; a hero, mediaText or callToAction field); position, over or compact for the header.",
+      },
+      value: {
+        type: "string",
+        description:
+          'A value the key allows, models for a hero\'s facts ("Instructor ClassType"), or "default".',
+      },
+    },
+  },
+  positional: ["page", "section", "key", "value"],
+  describe: ({ page, section, key, value }) =>
+    section === "header"
+      ? value === "default"
+        ? `Show the header of ${page} with its own ${key}`
+        : `Show the header of ${page} with ${key} ${value}`
+      : value === "default"
+        ? `Show the ${section} section of ${page} with its own ${key}`
+        : `Show the ${section} section of ${page} with ${key} ${value}`,
+  destructive: () => false,
+  apply(editors, { page, section, key, value }, ir) {
+    const found = ir.pages.find((p) => p.id === page);
+    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    // The header is the landing page's frame's, beside its sections (unless a section has its name).
+    if (section === "header" && !found.sections.some((s) => s.name === section && !s.own)) {
+      if (found.pattern.kind !== "landing")
+        throw new OperationError(`A header's look is for a landing page; ${page} is not one.`);
+      const values = HEADER_LOOKS[key];
+      if (!values)
+        throw new OperationError(
+          `A header has no "${key}": it takes ${Object.keys(HEADER_LOOKS).join(", ")}.`,
+        );
+      if (value !== "default" && value !== "inherit" && !values.includes(value))
+        throw new OperationError(`"${key}" of a header is one of ${values.join(", ")}.`);
+      editors.ux.put(
+        ["pages", page, "header", key],
+        // Explicit none masks a theme-provided over: hero.
+        value === "default" || value === "inherit" ? undefined : value,
+        { prune: 0 },
+      );
+      return [];
+    }
+    const kind = found.sections.find((s) => s.name === section && !s.own)?.kind;
+    if (!kind) throw new OperationError(`${page} has no section named "${section}".`);
+    const allowed = SECTION_LOOKS[kind]?.[key];
+    if (!allowed)
+      throw new OperationError(
+        `A ${kind} section has no "${key}"${SECTION_LOOKS[kind] ? `: it takes ${Object.keys(SECTION_LOOKS[kind] ?? {}).join(", ")}` : ""}.`,
+      );
+    // A list of models (a hero's facts): the ux check says whether each may be counted there.
+    if (allowed === "models") {
+      const models =
+        value === "default" || value === "inherit" ? [] : value.split(/[\s,]+/).filter(Boolean);
+      editors.ux.put(
+        ["pages", page, "sections", section, key],
+        models.length ? models : undefined,
+        { prune: 0 },
+      );
+      return [];
+    }
+    // A page by its name (a stage hero's list): the ux check says whether it is one.
+    if (allowed === "page") {
+      editors.ux.put(
+        ["pages", page, "sections", section, key],
+        value === "default" || value === "inherit" ? undefined : value,
+        { prune: 0 },
+      );
+      return [];
+    }
+    const number = Number(value);
+    const typed =
+      allowed !== "text" && typeof allowed[0] === "number"
+        ? number
+        : allowed !== "text" && typeof allowed[0] === "boolean"
+          ? value === "true" || (value === "false" ? false : value)
+          : value;
+    if (
+      value !== "default" &&
+      value !== "inherit" &&
+      allowed !== "text" &&
+      !allowed.includes(typed)
+    )
+      throw new OperationError(`"${key}" of a ${kind} section is one of ${allowed.join(", ")}.`);
+    editors.ux.put(
+      ["pages", page, "sections", section, key],
+      value === "default" || value === "inherit" ? undefined : typed,
+      { prune: 0 },
+    );
+    // A hero's wash goes with a picture under the text: a layout without one takes it away.
+    if (
+      kind === "hero" &&
+      key === "layout" &&
+      value !== "default" &&
+      value !== "inherit" &&
+      value !== "cover" &&
+      value !== "photo"
+    )
+      editors.ux.put(["pages", page, "sections", section, "overlay"], undefined, { prune: 0 });
+    // A hero's field stands where the text is on the page's own surface: a plain hero. Any other
+    // layout drops it, the default and the theme's included (neither is plain for sure).
+    if (kind === "hero" && key === "layout" && value !== "plain")
+      editors.ux.put(["pages", page, "sections", section, "field"], undefined, { prune: 0 });
+    // The dark aurora is an inverse band's (a band left to the theme is not one for sure); a call
+    // to action's light field goes with no band, the theme's included.
+    if (
+      key === "band" &&
+      ((kind === "mediaText" && value !== "inverse") ||
+        (kind === "callToAction" && value !== "none"))
+    )
+      editors.ux.put(["pages", page, "sections", section, "field"], undefined, { prune: 0 });
+    return [];
+  },
+};

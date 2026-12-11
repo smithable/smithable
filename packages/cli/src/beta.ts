@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "./git.js";
+import { treeText } from "./secrets.js";
 
 /**
  * The beta's facts, written by the hosted service (smith-first.md §8): `{ until?, invite, guide }`,
@@ -92,7 +92,7 @@ export function readBeta(dir: string):
     }
   | undefined {
   try {
-    const value = JSON.parse(readFileSync(join(dir, BETA), "utf8")) as Record<string, unknown>;
+    const value = JSON.parse(treeText(join(dir, BETA))) as Record<string, unknown>;
     const text = (key: string) =>
       typeof value[key] === "string" ? { [key]: value[key] as string } : {};
     const data =

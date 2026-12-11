@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 import { applyOperation, type ProjectFiles } from "./apply.js";
 import { validateAuth } from "./auth.js";
 import { validateContent } from "./content.js";
-import { hasErrors } from "./diagnostics.js";
 import { validateSpec } from "./spec.js";
 import { validateUx } from "./ux.js";
 
