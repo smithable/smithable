@@ -1,8 +1,62 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
-import { aiProviders, folderStore, proposalOutcome, speechProviders, usageLine } from "./ask.js";
+import { expect, test, vi } from "vitest";
+import {
+  aiProviders,
+  applyProposal,
+  folderStore,
+  proposalOutcome,
+  speechProviders,
+  usageLine,
+} from "./ask.js";
+import * as operations from "./op.js";
 import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+
+test.each([false, true])(
+  "a proposal carries the last operation's revision (another writer: %s)",
+  async (interleaved) => {
+    const dir = tempDir("smithable-proposal-");
+    const io = captureIo();
+    let current = "original";
+    const run = vi
+      .spyOn(operations, "runOperation")
+      .mockImplementation(async (_dir, _io, op, _args, flags) => {
+        if (flags.expectedRevision !== current) return 1;
+        current = op;
+        flags.onSuccessRevision?.(current);
+        if (interleaved && op === "first") current = "external";
+        return 0;
+      });
+    try {
+      const planned = ["first", "second"].map((op) => ({
+        op,
+        args: {},
+        description: op,
+        destructive: false,
+      }));
+      expect(
+        await applyProposal(
+          dir,
+          io,
+          "Two changes",
+          {
+            kind: "change",
+            files: { spec: "" },
+            operations: planned,
+            usage: [],
+          },
+          "original",
+        ),
+      ).toBe(interleaved ? 1 : 0);
+      expect(run.mock.calls.map((call) => call[4].expectedRevision)).toEqual(["original", "first"]);
+      expect(current).toBe(interleaved ? "external" : "second");
+      if (interleaved) expect(io.stderr).toContain("The first 1 operation(s) were applied");
+    } finally {
+      run.mockRestore();
+    }
+  },
+);
 
 test("a change a wording rule read says so, not that no model was used", () => {
   expect(usageLine([], "required-field")).toBe("Generator (required-field) · 0 tokens");

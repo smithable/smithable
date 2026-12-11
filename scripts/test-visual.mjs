@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright";
 import { FONT_ASSETS } from "../packages/adapter-tanstack/dist/index.js";
 import { pairwise, VISUAL_DIMENSIONS } from "../packages/adapter-tanstack/dist/test-pairwise.js";
-import { BUILT_IN_THEMES, YamlEditor } from "../packages/core/dist/index.js";
+import { builtInThemes, YamlEditor } from "../packages/core/dist/index.js";
 import { themeText } from "../packages/look-editor/dist/theme-text.js";
 import { cli, newApp, run } from "./dev-app.mjs";
 import { P } from "./patience.mjs";
@@ -117,7 +117,7 @@ function setup() {
   });
   writeFileSync(join(dir, "smithable.ux.yml"), ux.text);
 }
-const modern = BUILT_IN_THEMES.find((theme) => theme.name === "modern");
+const modern = builtInThemes().find((theme) => theme.name === "modern");
 assert(modern);
 const risk = {
   viewport: "320",

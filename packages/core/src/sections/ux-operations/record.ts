@@ -1,0 +1,280 @@
+// The ux file's record operations (../ux-operations.ts): a record page's name lines, lists,
+// pictures, summary, emphasis and what comes first.
+import { type Operation, OperationError, refTo } from "../../operation.js";
+import { pageModel } from "../../patterns.js";
+import { SUMMARY_PARTS } from "../../record-emphasis.js";
+import { UX_CAPABILITIES } from "../../ux-capabilities.js";
+import { partText, readNamePart } from "../name-parts.js";
+
+/** No detail parts: none given, or the one word "none". */
+const noDetail = (detail?: string[]) =>
+  !detail?.length || (detail.length === 1 && detail[0] === "none");
+
+export const setRecordLines: Operation<{ page: string; subtitle?: string; detail?: string[] }> = {
+  name: "setRecordLines",
+  summary:
+    'What a page shows under a record\'s name on cards and in pickers (docs/design/record-names.md §3): a subtitle and detail parts, each a field, a reference or a field one reference away; "none" takes the subtitle away, an empty detail list the details.',
+  sets: ["smithable.ux.yml:pages.*.record.subtitle", "smithable.ux.yml:pages.*.record.detail"],
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      subtitle: {
+        type: "string",
+        description: 'The line under the name, e.g. instructor.name; "none" removes it.',
+      },
+      detail: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Smaller parts after it, e.g. classType.level capacity; none (or no parts) removes them.",
+      },
+    },
+  },
+  positional: ["page", "subtitle"],
+  describe: ({ page, subtitle, detail }) =>
+    subtitle === "none" && noDetail(detail)
+      ? `Show only the name on the ${page} page's records`
+      : `Under a record's name on the ${page} page, show ${[subtitle && subtitle !== "none" ? subtitle : "", ...(noDetail(detail) ? [] : (detail ?? []))].filter(Boolean).join(", ")}`,
+  destructive: () => false,
+  apply(editors, { page, subtitle, detail }, ir) {
+    const found = ir.pages.find((p) => p.id === page);
+    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    const model = ir.models.find((m) => m.name === pageModel(found));
+    if (!model) throw new OperationError(`The ${page} page shows no records to name.`);
+    if (subtitle === undefined && detail === undefined)
+      throw new OperationError("Say what to show: a subtitle, detail parts, or none.");
+    const check = (text: string) => {
+      const read = readNamePart(text, model, ir.models);
+      if ("problem" in read)
+        throw new OperationError(`${read.problem}${read.hint ? ` ${read.hint}` : ""}`);
+      return partText(read.part);
+    };
+    if (subtitle !== undefined)
+      editors.ux.put(
+        ["pages", page, "record", "subtitle"],
+        subtitle === "none" ? undefined : check(subtitle),
+        { prune: 0 },
+      );
+    if (detail !== undefined) {
+      const parts = noDetail(detail) ? undefined : detail.map(check);
+      const line =
+        subtitle === undefined ? editors.ux.get(["pages", page, "record", "subtitle"]) : subtitle;
+      const twice = parts?.find((p, i) => parts.indexOf(p) !== i || p === line);
+      if (twice) throw new OperationError(`The ${page} page would show ${twice} twice.`);
+      editors.ux.put(["pages", page, "record", "detail"], parts, { prune: 0 });
+    }
+    return [];
+  },
+};
+
+export const setRecordList: Operation<{
+  page: string;
+  field: string;
+  look: "thread" | "table" | "inline";
+}> = {
+  name: "setRecordList",
+  summary:
+    "Show a list of related records on a page's record as a table (the default), a thread (a conversation with a reply box) or inline (rows edited in place, each saved on its own). The last thread shown as a table or inline takes record.first with it.",
+  sets: ["smithable.ux.yml:pages.*.record.lists", "smithable.ux.yml:pages.*.record.lists.*"],
+  schema: {
+    type: "object",
+    required: ["page", "field", "look"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      field: refTo({ ref: "field", page: "page", label: "List" }),
+      look: { enum: UX_CAPABILITIES.recordList.values, description: "table, thread or inline." },
+    },
+  },
+  positional: ["page", "field", "look"],
+  describe: ({ page, field, look }) =>
+    look === "thread"
+      ? `Show ${field} on the ${page} page's records as a conversation`
+      : look === "inline"
+        ? `Edit ${field} in place on the ${page} page's records`
+        : `Show ${field} on the ${page} page's records as a table`,
+  destructive: () => false,
+  apply(editors, { page, field, look }, ir) {
+    if (!ir.pages.some((p) => p.id === page))
+      throw new OperationError(`There is no page named "${page}".`);
+    // A table is the default: setting it takes the key away, and an empty record block with it.
+    editors.ux.put(["pages", page, "record", "lists", field], look === "table" ? undefined : look, {
+      prune: 0,
+    });
+    // A page that led with its thread leads with its form once no thread is left (A 215 (10)):
+    // `first: thread` goes, since the file would not be valid with it. An explicit `first: form`
+    // stays; it may mask a theme's default.
+    const lists = ["pages", page, "record", "lists"];
+    const first = ["pages", page, "record", "first"];
+    if (
+      editors.ux.has(first) &&
+      editors.ux.get(first) === "thread" &&
+      !Object.values(editors.ux.has(lists) ? (editors.ux.get(lists) as object) : {}).includes(
+        "thread",
+      )
+    )
+      editors.ux.put(first, undefined, { prune: 0 });
+    return [];
+  },
+};
+
+export const setRecordPictures: Operation<{
+  page: string;
+  look: "aside" | "top" | "none" | "inherit";
+}> = {
+  name: "setRecordPictures",
+  sets: ["smithable.ux.yml:pages.*.record.pictures"],
+  summary:
+    "Show a record's pictures large on its view: aside (beside the fields), top (across the top, with a strip to switch them) or none (among the fields, the default). none keeps an explicit choice; inherit leaves it to the theme.",
+  schema: {
+    type: "object",
+    required: ["page", "look"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      look: {
+        enum: [...UX_CAPABILITIES.recordPictures.values, "inherit"],
+        description: "aside, top, none, or inherit.",
+      },
+    },
+  },
+  positional: ["page", "look"],
+  describe: ({ page, look }) =>
+    look === "inherit"
+      ? `Inherit the record picture presentation of ${page} from its theme`
+      : look === "none"
+        ? `Show the ${page} page's pictures among the fields`
+        : `Show the ${page} page's pictures ${look === "aside" ? "beside the fields" : "across the top"}`,
+  destructive: () => false,
+  apply(editors, { page, look }, ir) {
+    if (!ir.pages.some((p) => p.id === page))
+      throw new OperationError(`There is no page named "${page}".`);
+    editors.ux.put(["pages", page, "record", "pictures"], look === "inherit" ? undefined : look, {
+      prune: 0,
+    });
+    return [];
+  },
+};
+
+export const setRecordSummary: Operation<{
+  page: string;
+  place: "header" | "aside";
+  look: "summary" | "none" | "inherit";
+}> = {
+  name: "setRecordSummary",
+  summary:
+    "Show a record's summary (its status, its amount, its key dates) in the title row (header) or in a panel beside the form (aside); none takes it away as an explicit choice, inherit leaves it to the theme.",
+  sets: ["smithable.ux.yml:pages.*.record.header", "smithable.ux.yml:pages.*.form.aside"],
+  schema: {
+    type: "object",
+    required: ["page", "place", "look"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      place: { enum: ["header", "aside"], description: "header or aside." },
+      look: {
+        enum: [...UX_CAPABILITIES.recordHeader.values, "inherit"],
+        description: "summary, none, or inherit.",
+      },
+    },
+  },
+  positional: ["page", "place", "look"],
+  describe: ({ page, place, look }) =>
+    look === "inherit"
+      ? `Inherit the record summary of ${page} from its theme`
+      : look === "none"
+        ? `No summary ${place === "header" ? "in the title row" : "beside the form"} of the ${page} page's records`
+        : `A summary ${place === "header" ? "in the title row" : "beside the form"} of the ${page} page's records`,
+  destructive: () => false,
+  apply(editors, { page, place, look }, ir) {
+    if (!ir.pages.some((p) => p.id === page))
+      throw new OperationError(`There is no page named "${page}".`);
+    // Keep an explicit none distinct from inheriting a theme default.
+    editors.ux.put(
+      ["pages", page, place === "header" ? "record" : "form", place],
+      look === "inherit" ? undefined : look,
+      { prune: 0 },
+    );
+    return [];
+  },
+};
+
+export const setRecordEmphasis: Operation<{
+  page: string;
+  part: "status" | "amount" | "dates";
+  fields?: string[];
+}> = {
+  name: "setRecordEmphasis",
+  summary:
+    "Select summary fields: one status or money amount, up to two dates; an empty list shows none, omitted fields restore automatic selection.",
+  sets: [
+    "smithable.ux.yml:pages.*.record.summary.status",
+    "smithable.ux.yml:pages.*.record.summary.amount",
+    "smithable.ux.yml:pages.*.record.summary.dates",
+  ],
+  schema: {
+    type: "object",
+    required: ["page", "part"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      part: { enum: SUMMARY_PARTS },
+      fields: refTo({ ref: "field", page: "page", label: "Summary fields" }, { maxItems: 2 }, true),
+    },
+  },
+  positional: ["page", "part", "...fields"],
+  describe: ({ page, part, fields }) =>
+    fields === undefined
+      ? `Use automatic summary ${part} on ${page}`
+      : fields.length
+        ? `Summarize ${fields.join(", ")} as ${part} on ${page}`
+        : `Show no summary ${part} on ${page}`,
+  destructive: () => false,
+  apply({ ux }, { page, part, fields }, ir) {
+    const found = ir.pages.find((p) => p.id === page);
+    if (!found || !pageModel(found))
+      throw new OperationError(`A summary needs a record page; ${page} has no model.`);
+    const path = ["pages", page, "record", "summary", part];
+    ux.put(path, fields, { prune: 0 });
+    return [];
+  },
+};
+
+export const setRecordFirst: Operation<{ page: string; first: "form" | "thread" | "inherit" }> = {
+  name: "setRecordFirst",
+  sets: ["smithable.ux.yml:pages.*.record.first"],
+  summary:
+    "What a record page shows first: its form (the default), or its conversation (a list shown as a thread) before the form. form keeps an explicit choice; inherit leaves it to the theme.",
+  schema: {
+    type: "object",
+    required: ["page", "first"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      first: {
+        enum: [...UX_CAPABILITIES.recordFirst.values, "inherit"],
+        description: "form, thread, or inherit.",
+      },
+    },
+  },
+  positional: ["page", "first"],
+  describe: ({ page, first }) =>
+    first === "inherit"
+      ? `Inherit the record opening of ${page} from its theme`
+      : first === "thread"
+        ? `The ${page} page's records lead with their conversation`
+        : `The ${page} page's records lead with their form`,
+  destructive: () => false,
+  apply(editors, { page, first }, ir) {
+    if (!ir.pages.some((p) => p.id === page))
+      throw new OperationError(`There is no page named "${page}".`);
+    // Keep an explicit form opening distinct from inheritance.
+    editors.ux.put(["pages", page, "record", "first"], first === "inherit" ? undefined : first, {
+      prune: 0,
+    });
+    return [];
+  },
+};

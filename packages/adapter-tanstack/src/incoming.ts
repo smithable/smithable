@@ -19,6 +19,7 @@ import {
   modelNamed,
   names,
   SCHEMA_IMPORT,
+  storedLiteral,
   type Texts,
   tableRef,
 } from "./shared.js";
@@ -91,14 +92,8 @@ function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR): string {
   const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
   if ("template" in v)
     return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
-  const code =
-    "formula" in v
-      ? compiler.stored(field, compiler.compile(v.formula, model as never, "row"))
-      : "value" in v
-        ? scalar === "money"
-          ? String(Math.round(Number(v.value) * 100))
-          : JSON.stringify(v.value)
-        : "undefined";
+  if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value)},`;
+  const code = compiler.stored(field, compiler.compile(v.formula, model as never, "row"));
   return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
 }
 
@@ -152,22 +147,6 @@ function dedupeKey(incoming: IncomingIR): string {
 export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): string {
   const model = incoming.create ? modelNamed(ir, incoming.create) : undefined;
   const n = model ? names(model, t) : undefined;
-  const compiler = model ? formulaCompiler(model, ir) : undefined;
-  const value = (v: IncomingValueIR) => {
-    const field = model?.fields.find((f) => f.name === v.field) as FieldIR;
-    const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
-    if ("template" in v)
-      return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
-    const code =
-      "formula" in v && compiler
-        ? compiler.stored(field, compiler.compile(v.formula, model as never, "row"))
-        : "value" in v
-          ? scalar === "money"
-            ? String(Math.round(Number(v.value) * 100))
-            : JSON.stringify(v.value)
-          : "undefined";
-    return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
-  };
   const header = (
     incoming.header ?? (incoming.signed ? "X-Signature-256" : "Authorization")
   ).toLowerCase();
@@ -182,7 +161,7 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
     ? model?.fields.find((f) => f.name === mailFields.attachments)
     : undefined;
   const mailLines = incoming.mail && model ? mailLinesOf(incoming.mail, model) : [];
-  const lines = [...incoming.set.map((v) => value(v)), ...mailLines];
+  const lines = [...incoming.set.map((v) => valueCode(model as ModelIR, ir, v)), ...mailLines];
   // A mail of one of its records' threads (mail-threads.md §3): a record of the reply model.
   const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t) : undefined;
   const replyMail = incoming.reply?.mail ?? {};
@@ -275,8 +254,15 @@ const mailKey = (mail: Mail) =>
   text(mail.messageId) || \`sha256:\${createHash("sha256").update(JSON.stringify([mail.from, mail.date, mail.subject, mail.text, mail.html].map(text))).digest("hex")}\`;${
     mailFields.from || replyMail.from
       ? `
-/** "Ada <ada@example.com>" → ada@example.com. */
-const address = (v: unknown) => (/<([^<>]+)>/.exec(text(v))?.[1] ?? text(v)).trim();`
+/**
+ * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none.
+ */
+const address = (v: unknown) => {
+  const plain = text(v).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
+  return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
+};`
       : ""
   }${
     mailFields.body || replyMail.body
@@ -432,7 +418,7 @@ ${
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
           // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - ${incoming.signed ? "30 * DAY" : "DAY"})), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
           if (taken.changes === 0) {
             // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
             const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
@@ -584,6 +570,8 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
           }
           const to = thread;
           let madeId: number | undefined;
+          // Whether the sender was known before this reply joined: the reply itself would count.
+          let fromKnown = false;
           try {
             const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
               // The thread once more inside the reply's own insert: a change to the record since
@@ -591,16 +579,19 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
               const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
                 claim(tx);
                 const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
-                if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
+                fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
+                if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
               });
               // The reply is made: from here the id is kept whatever else fails (T2187).
               madeId = added.id;
               acted = true;${
                 update.length
                   ? `
-              // What a reply changes on its record (then), unless it is an automatic one.
+              // What a reply changes on its record (then), unless it is an automatic one or from an
+              // address the record does not know: a matching Message-ID may have been passed on, so it
+              // joins the thread but changes nothing.
               const row = automatic ? null : await ${on.data}.get(caller, to);
-              if (row)
+              if (row && fromKnown)
                 await ${on.data}.update(caller, to, ${on.schema}.parse({
                   ...row,
 ${update.map((l) => `                  ${l}`).join("\n")}

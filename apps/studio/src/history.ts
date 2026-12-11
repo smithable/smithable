@@ -8,7 +8,12 @@ const versionDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", ti
 
 export const versionTime = (at: string) => versionDate.format(new Date(at));
 
-export type Words = (op: string, args: Record<string, unknown>) => string | undefined;
+/** A change in plain words; `proposed` says what it will do ("add") rather than what it did. */
+export type Words = (
+  op: string,
+  args: Record<string, unknown>,
+  proposed?: boolean,
+) => string | undefined;
 
 /** Consecutive changes made for one request to a model, which the list shows as one line. */
 export function grouped(entries: TraceEntry[]): TraceEntry[][] {

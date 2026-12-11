@@ -15,7 +15,7 @@ export type Control =
   | { kind: "fixed"; value: unknown }
   | { kind: "list"; items: JsonSchema }
   | { kind: "nothing" }
-  | { kind: "group"; keys: [string, JsonSchema][]; kinds?: string[] }
+  | { kind: "group"; keys: [string, JsonSchema][]; kinds?: string[]; entry?: JsonSchema }
   | { kind: "entries"; entry: JsonSchema }
   | { kind: "alternatives"; options: JsonSchema[] };
 
@@ -55,8 +55,11 @@ export function controlOf(schema: JsonSchema): Control | undefined {
     const entry = schema.additionalProperties;
     if (!keys.length && entry && typeof entry === "object")
       return { kind: "entries", entry: entry as JsonSchema };
-    // A group may also take entries of its own beside its named keys (none of the spec's do).
-    return { kind: "group", keys };
+    // A group may also take entries of its own beside its named keys: a content page's sections
+    // beside its title and description (T2472).
+    return entry && typeof entry === "object"
+      ? { kind: "group", keys, entry: entry as JsonSchema }
+      : { kind: "group", keys };
   }
   if (t.includes("array"))
     return { kind: "list", items: (schema.items ?? { type: "string" }) as JsonSchema };
@@ -87,7 +90,10 @@ export function uncovered(schema: JsonSchema, path = ""): string[] {
   const at = (key: string) => (path ? `${path}.${key}` : key);
   switch (control.kind) {
     case "group":
-      return control.keys.flatMap(([key, s]) => uncovered(s, at(key)));
+      return [
+        ...control.keys.flatMap(([key, s]) => uncovered(s, at(key))),
+        ...(control.entry ? uncovered(control.entry, at("*")) : []),
+      ];
     case "entries":
       return uncovered(control.entry, at("*"));
     case "list":
@@ -444,6 +450,39 @@ export function operationFor(
   ) {
     if (first === "pages") return ["removePage", { page: key }];
     if (first === "actions") return ["removeAction", { action: key }];
+  }
+  // A chart's choices, as the command line's setChart makes them (T2910): a dashboard tile that
+  // is a chart (it has by), or a chart section's chart. Unsaid is the default: none takes a
+  // period or a series away, bar is the view unsaid; a by taken away is left to the file's edit.
+  if (file === "smithable.yml" && first === "pages" && typeof key === "string") {
+    const tile = path.length === 5 && path[2] === "dashboard";
+    const section =
+      path.length === 6 && (path[2] === "sections" || path[2] === "landing") && path[4] === "chart";
+    const leaf = path.at(-1);
+    const chart = path[3];
+    const away: Record<string, string> = { period: "none", view: "bar", series: "none" };
+    const own = at(whole, path.slice(0, -1)) as Record<string, unknown> | undefined;
+    if (
+      (section || (tile && own?.by !== undefined)) &&
+      typeof chart === "string" &&
+      typeof leaf === "string" &&
+      ["by", "period", "view", "series"].includes(leaf) &&
+      (typeof value === "string" || (value === undefined && away[leaf]))
+    ) {
+      const set = value ?? away[leaf];
+      // A series goes with a split view, and a split view with a series: entering or leaving one
+      // changes both in one edit, as one key at a time would be refused (T2910).
+      const split = (view: unknown) => view === "groupedBar" || view === "stackedBar";
+      const paired =
+        leaf === "series" && set !== "none" && !split(own?.view)
+          ? { view: "groupedBar" }
+          : leaf === "series" && set === "none" && split(own?.view)
+            ? { view: "bar" }
+            : leaf === "view" && !split(set) && own?.series !== undefined
+              ? { series: "none" }
+              : {};
+      return ["setChart", { page: key, chart, [leaf]: set, ...paired }];
+    }
   }
   // A page's look, one key to one operation: [operation, its argument, what takes the key away
   // (undefined: the argument left out)].
@@ -973,6 +1012,63 @@ const GRANT_MODELS = ["read", "create", "write", "delete", "review"];
  * The names a list of names in the auth file offers (its roles' and visitors' grants): the pages,
  * the kinds of record or the custom actions of the app, read from smithable.yml.
  */
+/**
+ * The values a fixed choice offers at a path, narrowed where the file around it allows fewer: a
+ * chart's view offers its split views only once it has a series, and only them while it has one
+ * (T2910), so the form never sends a view core refuses for the missing or extra series. The value
+ * it has stays offered.
+ */
+export function valuesFor(
+  file: string,
+  path: (string | number)[],
+  values: string[],
+  spec: unknown,
+): string[] {
+  const chart =
+    file === "smithable.yml" &&
+    path[0] === "pages" &&
+    path.at(-1) === "view" &&
+    ((path.length === 5 && path[2] === "dashboard") ||
+      (path.length === 6 &&
+        (path[2] === "sections" || path[2] === "landing") &&
+        path[4] === "chart"));
+  if (!chart) return values;
+  const own = at(spec, path.slice(0, -1)) as Record<string, unknown> | undefined;
+  const split = (view: string) => view === "groupedBar" || view === "stackedBar";
+  const series = own?.series !== undefined;
+  // What the chart counts, and its by as the file writes it: a date's type, or a choice's
+  // values (one reference away, a choice too). A tile with no by is no chart: no view to offer;
+  // a by not read here offers bars alone.
+  const average = own?.average !== undefined;
+  const model = String(own?.count ?? String(own?.sum ?? own?.average ?? "").split(".")[0]);
+  const by = typeof own?.by === "string" ? own.by : "";
+  const typeOf = (on: string, name: string) => {
+    const field = at(spec, ["models", on, "fields", name]);
+    return String(
+      typeof field === "object" && field && !Array.isArray(field)
+        ? (field as Record<string, unknown>).type
+        : (field ?? ""),
+    );
+  };
+  // One reference away, and no further: a choice of the model the reference points to.
+  const [first = "", second, further] = by.split(".");
+  const type =
+    second !== undefined
+      ? typeOf(typeOf(model, first).replace(/[!?]$/, ""), second)
+      : typeOf(model, first);
+  const choice = further === undefined && type.includes("|");
+  const date = second === undefined && /^date(time)?!?$/.test(type);
+  const fits = (view: string) =>
+    by !== "" &&
+    (split(view)
+      ? series && !(average && view === "stackedBar")
+      : !series &&
+        (view === "bar" ||
+          (view === "line" && date) ||
+          ((view === "pie" || view === "donut") && choice && !average)));
+  return values.filter((view) => view === own?.view || fits(view));
+}
+
 export function choicesFor(file: string, path: (string | number)[], spec: unknown): string[] {
   if (file !== "smithable.auth.yml") return [];
   const what =

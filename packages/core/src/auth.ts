@@ -483,7 +483,27 @@ export function validateAuth(
   }
   if (ir && apiNodes) checkApi(ctx, auth, ir, apiNodes);
   if (ir) checkExampleRoles(ctx, auth, ir, roles?.keyNode ?? root);
+  if (ir) checkWindows(ctx, auth, ir, roles?.keyNode ?? root);
   return done();
+}
+
+/**
+ * A model's show window hides its records only from those who may read them but not change them
+ * (docs/design/show-window.md §3): where nobody is such, visitors included, it hides nothing.
+ */
+function checkWindows(ctx: ParseContext, auth: AuthIR, ir: SpecIR, at: ParsedNode | null): void {
+  for (const model of ir.models) {
+    if (!model.window) continue;
+    const access = modelAccess(model, auth);
+    if (access.read.public) continue;
+    if (access.read.roles.some((r) => !access.write.roles.includes(r))) continue;
+    ctx.warning(
+      at,
+      "window-hides-nothing",
+      `${model.name} records have a time to appear and go, but everyone who may read them may also change them: outside their times they would be hidden from nobody.`,
+      `Let visitors or a role read ${model.name} without changing it, or turn the times off (smithable op setWindow ${model.name} false).`,
+    );
+  }
 }
 
 /** An example's `as` names a role written here (docs/design/intents.md §6). */

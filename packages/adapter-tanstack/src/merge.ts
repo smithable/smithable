@@ -4,6 +4,7 @@ import {
   type AuthIR,
   actionAccess,
   type FieldIR,
+  isUpload,
   kebab,
   type ModelIR,
   mergedFields,
@@ -14,6 +15,7 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
+import { checksLoaded, hasLocks } from "./data.js";
 import {
   addressFrom,
   addressOwned,
@@ -479,7 +481,8 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
     } as Record<string, (ids: number[]) => number>;
     const values = valuesOf(raw, {}, free);
     return {
-      records: raw,
+      // The records as get() shows them to the viewer (veiled files, hidden owners); the stored rows stay here.
+      records: rows as unknown as Raw[],
       titles,
       asked: asked(raw, free).map((key) => ({ key, kind: RULES[key]?.kind ?? "other" })),
       refs: refsOf(rows as Record<string, unknown>[]),
@@ -493,7 +496,7 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
     };
   } catch (error) {
     if (!(error instanceof Conflict)) throw error;
-    return { records: raw, titles, asked: [], refs: {}, taken: [], moves: [], goes: fate, emptied: [] as string[], removable: false, refused: error.message };
+    return { records: rows as unknown as Raw[], titles, asked: [], refs: {}, taken: [], moves: [], goes: fate, emptied: [] as string[], removable: false, refused: error.message };
   }
 }
 
@@ -549,8 +552,19 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
         const from = <T extends { from: number }>(list: T[]) => list.filter((x) => x.from === other.id);
         audit(tx, viewer, { action: goes.has(other.id) ? "merged" : "merged, kept", model: ${JSON.stringify(model.name)}, record: other.id, title: other.${title}, details: { into: kept.id, by: ${JSON.stringify(action.name)}, trashedAt: goes.has(other.id) ? when.getTime() : null, moved: from(plan.moved), trashed: from(plan.trashed), cleared: plan.cleared.filter((c) => c.from === other.id || c.id === other.id), before: Object.fromEntries(changed.map((key) => [key, kept[key as keyof Raw]])), after: values } });
       }
-      // After the others have gone, so a unique value one gives the kept record is free.
-      if (changed.length) tx.update(${n.table}).set(values as Partial<Raw>).where(eq(${n.table}.id, kept.id)).run();
+      // After the others have gone, so a unique value one gives the kept record is free. The values
+      // pass what an ordinary change of the kept record passes (its files, locks and rules, computed
+      // fields read as get() shows them), and a
+      // new file in a reviewed field waits for review.
+      if (changed.length) {
+        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, ${filesBefore(model)}${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
+        ${model.review ? "const after = " : ""}tx.update(${n.table}).set(checked as Partial<Raw>).where(eq(${n.table}.id, kept.id)).returning().get();${
+          model.review
+            ? `
+        ${n.data}.queueReviews(tx, viewer, kept.id, kept, after);`
+            : ""
+        }
+      }
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: kept.id, fields: changed, details: { merged: others.map((o) => o.id) } });
     });
   } catch (error) {
@@ -559,6 +573,17 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
   return { kept: rows[0]?.id as number, others: rows.slice(1).map((r) => r.id), stays: rows.slice(1).map((r) => r.id).filter((id) => !goes.has(id)) };
 }
 `;
+}
+
+/**
+ * The kept record as the merge's check sees it: a file or picture of any merged record is one the
+ * record had, so taking it from another record needs no upload receipt (T2863).
+ */
+function filesBefore(model: ModelIR): string {
+  const keys = mergedFields(model).filter(isUpload).map(dataKey);
+  return keys.length
+    ? `({ ...kept, ${keys.map((k) => `${k}: raw.flatMap((r) => r.${k} ?? [])`).join(", ")} } as never)`
+    : "kept";
 }
 
 /** Into a new record (a combine): who may, the preview and the run. */
@@ -597,7 +622,8 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
   const titles = rows.map((r) => String(r.${title} ?? r.id));
   const values = valuesOf(raw, {}, false);
   return {
-    records: raw,
+    // As get() shows them to the viewer; the stored rows stay here.
+    records: rows as unknown as Raw[],
     titles,
     asked: asked(raw, false).map((key) => ({ key, kind: RULES[key]?.kind ?? "other" })),
     refs: refsOf(rows as Record<string, unknown>[]),

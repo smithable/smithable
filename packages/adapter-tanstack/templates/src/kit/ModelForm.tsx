@@ -565,7 +565,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         <div
           data-part="actions"
           // With Delete under it, the row ends where the delete block starts; without, at the card's foot.
-          className={`${props.stickyActions === false ? "" : "sticky bottom-0 z-10 "}-mx-card flex flex-wrap items-center gap-3 border-t bg-card px-card py-4${onDelete ? "" : " -mb-card rounded-b-lg"}`}
+          className={`${props.stickyActions === false ? "" : "sticky bottom-[var(--ask-lane,0px)] z-10 "}-mx-card flex flex-wrap items-center gap-3 border-t bg-card px-card py-4${onDelete ? "" : " -mb-card rounded-b-lg"}`}
         >
           {!readOnly && (
             <Button type="submit" disabled={busy || hold}>

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { implementationIndex } from "@smithable/adapter-tanstack";
 import type { AuthIR, SpecIR } from "@smithable/core";

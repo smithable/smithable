@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STARTER_TEXTS } from "@smithable/ai";
+import { unverified } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { administered } from "./new.js";
+import * as operations from "./op.js";
 import { forgetProjectUserForTests } from "./secrets.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -104,6 +106,36 @@ test("a command's own help, an operation's help from its schema, and the complet
   expect(shell.stdout).toContain("complete -F _smithable smithable");
   expect(await run(["completion", "tcsh"], captureIo())).toBe(2);
   expect(await run(["nonsense", "--help"], captureIo())).toBe(2);
+});
+
+test("a committed operation names custom files that may need updating in plain output", async () => {
+  const verification = unverified("before", { where: "local", engine: VERSION }, "change");
+  verification.revision = "after";
+  const consequence =
+    "src/custom/actions/rename-customer.ts uses what changes and may need updating.";
+  verification.consequences.push({ about: "custom-code", says: consequence, undo: "full" });
+  const operation = vi
+    .spyOn(operations, "op")
+    .mockImplementation((_dir, _io, _name, _args, flags) => {
+      flags.onResult?.({
+        ok: true,
+        files: { spec: "" },
+        added: [],
+        removed: [],
+        description: "Renamed a field",
+        destructive: false,
+        effects: [],
+        verification,
+      });
+      return 0;
+    });
+  try {
+    const io = captureIo();
+    expect(await run(["op", "renameField", "Customer", "phone", "mobile", "--yes"], io)).toBe(0);
+    expect(io.stdout).toContain(`${consequence}\n`);
+  } finally {
+    operation.mockRestore();
+  }
 });
 
 test("__complete offers commands, options and operations", async () => {

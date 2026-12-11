@@ -116,7 +116,7 @@ test("the name is a wordmark in the shell and the landing header, with or withou
   expect(rule).toContain("font-family: var(--font-heading, inherit)");
   expect(rule).toContain("font-weight: var(--heading-weight, 700)");
   expect(rule).toContain("text-transform: var(--heading-case, none)");
-  expect(rule).toContain("letter-spacing: -0.02em");
+  expect(rule).toContain("letter-spacing: var(--wordmark-tracking, -0.02em)");
 });
 
 test("an installed app with a logo carries it last in its manifest, after the tile", () => {
@@ -130,7 +130,9 @@ test("an installed app with a logo carries it last in its manifest, after the ti
   const icons = JSON.parse(manifest(ir, content)).icons;
   expect(icons).toEqual([
     { src: "/favicon.svg", sizes: "any", type: "image/svg+xml" },
+    { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
     { src: "/images/logo.webp", sizes: "any", type: "image/webp" },
   ]);
-  expect(JSON.parse(manifest(ir)).icons).toHaveLength(1);
+  expect(JSON.parse(manifest(ir)).icons).toHaveLength(3);
 });

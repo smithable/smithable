@@ -1,12 +1,24 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, test } from "vitest";
+import { databasePath, snapshotDatabase } from "./database.js";
 import { git } from "./git.js";
 import { syncMedia } from "./media-cache.js";
+import type { Outcome } from "./op.js";
+import { withProjectMutation } from "./project-mutation.js";
+import { redo } from "./redo.js";
 import { captureIo } from "./test-io.js";
-import { numberedChanges, undoableChanges, undoChange, undoNumbers } from "./undo.js";
+import {
+  numberedChanges,
+  type UndoPreview,
+  undoableChanges,
+  undoChange,
+  undoLatest,
+  undoNumbers,
+} from "./undo.js";
 
 /** A project's history of spec texts (or files by name), each committed as a change, oldest first. */
 function history(specs: (string | Record<string, string>)[]): { dir: string; shas: string[] } {
@@ -79,11 +91,163 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+function snapshotHistory() {
+  const { dir } = history([{ "smithable.yml": base, ".gitignore": "data/\n" }, withPhone]);
+  dirs.push(dir);
+  const path = databasePath(dir);
+  mkdirSync(dirname(path), { recursive: true });
+  const sql = (text: string) => {
+    const db = new DatabaseSync(path);
+    try {
+      db.exec(text);
+    } finally {
+      db.close();
+    }
+  };
+  sql(`CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);
+       INSERT INTO customers VALUES (1, 'kept'), (2, 'deleted');
+       CREATE TABLE "two""keys" (a TEXT, b INTEGER, PRIMARY KEY (a, b)) WITHOUT ROWID;
+       INSERT INTO "two""keys" VALUES ('first', 1);`);
+  snapshotDatabase(dir, "before");
+  git(dir, ["commit", "--amend", "-qm", "smithable: Change 1\n\nSmithable-Snapshot: before"]);
+  return { dir, path, sql, head: git(dir, ["rev-parse", "HEAD"]).out.trim() };
+}
+
+test("latest undo previews new records by key and refuses without current confirmation", async () => {
+  const { dir, path, sql, head } = snapshotHistory();
+  sql(`DELETE FROM customers WHERE id = 2;
+       INSERT INTO customers VALUES (3, 'new');
+       INSERT INTO "two""keys" VALUES ('first', 2);
+       CREATE TABLE orders (id INTEGER PRIMARY KEY);
+       INSERT INTO orders VALUES (1), (2);`);
+  let preview: UndoPreview | undefined;
+  const onPreview = (value: UndoPreview) => {
+    preview = value;
+  };
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { check: true, onPreview })).toBe(0);
+  expect(preview).toMatchObject({
+    change: head,
+    added: 4,
+    tables: [
+      { table: "customers", added: 1 },
+      { table: "orders", added: 2 },
+      { table: 'two"keys', added: 1 },
+    ],
+  });
+  const confirmation = preview?.confirmation;
+  expect(confirmation).toBeTruthy();
+  expect(io.stdout).toContain("Undo also drops 4 records");
+  expect(await undoChange(dir, io, head, { yes: true, requirePreview: true })).toBe(1);
+  sql("INSERT INTO customers VALUES (4, 'later')");
+  expect(await undoLatest(dir, io, { confirmation, onPreview })).toBe(1);
+  expect(preview?.added).toBe(5);
+  expect(git(dir, ["rev-parse", "HEAD"]).out.trim()).toBe(head);
+  expect(await undoLatest(dir, io, { confirmation: preview?.confirmation })).toBe(0);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    expect(db.prepare("SELECT id FROM customers ORDER BY id").all()).toEqual([
+      { id: 1 },
+      { id: 2 },
+    ]);
+    expect(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'orders'").get()).toBeUndefined();
+  } finally {
+    db.close();
+  }
+});
+
+test("latest undo without added rows does not ask, and --yes accepts a reported loss", async () => {
+  const initial = snapshotHistory();
+  const io = captureIo();
+  const undone: Outcome = {};
+  expect(await undoLatest(initial.dir, io, { outcome: undone })).toBe(0);
+  expect(io.stderr).toBe("");
+  expect(undone).toEqual({ summary: "Undid: Change 1." });
+  const later = snapshotHistory();
+  later.sql("INSERT INTO customers VALUES (3, 'new')");
+  const asked: Outcome = {};
+  expect(await undoLatest(later.dir, io, { outcome: asked })).toBe(1);
+  expect(io.stderr).toContain("Undo also drops 1 record");
+  expect(asked).toEqual({
+    needsConfirm: true,
+    summary: "Undo also drops 1 record added since the snapshot (customers: 1).",
+  });
+  expect(await undoLatest(later.dir, io, { yes: true })).toBe(0);
+});
+
+test("latest undo counts records edited since, and says when a reshaped table hides them", async () => {
+  const { dir, sql } = snapshotHistory();
+  sql(`UPDATE customers SET name = 'renamed' WHERE id = 1;
+       INSERT INTO customers VALUES (3, 'new');
+       ALTER TABLE "two""keys" ADD COLUMN c TEXT;`);
+  let preview: UndoPreview | undefined;
+  const io = captureIo();
+  expect(
+    await undoLatest(dir, io, {
+      check: true,
+      onPreview: (value) => {
+        preview = value;
+      },
+    }),
+  ).toBe(0);
+  expect(preview).toMatchObject({
+    added: 1,
+    changed: 1,
+    tables: [{ table: "customers", added: 1, changed: 1 }],
+    reshaped: ['two"keys'],
+  });
+  expect(io.stdout).toContain(
+    "It puts back the earlier values of 1 record edited since (customers: 1).",
+  );
+  expect(io.stdout).toContain('Edits since to two"keys are undone too.');
+  // Only a reshaped table (a field added): nothing to count, nothing asked.
+  const reshaped = snapshotHistory();
+  reshaped.sql("ALTER TABLE customers ADD COLUMN phone TEXT");
+  const quiet = captureIo();
+  expect(await undoLatest(reshaped.dir, quiet)).toBe(0);
+  expect(quiet.stderr).toBe("");
+});
+
 test("the changes that can be undone, newest first, without the start of history", () => {
   const { dir, shas } = history([base, withOrder, withOrderPage]);
   dirs.push(dir);
   expect(undoableChanges(dir).map((c) => c.sha)).toEqual([...shas].reverse());
 });
+
+test.each(["undo", "redo"] as const)(
+  "%s selects from the history left by the preceding writer",
+  async (command) => {
+    const { dir, shas } = history([base, withPhone]);
+    dirs.push(dir);
+    if (command === "redo") expect(await undoLatest(dir, captureIo())).toBe(0);
+    const held = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    let latest = "";
+    const writer = withProjectMutation(dir, async () => {
+      held.resolve();
+      await finish.promise;
+      writeFileSync(join(dir, "smithable.yml"), withOrder);
+      expect(git(dir, ["add", "smithable.yml"]).ok).toBe(true);
+      expect(git(dir, ["commit", "-qm", "smithable: Add orders"]).ok).toBe(true);
+      latest = git(dir, ["rev-parse", "HEAD"]).out;
+    });
+    await held.promise;
+    const io = captureIo();
+    const result = command === "undo" ? undoLatest(dir, io) : redo(dir, io);
+    finish.resolve();
+    await writer;
+    expect(await result).toBe(command === "undo" ? 0 : 1);
+    if (command === "undo") {
+      expect(git(dir, ["log", "-1", "--format=%B"]).out).toContain(
+        `This reverts commit ${latest}.`,
+      );
+      expect(undoableChanges(dir).map((change) => change.sha)).toEqual(shas);
+    } else {
+      expect(io.stderr).toContain("There is nothing to redo");
+      expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(latest);
+    }
+  },
+);
 
 test("an earlier change a later one depends on is refused with the validator's words", async () => {
   const { dir, shas } = history([base, withOrder, withOrderPage]);
@@ -104,6 +268,13 @@ test("an earlier change nothing depends on is safe; one that drops a column says
   const io = captureIo();
   expect(await undoChange(dir, io, shas[0]?.slice(0, 8) ?? "", { check: true })).toBe(0);
   expect(io.stdout).toContain('Safe to undo "Change 1". It deletes the Customer.phone column');
+  // Undone forward, the loss asks as any change's does.
+  const outcome: Outcome = {};
+  expect(await undoChange(dir, io, shas[0] ?? "", { outcome })).toBe(1);
+  expect(io.stderr).toContain("Run again with --yes");
+  expect(outcome.needsConfirm).toBe(true);
+  expect(outcome.summary).toContain("phone");
+  expect(outcome.summary).not.toContain("Run again");
 });
 
 test("a change a later one edited the same part of cannot be reverted, and nothing is changed", async () => {
@@ -250,4 +421,24 @@ test("in a project whose .gitignore predates the picture cache, a stored picture
   expect(await undoChange(dir, io, shas[0] ?? "", { yes: true })).toBe(0);
   expect(io.stderr).not.toContain("Commit or discard");
   expect(git(dir, ["status", "--porcelain"]).out.trim()).toBe("");
+});
+
+test("the look picker's guarded undo asks, not drops, when records were added since (T2846)", async () => {
+  const { undo } = await import("./undo.js");
+  const { projectRevision } = await import("./project-revision.js");
+  const { dir, sql } = snapshotHistory();
+  sql("INSERT INTO customers VALUES (3, 'new')");
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  let preview: UndoPreview | undefined;
+  const io = captureIo();
+  const guard = { change: head, revision: projectRevision(dir) };
+  const flags = {
+    requirePreview: true,
+    onPreview: (value: UndoPreview) => {
+      preview = value;
+    },
+  };
+  expect(undo(dir, io, guard, flags)).toBe(1);
+  expect(preview).toMatchObject({ added: 1 });
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
 });

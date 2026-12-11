@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import { startFakeModel } from "./fake-model.mjs";
 import { checkFirstLook } from "./first-look-checks.mjs";
 import { checkPorts } from "./ports.mjs";
+import { studioEnv } from "./studio-fixture.mjs";
 import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
 import { checkStudioQuestions } from "./studio-question-checks.mjs";
 import { checkStudioSelection } from "./studio-selection-checks.mjs";
@@ -28,10 +29,7 @@ const cli = join(repo, "packages/cli/dist/bin.js");
 const port = Number(process.env.TEST_STUDIO_PORT ?? 5820);
 checkPorts(smoke ? "Studio smoke test" : "First look browser test", [port, port + 1]);
 const base = `http://localhost:${port}`;
-const env = { ...process.env, XDG_CONFIG_HOME: join(root, "config") };
-for (const key of Object.keys(env))
-  if (/^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key))
-    delete env[key];
+const env = studioEnv(root);
 // Smith is on only with a model: a stand-in, as test-studio has.
 const model = speech ? await startFakeModel() : undefined;
 if (model)

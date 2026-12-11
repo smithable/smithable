@@ -2,6 +2,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { beforeEach, expect, test } from "vitest";
+import { ensureRepository } from "./git.js";
+import { type Outcome, runOperation } from "./op.js";
 import {
   buildFeedback,
   buildReport,
@@ -15,6 +17,7 @@ import {
   traceIdOf,
 } from "./report.js";
 import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
 
 let dir: string;
 beforeEach(() => {
@@ -51,12 +54,32 @@ test("a report: the failure, the log tail and the spec files; never data, people
   expect(JSON.stringify(report)).not.toMatch(/Secret AB|secret = 1|owner@acme/);
 });
 
-test("a whole file's text is its size; an import's problems and a question to confirm are no failures", () => {
+test("a whole file's text is its size; an import's problems are no failure", () => {
   recordFailure(dir, "editSpec", { text: "x\n".repeat(3000) }, "Broken.");
   expect(buildReport(dir)?.args).toEqual({ text: "(3001 lines left out)" });
   recordFailure(dir, "importRecords", { model: "Customer" }, '"lots" is not an amount');
-  recordFailure(dir, "removeField", {}, "Run again with --yes to apply it.");
   expect(buildReport(dir)?.operation).toBe("editSpec");
+});
+
+test("a change that stops to ask has not failed: it says so as a field, and no failure is kept", async () => {
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: CRM }\nmodels:\n  Customer:\n    fields: { name: string!, notes: text }\npages:\n  customers: { crud: Customer }\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn:\n  providers: [email]\ndefaultAccess: shared\nroles:\n  admin: all\n",
+  );
+  ensureRepository(dir);
+  const outcome: Outcome = {};
+  const io = captureIo();
+  const args = { model: "Customer", field: "notes" };
+  expect(await runOperation(dir, io, "removeField", args, { yes: false, outcome })).toBe(1);
+  expect(io.stderr).toContain("Run again with --yes");
+  expect(outcome.needsConfirm).toBe(true);
+  expect(outcome.summary).toContain("notes");
+  expect(outcome.summary).not.toContain("Run again");
+  expect(buildReport(dir)).toBeUndefined();
 });
 
 test("self-hosted, a prefilled GitHub issue; the choice is remembered for the person", async () => {

@@ -720,7 +720,7 @@ export function Trace({
   /** A change to open and show (Smith's Show all or one of his lines, ask-flows.md §8). */
   openAt?: { id: string; at: number };
   /** Builder's wording of an operation: given, an opened change says what changed in the summary's words; not, it shows the files' patch. */
-  words?: (op: string, args: Record<string, unknown>) => string | undefined;
+  words?: (op: string, args: Record<string, unknown>, proposed?: boolean) => string | undefined;
   plugins?: SpecPlugin[];
   /** Undoes a change by its id (studio-v3.md §3): the X on each entry still in place. */
   onUndo?: (ids: string[]) => void;

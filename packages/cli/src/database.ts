@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { asProject } from "./as-project.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
@@ -36,6 +37,99 @@ function snapshotDatabaseHere(dir: string, id: string): boolean {
     db.close();
   }
   return true;
+}
+
+export interface SnapshotRows {
+  /** Rows added since the snapshot, and rows there before whose values changed since. */
+  tables: { table: string; added: number; changed: number }[];
+  /** A table without a stable, comparable primary key. */
+  unknown: string[];
+  /** A table whose columns changed since, with rows in it: its edits are undone too, uncounted. */
+  reshaped: string[];
+}
+
+/**
+ * Counts live primary keys absent from the saved copy, and live rows that were there with other
+ * values, without returning any row values.
+ */
+function snapshotRowsHere(dir: string, id: string): SnapshotRows {
+  const result: SnapshotRows = { tables: [], unknown: [], reshaped: [] };
+  const path = databasePath(dir);
+  const snapshot = snapshotPath(dir, id);
+  if (!existsSync(path) || !existsSync(snapshot)) return result;
+
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+  const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+  try {
+    db.exec("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF");
+    // VACUUM INTO creates a self-contained snapshot. Never create or modify one during a check.
+    db.prepare("ATTACH DATABASE ? AS past").run(
+      `${pathToFileURL(snapshot).href}?mode=ro&immutable=1`,
+    );
+    db.exec("BEGIN");
+    const tableList = (schema: "main" | "past") =>
+      db
+        .prepare(
+          `SELECT name, type FROM pragma_table_list WHERE schema = ?
+           AND type IN ('table', 'virtual') AND name NOT GLOB 'sqlite_*'
+           AND name <> '__drizzle_migrations' ORDER BY name`,
+        )
+        .all(schema) as { name: string; type: string }[];
+    const keys = (schema: "main" | "past", table: string) =>
+      (
+        db
+          .prepare("SELECT name FROM pragma_table_info(?, ?) WHERE pk > 0 ORDER BY pk")
+          .all(table, schema) as { name: string }[]
+      ).map(({ name }) => name);
+    const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+    const columns = (schema: "main" | "past", table: string) =>
+      (
+        db.prepare("SELECT name FROM pragma_table_info(?, ?) ORDER BY cid").all(table, schema) as {
+          name: string;
+        }[]
+      ).map(({ name }) => name);
+    const past = new Map(tableList("past").map(({ name, type }) => [name, type]));
+    for (const { name: table, type } of tableList("main")) {
+      const current = `main.${quote(table)}`;
+      const before = past.get(table);
+      if (type !== "table" || (before && before !== "table")) {
+        result.unknown.push(table);
+        continue;
+      }
+      let added: number;
+      let changed = 0;
+      if (!before) {
+        added = count(`SELECT count(*) AS n FROM ${current}`);
+      } else {
+        const primary = keys("main", table);
+        const oldPrimary = keys("past", table);
+        if (!primary.length || JSON.stringify(primary) !== JSON.stringify(oldPrimary)) {
+          if (count(`SELECT count(*) AS n FROM ${current}`)) result.unknown.push(table);
+          continue;
+        }
+        const same = primary.map((key) => `old.${quote(key)} IS live.${quote(key)}`).join(" AND ");
+        added = count(
+          `SELECT count(*) AS n FROM ${current} AS live
+           WHERE NOT EXISTS (SELECT 1 FROM past.${quote(table)} AS old WHERE ${same})`,
+        );
+        // The same columns in the same order: a row there before whose values differ now is an
+        // edit the undo takes back. Otherwise those edits cannot be told apart, only said.
+        const names = columns("main", table);
+        if (JSON.stringify(names) === JSON.stringify(columns("past", table))) {
+          const list = names.map(quote).join(", ");
+          changed =
+            count(
+              `SELECT count(*) AS n FROM (SELECT ${list} FROM ${current}
+               EXCEPT SELECT ${list} FROM past.${quote(table)})`,
+            ) - added;
+        } else if (count(`SELECT count(*) AS n FROM ${current}`)) result.reshaped.push(table);
+      }
+      if (added || changed) result.tables.push({ table, added, changed });
+    }
+    return result;
+  } finally {
+    db.close();
+  }
 }
 
 /** Puts a snapshot back as the dev database. Returns whether the snapshot existed. */
@@ -142,6 +236,7 @@ function countOutsideHere(
 
 // Run as the project's user where one is configured (as-project.ts).
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
+export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);

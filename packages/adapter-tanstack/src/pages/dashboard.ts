@@ -28,6 +28,7 @@ import {
   type Texts,
   titleField,
 } from "../shared.js";
+import { chartParts, tileKind, whereRows } from "./charts.js";
 
 /**
  * A dashboard: its numbers are worked out in a server function from the records the viewer
@@ -103,23 +104,10 @@ export function dashboardParts(
       };
     }
     const model = modelNamed(ir, item.model);
-    const field = model.fields.find((f) => f.name === item.field);
     const rows = item.kind === "list" && item.when ? rowsOf(item.model) : within(item.model);
-    const conditions = Object.entries(item.where ?? {}).map(([key, value]) =>
-      Array.isArray(value)
-        ? `${JSON.stringify(value)}.includes(row.${key})`
-        : `row.${key} === ${JSON.stringify(value)}`,
-    );
-    const filtered = conditions.length
-      ? `${rows}.filter((row) => ${conditions.join(" && ")})`
-      : rows;
+    const filtered = whereRows(rows, item.where);
     const value = `(row) => row.${item.field}`;
-    const kind =
-      item.measure === "count" || !field || field.type.kind !== "scalar"
-        ? "int"
-        : item.measure === "average" && field.type.name === "int"
-          ? "decimal"
-          : field.type.name;
+    const kind = tileKind(item, ir);
     const label = t.section(page.id, item.name).label ?? humanize(item.name);
     if (item.kind === "list" && item.when) {
       // What is due: the records whose date falls before the end of the span, the overdue
@@ -171,53 +159,13 @@ export function dashboardParts(
       };
     }
     if (item.kind === "chart") {
-      view.add("#/kit/Dashboard", "BarChart");
-      const amount =
-        item.measure === "count" ? "() => 1" : `(row) => Number(row.${item.field}) || 0`;
-      // By a choice (intents.md §5): a bar per value, on the model or one reference away.
-      const choice = item.choice;
-      if (choice) {
-        route.add("#/kit/aggregate", "byValue");
-        const target = modelNamed(ir, choice.model);
-        const field = target.fields.find((f) => f.name === choice.field);
-        const options = field?.type.kind === "choice" ? field.type.values : [];
-        const tn = names(target, t);
-        view.add(tn.module, tn.ui);
-        if (choice.reference) {
-          // The referred records as the viewer may read them; a tile grouped by a field they may
-          // not read is not shown.
-          route.add(`${tn.module}.server`, tn.data).add("#/kit/access", "AccessDenied");
-          const map = `${item.name}Of`;
-          values.push(
-            `${item.name}: await ${tn.data}.list(viewer).then((referred) => { const ${map} = new Map(referred.map((r) => [r.id, r.${choice.field}])); return byValue(${filtered}, (row) => ${map}.get(row.${choice.reference}Id as number), ${amount}, ${literal(options)}); }, (error) => { if (error instanceof AccessDenied) return null; throw error; })`,
-          );
-        } else
-          values.push(
-            `${item.name}: byValue(${filtered}, (row) => row.${choice.field}, ${amount}, ${literal(options)})`,
-          );
-        return {
-          block: "chart",
-          code: `{data.${item.name} && (
-          <BarChart
-            label=${attr(label)}
-            kind="${kind}"
-            app={app}
-            bars={data.${item.name}}
-            labels={Object.fromEntries((${tn.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.field)})?.choices ?? []).map((c) => [c.value, c.label]))}
-          />
-        )}`,
-        };
-      }
-      // By a date: a bar per period, in the app's time zone.
-      route.add("#/kit/aggregate", "byPeriod");
-      const span = item.period ?? "month";
-      values.push(
-        `${item.name}: byPeriod(${filtered}, (row) => row.${item.by}, ${amount}, ${JSON.stringify(span)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}${period?.[item.model] ? ", Boolean(data.period)" : ""})`,
-      );
-      return {
-        block: "chart",
-        code: `<BarChart label=${attr(label)} kind="${kind}" app={app} bars={data.${item.name}} period="${span}" />`,
-      };
+      const chart = chartParts(item, filtered, ir, t, route, view, {
+        label,
+        kind,
+        inside: period?.[item.model] ? "Boolean(data.period)" : undefined,
+      });
+      values.push(`${item.name}: ${chart.value}`);
+      return { block: "chart", code: chart.code(`data.${item.name}`) };
     }
     view.add("#/kit/Dashboard", "StatCard", "formatNumber");
     if (item.measure === "count") values.push(`${item.name}: ${filtered}.length`);

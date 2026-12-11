@@ -16,7 +16,7 @@ import { hostedLevel, levelLine } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
-import { beginChecks, projectRevision, recordChecks } from "./release-review.js";
+import { beginChecks, recordChecks, releaseRevision } from "./release-review.js";
 import { childOptions } from "./secrets.js";
 import { loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
@@ -587,7 +587,7 @@ export function report(io: Io, level: Level, results: Result[]): number {
  * scanned.
  */
 export async function security(dir: string, io: Io, level: Level): Promise<number> {
-  const revision = projectRevision(dir);
+  const revision = releaseRevision(dir);
   const run = beginChecks(dir, level, revision);
   if (level !== "release") {
     const results = await checks(dir, level);

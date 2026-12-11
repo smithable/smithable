@@ -9,9 +9,9 @@ import {
   type PageIR,
   personalFields,
   type SpecIR,
+  sha256Hex,
 } from "@smithable/core";
 import { pushEntries, smsEntries } from "../outgoing.js";
-import { sha256Hex } from "../sha256.js";
 import type { GenContext } from "../shared.js";
 import {
   code,

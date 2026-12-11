@@ -16,7 +16,8 @@ import {
   titleField,
   USER_MODEL,
 } from "@smithable/core";
-import { checksLoaded, hasLocks, textBounds } from "./data.js";
+import { hasSignIn } from "./auth.js";
+import { checksLoaded, hasLocks, ownerRuled, textBounds } from "./data.js";
 import { formulaCompiler, formulasName } from "./formulas.js";
 import { afterCustom, OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import {
@@ -38,6 +39,7 @@ import {
   SCHEMA_IMPORT,
   sequenceEntries,
   shownTitleKey,
+  storedLiteral,
   type Texts,
   templateText,
 } from "./shared.js";
@@ -650,13 +652,9 @@ export function standardActionServer(
     }
     // ME(): the signed-in person who pressed the button (an action is never a visitor's).
     if ("me" in v) return `${field.name}Id: personOf(viewer),`;
-    const code =
-      "formula" in v
-        ? stored(field, compile(v.formula, model, "row"))
-        : scalar === "money"
-          ? String(Math.round(Number(v.value) * 100))
-          : JSON.stringify(v.value);
-    // A date and time is stored as a Date; formulas and literals give its ISO text.
+    if (!("formula" in v)) return `${field.name}: ${storedLiteral(field, v.value)},`;
+    const code = stored(field, compile(v.formula, model, "row"));
+    // A date and time is stored as a Date; a formula gives its ISO text.
     return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
   };
   if (action.copy)
@@ -712,14 +710,14 @@ export function standardActionServer(
     .join("");
   // The record as it was, its change checked as update() checks one (A 153), the action's own
   // set freeing what it may change although locked; access is the action's, checked before.
-  // An address owner the action sets or asks for: a chooser's value as written, anyone else keeps
-  // the record's own (ownership never passes to the runner; support-portal-path.md §2).
-  const carriesOwner = addressOwned(model) && action.set.some((v) => v.field === model.ownedBy);
+  // Whose the record is after the change: the model's own rule, as its update applies it (T819):
+  // ownership never passes to a runner who may not choose it, in bulk or with adds too.
+  const owned = ownerRuled(model, hasSignIn(auth));
   const writes = (p: string) => `{
       const before = tx.select().from(${n.table}).where(eq(${n.table}.id, ${p}.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, ${p}.seen);
-      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${carriesOwner ? `{ ...${p}.values, ...(${p}.values.${model.ownedBy} === undefined ? {} : { ${model.ownedBy}: ${n.data}.chooses(viewer) ? ${n.data}.ownerFor(viewer, ${p}.values.${model.ownedBy}) : before.${model.ownedBy} }) }` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""});
+      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before)` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""});
       const changed = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, ${p}.id)).returning().get();
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: changed.id, fields: ${setFields} });${tell(model.name, JSON.stringify(action.name), "changed", "before")}
       const inserted = [

@@ -38,14 +38,16 @@ test("neighbours who sign up see their own records, not each other's (fb-04)", (
   );
 });
 
-test("a team sees each other's work: shared is kept", () => {
-  const kept = keptOwn(
-    shared(marketplace),
-    "A CRM for a small sales team: companies, contacts, deals and follow-ups.",
-    marketplace,
-  );
-  expect(access(kept.files)).toBe("shared");
-  expect(kept.assumption).toBeUndefined();
+test("a team's draft made shared goes back to private until chosen, the question shown (T2560)", () => {
+  const description = "A CRM for a small sales team: companies, contacts, deals and follow-ups.";
+  const kept = keptOwn(shared(marketplace), description, marketplace);
+  expect(access(kept.files)).toBe("private");
+  expect(kept.assumption?.chosen).toBe("Each person sees only their own, until you choose.");
+  expect(kept.assumption?.options).toEqual(["Everyone who signs in sees all of these"]);
+  // Answered shared, the team sees each other's work.
+  const answered = keptOwn(shared(marketplace), description, marketplace, "shared");
+  expect(access(answered.files)).toBe("shared");
+  expect(answered.assumption).toBeUndefined();
 });
 
 test("where the reader cannot tell, shared is kept and said", () => {

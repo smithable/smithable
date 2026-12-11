@@ -21,6 +21,7 @@ import {
   modelNamed,
   ownerKey,
   SCHEMA_IMPORT,
+  storedLiteral,
   tableRef,
 } from "./shared.js";
 
@@ -40,11 +41,7 @@ function valueCode(field: FieldIR, value: Value, viewer: string): string {
       ? `[${value.map((v) => `id(${JSON.stringify(target)}, ${JSON.stringify(v)})`).join(", ")}]`
       : `id(${JSON.stringify(target)}, ${JSON.stringify(value)})`;
   }
-  if (field.type.kind === "scalar" && field.type.name === "money")
-    return String(Math.round(Number(value) * 100));
-  if (field.type.kind === "scalar" && field.type.name === "datetime")
-    return `new Date(${JSON.stringify(value)})`;
-  return JSON.stringify(value);
+  return storedLiteral(field, value);
 }
 
 /**

@@ -2,8 +2,9 @@
 // To change one, copy this file into src/custom/components/ and edit the copy.
 import { Card } from "#/components/ui/card";
 import { AppLink } from "./AppLink";
+import type { Bucket } from "./aggregate";
 import { compactText, dayText, instantText, moneyText, numberText } from "./format";
-import type { AppUi } from "./model";
+import { type AppUi, textMarker } from "./model";
 import { dateText, whenOf } from "./time-text";
 import { w } from "./words";
 
@@ -31,7 +32,28 @@ export function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** A bucket's name: its week's Monday, its month, its quarter or year, or the choice's value. */
+export function bucketName(
+  key: string,
+  period?: "week" | "month" | "quarter" | "year",
+  labels?: Record<string, string>,
+): string {
+  return period === "week"
+    ? dateText(whenOf(key))
+    : period === "month"
+      ? w.monthsShort[Number(key.slice(5, 7)) - 1]
+      : period === "quarter"
+        ? w.quarterOf(Number(key.slice(6)), key.slice(0, 4))
+        : period === "year"
+          ? key
+          : (labels?.[key] ?? key);
+}
+
 /** Bars with their values written on them, so the chart reads without a pointer or color. */
+/** A chart section's title, marked as its text (the preview picks the section by it). */
+export const chartTitle = (texts: string | undefined) =>
+  texts ? textMarker(`${texts}.title`) : {};
+
 export function BarChart({
   label,
   kind,
@@ -39,32 +61,28 @@ export function BarChart({
   bars,
   period,
   labels,
+  texts,
 }: {
   label: string;
   kind: Kind;
   app: AppUi;
-  /** One bar per period (its key from the kit's byPeriod) or per value of a choice. */
-  bars: { key: string; value: number }[];
+  /** The buckets of the kit's aggregate: one per period or per value of a choice; an average's
+   * bucket with no number is null, written as a dash, with no bar. */
+  bars: Bucket[];
   /** A date's bars: their span; none for a choice's. */
   period?: "week" | "month" | "quarter" | "year";
   /** A choice's bars: each value's label. */
   labels?: Record<string, string>;
+  /** A chart section's: where its texts are kept, so its title is marked as one. */
+  texts?: string;
 }) {
-  const max = Math.max(...bars.map((b) => b.value), 1);
-  // A bar's name: its week's Monday, its month, its quarter or year, or the choice's value.
-  const named = (key: string) =>
-    period === "week"
-      ? dateText(whenOf(key))
-      : period === "month"
-        ? w.monthsShort[Number(key.slice(5, 7)) - 1]
-        : period === "quarter"
-          ? w.quarterOf(Number(key.slice(6)), key.slice(0, 4))
-          : period === "year"
-            ? key
-            : (labels?.[key] ?? key);
+  const max = Math.max(...bars.map((b) => b.value ?? 0), 1);
+  const named = (key: string) => bucketName(key, period, labels);
   return (
     <Card data-kit="tile" className="p-card">
-      <h2 className="font-semibold">{label}</h2>
+      <h2 className="font-semibold" {...chartTitle(texts)}>
+        {label}
+      </h2>
       {bars.length === 0 ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
@@ -80,9 +98,15 @@ export function BarChart({
               <span
                 aria-hidden
                 className="w-full max-w-16 rounded-t-md bg-chart-1"
-                style={{ height: `${(bar.value / max) * 100}%` }}
+                style={{ height: `${((bar.value ?? 0) / max) * 100}%` }}
               />
-              <span className="text-xs text-muted-foreground">{named(bar.key)}</span>
+              {/* A long name is cut to its bar's width; the whole name on hover. */}
+              <span
+                className="w-full truncate text-center text-xs text-muted-foreground"
+                title={named(bar.key)}
+              >
+                {named(bar.key)}
+              </span>
             </li>
           ))}
         </ol>

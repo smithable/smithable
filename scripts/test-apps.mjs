@@ -28,6 +28,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import fc from "fast-check";
 import { chromium } from "playwright";
 import { seeded, validateAuth, validateSpec, walk } from "../packages/core/dist/index.js";
+import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
@@ -134,18 +135,6 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
 process.on("exit", () => {
   for (const pid of live) killTree(pid);
 });
-
-/** Kills a process and everything it started (pnpm, then node, then Vite), children first. */
-export function killTree(pid, signal = "SIGTERM") {
-  const children = spawnSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" })
-    .stdout.split("\n")
-    .map((s) => Number(s.trim()))
-    .filter(Boolean);
-  for (const child of children) killTree(child, signal);
-  try {
-    process.kill(pid, signal);
-  } catch {}
-}
 
 /** Starts `pnpm start` (production) or the Vite dev server; returns a stop function. */
 async function serve(dir, port, mode, env = {}) {
@@ -847,7 +836,7 @@ async function clockFlow(dir, base) {
   } finally {
     await browser.close();
     if (changed) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`clock put back: ${back.out}`);
     }
   }
@@ -1731,7 +1720,7 @@ async function kioskLandingFlow(dir, base) {
   } finally {
     await browser.close();
     for (; changed > 0; changed--) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`kiosk landing put back: ${back.out}`);
     }
   }
@@ -2214,8 +2203,9 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
  */
 /**
  * Import from a file (A 238): an admin imports orders from a CSV, a customer named by its title;
- * the preview names the refused rows by line and column, the rows that fit go in, and Undo takes
- * them back.
+ * a column whose header names no field is pointed at one in the panel's picker (T2900); the
+ * preview names the refused rows by line and column, the rows that fit go in, and Undo takes them
+ * back.
  */
 async function importFlow(dir, base) {
   const one = (sql) => {
@@ -2228,7 +2218,7 @@ async function importFlow(dir, base) {
     "select name from customers where deleted_at is null order by id limit 1",
   ).name;
   const csv = [
-    "Number,Customer,Status,Total",
+    "Number,Customer,Status,Amount",
     `IMP-1,${customer},Placed,"12,50"`,
     `IMP-2,${customer},draft,5`,
     "IMP-3,No Such Company,draft,5",
@@ -2246,6 +2236,14 @@ async function importFlow(dir, base) {
       mimeType: "text/csv",
       buffer: Buffer.from(csv),
     });
+    // "Amount" names no field: ignored, so the required Total is missing from the file, until the
+    // picker points it at Total and the file is previewed again.
+    const amount = dialog.getByLabel('Field for the column "Amount"');
+    await dialog
+      .getByText('Line 1: No column fills "Total", which every record needs.')
+      .waitFor({ timeout: 20000 * P });
+    if ((await amount.inputValue()) !== "") throw new Error("Amount was not ignored at first");
+    await amount.selectOption({ label: "Total" });
     await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
     await dialog
@@ -2256,7 +2254,7 @@ async function importFlow(dir, base) {
       .waitFor();
     for (const line of [
       'Line 4, Customer: No record named "No Such Company".',
-      "Line 5, Total: Not a number.",
+      "Line 5, Amount: Not a number.",
     ])
       await dialog.getByText(line).waitFor();
     await dialog.getByRole("button", { name: "Import 2 records" }).click();
@@ -2275,7 +2273,7 @@ async function importFlow(dir, base) {
     ).n;
     if (left !== 0) throw new Error(`${left} imported orders are still there after the undo`);
     console.log(
-      "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
+      "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
     );
   } catch (error) {
     console.log(
@@ -3952,6 +3950,51 @@ async function favoritesFlow(base) {
 }
 
 /**
+ * On a phone, a list's New link draws the new record's form in place of the list (T2708): the
+ * address moved to /new while the list and its controls stayed.
+ */
+async function newLinkFlow(base, route, label) {
+  let browser;
+  let page;
+  try {
+    browser = await chromium.launch();
+    page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await signInAs(page, base, "admin");
+    await open(page, `${base}${route}`);
+    // A record of the list (its selection box): once the form draws, it must be gone too, not only the link.
+    const row = page.locator('main [data-part="select"]').first();
+    await row.waitFor({ timeout: 15000 * P });
+    const link = page
+      .locator("main")
+      .getByRole("link", { name: `New ${label}`, exact: true })
+      .first();
+    const clicked = Date.now();
+    await link.click();
+    await page.waitForURL(`${base}${route}/new`);
+    await page
+      .getByRole("heading", { name: `New ${label}`, exact: true })
+      .waitFor({ timeout: 15000 * P });
+    await page
+      .locator("main form")
+      .locator("input:visible, textarea:visible, select:visible, [role=combobox]:visible")
+      .first()
+      .waitFor({ timeout: 15000 * P });
+    await link.waitFor({ state: "detached", timeout: 15000 * P });
+    await row.waitFor({ state: "detached", timeout: 15000 * P });
+    console.log(
+      `  ✓ browser: on a phone, the list's New ${label} link draws the form, the list gone (${Date.now() - clicked} ms)`,
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}${page ? `\n    at ${page.url()}, see ${await screenshot(page)}` : ""}`,
+    );
+    failures.push("new link flow");
+  } finally {
+    await browser?.close();
+  }
+}
+
+/**
  * The production build, signed in (a demo's sign-in, DEMO_SIGN_IN=1): an administrator opens a new
  * customer straight from its address and gets the form, the account manager's choices loaded on
  * the server. One server function calling another failed there with "Server function info not
@@ -3972,6 +4015,25 @@ async function productionFormFlow(dir, port) {
       .waitFor({ timeout: 10000 * P });
   } finally {
     await browser.close();
+    stop();
+  }
+}
+
+/** A production build with no mail settings: a code nobody could be sent is never made (T2964). */
+async function codeWithoutMailFlow(dir, port) {
+  const codes = () => query(dir, "select count(*) as n from verification")[0].n;
+  const before = codes();
+  // Held mail: no SMTP setting from the surroundings can make it reach anyone.
+  const stop = await serve(dir, port, "production", { MAIL_MODE: "outbox" });
+  try {
+    const sent = await fetch(`http://localhost:${port}/api/auth/email-otp/send-verification-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
+      body: JSON.stringify({ email: "nobody@example.com", type: "sign-in" }),
+    });
+    if (!sent.ok) throw new Error(`asking for a code gave ${sent.status}`);
+    if (codes() !== before) throw new Error("a code was stored that no mail could carry");
+  } finally {
     stop();
   }
 }
@@ -4722,7 +4784,7 @@ async function kioskScheduleFlow(dir, base) {
   } finally {
     await browser.close();
     if (changed) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`kiosk schedule put back: ${back.out}`);
     }
   }
@@ -6338,15 +6400,113 @@ async function askPanelFlow(dir, base) {
     // The first page is the team page, which a member may not open: they land on the first
     // they may, not on a refusal.
     await page.waitForURL(`${base}/admin`, { timeout: 10000 * P });
-    const launcherAtLowerLeft = await page
-      .locator("[data-kit=ask-launch] [data-ask-label]")
-      .evaluate((node) => {
-        const icon = node.querySelector("[data-ask-icon]").getBoundingClientRect();
-        const text = node.lastElementChild.getBoundingClientRect();
-        return icon.left < text.left && icon.bottom > text.bottom;
+    // Ask is the shared chat's launcher (T2775): a round button named Ask, the hint beside it.
+    const hint = page.locator('[data-chat="hint"]');
+    await hint.waitFor({ timeout: 10000 * P });
+    if ((await page.locator('[data-kit="ask-launch"]').getAttribute("aria-label")) !== "Ask")
+      throw new Error("Ask's launcher is not named Ask");
+    // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
+    // is their own row, never a link, a button, a field or a table cell; at the top and at the end
+    // of the page, on a desktop and on a phone.
+    const behindLauncher = () =>
+      page.locator('[data-chat="corner"]').evaluate((launcher) => {
+        const box = launcher.getBoundingClientRect();
+        launcher.style.visibility = "hidden";
+        const found = [];
+        for (const [x, y] of [
+          [box.left + 2, box.top + 2],
+          [box.right - 2, box.top + 2],
+          [box.left + 2, box.bottom - 2],
+          [box.right - 2, box.bottom - 2],
+          [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
+        ]) {
+          const hit = document
+            .elementFromPoint(x, y)
+            ?.closest("a, button, input, select, textarea, td, th");
+          if (hit)
+            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+        }
+        launcher.style.visibility = "";
+        return found;
       });
-    if (!launcherAtLowerLeft)
-      throw new Error("Ask's launcher icon is not at the label's lower left");
+    for (const size of [
+      { width: 1440, height: 1000 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      for (const end of [false, true]) {
+        await page.evaluate(
+          (bottom) => window.scrollTo(0, bottom ? document.body.scrollHeight : 0),
+          end,
+        );
+        const under = await behindLauncher();
+        if (under.length)
+          throw new Error(
+            `Ask's button covers ${under.join(", ")} (${size.width} px, ${end ? "end" : "top"} of ${page.url()})`,
+          );
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
+    await hydrated(page);
+    await hint.click();
+    const askSheet = page.getByRole("dialog", { name: "Ask" });
+    await askSheet.waitFor();
+    // The notice's "?" overlay: Escape closes it, not Ask, even with the focus in the question field.
+    await askSheet.locator('[data-part="which-ai"]').click();
+    const overlay = askSheet.locator('[data-part="which-ai-overlay"]');
+    await overlay.waitFor();
+    await askSheet.locator("form input").first().focus();
+    await page.keyboard.press("Escape");
+    await overlay.waitFor({ state: "detached" });
+    if (!(await askSheet.isVisible())) throw new Error("Escape on the notice's overlay closed Ask");
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "detached" });
+    // Opened from the hint, which is gone, Ask gives the focus to its launcher when it closes (T2788).
+    await askSheet.waitFor({ state: "hidden" });
+    await page
+      .waitForFunction(
+        () => document.activeElement?.getAttribute("data-kit") === "ask-launch",
+        undefined,
+        { timeout: 5000 },
+      )
+      .catch(() => {
+        throw new Error(
+          "after Ask opened from the hint closed, the focus is not on Ask's launcher",
+        );
+      });
+    await page.reload();
+    await hydrated(page);
+    await page.locator('[data-kit="ask-launch"]').waitFor();
+    // A wide screen with the sidebar: the shell and the sidebar are a screen less Ask's row, so
+    // a page as short as this one does not scroll (T2767).
+    const over = await page.evaluate(
+      () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+    );
+    if (over > 1) throw new Error(`a short page scrolls by ${over}px beside Ask's row`);
+    if (await hint.count()) throw new Error("Ask's hint came back after Ask had opened");
+    // A form's sticky Save row stands on Ask's row: its foot is the row's top.
+    const listed = page.url();
+    await page.goto(`${base}/admin/tasks/new`);
+    const save = page.locator('[data-kit="model-form"] [data-part="actions"]');
+    await save.waitFor({ timeout: 10000 * P });
+    for (const size of [
+      { width: 1440, height: 500 },
+      { width: 390, height: 500 },
+    ]) {
+      await page.setViewportSize(size);
+      const gap = await save.evaluate((bar) => {
+        const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
+        if (!(lane > 0) || !(bar.getBoundingClientRect().height > 0)) return Number.NaN;
+        return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
+      });
+      if (!(Math.abs(gap) <= 1))
+        throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(listed);
+    await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
     const sheet = page.getByRole("dialog", { name: "Ask" });
     await sheet.getByLabel("Question").fill("how many tasks");
@@ -6639,7 +6799,7 @@ async function topbarFlow(dir, base) {
   } finally {
     await browser.close();
     if (set) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`topbar put back: ${back.out}`);
       // The sidebar back before the next step: the dev server takes the undo up by itself.
       const check = await (await chromium.launch()).newPage({
@@ -6854,7 +7014,7 @@ async function filmFlow(dir, base) {
   } finally {
     await browser.close();
     for (; changed > 0; changed--) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`film put back: ${back.out}`);
     }
     rmSync(film, { force: true });
@@ -7509,7 +7669,7 @@ async function rowMenuFlow(dir, base) {
   } finally {
     await browser.close();
     if (set) {
-      const back = smithable(dir, "undo");
+      const back = smithable(dir, "undo", "--yes");
       if (back.code !== 0) failures.push(`row menu put back: ${back.out}`);
     }
   }
@@ -8585,7 +8745,7 @@ async function askFlow(dir) {
         const body = run("git", ["log", "-1", "--format=%B"], dir);
         if (!/Smithable-AI: .*"tier":"local".*"model":"fake-model"/.test(body))
           throw new Error(body);
-        const undone = smithable(dir, "undo");
+        const undone = smithable(dir, "undo", "--yes");
         if (undone.code !== 0) throw new Error(undone.out);
         if (readFileSync(join(dir, "smithable.yml"), "utf8").includes("mobile"))
           throw new Error("undo left mobile in the spec");
@@ -8610,7 +8770,7 @@ async function askFlow(dir) {
         const body = run("git", ["log", "-1", "--format=%B"], dir);
         if (!/^Smithable-Setup: yes$/m.test(body)) throw new Error(body);
         // Undo goes past the setup to the change before it (or finds none); the admin stays.
-        const undone = smithable(dir, "undo");
+        const undone = smithable(dir, "undo", "--yes");
         if (
           readFileSync(join(dir, "smithable.auth.yml"), "utf8").includes("setup@acme.example") ===
           false
@@ -8755,7 +8915,7 @@ async function askFlow(dir) {
         throw new Error("the custom file was left changed");
       // Back to where the flow started: code, tile, query.
       for (let i = 0; i < 3; i++) {
-        const undone = smithable(dir, "undo");
+        const undone = smithable(dir, "undo", "--yes");
         if (undone.code !== 0) throw new Error(undone.out);
       }
     });
@@ -8857,7 +9017,7 @@ function operationsFlow(dir) {
       dir,
     ).trim();
     if (!existsSync(join(folder, `${last}.db`))) throw new Error("the latest snapshot was pruned");
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
   });
   step("op addTheme writes themes/<name>.yml, --use applies it, and undo removes the file", () => {
     const file = `${dir}-forest.yml`;
@@ -8882,7 +9042,7 @@ function operationsFlow(dir) {
       throw new Error("the ux file does not use the theme");
     if (!readFileSync(join(dir, "src/theme.css"), "utf8").includes("Nunito Sans"))
       throw new Error("theme.css was not regenerated with the theme's font");
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     if (existsSync(join(dir, "themes/forest.yml"))) throw new Error("undo left themes/forest.yml");
     if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
   });
@@ -8930,10 +9090,10 @@ function operationsFlow(dir) {
       if (columns.includes("remarks") || columns.includes("tier") || !columns.includes("website"))
         throw new Error(`columns after the apply: ${columns}`);
       run("pnpm", ["typecheck"], dir);
-      expectOk(smithable(dir, "undo"));
+      expectOk(smithable(dir, "undo", "--yes"));
       const back = query(dir, "select remarks, notes from customers where id = 1")[0];
       if (back.remarks !== remarks) throw new Error(JSON.stringify(back));
-      for (let i = 0; i < 3; i++) expectOk(smithable(dir, "undo"));
+      for (let i = 0; i < 3; i++) expectOk(smithable(dir, "undo", "--yes"));
       if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
     },
   );
@@ -8957,7 +9117,7 @@ function operationsFlow(dir) {
       );
       if (tables.includes("chores")) throw new Error(`tables after the apply: ${tables}`);
       run("pnpm", ["typecheck"], dir);
-      for (let i = 0; i < 4; i++) expectOk(smithable(dir, "undo"));
+      for (let i = 0; i < 4; i++) expectOk(smithable(dir, "undo", "--yes"));
       if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
     },
   );
@@ -8973,7 +9133,7 @@ function operationsFlow(dir) {
       if (typecheck.status === 0 || !typecheck.stdout.includes("schedule-follow-ups.ts")) {
         throw new Error(`expected the custom code to be flagged:\n${typecheck.stdout}`);
       }
-      expectOk(smithable(dir, "undo"));
+      expectOk(smithable(dir, "undo", "--yes"));
       run("pnpm", ["typecheck"], dir);
     },
   );
@@ -8991,7 +9151,7 @@ function operationsFlow(dir) {
     )[0].c;
     if (n !== 1 || after !== before || orphans !== 0)
       throw new Error(JSON.stringify({ n, before, after, orphans }));
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
   });
   step("a new required field on a table with rows is refused with a way forward", () => {
     const refused = smithable(dir, "op", "addField", "Customer", "vatId", "string!");
@@ -9007,10 +9167,10 @@ function operationsFlow(dir) {
       throw new Error("phone was removed");
   });
   step("undo restores code and data, one operation at a time", () => {
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     if (query(dir, "select notes from customers where id = 1")[0].notes === undefined)
       throw new Error("notes not back");
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     const columns = query(dir, "select name from pragma_table_info('customers')").map(
       (c) => c.name,
     );
@@ -9031,7 +9191,7 @@ function operationsFlow(dir) {
     );
     run("pnpm", ["typecheck"], dir);
     rmSync(custom);
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     if (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies.dayjs)
       throw new Error("undo kept the package");
     // The stack profile's own packages stay Smithable's.
@@ -9044,7 +9204,7 @@ function operationsFlow(dir) {
     expectOk(smithable(dir, "op", "grant", "sales", "delete", "Customer"));
     if (!readFileSync(data, "utf8").includes(salesDelete)) throw new Error("rule not regenerated");
     run("pnpm", ["test"], dir);
-    expectOk(smithable(dir, "undo"));
+    expectOk(smithable(dir, "undo", "--yes"));
     if (readFileSync(data, "utf8").includes(salesDelete)) throw new Error("undo kept the rule");
   });
   step(
@@ -9186,9 +9346,9 @@ function operationsFlow(dir) {
       const typecheck = spawnSync("pnpm", ["typecheck"], { cwd: dir, encoding: "utf8" });
       if (typecheck.status === 0 || !typecheck.stdout.includes("src/custom/pages/customers.tsx"))
         throw new Error(`expected the custom page to fail type-checking:\n${typecheck.stdout}`);
-      expectOk(smithable(dir, "undo"));
-      expectOk(smithable(dir, "undo"));
-      expectOk(smithable(dir, "undo"));
+      expectOk(smithable(dir, "undo", "--yes"));
+      expectOk(smithable(dir, "undo", "--yes"));
+      expectOk(smithable(dir, "undo", "--yes"));
       if (spawnSync("test", ["-e", custom]).status === 0)
         throw new Error("undo kept the custom page");
     },
@@ -9457,6 +9617,12 @@ async function browserFlow(dir, base) {
       .click();
     const removeDialog = page.getByRole("dialog");
     await removeDialog.getByText("1 customer has Dev sales as account manager.").waitFor();
+    // Remove waits for an heir only with its reason beside it (T2813).
+    if (
+      (await removeDialog.getByRole("button", { name: "Remove user" }).isDisabled()) &&
+      !(await removeDialog.getByText("Choose who takes these over, then remove.").isVisible())
+    )
+      throw new Error("Remove user is disabled with no reason given");
     await removeDialog
       .getByRole("combobox", { name: "Give them to" })
       .selectOption({ label: "Dev admin" });
@@ -9700,7 +9866,7 @@ for (const [index, example] of examples.entries()) {
               throw new Error("words.ts does not choose Swedish");
             run("pnpm", ["typecheck"], dir);
           } finally {
-            ok(smithable(dir, "undo"));
+            ok(smithable(dir, "undo", "--yes"));
           }
           const en = join(dir, "src/kit/words/en.ts");
           if (!existsSync(en) || !readFileSync(en, "utf8").includes('signIn: "Sign in"'))
@@ -9804,6 +9970,11 @@ for (const [index, example] of examples.entries()) {
       await asyncStep(
         "in the production build an administrator opens a new customer from its address and gets the form, with whom to give it to",
         () => productionFormFlow(dir, port + APP_PORT.demoFlows),
+      );
+    if (example === "crm")
+      await asyncStep(
+        "a production build without mail settings answers a request for a sign-in code as any other and stores no code",
+        () => codeWithoutMailFlow(dir, port + APP_PORT.demoFlows),
       );
     if (example === "booking")
       await asyncStep(
@@ -10462,7 +10633,7 @@ test("what an action asks for is checked when it is proposed", async () => {
           } finally {
             rmSync(check);
           }
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0) throw new Error(undone.out);
         },
       );
@@ -10553,7 +10724,7 @@ test("measure sums, averages and sums per value", async () => {
             rmSync(check);
           }
           for (const _ of ops) {
-            const undone = smithable(dir, "undo");
+            const undone = smithable(dir, "undo", "--yes");
             if (undone.code !== 0) throw new Error(undone.out);
           }
         },
@@ -10733,7 +10904,7 @@ test("only the public part", async () => {
             rmSync(check);
           }
           for (const _ of ops) {
-            const undone = smithable(dir, "undo");
+            const undone = smithable(dir, "undo", "--yes");
             if (undone.code !== 0) throw new Error(undone.out);
           }
         },
@@ -10801,7 +10972,7 @@ test("a visitor's question never reaches the model", async () => {
 });
 `,
           );
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0) throw new Error(undone.out);
           // may: change: a change the model proposes is checked, carded, and made once confirmed;
           // with the API's own assistants allowed to delete, Ask still never does.
@@ -10897,7 +11068,7 @@ test("a change Ask proposes is checked, carded, and made once confirmed", async 
 `,
           );
           for (const _ of [1, 2]) {
-            const back = smithable(dir, "undo");
+            const back = smithable(dir, "undo", "--yes");
             if (back.code !== 0) throw new Error(back.out);
           }
           op("setAssistant", "member", "--may", "change");
@@ -10943,7 +11114,7 @@ test("a key adding a posting names its poster, or is told to", async () => {
             rmSync(check);
           }
           for (const _ of ops) {
-            const undone = smithable(dir, "undo");
+            const undone = smithable(dir, "undo", "--yes");
             if (undone.code !== 0) throw new Error(undone.out);
           }
         },
@@ -10953,7 +11124,7 @@ test("a key adding a posting names its poster, or is told to", async () => {
         const done = smithable(dir, "op", "setApi", "all");
         if (done.code !== 0) throw new Error(done.out);
         run("pnpm", ["typecheck"], dir);
-        const undone = smithable(dir, "undo");
+        const undone = smithable(dir, "undo", "--yes");
         if (undone.code !== 0) throw new Error(undone.out);
       });
     // A stand-in for the host's model, for Ask's confirmation cards: it proposes starting a task.
@@ -11032,6 +11203,7 @@ test("the session cookie's name and attributes", async () => {
       await legalCheck(dir, base);
       await logoCheck(dir, base);
       await aiMarkCheck(dir, base);
+      if (example === "records") await newLinkFlow(base, "/items", "card");
       if (example === "crm") {
         await browserFlow(dir, base);
         await filtersFlow(base);
@@ -11113,7 +11285,7 @@ test("the session cookie's name and attributes", async () => {
     if (example === "crm")
       step("undo takes the list's filters, sort, hearts and contact block back off", () => {
         for (let i = 0; i < 4; i++) {
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0) throw new Error(undone.out);
         }
         // The customers page as written (the orders page keeps its own filter from the rules step).
@@ -11159,7 +11331,7 @@ test("the session cookie's name and attributes", async () => {
           const done = importing(imported);
           if (done.code !== 0 || customers() !== before + 2)
             throw new Error(`the import: ${done.out}`);
-          const undone = smithable(dir, "undo");
+          const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0 || customers() !== before) throw new Error(`undo: ${undone.out}`);
           rmSync(files, { recursive: true });
         },
@@ -11210,7 +11382,7 @@ async function analyticsFlow(dir, port) {
     } finally {
       await browser.close();
       stop?.();
-      ok(smithable(dir, "undo"));
+      ok(smithable(dir, "undo", "--yes"));
     }
   };
   /** A page whose provider addresses are answered here, with what it asked of them. */

@@ -1,19 +1,17 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { type Assumption, describedWith, type Proposal, searchPhrases } from "@smithable/ai";
+import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
   applyOperations,
-  BUILT_IN_THEMES,
-  type Diagnostic,
+  builtInThemes,
   EDITABLE_FILES,
   editAsOperations,
   findOperation,
   type OperationArgs,
-  sameContent,
   themeThumbnail,
   type Verification,
   validateContent,
@@ -21,18 +19,8 @@ import {
   verificationBefore,
 } from "@smithable/core";
 import { describeChange } from "@smithable/index";
-import {
-  aiDestinations,
-  aiInEu,
-  applyProposal,
-  proposalOutcome,
-  proposeFor,
-  providersFor,
-  speechProviders,
-  usageLine,
-} from "./ask.js";
+import { aiDestinations, aiInEu, providersFor, speechProviders } from "./ask.js";
 import { betaObserver, readBeta } from "./beta.js";
-import { cardTexts } from "./card.js";
 import {
   type ChangeTiming,
   changeLine,
@@ -41,11 +29,7 @@ import {
   type Followed,
   lapped,
 } from "./change-timing.js";
-import { logTokens } from "./context.js";
-import { customize } from "./customize.js";
 import { devServerEnv } from "./dev.js";
-import { readFilm, sizeProblems } from "./film-check.js";
-import { backFromFix, rememberBeforeFix } from "./fix-open.js";
 import {
   generationId,
   generationReceipt,
@@ -53,33 +37,16 @@ import {
   hasGenerationReceipt,
   startGeneration,
 } from "./generation-job.js";
-import { asMade, git, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import { asMade, git, ownRepository, trailer } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { type Io, lapFrom, tool } from "./io.js";
-import { lookContext } from "./look-context.js";
-import { mintLookTicket } from "./look-ticket.js";
 import { mcpServer } from "./mcp.js";
-import { hostedMediaSource, hostRecord, mediaSyncer } from "./media-cache.js";
-import { milestones, nameMilestone } from "./milestones.js";
-import { modelUsage } from "./model-usage.js";
+import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
+import { milestones } from "./milestones.js";
+import type { ModelProgress } from "./model-progress.js";
 import { openQuestions } from "./new.js";
-import {
-  closeOldVersion,
-  OLD_HOST,
-  oldVersionsOffered,
-  openOldVersion,
-  openVersion,
-  SUPERSEDED,
-} from "./old-version.js";
-import { BATCH_STEPS, projectFiles, runOperation } from "./op.js";
-import { readOutbox } from "./outbox.js";
-import {
-  type LibraryVersion,
-  librarySlots,
-  libraryVersion,
-  linkedRecordPath,
-  placedRealistic,
-} from "./picture-style.js";
+import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
+import { projectFiles } from "./op.js";
 import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -90,12 +57,10 @@ import {
   writePreviewConfig as writeConfig,
 } from "./preview-editor.js";
 import { previewProcess } from "./preview-process.js";
-import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
+import { ProjectBusyError } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
-import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
-import { redo, redoTarget } from "./redo.js";
-import { releaseReview } from "./release-review.js";
+import { redoTarget } from "./redo.js";
 import {
   type AskingStage,
   type MakingStage,
@@ -103,50 +68,38 @@ import {
   reopenDatabase,
   replaceProject,
 } from "./replace.js";
-import {
-  buildFeedback,
-  buildReport,
-  feedbackFailure,
-  recordFailure,
-  reportChoice,
-  reportText,
-  sendFeedback,
-  sendReport,
-  setReportChoice,
-  specFilesOf,
-  traceIdOf,
-} from "./report.js";
-import { restore } from "./restore.js";
+import { buildReport, recordFailure, reportChoice, traceIdOf } from "./report.js";
 import { projectIndex } from "./rules.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { sampleRunner } from "./sample-run.js";
-import { childOptions, readOwn, readTreeOrNone, readTreeText, studioToken } from "./secrets.js";
-import { catalogPictureUrl, publicCatalog } from "./studio-image-catalog.js";
-import { StudioInkWash } from "./studio-ink-wash.js";
 import {
-  pictureHashes,
-  pictureStyleCards,
-  pinnedPictureVersion,
-  stylePreview,
-  verifiedLibraryPreview,
-} from "./studio-picture-styles.js";
-import { translate } from "./translate.js";
+  childOptions,
+  loadsNoProjectCode,
+  readOwn,
+  readTreeOrNone,
+  readTreeText,
+  studioToken,
+} from "./secrets.js";
+import type { StudioContext } from "./studio-context.js";
+import { StudioInkWash } from "./studio-ink-wash.js";
+import { askRoutes } from "./studio-routes-ask.js";
+import { changesRoutes } from "./studio-routes-changes.js";
+import { contentRoutes } from "./studio-routes-content.js";
+import { fixRoute } from "./studio-routes-fix.js";
+import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
+import { opRoute } from "./studio-routes-op.js";
+import { panelRoutes, peopleRoute } from "./studio-routes-panels.js";
+import { projectRoutes } from "./studio-routes-project.js";
+import { reportRoutes } from "./studio-routes-report.js";
+import { redoRoute, undoRoute } from "./studio-routes-undo.js";
+import { versionRoutes } from "./studio-routes-versions.js";
 import { changeTree } from "./tree-files.js";
-import { undo, undoChange, undoLatest } from "./undo.js";
 import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
 
-/** The changes a Look panel or a section form tries on, which Cancel undoes by their id. */
-const TRY_ONS = [
-  "setTheme",
-  "resetThemeOverride",
-  "setPictureStyle",
-  "setAiBadge",
-  "setSectionLook",
-  "setSectionPicture",
-  "setSectionFilm",
-];
+export { labAdmin } from "./studio-routes-content.js";
+export { cleanSvg, pictureBytes, pictureRefusal, unchangedEdit } from "./studio-routes-op.js";
 
 /** The built Studio app (apps/studio), next to the CLI in the repository. */
 /** A message shown once when Studio next opens, e.g. why a description could not be used. */
@@ -208,94 +161,6 @@ export interface TraceEntry {
 
 /** A file a person edits, as opposed to the generated ones (docs/design/studio-changes.md §3). */
 export const ownFile = (path: string) => path in EDITABLE_FILES || path.startsWith("src/custom/");
-
-/**
- * An editSpec of a whole file whose text says the same as the file (formatting, whitespace or
- * comments apart): formatting is never a change (docs/design/studio-v3.md §7), so the daemon
- * answers as if done and writes nothing; the formatted text reaches the file with the next edit.
- */
-/**
- * Whether the bytes begin as a file of the extension's kind does (webp, avif, jpeg, png): its
- * header, not its name. An AVIF may name itself mif1 first and avif among its other brands.
- */
-export function pictureBytes(bytes: Uint8Array, ext: string): boolean {
-  if (bytes.byteLength < 16) return false;
-  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
-  if (ext === "webp") return ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP";
-  if (ext === "png") return ascii(0, 8) === "\x89PNG\r\n\x1a\n";
-  if (ext === "jpg" || ext === "jpeg")
-    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  if (ext !== "avif" || ascii(4, 8) !== "ftyp") return false;
-  // The ftyp box: its length, the major brand at 8, the minor version at 12, other brands from 16.
-  const box = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
-  if (box < 16 || box > bytes.byteLength || box % 4) return false;
-  const brands = [8, ...Array.from({ length: (box - 16) / 4 }, (_, k) => 16 + 4 * k)];
-  return brands.some((at) => /^avi[fs]$/.test(ascii(at, at + 4)));
-}
-
-/**
- * Why a picture a change brings is refused, or undefined. The Look tab's logo brings one, and a
- * section's picture (setSectionPicture): under public/images/, at most 2 MB. The logo has no
- * smaller copies, so a file written over one with the same name never leaves another picture's
- * widths pointing at the old picture. A section's picture is a new file, named as its src, never
- * one that is there (a library picture with its record, or another section's), and a picture file
- * by its bytes, not only by its name. A hero's film (setSectionFilm) is a new MP4 named as its
- * src, read against section-film.md §2 as `smithable validate` reads it, each broken rule named.
- */
-export function pictureRefusal(
-  operation: string,
-  path: unknown,
-  bytes: Uint8Array | undefined,
-  args: Record<string, unknown> = {},
-  there: (path: string) => boolean = () => false,
-): string | undefined {
-  if (operation === "setSectionPicture") {
-    if (
-      typeof path !== "string" ||
-      !/^public\/images\/[\w-][\w.-]*\.(webp|avif|jpe?g|png)$/.test(path) ||
-      path !== `public/${String(args.src)}` ||
-      !bytes ||
-      bytes.byteLength > 2 * 1024 * 1024 ||
-      !pictureBytes(bytes, path.slice(path.lastIndexOf(".") + 1))
-    )
-      return "A picture must be a webp, avif, jpg or png file of at most 2 MB.";
-    if (there(path)) return `${path} is already there: a new picture gets a name of its own.`;
-    return undefined;
-  }
-  if (operation === "setSectionFilm") {
-    if (
-      typeof path !== "string" ||
-      !/^public\/images\/[\w-][\w.-]*\.mp4$/.test(path) ||
-      path !== `public/${String(args.src)}` ||
-      !bytes
-    )
-      return "A film must be an MP4 file.";
-    if (bytes.byteLength > 50_000_000) return sizeProblems(bytes.byteLength).join(" ");
-    const { problems } = readFilm(bytes);
-    if (problems.length) return problems.join(" ");
-    if (there(path)) return `${path} is already there: a new film gets a name of its own.`;
-    return undefined;
-  }
-  if (operation !== "setLogo")
-    return "Only the logo, a section's picture and a hero's film are uploaded with a change.";
-  if (
-    typeof path !== "string" ||
-    !/^public\/images\/[\w-][\w.-]*\.(webp|avif|jpe?g|png|svg)$/.test(path) ||
-    !bytes ||
-    bytes.byteLength === 0 ||
-    bytes.byteLength > 2 * 1024 * 1024
-  )
-    return "A picture must be a webp, avif, jpg, png or svg file of at most 2 MB.";
-  return undefined;
-}
-
-export function unchangedEdit(dir: string, name: string, args: Record<string, unknown>): boolean {
-  if (name !== "editSpec" || typeof args.text !== "string" || args.path) return false;
-  const file = typeof args.file === "string" ? args.file : "smithable.yml";
-  if (!(file in EDITABLE_FILES)) return false;
-  const path = join(dir, file);
-  return existsSync(path) && sameContent(readFileSync(path, "utf8"), args.text);
-}
 
 const ENGINES = {
   generator: "generator",
@@ -526,7 +391,6 @@ export function refusal(
   const ok = typeof given === "string" && timingSafeEqual(digest(given), digest(token));
   return ok ? undefined : { status: 401, message: "Studio needs its token." };
 }
-
 /**
  * `smithable studio [dir]`: the local daemon (ARCHITECTURE §11). It runs the app's dev
  * server as the preview (the Local runtime) and serves the Studio app with a small API:
@@ -541,59 +405,24 @@ export class TooLarge extends Error {
   }
 }
 
-/** A request's JSON body, refused past `max` bytes: by its stated length before anything is read, and while it is read. */
-/** A picture of the project's as Studio serves it: the project's own file, or none. */
-export const projectImage = (dir: string, path: string): Buffer | undefined =>
-  readTreeOrNone(join(dir, "public", "images", path), 32 << 20);
-
 /**
- * A stored file's copy as Studio serves it (media-storage.md): `<id>/w<width>.webp` under
- * public/media/, where the workspace fetched it; none before the fetch.
+ * A declared plugin's code as Studio serves it to the tab: the project's own file, or none, and
+ * none where Studio loads no project code (hosted, beside a secret): the tab is Studio's origin.
  */
-export const projectMedia = (dir: string, path: string): Buffer | undefined =>
-  /^m_[0-9a-hjkmnp-tv-z]{26}\/w[1-9]\d{1,3}\.webp$/.test(path)
-    ? readTreeOrNone(join(dir, "public", "media", path), 32 << 20)
+export const projectPlugin = (dir: string, name: string): Buffer | undefined =>
+  !loadsNoProjectCode() && declaredPlugins(dir).includes(name)
+    ? readTreeOrNone(pluginPath(dir, name))
     : undefined;
 
-/**
- * The project's own pictures for the Photos panel (media-storage.md §6): plain files of a picture
- * type under public/images/, in up to two folders below it too (a starter's gallery, T1818),
- * through no link; sorted.
- */
-export function projectPhotos(dir: string): string[] {
-  const images = join(dir, "public", "images");
-  // A folder or file removed while it is read is left out, never a failed list.
-  const is = (path: string, kind: "isFile" | "isDirectory") => {
-    try {
-      return lstatSync(path)[kind]();
-    } catch {
-      return false;
-    }
-  };
-  if (!is(join(dir, "public"), "isDirectory") || !is(images, "isDirectory")) return [];
-  const found: string[] = [];
-  const visit = (folder: string, at: string, depth: number) => {
-    let names: string[];
-    try {
-      names = readdirSync(folder);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (!/^[\w-][\w.-]*$/.test(name)) continue;
-      const path = join(folder, name);
-      if (/\.(webp|avif|jpe?g|png)$/i.test(name) && is(path, "isFile")) found.push(`${at}${name}`);
-      else if (depth < 3 && is(path, "isDirectory")) visit(path, `${at}${name}/`, depth + 1);
-    }
-  };
-  visit(images, "images/", 1);
-  return found.sort();
-}
+/** The plugins the tab imports, with a version for its module cache; none where projectPlugin serves none. */
+export const tabPlugins = (dir: string): { name: string; version: number }[] =>
+  loadsNoProjectCode()
+    ? []
+    : declaredPlugins(dir)
+        .filter((name) => existsSync(pluginPath(dir, name)))
+        .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
 
-/** A declared plugin's code as Studio serves it to the tab: the project's own file, or none. */
-export const projectPlugin = (dir: string, name: string): Buffer | undefined =>
-  declaredPlugins(dir).includes(name) ? readTreeOrNone(pluginPath(dir, name)) : undefined;
-
+/** A request's JSON body, refused past `max` bytes: by its stated length before anything is read, and while it is read. */
 export async function readJson(
   chunks: AsyncIterable<Buffer | string>,
   length: string | undefined,
@@ -625,6 +454,15 @@ export function oldAppEcho(
   if (!replacedAt || now - replacedAt > 10_000) return false;
   const path = /Failed to load url (\/src\/[^\s?]+)/.exec(line)?.[1];
   return path !== undefined && !existsSync(join(dir, path));
+}
+
+export function studioRequestUrl(
+  target: string | undefined,
+  json: (body: { ok: false; output: string }, status: number) => void,
+): URL | null {
+  const url = URL.parse(target ?? "/", "http://localhost");
+  if (!url) json({ ok: false, output: "Invalid request target." }, 400);
+  return url;
 }
 
 export async function studio(
@@ -674,13 +512,6 @@ export async function studio(
   // preview's config, so a change never touches that file: a running dev server restarts when it
   // changes.
   const previewId = randomUUID();
-  let lookProject = randomUUID();
-  const inkWash = new StudioInkWash();
-  let catalogPreviews = new Set<string>();
-  const pictureOffers = new Map<
-    string,
-    { project: string; version: LibraryVersion; hashes: string; expires: number }
-  >();
   const configuredParent = process.env.STUDIO_ORIGIN;
   const parentUrl = configuredParent ? URL.parse(configuredParent) : undefined;
   const lookOrigins = options.host
@@ -1041,6 +872,8 @@ export async function studio(
         since: string;
         usual?: number;
         files?: { spec?: string; auth?: string; content?: string; ux?: string; context?: string };
+        /** While a local model reads or drafts: which, how long so far, how much it wrote (T2913). */
+        model?: ModelProgress;
         error?: string;
       }
     | undefined;
@@ -1115,7 +948,7 @@ export async function studio(
     return {
       name: ir?.app.name ?? "",
       // The themes the ux file may name, each with its picture, for the Look tab's cards.
-      themes: [...BUILT_IN_THEMES, ...(themes ?? [])].map((t) => ({
+      themes: [...builtInThemes(), ...(themes ?? [])].map((t) => ({
         name: t.name,
         source: t.source,
         font: t.font,
@@ -1140,9 +973,7 @@ export async function studio(
       ),
       // For the engine in the tab, which imports them from /api/plugins/; the version is for
       // its module cache.
-      plugins: declaredPlugins(dir)
-        .filter((name) => existsSync(pluginPath(dir, name)))
-        .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs })),
+      plugins: tabPlugins(dir),
       concepts: ir && auth ? projectIndex(dir, ir, auth).concepts : [],
       trace: trace(dir),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
@@ -1152,7 +983,7 @@ export async function studio(
       canRedo: Boolean(redoTarget(dir)),
       // The Look entry shows only where its tickets can be minted: on a host, that needs a valid
       // STUDIO_ORIGIN for the parent origin.
-      ...(lookOrigins.length ? { lookProject } : {}),
+      ...(lookOrigins.length ? { lookProject: ctx.lookProject } : {}),
       preview,
       ...(options.home ? { home: options.home } : {}),
       // On the person's own machine, where their editor can open the project's files.
@@ -1190,6 +1021,13 @@ export async function studio(
   /** What the person typed while their app was being made, to be made once it is in place. */
   let waiting: string[] = [];
   let asked: Asked | undefined;
+  /** A local model's progress, while its call runs: the making's stage stays as it is (T2913). */
+  const showModel = (model?: ModelProgress) => {
+    if (!making || making.stage === "failed") return;
+    const { model: _, ...was } = making;
+    making = { ...was, ...(model ? { model } : {}) };
+    send("making", making);
+  };
   const replaceWith = async (to: Asked) => {
     // The notice file comes and goes with the app's other files (replace.ts writes the new app's
     // tree whole): an app that came in brings its own or none, and a replace refused or failed
@@ -1198,30 +1036,37 @@ export async function studio(
     // then the file may be the new app's.
     replacing = true;
     const result = await capture((io) =>
-      replaceProject(dir, io, to, (stage, draft, assumptions) => {
-        if (!making) return;
-        making = {
-          ...making,
-          stage,
-          ...(assumptions?.length ? { assumptions } : {}),
-          ...(draft
-            ? {
-                files: {
-                  spec: draft["smithable.yml"],
-                  auth: draft["smithable.auth.yml"],
-                  content: draft["smithable.content.yml"],
-                  ux: draft["smithable.ux.yml"],
-                  context: draft["smithable.context.yml"],
-                },
-              }
-            : {}),
-        };
-        send("making", making);
-      }),
+      replaceProject(
+        dir,
+        io,
+        to,
+        (stage, draft, assumptions) => {
+          if (!making) return;
+          making = {
+            ...making,
+            stage,
+            ...(assumptions?.length ? { assumptions } : {}),
+            ...(draft
+              ? {
+                  files: {
+                    spec: draft["smithable.yml"],
+                    auth: draft["smithable.auth.yml"],
+                    content: draft["smithable.content.yml"],
+                    ux: draft["smithable.ux.yml"],
+                    context: draft["smithable.context.yml"],
+                  },
+                }
+              : {}),
+          };
+          send("making", making);
+        },
+        undefined,
+        showModel,
+      ),
     ).finally(() => {
       replacing = false;
     });
-    if (result.ok) lookProject = randomUUID();
+    if (result.ok) ctx.lookProject = randomUUID();
     // Refused (nothing was touched) or failed: it can be asked again.
     if (!result.ok) replaceable = true;
     writePreviewConfig();
@@ -1260,7 +1105,7 @@ export async function studio(
   const settle = async (to: Asked): Promise<Asked> => {
     const description = (to.describe ?? "").trim();
     if (!to.ask || to.answers?.trim()) return to;
-    const open = await openQuestions(description);
+    const open = await openQuestions(description, showModel);
     const starter = to.starter ?? open.starter;
     if (open.questions.length === 0) return { ...to, ...(starter ? { starter } : {}) };
     if (making) making = { ...making, stage: "asking", questions: open.questions };
@@ -1307,31 +1152,57 @@ export async function studio(
     });
   };
 
+  // What the route groups in their own files share (studio-context.ts).
+  const ctx: StudioContext = {
+    dir,
+    localPreview,
+    preview,
+    previewHeaders,
+    previewId,
+    lookProject: randomUUID(),
+    lookKey,
+    lookOrigins,
+    inkWash: new StudioInkWash(),
+    catalogPreviews: new Set(),
+    pictureOffers: new Map(),
+    oldVersions,
+    log,
+    previewClosed: previewServer.closed,
+    installed,
+    capture,
+    restored,
+    timeChange,
+    mediaSource,
+    changed,
+    offerReport,
+    logs,
+    pending,
+    proposalVerification,
+    host: options.host,
+    undoing,
+    undoResult,
+    state,
+    tell,
+    home: options.home,
+    people,
+  };
+
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
     // Studio is never shown inside another site's page (clickjacking its buttons).
     res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
     res.setHeader("X-Content-Type-Options", "nosniff");
     const json = (data: unknown, status = 200) => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
-    };
-    const picturePreview = (preview: Awaited<ReturnType<typeof verifiedLibraryPreview>>) => {
-      if ("error" in preview) return json({ error: preview.error }, preview.status);
-      res.writeHead(200, {
-        "Content-Type": "image/webp",
-        "Content-Length": preview.bytes.length,
-        // The address names the picture's hash, so it never changes under it.
-        "Cache-Control": "private, max-age=31536000, immutable",
-        ETag: `"${preview.sha256}"`,
-        "X-Content-Type-Options": "nosniff",
-      });
-      res.end(preview.bytes);
+      return true as const;
     };
     const body = () => readJson(req, req.headers["content-length"]);
     try {
+      const url = studioRequestUrl(req.url, json);
+      if (!url) return;
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
+      const exchange = { req, res, url, json, body };
       // Someone is using Studio: running sample users keep going.
       if (req.method === "POST") people.touch();
       // MCP over HTTP: an agent's changes show up in Studio right away.
@@ -1348,277 +1219,13 @@ export async function studio(
         await mcp.connect(transport);
         return await transport.handleRequest(req, res);
       }
-      if (url.pathname === "/api/look-generation" && req.method === "GET") {
-        try {
-          const response = await fetch(`${localPreview}/__smithable/look/generation`, {
-            headers: previewHeaders,
-            signal: AbortSignal.timeout(5000),
-          });
-          if (!response.ok) return json({ error: "Preview generation unavailable." }, 409);
-          return json(await response.json());
-        } catch {
-          return json({ error: "Preview generation unavailable." }, 409);
-        }
-      }
-      if (url.pathname === "/api/look-ticket" && req.method === "POST") {
-        const value = await body();
-        const parentOrigin = req.headers.origin;
-        if (
-          typeof parentOrigin !== "string" ||
-          !lookOrigins.includes(parentOrigin) ||
-          value.project !== previewId ||
-          // The dialog's project too: one left open from a replaced project mints no ticket.
-          value.lookProject !== lookProject ||
-          typeof value.document !== "string" ||
-          !/^[\w-]{8,100}$/.test(value.document) ||
-          typeof value.generation !== "string" ||
-          !/^[\w-]{8,100}:[a-f0-9]{64}$/.test(value.generation)
-        )
-          return json({ error: "Preview binding refused." }, 403);
-        return json(
-          mintLookTicket(lookKey, {
-            project: previewId,
-            document: value.document,
-            generation: value.generation,
-            parentOrigin,
-          }),
-        );
-      }
-      if (url.pathname === "/api/look" && req.method === "GET") {
-        try {
-          // projectId is the preview's identity (the frames answer to it); lookProject the
-          // project's, which the dialog compares with the one it opened.
-          return json({
-            ...lookContext(dir, preview, previewId, url.searchParams.get("path") ?? "/"),
-            lookProject,
-          });
-        } catch (error) {
-          return json({ error: error instanceof Error ? error.message : String(error) }, 409);
-        }
-      }
-      if (url.pathname === "/api/model-usage" && req.method === "GET") {
-        res.setHeader("Cache-Control", "no-store");
-        return json((await modelUsage()) ?? {});
-      }
-      if (url.pathname === "/api/project") {
-        // Back from a held fix's branch: the dev data as it was before it (fix-open.ts), said.
-        if (backFromFix(dir)) {
-          reopenDatabase(dir);
-          tell(
-            "The dev data is back as it was before the fix was opened: what changed in it while the fix was open is gone.",
-          );
-        }
-        // The one-time notice stays until Builder says it showed it (/api/notice/seen), so a read
-        // that is not the page's (the release smoke's probe) does not take it (T1599).
-        return json(state());
-      }
-      // The app card, written from the spec files as `smithable card` writes it (A 233).
-      if (url.pathname === "/api/card" && req.method === "GET") return json(cardTexts(dir));
-      // An old version, as a copy (old-version-preview.md): open one, close it, or say which is.
-      // Its writing methods pass refusal() above like every other route: Studio's header, JSON,
-      // its own origin, and the token behind a proxy.
-      if (url.pathname === "/api/old-version") {
-        if (req.method === "DELETE") {
-          closeOldVersion(dir);
-          return json({ ok: true });
-        }
-        if (req.method === "GET") {
-          const open = openVersion(dir);
-          return json(open ? { ...open, url: `http://${OLD_HOST}:${open.port}` } : {});
-        }
-        if (req.method === "POST") {
-          if (!oldVersions)
-            return json(
-              {
-                ok: false,
-                message: "An old version cannot be opened in a hosted workspace yet.",
-              },
-              409,
-            );
-          const { commit } = await body();
-          if (typeof commit !== "string" || !/^[0-9a-f]{7,40}$/.test(commit))
-            return json({ ok: false, message: "There is no such change." }, 400);
-          let open: Awaited<ReturnType<typeof openOldVersion>>;
-          try {
-            // A newer request, or closing, stops this one's commands and removes its folders.
-            open = await openOldVersion(dir, commit, {
-              lookKey,
-              log,
-              studioOrigin: new URL(req.headers.origin ?? `http://${req.headers.host}`).origin,
-            });
-          } catch (error) {
-            const message = (error as Error).message;
-            return json({ ok: false, message }, message === SUPERSEDED ? 409 : 500);
-          }
-          try {
-            const address = open.url;
-            await warmPreview(address, log, undefined, undefined, previewServer.closed);
-            // Another was asked for, or it was closed, while it started: not what is waited for.
-            const gone = open.child.exitCode !== null || open.child.signalCode !== null;
-            if (openVersion(dir)?.commit !== open.commit || gone)
-              return json({ ok: false, message: SUPERSEDED }, 409);
-            return json({
-              ok: true,
-              commit: open.commit,
-              url: address,
-              data: open.data,
-              pictures: open.pictures,
-              closeKey: open.closeKey,
-            });
-          } catch (error) {
-            return json({ ok: false, message: (error as Error).message }, 500);
-          }
-        }
-      }
-      if (req.method === "POST" && url.pathname === "/api/apply-version") {
-        if (!oldVersions)
-          return json({ ok: false, output: "Studio cannot apply an old version here." }, 409);
-        const { commit, revision, confirm, plan } = await body();
-        if (
-          typeof commit !== "string" ||
-          !/^[0-9a-f]{40}$/.test(commit) ||
-          typeof revision !== "string" ||
-          !/^[0-9a-f]{64}$/.test(revision) ||
-          typeof confirm !== "boolean" ||
-          (confirm && (typeof plan !== "string" || !/^[0-9a-f]{12}$/.test(plan)))
-        )
-          return json({ ok: false, output: "Review the version's plan before applying it." }, 400);
-        let review: { output: string; plan?: string } | undefined;
-        const packages = installed();
-        const result = await capture((io) =>
-          restore(dir, io, commit, {
-            check: !confirm,
-            yes: confirm,
-            expectedRevision: revision,
-            ...(confirm && typeof plan === "string" ? { plan } : {}),
-            studio: (value) => {
-              review = value;
-            },
-          }),
-        );
-        if (review) return json({ ok: false, ...review, changed: confirm });
-        if (result.ok && confirm) restored(packages);
-        return json(result);
-      }
-      if (url.pathname === "/api/release-review" && req.method === "GET")
-        return json(releaseReview(dir, { hosted: Boolean(options.home || hostedLevel()) }));
-      if (url.pathname === "/api/logs") return json(logs);
-      // What the preview kept instead of sending: invitations, sign-in codes, notifications.
-      if (url.pathname === "/api/outbox") return json(readOutbox(dir));
-      // The sample users, what they did and whether they run (Studio's People panel).
-      if (url.pathname === "/api/people" && req.method === "GET") {
-        // Watching them is using Studio: an open panel keeps them going.
-        people.touch();
-        return json(people.state());
-      }
-      if (req.method === "GET" && url.pathname === "/api/ink-wash") {
-        const revision = projectRevision(dir);
-        if (
-          url.searchParams.get("project") !== lookProject ||
-          url.searchParams.get("revision") !== revision
-        )
-          return json({}, 409);
-        return json(inkWash.get(dir, lookProject, revision));
-      }
-      if (req.method === "GET" && url.pathname === "/api/ink-wash/preview") {
-        const held = inkWash.read(dir, lookProject, url.searchParams.get("id") ?? "");
-        const index = url.searchParams.get("index");
-        const file =
-          index && /^(0|[1-9]\d*)$/.test(index) ? held?.placement.files[Number(index)] : undefined;
-        if (!file) return json({}, 404);
-        res.writeHead(200, {
-          "Content-Type": "image/webp",
-          "Content-Length": file.bytes.length,
-          "Cache-Control": "private, no-store",
-          "X-Content-Type-Options": "nosniff",
-        });
-        return res.end(file.bytes);
-      }
-      if (req.method === "GET" && url.pathname === "/api/image-catalog") {
-        const version = await libraryVersion(fetch);
-        if (typeof version === "string")
-          return json({ error: "The image catalog is unavailable." }, 502);
-        const catalog = publicCatalog(version);
-        catalogPreviews = new Set(catalog.images.map((image) => image.thumbnail));
-        return json(catalog);
-      }
-      const catalogHash = /^\/api\/image-catalog\/preview\/([a-f0-9]{64})\.webp$/.exec(
-        url.pathname,
-      )?.[1];
-      if (req.method === "GET" && catalogHash) {
-        if (!catalogPreviews.has(url.pathname))
-          return json({ error: "No such catalog image." }, 404);
-        const preview = await verifiedLibraryPreview(catalogPictureUrl(catalogHash), catalogHash);
-        return picturePreview(preview);
-      }
-      if (req.method === "GET" && url.pathname === "/api/picture-styles") {
-        const project = lookProject;
-        if (url.searchParams.get("project") !== project)
-          return json({ styles: [], error: "The app changed. Reopen Look." }, 409);
-        const version = await libraryVersion(fetch);
-        if (project !== lookProject)
-          return json({ styles: [], error: "The app changed. Reopen Look." }, 409);
-        if (typeof version === "string")
-          return json({
-            styles: [],
-            error: "Picture styles could not be reached. You can still choose a theme.",
-            realistic: placedRealistic(dir),
-          });
-        const hashes = pictureHashes(dir);
-        const offer = randomUUID();
-        const language = url.searchParams.get("language") ?? "en";
-        const cards = pictureStyleCards(dir, version, language, offer);
-        if (hashes !== pictureHashes(dir))
-          return json({ styles: [], error: "The app's pictures changed. Reopen Look." }, 409);
-        for (const [key, value] of pictureOffers)
-          if (value.expires < Date.now()) pictureOffers.delete(key);
-        while (pictureOffers.size >= 20)
-          pictureOffers.delete(pictureOffers.keys().next().value as string);
-        pictureOffers.set(offer, { project, version, hashes, expires: Date.now() + 10 * 60_000 });
-        // The section pictures a licensed style would replace, each with its subject (T1877).
-        const content = readTreeText(join(dir, "smithable.content.yml"));
-        const slots = content ? librarySlots(dir, version, content) : [];
-        // Whether switching the AI badge off asks first (picture-kinds.md §3).
-        return json({ ...cards, offer, project, slots, realistic: placedRealistic(dir) });
-      }
-      // A style card's preview, served by Studio from its offer's pinned version (T951).
-      if (req.method === "GET" && url.pathname === "/api/picture-styles/preview") {
-        const held = pictureOffers.get(url.searchParams.get("offer") ?? "");
-        if (!held || held.expires < Date.now() || held.project !== lookProject)
-          return json({ error: "This offer has ended. Reopen Look." }, 404);
-        const preview = await stylePreview(held.version, url.searchParams.get("entry") ?? "");
-        return picturePreview(preview);
-      }
-      // A picture of the project's (the Look tab shows its logo); an SVG may not run anything.
-      const image =
-        /^\/api\/images\/((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(webp|avif|jpe?g|png|svg))$/.exec(
-          url.pathname,
-        );
-      if (image) {
-        const bytes = projectImage(dir, image[1] as string);
-        if (!bytes) return json({ ok: false }, 404);
-        res.writeHead(200, {
-          "Content-Type":
-            image[2] === "svg"
-              ? "image/svg+xml"
-              : `image/${image[2] === "jpg" ? "jpeg" : image[2]}`,
-          "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-          "Cache-Control": "no-cache",
-        });
-        return res.end(bytes);
-      }
-      if (url.pathname === "/api/photos" && req.method === "GET")
-        return json({ photos: projectPhotos(dir) });
-      if (url.pathname.startsWith("/api/media/")) {
-        const bytes = projectMedia(dir, url.pathname.slice("/api/media/".length));
-        if (!bytes) return json({ ok: false }, 404);
-        res.writeHead(200, {
-          "Content-Type": "image/webp",
-          "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-          "Cache-Control": "public, max-age=31536000, immutable",
-        });
-        return res.end(bytes);
-      }
+      // The look editor's (studio-routes-look.ts).
+      if (await lookRoutes(ctx, exchange)) return;
+      if (await projectRoutes(ctx, exchange)) return;
+      if (await versionRoutes(ctx, exchange)) return;
+      if (await panelRoutes(ctx, exchange)) return;
+      // Ink wash, the image catalog, the picture styles and the project's pictures (studio-routes-look.ts).
+      if (await pictureRoutes(ctx, exchange)) return;
       const plugin = /^\/api\/plugins\/([\w-]+)\.mjs$/.exec(url.pathname)?.[1];
       const code = plugin && projectPlugin(dir, plugin);
       if (code) {
@@ -1639,24 +1246,10 @@ export async function studio(
         });
         res.write(": connected\n\n");
         clients.add(res);
-        req.on("close", () => clients.delete(res));
+        res.once("close", () => clients.delete(res));
         return;
       }
-      // The sample users act in the preview, not on the spec: they may be paused at any time.
-      if (req.method === "POST" && url.pathname === "/api/people") {
-        const { do: what, mode } = await body();
-        if (what === "run") people.start();
-        else if (what === "fast") people.start(true);
-        // Trying everything (sample-users.md §3a): the coverage walk, in the preview only.
-        else if (what === "everything") people.start(true, "everything");
-        else if (what === "pause") people.pause();
-        else if (what === "step")
-          await people.step(mode === "everything" ? "everything" : "sensible");
-        else if (what === "clear") people.clear();
-        else
-          return json({ ok: false, output: "Run, fast, everything, pause, step or clear." }, 400);
-        return json(people.state());
-      }
+      if (await peopleRoute(ctx, exchange)) return;
       // While a described app is being made, the project here is not the person's yet:
       // nothing else changes it (what they type waits on the page until it is in place).
       if (
@@ -1676,234 +1269,7 @@ export async function studio(
           { ok: false, output: "Your app is being made. This can be done once it is in place." },
           409,
         );
-      if (req.method === "POST" && url.pathname === "/api/op") {
-        // The look editor's Apply brings its envelope beside the arguments: the project it opened,
-        // the source revision its draft was opened on and its request id (OpFlags).
-        const {
-          name,
-          args,
-          confirm,
-          confirmationDigest,
-          file,
-          lookProject: expectedLookProject,
-          expectedRevision,
-          requestId,
-          pictureOffer,
-          inkWashOffer,
-        } = await body();
-        const openedProject = lookProject;
-        const timing = timeChange(String(name));
-        if (expectedLookProject !== undefined && expectedLookProject !== lookProject)
-          return json(
-            {
-              ok: false,
-              output:
-                "The project changed. Keep this draft or reopen the current project before Apply.",
-            },
-            409,
-          );
-        // A stored file's sizes or film record are the service's, never the caller's
-        // (media-storage.md §2, §7): read here, and given as the host's.
-        let filled = false;
-        // A batch's steps each, so a list that places stored files gets their records too.
-        const listed = args as { operations?: { op?: unknown; args?: unknown }[] } | undefined;
-        const steps =
-          name === "batch" && Array.isArray(listed?.operations)
-            ? listed.operations
-            : [{ op: name, args }];
-        // Over the cap, refused below before any step is looked up.
-        try {
-          if (steps.length <= BATCH_STEPS)
-            for (const step of steps)
-              if (await hostRecord(String(step?.op), step?.args, mediaSource)) filled = true;
-        } catch {
-          return json(
-            { ok: false, output: "The photo library could not be reached. Try again in a moment." },
-            503,
-          );
-        }
-        const offeredPictures =
-          typeof pictureOffer === "string" ? pictureOffers.get(pictureOffer) : undefined;
-        const preparedInkWash =
-          typeof inkWashOffer === "string"
-            ? inkWash.read(dir, lookProject, inkWashOffer)
-            : undefined;
-        if (inkWashOffer !== undefined) {
-          const choice = (args ?? {}) as Record<string, unknown>;
-          if (
-            name !== "setPictureStyle" ||
-            choice.style !== "ink-wash" ||
-            choice.recolour !== true ||
-            pictureOffer !== undefined
-          )
-            return json({ ok: false, output: "This request cannot apply an Ink wash offer." }, 400);
-          if (
-            !preparedInkWash ||
-            expectedLookProject !== lookProject ||
-            expectedRevision !== preparedInkWash.revision
-          ) {
-            return json(
-              { ok: false, output: "These pictures are no longer ready. Reopen the offer." },
-              409,
-            );
-          }
-          const version = await libraryVersion(fetch);
-          if (typeof version === "string")
-            return json(
-              { ok: false, output: "The picture library could not be checked. Try again." },
-              503,
-            );
-          if (
-            expectedLookProject !== lookProject ||
-            version.version !== preparedInkWash.version.version
-          ) {
-            if (typeof inkWashOffer === "string") inkWash.clear(inkWashOffer);
-            return json(
-              { ok: false, output: "These pictures are no longer ready. Reopen the offer." },
-              409,
-            );
-          }
-        }
-        if (
-          pictureOffer !== undefined &&
-          (name !== "setPictureStyle" ||
-            !offeredPictures ||
-            offeredPictures.expires < Date.now() ||
-            offeredPictures.project !== lookProject ||
-            expectedLookProject !== lookProject ||
-            typeof expectedRevision !== "string")
-        )
-          return json(
-            { ok: false, output: "These picture choices expired or the app changed. Reopen Look." },
-            409,
-          );
-        // A theme Apply from a host carries the revision its draft was opened on, always: without
-        // it, the check against the current source could not be made.
-        if (name === "applyTheme" && typeof expectedRevision !== "string")
-          return json(
-            { ok: false, output: "Apply needs the source revision its draft was opened on." },
-            400,
-          );
-        const given = file as { path?: unknown; data?: unknown } | undefined;
-        let bytes = typeof given?.data === "string" ? Buffer.from(given.data, "base64") : undefined;
-        const refused =
-          given &&
-          pictureRefusal(
-            String(name),
-            given.path,
-            bytes,
-            (args ?? {}) as Record<string, unknown>,
-            // A link for public/ or images/ would lead the write out of the project: refused as there.
-            (path) =>
-              linkedRecordPath(dir) !== undefined ||
-              lstatSync(join(dir, path), { throwIfNoEntry: false }) !== undefined,
-          );
-        if (refused) return json({ ok: false, output: refused }, 400);
-
-        if (given?.path && typeof given.path === "string" && given.path.endsWith(".svg") && bytes) {
-          let text = bytes.toString("utf8");
-          // Remove obvious script tags and objects, but XML is complex to sanitize via regex.
-          // Note: Full defense relies on the production server applying CSP headers or serving as an attachment.
-          text = text
-            .replace(
-              /<(script|foreignObject|iframe|object|embed|animate|set|handler)[\s\S]*?(<\/\1>|\/>|>)/gi,
-              "",
-            )
-            .replace(/\bon[a-z]+\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+)/gi, "") // Remove on* handlers
-            .replace(
-              /(?:href|xlink:href)\s*=\s*['"]?(?:&#[xX]?[0-9a-fA-F]+;|javascript:|data:text\/html)[^'">\s]*/gi,
-              "",
-            ); // strip javascript and XML entity obfuscated javascript
-          bytes = Buffer.from(text, "utf8");
-        }
-
-        const asked = new Date().toISOString();
-        const packages = installed();
-        let diagnostics: Diagnostic[] | undefined;
-        let themeChange: { change: string; revision: string } | undefined;
-        let confirmation: { digest: string; impact: string } | undefined;
-        let unchanged = false;
-        const result = await during(timing, () =>
-          capture((io) =>
-            runOperation(dir, io, String(name), (args ?? {}) as OperationArgs, {
-              yes: confirm === true,
-              confirmation: {
-                project: openedProject,
-                digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
-                mediaChoice:
-                  expectedLookProject === openedProject && typeof expectedRevision === "string",
-                offer: (digest, impact) => {
-                  confirmation = { digest, impact };
-                },
-              },
-              skipUnchanged: (root) => {
-                unchanged = unchangedEdit(root, String(name), (args ?? {}) as OperationArgs);
-                return unchanged;
-              },
-              ...(filled ? { from: "host" as const } : {}),
-              onResult: (result) => {
-                if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
-                if (
-                  // Look's and a section form's try-on (T1196): the change, so Cancel can undo it;
-                  // a batch of try-ons too, as the one change it is (T1818).
-                  steps.length > 0 &&
-                  steps.every((step) => TRY_ONS.includes(String(step?.op))) &&
-                  result.ok &&
-                  result.verification?.revision
-                )
-                  themeChange = {
-                    change: result.verification.revision,
-                    revision: projectRevision(dir),
-                  };
-              },
-              projectCheck: () =>
-                openedProject === lookProject &&
-                (!offeredPictures || offeredPictures.hashes === pictureHashes(dir)),
-              ...(offeredPictures ? { fetch: pinnedPictureVersion(offeredPictures.version) } : {}),
-              ...(preparedInkWash ? { preparedPictures: preparedInkWash.placement } : {}),
-              ...(typeof expectedRevision === "string" ? { expectedRevision } : {}),
-              ...(typeof requestId === "string" ? { requestId } : {}),
-              reportLater: true,
-              where: "studio",
-              trace: traceIdOf(req.headers.traceparent),
-              ...(given && bytes
-                ? {
-                    files: [
-                      {
-                        path: given.path as string,
-                        bytes,
-                        fresh: ["setSectionPicture", "setSectionFilm"].includes(String(name)),
-                      },
-                    ],
-                  }
-                : {}),
-            }),
-          ),
-        );
-        if (unchanged) return json({ ...result, unchanged: true });
-        // The change the edit made, for the Changes window to open at.
-        const change =
-          result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
-        if (result.ok) {
-          inkWash.clear();
-          changed({ description: result.output }, timing);
-        }
-        // A change that failed halfway was rolled back, its database included: the preview
-        // reopens it, as after an undo.
-        else if (result.output.includes("Nothing was changed."))
-          restored(packages, { ...timing, rolledBack: true });
-        // A failure of this change (not a refusal, and not an earlier failure).
-        const report = result.ok ? undefined : offerReport(asked);
-        return json({
-          ...result,
-          needsConfirm: confirmation !== undefined,
-          ...(confirmation ? { confirmation } : {}),
-          report,
-          ...(change ? { change } : {}),
-          ...themeChange,
-          ...(diagnostics ? { diagnostics } : {}),
-        });
-      }
+      if (await opRoute(ctx, exchange)) return;
       // Builder showed the one-time notice: it is not given again. Only that one, by its id, so a
       // newer notice that came meanwhile stays to be shown, even in the same words (T1599, T1602).
       if (req.method === "POST" && url.pathname === "/api/notice/seen") {
@@ -1963,77 +1329,7 @@ export async function studio(
         startApp();
         return json({ ok: true });
       }
-      // The report of the last failure, exactly as it would be sent, and the person's choice.
-      if (req.method === "GET" && url.pathname === "/api/report") {
-        const built = buildReport(dir, logs);
-        return json({
-          text: built ? reportText(built) : undefined,
-          choice: reportChoice() ?? "ask",
-        });
-      }
-      if (req.method === "POST" && url.pathname === "/api/report") {
-        const { send: sending, choice } = await body();
-        if (choice === "never" || choice === "ask") setReportChoice(choice);
-        const built = buildReport(dir, logs);
-        if (!sending || !built) return json({ ok: true });
-        try {
-          return json({ ok: true, ...(await sendReport(built)) });
-        } catch (error) {
-          return json({ ok: false, message: (error as Error).message });
-        }
-      }
-      // Feedback (A 242): what each thing the person may add would send, in full, and sending it.
-      if (req.method === "GET" && url.pathname === "/api/feedback") {
-        const failure = feedbackFailure(dir, logs);
-        return json({
-          hosted: Boolean(process.env.SMITHABLE_REPORT_URL),
-          specFiles: specFilesOf(dir),
-          ...(failure ? { failure: reportText(failure) } : {}),
-        });
-      }
-      if (req.method === "POST" && url.pathname === "/api/feedback") {
-        const { comment, changes, specFiles, failure, via, shown } = (await body()) as {
-          comment?: unknown;
-          changes?: unknown;
-          specFiles?: unknown;
-          failure?: unknown;
-          via?: unknown;
-          shown?: { specFiles?: unknown; failure?: unknown };
-        };
-        if (typeof comment !== "string" || !comment.trim())
-          return json({ ok: false, message: "Say what you think first." }, 400);
-        // What leaves is what the panel showed: a file or failure that changed since is not sent.
-        const now = feedbackFailure(dir, logs);
-        if (
-          (specFiles === true &&
-            JSON.stringify(specFilesOf(dir)) !== JSON.stringify(shown?.specFiles)) ||
-          (failure === true && (now ? reportText(now) : undefined) !== shown?.failure)
-        )
-          return json(
-            {
-              ok: false,
-              message: "Something changed while this was open: close it and look again.",
-            },
-            409,
-          );
-        const lines = Array.isArray(changes)
-          ? changes.filter((c): c is string => typeof c === "string")
-          : [];
-        const feedback = buildFeedback(
-          dir,
-          comment.trim(),
-          { changes: lines, specFiles: specFiles === true, failure: failure === true },
-          logs,
-        );
-        try {
-          return json({
-            ok: true,
-            ...(await sendFeedback(feedback, via === "mail" ? "mail" : "issue")),
-          });
-        } catch (error) {
-          return json({ ok: false, message: (error as Error).message });
-        }
-      }
+      if (await reportRoutes(ctx, exchange)) return;
       if (url.pathname === "/api/said") {
         if (req.method === "POST") {
           const { request, reply } = await body();
@@ -2049,141 +1345,9 @@ export async function studio(
         }
         return json({ said });
       }
-      // Search phrases for a question (T755): the page searches the docs with them beside the
-      // question. The cheapest model the AI policy allows; with none, the question alone.
-      if (req.method === "POST" && url.pathname === "/api/docs-phrases") {
-        const { text } = await body();
-        const cheapest = providersFor()[0];
-        if (!cheapest || typeof text !== "string" || !text.trim()) return json({ phrases: [] });
-        const usage: Parameters<typeof searchPhrases>[2] = [];
-        const phrases = await searchPhrases(cheapest, text, usage);
-        if (usage.length)
-          logTokens(dir, { source: "docs-phrases", request: text.slice(0, 200), usage });
-        return json({ phrases });
-      }
-      if (req.method === "POST" && url.pathname === "/api/ask") {
-        // A model proposes; nothing changes until the proposal is applied. The conversation so
-        // far and the docs' parts the page found go with the request (A 152), each cut short.
-        const { request, conversation, docs, scope } = await body();
-        const slot = scope === "reference-help" ? "referenceHelp" : "standard";
-        const text = (value: unknown, max: number) =>
-          typeof value === "string" ? value.slice(0, max) : undefined;
-        const turns = (Array.isArray(conversation) ? conversation.slice(-6) : []).flatMap(
-          (turn: { request?: unknown; reply?: unknown } | null) => {
-            const [asked, reply] = [text(turn?.request, 500), text(turn?.reply, 500)];
-            return asked !== undefined && reply !== undefined ? [{ request: asked, reply }] : [];
-          },
-        );
-        // At most five (a question's, T844 D), each with its search score when it is a number.
-        const parts = (Array.isArray(docs) ? docs.slice(0, 5) : []).flatMap(
-          (part: { title?: unknown; url?: unknown; text?: unknown; score?: unknown } | null) => {
-            const [title, at, words] = [
-              text(part?.title, 200),
-              text(part?.url, 300),
-              text(part?.text, 3000),
-            ];
-            const score =
-              typeof part?.score === "number" && Number.isFinite(part.score)
-                ? part.score
-                : undefined;
-            return title && at && words
-              ? [{ title, url: at, text: words, ...(score === undefined ? {} : { score }) }]
-              : [];
-          },
-        );
-        const quiet = { out: () => {}, err: (t: string) => log(t) };
-        // A proposal shown and never applied was declined.
-        const previous = pending[slot];
-        if (previous) proposalOutcome(dir, previous.id, "declined");
-        const id = randomUUID();
-        const proposal = await proposeFor(dir, quiet, String(request ?? ""), id, {
-          conversation: turns,
-          docs: parts,
-        });
-        const before =
-          proposal?.kind === "change" ? proposalVerification(proposal.operations) : undefined;
-        pending[slot] = proposal
-          ? { id, request: String(request), proposal, ...(before ? { base: before.base } : {}) }
-          : undefined;
-        if (!proposal)
-          return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
-        const { usage, ...rest } = proposal;
-        return json({
-          ...rest,
-          id,
-          ...(before?.verification ? { verification: before.verification } : {}),
-          ...(rest.kind === "change" ? { files: undefined } : {}),
-          usage: usageLine(usage, rest.kind === "change" ? rest.generator : undefined),
-        });
-      }
-      if (req.method === "POST" && url.pathname === "/api/ask/apply") {
-        // The id must still be the latest proposal for the requesting surface.
-        const { id, scope } = await body();
-        const slot = scope === "reference-help" ? "referenceHelp" : "standard";
-        const current = pending[slot];
-        const confirmed = current?.id === id ? current : undefined;
-        if (confirmed) delete pending[slot];
-        if (confirmed?.proposal.kind !== "change")
-          return json({
-            ok: false,
-            output: "That proposal is no longer the latest one; describe the change again.",
-          });
-        const proposal = confirmed.proposal;
-        // A plan whose base moved is not applied as it was shown (change-verified.md §4.1):
-        // its consequences are worked out again on the app as it is now, and asked again.
-        if (confirmed.base && confirmed.base !== projectRevision(dir)) {
-          const now = proposalVerification(proposal.operations);
-          pending[slot] = { ...confirmed, base: now.base };
-          return json({
-            ok: false,
-            stale: true,
-            output:
-              "The app changed since this was proposed. Here is what it does now; apply again if you still want it.",
-            ...(now.verification ? { verification: now.verification } : {}),
-          });
-        }
-        const result = await capture((io) =>
-          applyProposal(dir, io, confirmed.request, proposal, confirmed.base),
-        );
-        proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
-        if (result.ok) changed({ description: result.output });
-        return json(result);
-      }
-      if (req.method === "POST" && url.pathname === "/api/customize") {
-        const { page } = await body();
-        const result = await capture((io) => customize(dir, io, `page:${String(page)}`));
-        if (result.ok) changed({});
-        return json(result);
-      }
-      // A language's empty texts drafted by the configured model, as one change.
-      if (req.method === "POST" && url.pathname === "/api/translate") {
-        const { language } = await body();
-        const result = await capture((io) => translate(dir, io, String(language)));
-        if (result.ok) changed({});
-        return json(result);
-      }
-      // The content view (T2344): what the proposal placed, and a slot's next picture.
-      if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
-      if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
-        const { file } = await body();
-        const result = await capture((io) => reloadPicture(dir, io, String(file)));
-        if (result.ok) changed({});
-        return json(result);
-      }
-      if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
-        const { model } = await body();
-        const result = await capture((io) => reloadSamples(dir, io, String(model)));
-        if (result.ok) changed({});
-        return json(result);
-      }
-      if (req.method === "POST" && url.pathname === "/api/redo") {
-        // As an operation: the app regenerates and the preview follows.
-        const packages = installed();
-        const timing = timeChange("redo");
-        const result = await during(timing, () => capture((io) => redo(dir, io)));
-        if (result.ok) restored(packages, timing);
-        return json(result);
-      }
+      if (await askRoutes(ctx, exchange)) return;
+      if (await contentRoutes(ctx, exchange)) return;
+      if (await redoRoute(ctx, exchange)) return;
       // A workspace that waited for whoever claims it gets their app: once, and only when
       // Studio was started for that. The app comes in under the running preview, which takes
       // it in as it takes in any change (only what differs is written): a finished project
@@ -2276,147 +1440,9 @@ export async function studio(
         startMaking(asked);
         return json({ ok: true, accepted: true }, 202);
       }
-      // A change named as a milestone, renamed, or (an empty name) unnamed (A 232).
-      if (req.method === "POST" && url.pathname === "/api/milestone") {
-        const { change, name } = await body();
-        if (typeof change !== "string" || typeof name !== "string")
-          return json({ ok: false, output: "A milestone needs a change and a name." }, 400);
-        return json(nameMilestone(dir, change, name));
-      }
-      // Each change's verification as kept for its revision (change-verified.md §5.2): Studio's
-      // own, else the command line's; a revision with none is left out.
-      if (req.method === "POST" && url.pathname === "/api/verified") {
-        const { ids } = await body();
-        const found: Record<string, Verification> = {};
-        for (const id of Array.isArray(ids) ? ids.slice(0, 60) : []) {
-          if (typeof id !== "string" || !/^[0-9a-f]{40}$/.test(id)) continue;
-          const v = readKept(dir, id, "studio") ?? readKept(dir, id, "local");
-          if (v) found[id] = v;
-        }
-        return json(found);
-      }
-      // "Test it": the next depth on the newest revision, kept beside its result.
-      if (req.method === "POST" && url.pathname === "/api/verify") {
-        const { depth } = await body();
-        if (depth !== "tests" && depth !== "browser")
-          return json({ ok: false, output: "Test it runs depth tests or browser." }, 400);
-        // The result on stdout alone, its words for a refusal on stderr.
-        const out: string[] = [];
-        const err: string[] = [];
-        const code = verify(
-          dir,
-          { out: (t) => out.push(t), err: (t) => err.push(t) },
-          { depth, json: true, where: "studio" },
-        );
-        let verification: Verification | undefined;
-        try {
-          verification = JSON.parse(out.join(""));
-        } catch {}
-        return json({
-          ok: code === 0,
-          ...(verification ? { verification } : { output: err.join("").trim() }),
-        });
-      }
-      // A held fix (fixes-reach-apps §5, A 245): the upgraded version the service kept as
-      // refs/smithable/fix/<id> when the app's own code no longer fit it, opened on a branch of its
-      // own (made once, kept after) to repair src/custom/ and publish as any change.
-      if (req.method === "POST" && url.pathname === "/api/fix/open") {
-        const { id } = await body();
-        if (typeof id !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
-          return json({ ok: false, message: "There is no such fix." }, 400);
-        return withProjectMutationSync(dir, (dir) => {
-          const ref = `refs/smithable/fix/${id}`;
-          const branch = `fix/${id}`;
-          const held = git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok;
-          const there = git(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok;
-          // The service removes a held version's ref once a newer rebuild replaces it (A 247); the
-          // owner's branch stays, and opens as they left it, saying so.
-          if (!held && !there)
-            return json(
-              { ok: false, message: `This project has no held version for the fix ${id}.` },
-              404,
-            );
-          if (git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim() === branch)
-            return json({ ok: true, branch, ...(held ? {} : { replaced: true }) });
-          const dirty = uncommittedRefusal(dir, "before the fix is opened");
-          if (dirty) return json({ ok: false, message: dirty }, 409);
-          const packages = installed();
-          // Today's dev data kept, so the held version's migrations go when the owner leaves.
-          rememberBeforeFix(dir, branch);
-          // The branch as the owner left it when it is there already; else made at the held version.
-          const done = git(dir, there ? ["checkout", branch] : ["checkout", "-b", branch, ref]);
-          if (!done.ok) return json({ ok: false, message: done.out.trim() }, 500);
-          restored(packages);
-          // The owner's branch from an earlier held version, when the service has held a newer one.
-          const newer = there && held && !git(dir, ["merge-base", "--is-ancestor", ref, branch]).ok;
-          return json({
-            ok: true,
-            branch,
-            ...(newer ? { newer: true } : {}),
-            ...(held ? {} : { replaced: true }),
-          });
-        });
-      }
-      if (req.method === "POST" && url.pathname === "/api/undo") {
-        const {
-          change,
-          check,
-          confirm,
-          expectedChange,
-          expectedRevision,
-          lookProject: expectedProject,
-        } = await body();
-        if (expectedChange !== undefined || expectedRevision !== undefined) {
-          if (
-            typeof expectedChange !== "string" ||
-            !/^[a-f0-9]{40}$/.test(expectedChange) ||
-            typeof expectedRevision !== "string" ||
-            !/^[a-f0-9]{64}$/.test(expectedRevision) ||
-            expectedProject !== lookProject
-          )
-            return json(
-              { ok: false, output: "The look picker no longer matches this app. Reopen Look." },
-              409,
-            );
-          const packages = installed();
-          let revision: string | undefined;
-          const timing = timeChange("undo");
-          const result = await undoing(timing, () =>
-            capture((io) =>
-              undo(dir, io, {
-                change: expectedChange,
-                revision: expectedRevision,
-                onResult: (value) => {
-                  revision = value;
-                },
-              }),
-            ),
-          );
-          if (result.ok) undoResult(restored(packages, timing));
-          return json({ ...result, revision });
-        }
-        const packages = installed();
-        // One change by its id (studio-v3.md §3): the newest as before, an earlier one reversed
-        // as a new change, or refused; `check` only asks.
-        if (typeof change === "string") {
-          const timing = timeChange("undo");
-          const result = await undoing(timing, () =>
-            capture((io) =>
-              undoChange(dir, io, change, { check: check === true, yes: confirm === true }),
-            ),
-          );
-          const needsConfirm = !result.ok && result.output.includes("Run again with --yes");
-          if (result.ok && !check) {
-            undoResult(changed({ description: result.output }, timing));
-          }
-          return json({ ...result, needsConfirm });
-        }
-        const timing = timeChange("undo");
-        const result = await undoing(timing, () => capture((io) => undoLatest(dir, io)));
-        // The database went back to its snapshot: the preview reopens it, then the result is kept.
-        if (result.ok) undoResult(restored(packages, timing));
-        return json(result);
-      }
+      if (await changesRoutes(ctx, exchange)) return;
+      if (await fixRoute(ctx, exchange)) return;
+      if (await undoRoute(ctx, exchange)) return;
       // The Studio app itself; unknown paths get index.html (a single-page app).
       const path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");
       let file = join(STUDIO, path);
@@ -2448,7 +1474,25 @@ export async function studio(
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => resolve());
   });
   previewServer.close();
-  inkWash.clear();
-  server.close();
+  ctx.inkWash.clear();
+  await closeStudioServer(server, clients);
   return 0;
+}
+
+export async function closeStudioServer(
+  server: Server,
+  clients: Set<{ end(): unknown }>,
+): Promise<void> {
+  for (const client of clients) client.end();
+  clients.clear();
+  await new Promise<void>((resolve) => {
+    const deadline = setTimeout(() => {
+      server.closeAllConnections();
+      resolve();
+    }, 5000);
+    server.close(() => {
+      clearTimeout(deadline);
+      resolve();
+    });
+  });
 }

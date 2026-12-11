@@ -1,4 +1,20 @@
-import { type FieldType, type FieldValue, SCALAR_TYPES, type ScalarType } from "../ir.js";
+import type { At, ParseContext } from "../context.js";
+import {
+  checkFormula,
+  type Expr,
+  FormulaError,
+  fitsType,
+  parseFormula,
+  valueTypeOf,
+} from "../formula.js";
+import {
+  type FieldIR,
+  type FieldType,
+  type FieldValue,
+  type ModelIR,
+  SCALAR_TYPES,
+  type ScalarType,
+} from "../ir.js";
 import { didYouMean } from "../suggest.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 
@@ -123,6 +139,46 @@ function parseTypeName(name: string): Result<FieldType> {
       didYouMean(name, SCALAR_TYPES) ??
       `Available types: ${SCALAR_TYPES.join(", ")}. Choices are written like "a | b | c".`,
   );
+}
+
+/**
+ * A value set on a field, as a default is read: a formula on `model` when it has parentheses (one
+ * that gives the field's type), else a literal of the field's type. Undefined, reported, when it
+ * is neither.
+ */
+export function readSetValue(
+  ctx: ParseContext,
+  at: At,
+  where: string,
+  field: FieldIR,
+  raw: FieldValue,
+  model: ModelIR,
+  models: ModelIR[],
+):
+  | { field: string; formula: Expr; text: string }
+  | { field: string; value: FieldValue }
+  | undefined {
+  const key = field.name;
+  if (typeof raw === "string" && raw.includes("(")) {
+    try {
+      const formula = parseFormula(raw);
+      const actual = checkFormula(formula, model, models);
+      const expected = valueTypeOf(field);
+      if (!fitsType(actual, expected))
+        throw new FormulaError(`The formula gives a ${actual}, but ${key} is a ${expected}.`, 0);
+      return { field: key, formula, text: raw };
+    } catch (error) {
+      if (!(error instanceof FormulaError)) throw error;
+      ctx.error(at, "invalid-formula", `${where}, ${key}: ${error.message}`, error.hint);
+      return undefined;
+    }
+  }
+  const converted = parseDefault(field.type, raw);
+  if (!converted.ok) {
+    ctx.error(at, converted.code, `${where}, ${key}: ${converted.message}`, converted.hint);
+    return undefined;
+  }
+  return { field: key, value: converted.value };
 }
 
 /** Converts a default (shorthand text or a YAML value) to the field's type. */

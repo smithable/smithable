@@ -18,8 +18,28 @@ import { initialsForm } from "../initials.js";
 import type { SpecIR } from "../ir.js";
 import { mediaSlots } from "../media.js";
 import { humanize, plural } from "../naming.js";
-import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import {
+  type AnyOperation,
+  type Editors,
+  type Operation,
+  OperationError,
+  refTo,
+} from "../operation.js";
 import { pageModel } from "../patterns.js";
+
+/** The content file an edit in a language goes to: the app's own, or that translation's. */
+function contentIn(editors: Editors, language: string | undefined): YamlEditor {
+  const main = (editors.content.get(["language"]) as string | undefined) ?? LANGUAGES[0];
+  const content =
+    language === undefined || language === main
+      ? editors.content
+      : editors.translations.get(language);
+  if (!content)
+    throw new OperationError(
+      `The app is not in "${language}": add it first (smithable op addLanguage ${language}).`,
+    );
+  return content;
+}
 
 /**
  * Sets one visible text in smithable.content.yml, e.g. a page's subtitle or a field's label,
@@ -56,15 +76,7 @@ const setText: Operation<{ path: string[]; text: string; language?: string }> = 
     `${text ? `Change the text ${path.join(".")} to "${text}"` : `Restore the text ${path.join(".")}`}${language ? ` in ${language}` : ""}`,
   destructive: () => false,
   apply(editors, { path, text, language }) {
-    const main = (editors.content.get(["language"]) as string | undefined) ?? LANGUAGES[0];
-    const content =
-      language === undefined || language === main
-        ? editors.content
-        : editors.translations.get(language);
-    if (!content)
-      throw new OperationError(
-        `The app is not in "${language}": add it first (smithable op addLanguage ${language}).`,
-      );
+    const content = contentIn(editors, language);
     const parent = path.slice(0, -1);
     const before = content.get(path);
     // A stored file is not text, and a picture holding one changes only by choosing another file,
@@ -219,12 +231,13 @@ const setAssistantTexts: Operation<{
 
 /** Sets a text (or a picture), creating missing parents (e.g. a page with no texts yet), but not list items. */
 function put(content: YamlEditor, path: string[], text: YamlValue) {
-  if (content.has(path)) return content.set(path, text);
-  const parent = path.slice(0, -1);
-  let found = parent;
-  while (found.length > 0 && !content.has(found)) found = found.slice(0, -1);
-  if (Array.isArray(content.get(found))) throw new OperationError(`There is no ${path.join(".")}.`);
-  content.add(parent, path[path.length - 1] as string, text);
+  if (!content.has(path)) {
+    let found = path.slice(0, -1);
+    while (found.length > 0 && !content.has(found)) found = found.slice(0, -1);
+    if (Array.isArray(content.get(found)))
+      throw new OperationError(`There is no ${path.join(".")}.`);
+  }
+  content.put(path, text);
 }
 
 /**
@@ -396,8 +409,7 @@ const addLanguage: Operation<{ language: string }> = {
       translations.add(language, emptyTranslation(content.text, language, ir));
       return [];
     }
-    if (content.has(["languages"])) content.set(["languages"], [...now, language]);
-    else content.add([], "languages", [language]);
+    content.put(["languages"], [...now, language]);
     translations.add(language, emptyTranslation(content.text, language, ir));
     return [];
   },
@@ -468,8 +480,7 @@ const setLogo: Operation<{ src?: string; alt?: string }> = {
       );
     const had = content.get(["logo", "alt"]);
     const text = alt?.trim() || (typeof had === "string" ? had : `The ${ir.app.name} logo`);
-    if (content.has(["logo"])) content.set(["logo"], { src, alt: text });
-    else content.add([], "logo", { src, alt: text });
+    content.put(["logo"], { src, alt: text });
     return [];
   },
 };
@@ -508,8 +519,7 @@ const setInitials: Operation<{ initials?: string }> = {
       throw new OperationError(
         `"${given}" is not one or two letters or digits: give the initials, e.g. SY.`,
       );
-    if (content.has(["initials"])) content.set(["initials"], given);
-    else content.add([], "initials", given);
+    content.put(["initials"], given);
     return [];
   },
 };
@@ -1128,21 +1138,10 @@ const setItems: Operation<{
           );
         if (typeof value !== "string") throw new OperationError(`"${key}" is a text.`);
       }
-    const main = (editors.content.get(["language"]) as string | undefined) ?? LANGUAGES[0];
-    const content =
-      language === undefined || language === main
-        ? editors.content
-        : editors.translations.get(language);
-    if (!content)
-      throw new OperationError(
-        `The app is not in "${language}": add it first (smithable op addLanguage ${language}).`,
-      );
+    const content = contentIn(editors, language);
     const path = ["pages", page, section, "items"];
     const kept = items.filter((item) => Object.values(item).some((v) => v.trim()));
-    if (!kept.length) {
-      if (content.has(path)) content.removeAndPrune(path, 0);
-    } else if (content.has(path)) content.set(path, kept);
-    else content.add(path.slice(0, -1), "items", kept);
+    content.put(path, kept.length ? kept : undefined, { prune: 0 });
     return [];
   },
 };

@@ -147,26 +147,62 @@ interface Read {
   errors: { file: string; line: number }[];
 }
 
+/**
+ * A few recent results by key. The halving in accepted() mostly changes one file at a time, so
+ * the others read as before: each result is kept by the texts it was read from.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
+function memo<T>(size: number) {
+  const kept = new Map<string, T>();
+  return (key: string, make: () => T): T => {
+    const hit = kept.get(key);
+    if (hit !== undefined) return hit;
+    // Frozen, so a later reader that changed a kept result would fail here, not pass on stale data.
+    const made = deepFreeze(make());
+    kept.set(key, made);
+    if (kept.size > size) kept.delete(kept.keys().next().value as string);
+    return made;
+  };
+}
+const specOf = memo<ReturnType<typeof validateSpec>>(8);
+const authOf = memo<ReturnType<typeof validateAuth>>(8);
+const contentOf = memo<ReturnType<typeof validateContent>>(8);
+const uxOf = memo<ReturnType<typeof validateUx>>(8);
+
 /** The four files read as the CLI reads them, with the lines of their errors. */
 function read(texts: Record<string, string>): Read {
   const errorsOf = (file: string, ds: { severity: string; line: number }[]) =>
     ds.filter((d) => d.severity === "error").map((d) => ({ file, line: d.line }));
-  const spec = validateSpec({ path: "smithable.yml", text: texts["smithable.yml"] ?? "" });
+  const s = texts["smithable.yml"] ?? "";
+  const spec = specOf(s, () => validateSpec({ path: "smithable.yml", text: s }));
   const errors = errorsOf("smithable.yml", spec.diagnostics);
   const ir = spec.ir as SpecIR;
   if (!spec.ir) return { ir, auth: undefined as unknown as AuthIR, errors };
-  const a = validateAuth(
-    { path: "smithable.auth.yml", text: texts["smithable.auth.yml"] ?? "" },
-    ir,
+  const t = texts["smithable.auth.yml"] ?? "";
+  const a = authOf(JSON.stringify([s, t]), () =>
+    validateAuth({ path: "smithable.auth.yml", text: t }, ir),
   );
   errors.push(...errorsOf("smithable.auth.yml", a.diagnostics));
   const c = texts["smithable.content.yml"];
+  // Content and ux each read the spec and the sign-in rules, never each other.
   const content = c
-    ? validateContent({ path: "smithable.content.yml", text: c }, ir, undefined, a.auth)
+    ? contentOf(JSON.stringify([s, t, c]), () =>
+        validateContent({ path: "smithable.content.yml", text: c }, ir, undefined, a.auth),
+      )
     : undefined;
   if (content) errors.push(...errorsOf("smithable.content.yml", content.diagnostics));
   const u = texts["smithable.ux.yml"];
-  const ux = u ? validateUx({ path: "smithable.ux.yml", text: u }, ir, [], a.auth) : undefined;
+  const ux = u
+    ? uxOf(JSON.stringify([s, t, u]), () =>
+        validateUx({ path: "smithable.ux.yml", text: u }, ir, [], a.auth),
+      )
+    : undefined;
   if (ux) errors.push(...errorsOf("smithable.ux.yml", ux.diagnostics));
   return { ir, auth: a.auth as AuthIR, content: content?.content, ux: ux?.ux, errors };
 }
@@ -212,16 +248,36 @@ function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
     set = next;
   }
   const kept: Leaf[] = [];
-  const tryAdd = (part: Leaf[]) => {
+  const tryAdd = (part: Leaf[], byLine = true) => {
     if (!part.length) return;
-    if (!read(withPayload(docs, [...kept, ...part], payload)).errors.length) {
+    const texts = withPayload(docs, [...kept, ...part], payload);
+    const { errors } = read(texts);
+    if (!errors.length) {
       kept.push(...part);
       return;
     }
     if (part.length === 1) return;
+    if (byLine) {
+      // A value alone on a line with an error is left out at once, as in the rounds above.
+      // Values that share such a line are tried again by halving, so a valid one is kept.
+      const bad = new Set(errors.map((e) => `${e.file}:${e.line}`));
+      const lineKey = (l: Leaf) => `${l.file}:${lineOf(texts[l.file] as string, l.path)}`;
+      const onBad = new Map<string, Leaf[]>();
+      const rest: Leaf[] = [];
+      for (const l of part) {
+        const key = lineKey(l);
+        if (bad.has(key)) onBad.set(key, [...(onBad.get(key) ?? []), l]);
+        else rest.push(l);
+      }
+      if (rest.length < part.length) {
+        tryAdd(rest);
+        for (const shared of onBad.values()) if (shared.length > 1) tryAdd(shared, false);
+        return;
+      }
+    }
     const half = Math.ceil(part.length / 2);
-    tryAdd(part.slice(0, half));
-    tryAdd(part.slice(half));
+    tryAdd(part.slice(0, half), byLine);
+    tryAdd(part.slice(half), byLine);
   };
   tryAdd(set);
   return kept;

@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { stop } from "./studio-fixture.mjs";
 
 test("Review and Publish use current evidence and preserve the release destination", {
   timeout: 240000,
@@ -229,10 +230,10 @@ test("Review and Publish use current evidence and preserve the release destinati
       run(process.execPath, [
         "--input-type=module",
         "-e",
-        `import {beginDeployment,recordDeployment,recordChecks,projectRevision,writerLock} from ${JSON.stringify(module)};const dir=${JSON.stringify(dir)};${code}`,
+        `import {beginDeployment,recordDeployment,recordChecks,releaseRevision,writerLock} from ${JSON.stringify(module)};const dir=${JSON.stringify(dir)};${code}`,
       ]);
     metadata(
-      'recordDeployment(dir);recordChecks(dir,"release",[{what:"Synthetic fixture check",by:"fixture",ok:true,findings:[]}],projectRevision(dir));',
+      'recordDeployment(dir);recordChecks(dir,"release",[{what:"Synthetic fixture check",by:"fixture",ok:true,findings:[]}],releaseRevision(dir));',
     );
     dialog = await open();
     for (const [id, state] of [
@@ -319,7 +320,7 @@ test("Review and Publish use current evidence and preserve the release destinati
       });
     await close(dialog);
     metadata(
-      'recordChecks(dir,"release",[{what:"Incomplete fixture check",by:"fixture",ok:true,checked:false,findings:[]}],projectRevision(dir));',
+      'recordChecks(dir,"release",[{what:"Incomplete fixture check",by:"fixture",ok:true,checked:false,findings:[]}],releaseRevision(dir));',
     );
     dialog = await open();
     await dialog.getByText("Incomplete fixture check: not checked", { exact: true }).waitFor();
@@ -464,18 +465,11 @@ test("Review and Publish use current evidence and preserve the release destinati
       "PASS current review, stale and unreadable refusal, self-host guide and hosted destination",
     );
   } finally {
-    await browser?.close();
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
+    try {
+      await browser?.close();
+    } finally {
+      await stop({ server });
+      rmSync(root, { recursive: true, force: true });
     }
-    rmSync(root, { recursive: true, force: true });
   }
 });

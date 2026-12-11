@@ -15,9 +15,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 // The MCP SDK is the CLI's dependency.
@@ -25,6 +24,7 @@ import { Client } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/d
 import { StreamableHTTPClientTransport } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { asNewApp, checkFirstLook } from "./first-look-checks.mjs";
+import { saveNotFoundTrace } from "./not-found-trace.mjs";
 import { P } from "./patience.mjs";
 import { checkPicturePicker } from "./picture-picker-browser.mjs";
 import { checkPorts } from "./ports.mjs";
@@ -145,11 +145,19 @@ async function step(name, fn, shotPage = page) {
       .innerText({ timeout: 1000 * P })
       .catch(() => "");
     // A fetch that failed says only "fetch failed": its cause (the socket's error) is the clue.
+    // A preview answering Not found: Studio's log, the dev server's answer, the route tree and
+    // the load are saved beside the picture (T2928).
+    const traced = await saveNotFoundTrace({
+      page: shotPage,
+      studio: base,
+      appDir: dir,
+      into: root,
+    }).catch(() => []);
     const cause = error.cause ? ` (${error.cause.code ?? error.cause.message ?? error.cause})` : "";
     // Twelve lines: a Playwright timeout says why it waited (hidden, disabled, no such option) only
     // after the first lines of its call log (T2259).
     console.log(
-      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 12).join("\n    ")}${cause}\n    see ${shot}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}`,
+      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 12).join("\n    ")}${cause}\n    see ${shot}${traced.length ? `\n    Not found trace: ${traced.join(", ")}` : ""}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}`,
     );
     failed = true;
     throw error;
@@ -1146,14 +1154,16 @@ try {
       );
       try {
         await page.locator('[data-beta="intro"]').waitFor({ timeout: 30000 * P });
-        // Smith says he is AI and where a question may go, or that nothing leaves Studio
-        // (legal-1.0 U6).
-        await page
-          .locator('[data-part="ai-notice"]', {
-            hasText: "may be sent to an AI service",
-          })
-          .first()
-          .waitFor();
+        // Smith says he is AI, and under "?" the whole notice with where a question may go
+        // (legal-1.0 U6; the shared chat's notice, T2775).
+        const notice = page
+          .locator('[data-part="ai-notice"]', { hasText: "AI assistant — answers may be wrong." })
+          .first();
+        await notice.waitFor();
+        await notice.locator('[data-part="which-ai"]').click();
+        await notice.getByText("may be sent to an AI service").waitFor();
+        await page.keyboard.press("Escape");
+        await notice.locator('[data-part="which-ai-overlay"]').waitFor({ state: "detached" });
         await page.getByText(/^Sandbox: (9|10) min left$/).waitFor({ timeout: 10000 * P });
         await page.locator('[data-beta="soon"]').waitFor();
         const invite = page.getByRole("link", { name: "Ask for an invite" }).first();
@@ -2135,7 +2145,7 @@ try {
       await proposal.getByText("(loses data)").waitFor({ timeout: 30000 * P });
       // What it will do to the records there now, above Apply (change-verified.md §5.2, A 236).
       await proposal
-        .getByRole("region", { name: "What it will do" })
+        .getByRole("region", { name: "What else it touches" })
         .getByText(/notes/)
         .first()
         .waitFor({ timeout: 30000 * P });
@@ -2167,7 +2177,7 @@ try {
       // Every proposal is shown first and waits for Apply, losing data or not.
       const shown = page.getByRole("region", { name: "Proposal" });
       await shown
-        .getByText("Customers: added a mobile (a phone number)")
+        .getByText("Customers: add a mobile (a phone number)")
         .waitFor({ timeout: 60000 * P });
       await shown.getByRole("button", { name: "Discard" }).waitFor();
       await shown.getByLabel("Refine the proposal").waitFor();
@@ -4067,7 +4077,6 @@ try {
     "Behavior adds a kind of record and a field, renames the field and a page and changes the field's type and where it is unique, through their operations",
     async () => {
       await sub("Behavior");
-      const app = page.getByRole("region", { name: "What the app does" });
       await area("models");
       const file = join(dir, "smithable.yml");
       const waitFile = async (text) => {

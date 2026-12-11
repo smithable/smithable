@@ -130,9 +130,7 @@ const addFormulaExample: Operation<{
     if (!target.calculator && map)
       throw new OperationError("A field's example expects one value: the formula's result.");
     const item: YamlValue = { input, expected } as YamlValue;
-    if (spec.has(target.path))
-      spec.set(target.path, [...((spec.get(target.path) as YamlValue[] | null) ?? []), item]);
-    else spec.add(target.path.slice(0, -1), "examples", [item]);
+    spec.put(target.path, [...((spec.get(target.path) as YamlValue[] | null) ?? []), item]);
     return [];
   },
 };

@@ -25,11 +25,6 @@ const strings = (description: string): JsonSchema => ({
   items: { type: "string" },
   description,
 });
-const roles = (description: string): JsonSchema => ({
-  type: "array",
-  items: { type: "string" },
-  description,
-});
 const text = (description: string): JsonSchema => ({ type: "string", description });
 const grant = (description: string): JsonSchema => ({
   oneOf: [{ enum: ["all"] }, { type: "array", items: { type: "string" } }],
@@ -188,7 +183,7 @@ export const AUTH_SCHEMA: JsonSchema = {
         for: {
           description:
             "Who gets it: the roles ([admin, staff]), or signed-in (everyone who signs in), or anyone (visitors too, answered by the app's wording rules over what is public, never by a model).",
-          oneOf: [{ enum: ["signed-in", "anyone"] }, roles("The roles that get it.")],
+          oneOf: [{ enum: ["signed-in", "anyone"] }, strings("The roles that get it.")],
         },
         may: {
           enum: ["read", "change"],
@@ -640,18 +635,52 @@ export const UX_SCHEMA: JsonSchema = {
   },
 };
 
-const items = (keys: string[], what: string): JsonSchema => ({
-  type: "array",
-  description: what,
-  items: {
-    type: "object",
-    additionalProperties: false,
-    properties: Object.fromEntries(
-      keys.map((k) => [
-        k,
-        k === "features" ? strings("The plan's features, one per line.") : { type: "string" },
-      ]),
-    ),
+// A picture as setSectionPicture places it; a hero's may carry a film over it.
+const picture = (description?: string, film?: JsonSchema): JsonSchema => ({
+  type: "object",
+  ...(description ? { description } : {}),
+  additionalProperties: false,
+  dependencies: {
+    kept: { required: ["generated"], properties: { generated: { const: true } } },
+  },
+  properties: {
+    src: { type: "string" },
+    asset: {
+      type: "string",
+      pattern: "^m_[0-9a-hjkmnp-tv-z]{26}$",
+      description:
+        "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand.",
+    },
+    alt: { type: "string" },
+    generated: {
+      type: "boolean",
+      description: "Made by an AI: the app marks it as such where it could pass for a photograph.",
+    },
+    kind: {
+      enum: [...PICTURE_KINDS],
+      description:
+        "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it.",
+    },
+    kept: {
+      const: true,
+      description:
+        "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true.",
+    },
+    width: {
+      type: "integer",
+      description: "The file's own width in pixels; a stored file's largest rendition.",
+      minimum: 100,
+      maximum: 4000,
+    },
+    widths: {
+      type: "array",
+      description:
+        "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
+      items: { type: "integer", minimum: 100, maximum: 4000 },
+      minItems: 1,
+      maxItems: 6,
+    },
+    ...(film ? { film } : {}),
   },
 });
 const section: JsonSchema = {
@@ -668,95 +697,50 @@ const section: JsonSchema = {
     secondButton: text(
       "A hero's second button's text (secondButton in smithable.yml); the page's title when not given.",
     ),
-    image: {
-      type: "object",
-      description:
-        "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
-      additionalProperties: false,
-      dependencies: {
-        kept: { required: ["generated"], properties: { generated: { const: true } } },
-      },
-      properties: {
-        src: { type: "string" },
-        asset: {
-          type: "string",
-          pattern: "^m_[0-9a-hjkmnp-tv-z]{26}$",
-          description:
-            "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand.",
+    image: picture(
+      "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+      {
+        type: "object",
+        description:
+          "A hero's short silent loop over its picture (an MP4 under public/images/, 3 to 12 seconds, at most 5 MB, or a stored film); the picture shows first and for anyone who gets no film. Set it with setSectionFilm.",
+        additionalProperties: false,
+        // Its two forms (readFilm in content.ts): a file of its own, or a stored film's id and
+        // renditions, never both and never neither. Not a oneOf: Studio's form reads a oneOf of
+        // required keys as kinds to choose between (controlOf in spec-form.ts).
+        dependencies: {
+          src: { not: { anyOf: [{ required: ["asset"] }, { required: ["heights"] }] } },
+          asset: ["heights"],
+          heights: ["asset"],
         },
-        alt: { type: "string" },
-        generated: {
-          type: "boolean",
-          description:
-            "Made by an AI: the app marks it as such where it could pass for a photograph.",
-        },
-        kind: {
-          enum: [...PICTURE_KINDS],
-          description:
-            "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it.",
-        },
-        kept: {
-          const: true,
-          description:
-            "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true.",
-        },
-        width: {
-          type: "integer",
-          description: "The file's own width in pixels; a stored file's largest rendition.",
-          minimum: 100,
-          maximum: 4000,
-        },
-        widths: {
-          type: "array",
-          description:
-            "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
-          items: { type: "integer", minimum: 100, maximum: 4000 },
-          minItems: 1,
-          maxItems: 6,
-        },
-        film: {
-          type: "object",
-          description:
-            "A hero's short silent loop over its picture (an MP4 under public/images/, 3 to 12 seconds, at most 5 MB, or a stored film); the picture shows first and for anyone who gets no film. Set it with setSectionFilm.",
-          additionalProperties: false,
-          // Its two forms (readFilm in content.ts): a file of its own, or a stored film's id and
-          // renditions, never both and never neither. Not a oneOf: Studio's form reads a oneOf of
-          // required keys as kinds to choose between (controlOf in spec-form.ts).
-          dependencies: {
-            src: { not: { anyOf: [{ required: ["asset"] }, { required: ["heights"] }] } },
-            asset: ["heights"],
-            heights: ["asset"],
+        allOf: [{ anyOf: [{ required: ["src"] }, { required: ["asset"] }] }],
+        properties: {
+          // FILM_SRC in content.ts: no empty or dot-led part, so no way out of images/.
+          src: { type: "string", pattern: "^images/([\\w-][\\w.-]*/)*[\\w-][\\w.-]*\\.mp4$" },
+          asset: {
+            type: "string",
+            pattern: "^m_[0-9a-hjkmnp-tv-z]{26}$",
+            description:
+              "A stored film from the hosted service's library, in place of src; set by setSectionFilm, never written by hand.",
           },
-          allOf: [{ anyOf: [{ required: ["src"] }, { required: ["asset"] }] }],
-          properties: {
-            // FILM_SRC in content.ts: no empty or dot-led part, so no way out of images/.
-            src: { type: "string", pattern: "^images/([\\w-][\\w.-]*/)*[\\w-][\\w.-]*\\.mp4$" },
-            asset: {
-              type: "string",
-              pattern: "^m_[0-9a-hjkmnp-tv-z]{26}$",
-              description:
-                "A stored film from the hosted service's library, in place of src; set by setSectionFilm, never written by hand.",
-            },
-            heights: {
-              type: "array",
-              description: "A stored film's renditions by height, lowest first; from its record.",
-              items: { enum: [720, 1080] },
-              minItems: 1,
-              maxItems: 2,
-            },
-            generated: {
-              type: "boolean",
-              description: "Made by an AI: its own origin, not the picture's.",
-            },
-            kind: {
-              enum: [...PICTURE_KINDS],
-              description:
-                "What the film is, as a picture's kind: the badge follows it while it plays.",
-            },
+          heights: {
+            type: "array",
+            description: "A stored film's renditions by height, lowest first; from its record.",
+            items: { enum: [720, 1080] },
+            minItems: 1,
+            maxItems: 2,
+          },
+          generated: {
+            type: "boolean",
+            description: "Made by an AI: its own origin, not the picture's.",
+          },
+          kind: {
+            enum: [...PICTURE_KINDS],
+            description:
+              "What the film is, as a picture's kind: the badge follows it while it plays.",
           },
         },
       },
-    },
+    ),
     tiles: {
       type: "object",
       description:
@@ -766,52 +750,7 @@ const section: JsonSchema = {
         additionalProperties: false,
         properties: {
           label: { type: "string" },
-          image: {
-            type: "object",
-            additionalProperties: false,
-            dependencies: {
-              kept: { required: ["generated"], properties: { generated: { const: true } } },
-            },
-            properties: {
-              src: { type: "string" },
-              asset: {
-                type: "string",
-                pattern: "^m_[0-9a-hjkmnp-tv-z]{26}$",
-                description:
-                  "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand.",
-              },
-              alt: { type: "string" },
-              generated: {
-                type: "boolean",
-                description:
-                  "Made by an AI: the app marks it as such where it could pass for a photograph.",
-              },
-              kind: {
-                enum: [...PICTURE_KINDS],
-                description:
-                  "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it.",
-              },
-              kept: {
-                const: true,
-                description:
-                  "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true.",
-              },
-              width: {
-                type: "integer",
-                description: "The file's own width in pixels; a stored file's largest rendition.",
-                minimum: 100,
-                maximum: 4000,
-              },
-              widths: {
-                type: "array",
-                description:
-                  "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
-                items: { type: "integer", minimum: 100, maximum: 4000 },
-                minItems: 1,
-                maxItems: 6,
-              },
-            },
-          },
+          image: picture(),
         },
       },
     },
@@ -833,54 +772,9 @@ const section: JsonSchema = {
           role: { type: "string" },
           question: { type: "string" },
           answer: { type: "string" },
-          image: {
-            type: "object",
-            description:
-              "A gallery, feature card or media collage picture: { src: images/…, alt: what it shows }.",
-            additionalProperties: false,
-            dependencies: {
-              kept: { required: ["generated"], properties: { generated: { const: true } } },
-            },
-            properties: {
-              src: { type: "string" },
-              asset: {
-                type: "string",
-                pattern: "^m_[0-9a-hjkmnp-tv-z]{26}$",
-                description:
-                  "A stored file from the hosted service's photo library, in place of src; set by setSectionPicture, never written by hand.",
-              },
-              alt: { type: "string" },
-              generated: {
-                type: "boolean",
-                description:
-                  "Made by an AI: the app marks it as such where it could pass for a photograph.",
-              },
-              kind: {
-                enum: [...PICTURE_KINDS],
-                description:
-                  "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it.",
-              },
-              kept: {
-                const: true,
-                description:
-                  "The owner kept this picture an AI made where it presents their work: the release review does not ask again. Only beside generated: true.",
-              },
-              width: {
-                type: "integer",
-                description: "The file's own width in pixels; a stored file's largest rendition.",
-                minimum: 100,
-                maximum: 4000,
-              },
-              widths: {
-                type: "array",
-                description:
-                  "Its copies' widths in pixels, narrowest first, each a file beside it named by its width (images/hero-2400.webp).",
-                items: { type: "integer", minimum: 100, maximum: 4000 },
-                minItems: 1,
-                maxItems: 6,
-              },
-            },
-          },
+          image: picture(
+            "A gallery, feature card or media collage picture: { src: images/…, alt: what it shows }.",
+          ),
           caption: { type: "string" },
           label: { type: "string" },
           link: { type: "string" },
@@ -1045,7 +939,7 @@ export const CONTENT_SCHEMA: JsonSchema = {
             description:
               "A privacy page: other services you use that the app's files do not show, e.g. a mail service. Elsewhere, a section named services.",
             oneOf: [
-              { type: "object" },
+              section,
               {
                 type: "array",
                 items: {
@@ -1064,7 +958,7 @@ export const CONTENT_SCHEMA: JsonSchema = {
           custom: {
             description:
               "A privacy page: what your own functions (custom code and custom actions) do with people's details, in your words. Elsewhere, a section named custom.",
-            oneOf: [{ type: "string" }, { type: "object" }],
+            oneOf: [{ type: "string" }, section],
           },
           form: {
             type: "object",

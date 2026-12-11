@@ -122,7 +122,9 @@ export interface UserRow {
   id: string;
   name: string;
   email: string;
-  role: string;${sampled ? "\n  /** One of the sample users (samples/people.yml), in a development or demo build. */\n  sample?: boolean;" : ""}
+  role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;${sampled ? "\n  /** One of the sample users (samples/people.yml), in a development or demo build. */\n  sample?: boolean;" : ""}
 }
 
 export interface InvitationRow {
@@ -174,10 +176,12 @@ export async function listUsers(
     /** The roles this viewer may give: the page offers only these. */
     grantable: [...(GRANTABLE[by.role] ?? [])],
     users: db
-      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
       .from(user)
       .orderBy(asc(user.name))
-      .all()${sampled ? ".map((u) => (SAMPLE_PEOPLE.some((p) => p.id === u.id) ? { ...u, sample: true } : u))" : ""},
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true }))${sampled ? ".map((u) => (SAMPLE_PEOPLE.some((p) => p.id === u.id) ? { ...u, sample: true } : u))" : ""},
     invitations: db
       .select()
       .from(invitation)
@@ -264,19 +268,31 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot change your own role.");
-  const target = db.select({ role: user.role, name: user.name }).from(user).where(eq(user.id, userId)).get();
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error("This user no longer exists.");
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== ${JSON.stringify(auth.defaultRole)})
+    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
-    audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });${
-      hasKeys(ir, auth)
-        ? `
+    audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });${
+          hasKeys(ir, auth)
+            ? `
     // The keys they made were made at the role they had: a new role ends them.
     if (role !== target.role)
       for (const key of tx
@@ -286,8 +302,8 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
         .returning()
         .all())
         audit(tx, by, { action: "key revoked", details: { name: key.name, role: key.role, why: "its maker's role changed" } });`
-        : ""
-    }
+            : ""
+        }
   });
 }
 
@@ -326,6 +342,9 @@ ${uses
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
   if (userId === by.id) throw new Error("You cannot remove yourself.");
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
@@ -360,6 +379,9 @@ ${uses
       }`,
   )
   .join("")}
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -370,8 +392,8 @@ ${uses
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -528,6 +550,22 @@ test("an address in admins that is also invited is an administrator once proven,
 }`
     : ""
 }`
+}${
+  auth.defaultRole !== "admin"
+    ? `
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@${domain}", name: "unconfirmed", emailVerified: false, role: ${JSON.stringify(auth.defaultRole)} }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+`
+    : ""
 }
 test("a role the ${usersPage(ir)} page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess[${JSON.stringify(usersPage(ir))}];
@@ -567,6 +605,8 @@ test("a role that manages users but is no administrator makes no administrator, 
     await expect(invite(manager, "users-test-new-admin@${domain}", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
     await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
     await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
     // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
     const toAdmin = await invite(admin, "users-test-future-admin@${domain}", "admin", ORIGIN);
     await expect(invite(manager, "users-test-future-admin@${domain}", role, ORIGIN)).rejects.toThrow(AccessDenied);
@@ -590,7 +630,7 @@ ${
     ? `
   const colleague = db
     .insert(user)
-    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@${domain}", role: ${JSON.stringify(other)} })
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@${domain}", emailVerified: true, role: ${JSON.stringify(other)} })
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");

@@ -118,7 +118,7 @@ scrolled above it.
   matching file hashes against the library's index, never by names.
 - A picture the owner changed stays when a style is applied, so the app can then show their
   picture beside the new style. The card says so before applying ("2 of your own pictures stay").
-- The key and the record can disagree only after a hand edit of the key. `smithable check` says
+- The key and the record can disagree only after a hand edit of the key. `smithable validate` says
   so and names the command that applies the style; generation never tries to.
 
 ### 4.3 The operation

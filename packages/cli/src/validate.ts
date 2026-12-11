@@ -13,6 +13,7 @@ import {
   formatDiagnostic,
   formatsOf,
   hasErrors,
+  humanize,
   importOffer,
   initialsOf,
   LANGUAGES,
@@ -22,6 +23,7 @@ import {
   pageModel,
   parseTheme,
   paymentsProviderNote,
+  plural,
   privacyCheck,
   recordPicture,
   recordSummary,
@@ -46,7 +48,9 @@ import {
   validateSamples,
   validateSpec,
   validateUx,
+  WINDOW_KEY,
   weekBy,
+  windowWords,
   writeExplicit,
 } from "@smithable/core";
 import { readFilm, sizeProblems } from "./film-check.js";
@@ -555,6 +559,10 @@ export function explainSpec(
         ? `${model.name}: named by ${model.nameParts.map((p) => (p.through ? `${p.through}.${p.field}` : p.field)).join(" · ")} (namedBy)`
         : `${model.name}: named by ${titleField(model)} (by rule: the first short text, else the first long text, else the number)`,
     );
+    if (model.window)
+      lines.push(
+        `${model.name}: ${windowWords(humanize(model.name), humanize(plural(model.name)))} (${WINDOW_KEY})`,
+      );
     const uniques = [
       ...model.fields
         .filter((f) => f.unique || f.sequence)

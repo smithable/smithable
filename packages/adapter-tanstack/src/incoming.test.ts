@@ -268,6 +268,14 @@ outgoing:
   expect(route).toContain('direction: "in",');
   expect(route).toContain("fromMail({ messageId: mailId || undefined, quiet: automatic }");
   expect(route).toContain('status: "open",');
+  // A reply found by a Message-ID alone joins its thread, but changes the record only from an
+  // address the record knows.
+  expect(route).toContain(
+    "fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);",
+  );
+  expect(route).toContain("if (row && fromKnown)");
+  // Decided in the insert's guard, before the reply joins and counts its own sender.
+  expect(route.indexOf("fromKnown = !!now")).toBeLessThan(route.indexOf("madeId = added.id"));
   expect(at("src/db/schema.ts")).toContain('"mail_threads"');
   const outgoing = at("src/generated/outgoing.server.ts");
   expect(outgoing).toContain("tag: `[${app.name} #${record}]`,");
@@ -406,12 +414,36 @@ incoming:
   expect(route).toContain(
     "tx.select().from(schema.requests).where(and(eq(schema.requests.id, to), requestData.readable(caller))).get();",
   );
-  expect(route).toContain(
-    "if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();",
-  );
+  expect(route).toContain("if (!now || (byTag && !fromKnown)) throw new ThreadMoved();");
   expect(route).toContain("class ThreadMoved extends Conflict {}");
   // A refused reply gives its id back with 409, so the service's retry reads the thread afresh.
   const refused = route.indexOf("if (error instanceof ThreadMoved) return answer(409,");
   expect(refused).toBeGreaterThan(route.indexOf("if (acted) {"));
   expect(route).toContain('import * as schema from "#/db/schema";');
+});
+
+test("a mail's sender is its address, never text in the name before it, and a From of two gives none", () => {
+  const route = file("src/routes/incoming/support.ts")?.content ?? "";
+  const code = route.slice(
+    route.indexOf("const address = "),
+    route.indexOf("\n};", route.indexOf("const address = ")) + 3,
+  );
+  const address = new Function("text", `${code.replace(/\(v: unknown\)/, "(v)")}\nreturn address;`)(
+    (v: unknown) => (typeof v === "string" ? v : ""),
+  ) as (v: unknown) => string;
+  expect(address("Ada <ada@example.com>")).toBe("ada@example.com");
+  expect(address("ada@example.com")).toBe("ada@example.com");
+  expect(address('"<boss@example.com>" <someone@example.org>')).toBe("someone@example.org");
+  expect(address("<boss@example.com> (x) <someone@example.org>")).toBe("");
+  expect(address("Ada <ada@example.com>, Bo <bo@example.com>")).toBe("");
+  expect(address("(<boss@example.com>) someone@example.org")).toBe("someone@example.org");
+  expect(address("Ada <ada@example.com")).toBe("");
+});
+
+test("a signed call is known for as long as its record of calls is kept, an unsigned one for a day", () => {
+  const signed = file("src/routes/incoming/paymentReceived.ts")?.content ?? "";
+  expect(signed).toContain("lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)), and(");
+  expect(file("src/routes/incoming/support.ts")?.content ?? "").toContain(
+    "lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(",
+  );
 });

@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -10,10 +9,8 @@ import {
   openSync,
   readFileSync,
   realpathSync,
-  renameSync,
   type Stats,
   unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,12 +30,13 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
+import { gitRead } from "./git.js";
 import { maintenanceInfo } from "./maintenance.js";
 import { lostFields } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { privacyStates } from "./privacy-review.js";
-import { projectRevision as opRevision } from "./project-revision.js";
-import { childOptions } from "./secrets.js";
+import { projectRevision } from "./project-revision.js";
+import { treeText } from "./secrets.js";
 import type { Level, Result } from "./security.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
@@ -56,9 +54,9 @@ type CheckRecord = {
 };
 type Deployment = { version: 1; run?: string; at: string; revision?: string; files: Files };
 const files = (dir: string): Files => ({
-  spec: readFileSync(join(dir, "smithable.yml"), "utf8"),
+  spec: treeText(join(dir, "smithable.yml")),
   ...(existsSync(join(dir, "smithable.auth.yml"))
-    ? { auth: readFileSync(join(dir, "smithable.auth.yml"), "utf8") }
+    ? { auth: treeText(join(dir, "smithable.auth.yml")) }
     : {}),
 });
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -192,33 +190,16 @@ function save(
   ]);
 }
 /** Git-visible project files only; configuration, live data and ignored files are separate. */
-export function projectRevision(dir: string): string | undefined {
+export function releaseRevision(dir: string): string | undefined {
   try {
-    const raw = execFileSync(
-      "git",
-      [
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "core.fsmonitor=false",
-        "ls-files",
-        "-z",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-        ".",
-        ":(exclude)data",
-      ],
-      {
-        cwd: dir,
-        ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }),
-        maxBuffer: 4 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "ignore"],
-      },
+    const ls = gitRead(
+      dir,
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ".", ":(exclude)data"],
+      4 * 1024 * 1024,
     );
-    const listed = raw.toString("utf8");
-    if (!Buffer.from(listed).equals(raw)) return undefined;
+    if (!ls.ok) return undefined;
+    const listed = ls.out;
+    if (!Buffer.from(listed).equals(ls.bytes)) return undefined;
     const root = realpathSync(dir);
     const hash = createHash("sha256");
     let total = 0;
@@ -313,7 +294,7 @@ export function deploymentSnapshot(dir: string): Deployment {
   return {
     version: 1,
     at: new Date().toISOString(),
-    revision: projectRevision(dir),
+    revision: releaseRevision(dir),
     files: files(dir),
   };
 }
@@ -483,9 +464,9 @@ export function picturesToReview(
 }
 
 export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
-  const revision = projectRevision(dir);
+  const revision = releaseRevision(dir);
   // What /api/op checks a change against (not the files revision above), read before the files.
-  const sourceRevision = opRevision(dir);
+  const sourceRevision = projectRevision(dir);
   const recorded = { checks: checksRecord(dir), deployment: deploymentRecord(dir) };
   const found: Diagnostic[] = [];
   const current = loadSpec(dir, { out: () => {}, err: () => {} }, [], found);

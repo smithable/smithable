@@ -27,6 +27,11 @@ export interface CompletionRequest {
   maxOutputTokens?: number;
   /** Reserve another attempt before a provider resends an HTTP request. */
   beforeRetry?: () => void;
+  /**
+   * Told as a streamed answer grows (a local model's, T2453), with the characters so far, so a
+   * caller can show that a slow model is still at work.
+   */
+  onProgress?: (characters: number) => void;
 }
 
 export interface Completion {
@@ -45,6 +50,229 @@ export class CutOffAnswerError extends Error {
   constructor(readonly completion: Completion) {
     super("The model's answer was cut off.");
   }
+}
+
+/**
+ * A model run that ended without an answer but reported why and what it used (Claude Code's
+ * error envelope, T2457): the reason is shown, the usage is recorded, no prompt text is kept.
+ * `malformed` marks a structured answer that was not valid JSON, which a draft may ask again.
+ */
+export class FailedAnswerError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string,
+    readonly completion: Completion,
+    readonly malformed = false,
+  ) {
+    super(message);
+  }
+}
+
+const TIER_LABELS: Record<Tier, string> = {
+  local: "The local model",
+  smithable: "The Smithable model",
+  frontier: "The frontier model",
+};
+
+/**
+ * A model call stopped because the model took too long (T2453): said as such, with the model and
+ * the time, never as a bare "fetch failed". `silent` marks a model that sent nothing for that
+ * long; otherwise it was still answering when the call's whole allowance ran out.
+ */
+export class ModelTimeoutError extends Error {
+  constructor(
+    readonly tier: Tier,
+    readonly model: string,
+    readonly seconds: number,
+    readonly silent: boolean,
+  ) {
+    const time = seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`;
+    super(
+      silent
+        ? `${TIER_LABELS[tier]} (${model}) sent nothing for ${time} and was stopped.`
+        : `${TIER_LABELS[tier]} (${model}) did not finish its answer within ${time} and was stopped.`,
+    );
+  }
+}
+
+/**
+ * How long one HTTP attempt may take. A local model's answer is streamed: it may take long while
+ * it keeps sending, and is stopped after five minutes of silence (as long as Node's fetch waits
+ * for a server's first byte) or half an hour in all. A hosted model answers within three minutes.
+ */
+const LIMITS: Record<"local" | "hosted", { total: number; silence?: number }> = {
+  local: { total: 1_800_000, silence: 300_000 },
+  hosted: { total: 180_000 },
+};
+
+type Clock = ReturnType<typeof attemptClock>;
+
+/** One attempt's clock: aborts on its limits and remembers which one it was. */
+function attemptClock(limits: { total: number; silence?: number }) {
+  const controller = new AbortController();
+  let stopped: "silence" | "total" | undefined;
+  const stop = (why: "silence" | "total") => {
+    stopped ??= why;
+    controller.abort();
+  };
+  const total = setTimeout(() => stop("total"), limits.total);
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const heard = () => {
+    if (limits.silence === undefined) return;
+    clearTimeout(quiet);
+    quiet = setTimeout(() => stop("silence"), limits.silence);
+  };
+  heard();
+  return {
+    signal: controller.signal,
+    heard,
+    get stopped() {
+      return stopped;
+    },
+    done() {
+      clearTimeout(total);
+      clearTimeout(quiet);
+    },
+  };
+}
+
+/** Node's fetch giving up on a server that sends nothing (undici's headers or body timeout). */
+function fetchTimedOut(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code;
+  return code === "UND_ERR_HEADERS_TIMEOUT" || code === "UND_ERR_BODY_TIMEOUT";
+}
+
+interface ChatAnswer {
+  model?: string;
+  choices?: { message?: { content?: string }; finish_reason?: string }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
+
+/**
+ * The answer from a response: read as server-sent events when the server streamed it, telling
+ * `heard` and `onProgress` at each piece; as one JSON body when it did not (telling `heard` as
+ * its bytes come in too). A stream is done at `[DONE]`; an error (an `error` field, or an event named
+ * `error`), or a stream that ends with neither `[DONE]` nor a finish reason, is an error, never a
+ * shorter answer. An event the stream ends inside, with no blank line after it, is dropped, as
+ * server-sent events define it.
+ */
+/** A response's whole body as text, telling `heard` as its bytes come in (T2921). */
+async function readText(response: Response, heard: () => void): Promise<string> {
+  if (!response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let whole = "";
+  for (let piece = await reader.read(); !piece.done; piece = await reader.read()) {
+    heard();
+    whole += decoder.decode(piece.value, { stream: true });
+  }
+  return whole + decoder.decode();
+}
+
+async function readAnswer(
+  name: string,
+  response: Response,
+  heard: () => void,
+  onProgress?: (characters: number) => void,
+): Promise<ChatAnswer> {
+  if (!response.body) return (await response.json()) as ChatAnswer;
+  if (!response.headers.get("content-type")?.toLowerCase().includes("text/event-stream"))
+    return JSON.parse(await readText(response, heard)) as ChatAnswer;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let data: string[] = [];
+  let kind = "";
+  let content = "";
+  let model: string | undefined;
+  let finish: string | undefined;
+  let usage: ChatAnswer["usage"];
+  let ended = false;
+  // One event: its data lines joined, as server-sent events define it.
+  const event = () => {
+    const payload = data.join("\n").trim();
+    const named = kind;
+    data = [];
+    kind = "";
+    if (named === "error")
+      throw new Error(`${name} answered with an error: ${payload || "(no message)"}`);
+    if (!payload) return;
+    if (payload === "[DONE]") {
+      ended = true;
+      return;
+    }
+    const chunk = JSON.parse(payload) as {
+      model?: string;
+      choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+      usage?: ChatAnswer["usage"] | null;
+      error?: { message?: string } | string;
+    };
+    if (chunk.error)
+      throw new Error(
+        `${name} answered with an error: ${typeof chunk.error === "string" ? chunk.error : (chunk.error.message ?? JSON.stringify(chunk.error))}`,
+      );
+    model ??= chunk.model;
+    if (chunk.usage) usage = chunk.usage;
+    const choice = chunk.choices?.[0];
+    if (choice?.finish_reason) finish = choice.finish_reason;
+    if (choice?.delta?.content) {
+      content += choice.delta.content;
+      onProgress?.(content.length);
+    }
+  };
+  const feed = (lines: string[]) => {
+    for (const line of lines) {
+      if (ended) return;
+      if (line === "") event();
+      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+      else if (line.startsWith("event:")) kind = line.slice(6).trim();
+    }
+  };
+  // Lines end at CR, LF or CRLF. A CR ends its line at once; an LF that opens the next piece
+  // after it is the rest of that CRLF.
+  let afterCr = false;
+  const take = () => {
+    // An empty piece changes nothing, not even whether the last one ended in a CR (T2921).
+    if (pending === "") return;
+    if (afterCr && pending.startsWith("\n")) pending = pending.slice(1);
+    afterCr = pending.endsWith("\r");
+    if (pending === "") return;
+    const lines = pending.split(/\r\n|\r|\n/);
+    pending = lines.pop() ?? "";
+    feed(lines);
+  };
+  try {
+    while (!ended) {
+      const { done, value } = await reader.read();
+      if (done) {
+        // Lines the stream ended on still count; an event without its blank line does not.
+        pending += decoder.decode();
+        take();
+        break;
+      }
+      heard();
+      pending += decoder.decode(value, { stream: true });
+      take();
+    }
+  } finally {
+    // A server that keeps the stream open after [DONE], or one left on an error: let it go.
+    await reader.cancel().catch(() => {});
+  }
+  // An event the stream ended inside is unfinished, even after a finish reason; a bare [DONE]
+  // without its blank line is only the end marker.
+  const partial = [...data, pending].join("\n").trim();
+  if (
+    !ended &&
+    (!finish ||
+      kind !== "" ||
+      (partial !== "" && partial !== "data: [DONE]" && partial !== "[DONE]"))
+  )
+    throw new Error(`${name} stopped sending before its answer was finished.`);
+  return {
+    ...(model ? { model } : {}),
+    choices: [{ message: { content }, ...(finish ? { finish_reason: finish } : {}) }],
+    ...(usage ? { usage } : {}),
+  };
 }
 
 export type Currency = "EUR" | "USD";
@@ -140,6 +368,111 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
   let steady = true;
   // A price given wins; otherwise a known model's list price, in dollars.
   const listed = options.price ? undefined : listPrice(options.model);
+  // A model that never answers must not hang a change or a first build for good; a local model
+  // on a slow machine is streamed, so it may take long while it keeps answering (T2453).
+  const local = options.tier === "local";
+  const limits = LIMITS[local ? "local" : "hosted"];
+  const ask = async (
+    {
+      system,
+      user,
+      schema,
+      fallbackSchema,
+      repair,
+      maxOutputTokens,
+      beforeRetry,
+      onProgress,
+    }: CompletionRequest,
+    attempt: { clock?: Clock },
+  ): Promise<Completion> => {
+    const post = (answerSchema: object) => {
+      attempt.clock?.done();
+      const clock = attemptClock(limits);
+      attempt.clock = clock;
+      // Silence counts from the headers on, once they come.
+      const heardHeaders = (response: Response) => {
+        clock.heard();
+        return response;
+      };
+      return fetch(`${options.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        signal: attempt.clock.signal,
+        headers: {
+          "Content-Type": "application/json",
+          ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
+          ...(repair ? { "X-Smithable-Repair": "1" } : {}),
+        },
+        body: JSON.stringify({
+          model: options.model,
+          ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}),
+          ...(steady ? { temperature: 0 } : {}),
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+          response_format: {
+            type: "json_schema",
+            json_schema: { name: "answer", schema: answerSchema },
+          },
+          // A local model's answer comes in pieces as it is written: progress can be shown,
+          // and a slow model is not cut off while it still answers.
+          ...(local ? { stream: true, stream_options: { include_usage: true } } : {}),
+        }),
+      }).then(heardHeaders);
+    };
+    // A response given up for a retry is let go first, so its connection does not stay open.
+    const postAgain = async (answerSchema: object, given: Response) => {
+      await given.body?.cancel().catch(() => {});
+      beforeRetry?.();
+      return post(answerSchema);
+    };
+    // An error's body is heard as it comes too: a server still sending one is not silent (T2921).
+    const errorText = (given: Response) => readText(given, () => attempt.clock?.heard());
+    let current = strict === false && fallbackSchema ? fallbackSchema : schema;
+    let response = await post(current);
+    if (
+      response.status === 400 &&
+      steady &&
+      /temperature/.test(await errorText(response.clone()))
+    ) {
+      steady = false;
+      response = await postAgain(current, response);
+    }
+    // A 400 for the strict schema: the server's JSON Schema support stops short of it. The
+    // simpler schema is tried once, and kept for this server.
+    if (response.status === 400 && fallbackSchema && current !== fallbackSchema) {
+      strict = false;
+      current = fallbackSchema;
+      response = await postAgain(current, response);
+    } else if (response.ok && strict === undefined) strict = true;
+    // Hosted APIs limit requests per second: wait as long as they ask (or 1, 2, 4 s), then retry.
+    for (let retry = 0; response.status === 429 && retry < 3; retry++) {
+      const after = Number(response.headers.get("retry-after"));
+      // Let the refusal go before the wait, not after it (T2921).
+      await response.body?.cancel().catch(() => {});
+      await new Promise((r) => setTimeout(r, after > 0 ? after * 1000 : 1000 * 2 ** retry));
+      response = await postAgain(current, response);
+    }
+    if (response.status === 402) {
+      // Free building paused (the hosted gateway, 402 so no client retries it): its own error,
+      // by its type; any other 402 stays an ordinary one.
+      const text = await errorText(response);
+      const paused = pausedOf(text);
+      if (paused) throw new PausedError(paused);
+      throw new Error(`${options.name} answered 402: ${text}`);
+    }
+    if (!response.ok)
+      throw new Error(`${options.name} answered ${response.status}: ${await errorText(response)}`);
+    const body = await readAnswer(options.name, response, () => attempt.clock?.heard(), onProgress);
+    const completion = {
+      text: body.choices?.[0]?.message?.content ?? "",
+      model: body.model ?? options.model,
+      inputTokens: body.usage?.prompt_tokens ?? 0,
+      outputTokens: body.usage?.completion_tokens ?? 0,
+    };
+    if (body.choices?.[0]?.finish_reason === "length") throw new CutOffAnswerError(completion);
+    return completion;
+  };
   return {
     name: options.name,
     tier: options.tier,
@@ -147,78 +480,27 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     model: options.model,
     price: options.price ?? listed ?? { input: 0, output: 0 },
     currency: listed ? "USD" : "EUR",
-    async complete({ system, user, schema, fallbackSchema, repair, maxOutputTokens, beforeRetry }) {
-      const post = (answerSchema: object) =>
-        fetch(`${options.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-          method: "POST",
-          // A model that never answers must not hang a change or a first build for good; a local
-          // model on a slow machine still gets long enough for a large answer.
-          signal: AbortSignal.timeout(options.tier === "local" ? 600_000 : 180_000),
-          headers: {
-            "Content-Type": "application/json",
-            ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
-            ...(repair ? { "X-Smithable-Repair": "1" } : {}),
-          },
-          body: JSON.stringify({
-            model: options.model,
-            ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}),
-            ...(steady ? { temperature: 0 } : {}),
-            messages: [
-              { role: "system", content: system },
-              { role: "user", content: user },
-            ],
-            response_format: {
-              type: "json_schema",
-              json_schema: { name: "answer", schema: answerSchema },
-            },
-          }),
-        });
-      const postAgain = (answerSchema: object) => {
-        beforeRetry?.();
-        return post(answerSchema);
-      };
-      let current = strict === false && fallbackSchema ? fallbackSchema : schema;
-      let response = await post(current);
-      if (response.status === 400 && steady && /temperature/.test(await response.clone().text())) {
-        steady = false;
-        response = await postAgain(current);
+    async complete(request) {
+      const attempt: { clock?: Clock } = {};
+      try {
+        return await ask(request, attempt);
+      } catch (error) {
+        // Stopped on its own clock, or by Node's fetch giving up on a silent server first: a
+        // timeout said as one, with the model and how long it was given.
+        const why = attempt.clock?.stopped;
+        if (why === "silence" || fetchTimedOut(error))
+          throw new ModelTimeoutError(
+            options.tier,
+            options.model,
+            (limits.silence ?? 300_000) / 1000,
+            true,
+          );
+        if (why === "total")
+          throw new ModelTimeoutError(options.tier, options.model, limits.total / 1000, false);
+        throw error;
+      } finally {
+        attempt.clock?.done();
       }
-      // A 400 for the strict schema: the server's JSON Schema support stops short of it. The
-      // simpler schema is tried once, and kept for this server.
-      if (response.status === 400 && fallbackSchema && current !== fallbackSchema) {
-        strict = false;
-        current = fallbackSchema;
-        response = await postAgain(current);
-      } else if (response.ok && strict === undefined) strict = true;
-      // Hosted APIs limit requests per second: wait as long as they ask (or 1, 2, 4 s), then retry.
-      for (let retry = 0; response.status === 429 && retry < 3; retry++) {
-        const after = Number(response.headers.get("retry-after"));
-        await new Promise((r) => setTimeout(r, after > 0 ? after * 1000 : 1000 * 2 ** retry));
-        response = await postAgain(current);
-      }
-      if (response.status === 402) {
-        // Free building paused (the hosted gateway, 402 so no client retries it): its own error,
-        // by its type; any other 402 stays an ordinary one.
-        const text = await response.text();
-        const paused = pausedOf(text);
-        if (paused) throw new PausedError(paused);
-        throw new Error(`${options.name} answered 402: ${text}`);
-      }
-      if (!response.ok)
-        throw new Error(`${options.name} answered ${response.status}: ${await response.text()}`);
-      const body = (await response.json()) as {
-        model?: string;
-        choices?: { message?: { content?: string }; finish_reason?: string }[];
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-      const completion = {
-        text: body.choices?.[0]?.message?.content ?? "",
-        model: body.model ?? options.model,
-        inputTokens: body.usage?.prompt_tokens ?? 0,
-        outputTokens: body.usage?.completion_tokens ?? 0,
-      };
-      if (body.choices?.[0]?.finish_reason === "length") throw new CutOffAnswerError(completion);
-      return completion;
     },
   };
 }
@@ -309,10 +591,28 @@ export async function completeJson(
   try {
     completion = await provider.complete(request);
   } catch (error) {
+    if (error instanceof FailedAnswerError) {
+      record(provider, error.completion, usage);
+      throw error;
+    }
     if (!(error instanceof CutOffAnswerError)) throw error;
     cutOff = error;
     completion = error.completion;
   }
+  record(provider, completion, usage);
+  if (cutOff) throw cutOff;
+  try {
+    return JSON.parse(completion.text);
+  } catch (error) {
+    throw new JsonAnswerError(
+      error instanceof Error ? error.message : String(error),
+      completion.text,
+    );
+  }
+}
+
+/** Records what one call used, answered or not. */
+function record(provider: Provider, completion: Completion, usage: Usage[]): void {
   usage.push({
     provider: provider.name,
     model: completion.model,
@@ -328,15 +628,6 @@ export async function completeJson(
     currency: completion.cost?.currency ?? provider.currency ?? "EUR",
     ...(completion.cached ? { cached: true } : {}),
   });
-  if (cutOff) throw cutOff;
-  try {
-    return JSON.parse(completion.text);
-  } catch (error) {
-    throw new JsonAnswerError(
-      error instanceof Error ? error.message : String(error),
-      completion.text,
-    );
-  }
 }
 
 /** A completed answer that was not JSON; a draft may repair punctuation or request it again. */
@@ -389,7 +680,7 @@ export function cached(provider: Provider, store: ResponseStore): Provider {
         return { text, model, inputTokens: 0, outputTokens: 0, cached: true };
       }
       const completion = await provider.complete(request);
-      const { beforeRetry: _beforeRetry, ...recorded } = request;
+      const { beforeRetry: _beforeRetry, onProgress: _onProgress, ...recorded } = request;
       await store.set(key, JSON.stringify(completion), {
         provider: provider.name,
         model: provider.model ?? null,

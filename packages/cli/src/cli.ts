@@ -21,15 +21,12 @@ import { deploy } from "./deploy.js";
 import { detach } from "./detach.js";
 import { runDev } from "./dev.js";
 import { affectedCommand, fixesCommand } from "./fixes.js";
-import { readPageCommand } from "./from-page.js";
 import { generateProject } from "./generate.js";
 import { COMMANDS, commandHelp, help, operationHelp } from "./help.js";
 import { hostedLevel } from "./hosted-level.js";
 import { inspect, test } from "./inspect.js";
 import { type Io, keepStdoutForProtocol, processIo } from "./io.js";
-import { mcp } from "./mcp.js";
 import { mediaInUseCommand } from "./media-cache.js";
-import { buildDraft, clarify, create } from "./new.js";
 import { op } from "./op.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
@@ -41,10 +38,7 @@ import { restore as applyVersion } from "./restore.js";
 import { capabilityFault, holdSecrets, holdSecretsFromJson, projectUser } from "./secrets.js";
 import { type Level, security, updateSecurity } from "./security.js";
 import { staticPages } from "./static.js";
-import { studio } from "./studio.js";
 import { teach } from "./teach.js";
-import { themeFrom } from "./theme-from.js";
-import { themeLab } from "./theme-lab.js";
 import { themes } from "./themes.js";
 import { timers } from "./timers.js";
 import { translate } from "./translate.js";
@@ -232,6 +226,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     // the change was rolled back (a refusal has said its diagnostics already).
     const v = applied?.ok ? applied.verification : undefined;
     if (v && (v.revision || v.checks.some((c) => c.state === "failed"))) io.out(notPassedLines(v));
+    if (v?.revision) for (const consequence of v.consequences) io.out(`${consequence.says}\n`);
     return code;
   }
   if (command === "verify") {
@@ -257,7 +252,10 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
             check: values.check === true,
             yes: values.yes === true,
           })
-        : undoLatest(values.dir ?? ".", io, { yes: values.yes === true });
+        : undoLatest(values.dir ?? ".", io, {
+            check: values.check === true,
+            yes: values.yes === true,
+          });
   if (command === "redo")
     return redo(values.dir ?? ".", io, {
       yes: values.yes === true,
@@ -299,7 +297,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     return 0;
   }
   if (command === "theme" && args[0] === "lab")
-    return themeLab(io, Number(values.port ?? 4330), {
+    return (await import("./theme-lab.js")).themeLab(io, Number(values.port ?? 4330), {
       ...(values.project ? { project: values.project } : {}),
       ...(values.app ? { app: values.app } : {}),
       ...(values.starter ? { starter: values.starter } : {}),
@@ -309,7 +307,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       io.err("theme needs a site to read, like: smithable theme --from https://example.com\n");
       return 2;
     }
-    return themeFrom(values.dir ?? ".", io, values.from, {
+    return (await import("./theme-from.js")).themeFrom(values.dir ?? ".", io, values.from, {
       ...(values.name ? { name: values.name } : {}),
       use: values.use === true,
     });
@@ -346,7 +344,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.out ? { out: values.out } : {}),
       });
     case "read-page":
-      return readPageCommand(
+      return (await import("./from-page.js")).readPageCommand(
         args[0],
         values.url,
         io,
@@ -388,6 +386,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         return 2;
       }
       if (values.restyle) return restyleDraft(args[0] ?? ".", values.restyle, io);
+      const { create } = await import("./new.js");
       if (values.from) {
         if (!args[0]) {
           io.err(
@@ -467,9 +466,9 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
           io.err("--from-draft takes no other option: the draft holds what it was made with.\n");
           return 2;
         }
-        return buildDraft(dir, io);
+        return (await import("./new.js")).buildDraft(dir, io);
       }
-      return create(dir, io, values.starter, {
+      return (await import("./new.js")).create(dir, io, values.starter, {
         ...(values.describe ? { describe: values.describe } : {}),
         ...(values.answers ? { answers: values.answers } : {}),
         ...(values.from ? { from: values.from } : {}),
@@ -493,7 +492,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         );
         return 2;
       }
-      return clarify(io, args.join(" "), values.json === true);
+      return (await import("./new.js")).clarify(io, args.join(" "), values.json === true);
     case "starters": {
       // Each starter with its own description (packages/ai starter-descriptions.ts): the text a
       // start page shows for it, and that builds it without a model.
@@ -597,7 +596,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     case "detach":
       return detach(values.dir ?? dir, io);
     case "mcp":
-      return mcp(values.dir ?? dir);
+      return (await import("./mcp.js")).mcp(values.dir ?? dir);
     case "static":
       return staticPages(args[0] ?? values.dir ?? dir, io, {
         ...(values.out ? { out: values.out } : {}),
@@ -605,13 +604,18 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.states ? { states: true } : {}),
       });
     case "studio":
-      return studio(values.dir ?? dir, io, Number(values.port ?? 4321), {
-        ...(values.host ? { host: values.host } : {}),
-        ...(values["preview-url"] ? { previewUrl: values["preview-url"] } : {}),
-        ...(values.home ? { home: values.home } : {}),
-        ...(values.insecure ? { insecure: true } : {}),
-        ...(values.replaceable ? { replaceable: true } : {}),
-      });
+      return (await import("./studio.js")).studio(
+        values.dir ?? dir,
+        io,
+        Number(values.port ?? 4321),
+        {
+          ...(values.host ? { host: values.host } : {}),
+          ...(values["preview-url"] ? { previewUrl: values["preview-url"] } : {}),
+          ...(values.home ? { home: values.home } : {}),
+          ...(values.insecure ? { insecure: true } : {}),
+          ...(values.replaceable ? { replaceable: true } : {}),
+        },
+      );
     default:
       io.err(`Unknown command: ${command}\n\n${help()}`);
       return 2;

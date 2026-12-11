@@ -325,3 +325,36 @@ test("a new outgoing target name is a definition rather than a closed existing-r
   });
   expect(result.ok).toBe(true);
 });
+
+test("a chart's series offers the model's stored choices of five values at most, on a tile and in a section", () => {
+  const document = parse(
+    spec.replace(
+      "  dashboard: { dashboard: { invoices: { count: Invoice }, customers: { count: Customer } } }",
+      "  dashboard: { dashboard: { invoices: { count: Invoice }, customers: { count: Customer }, mix: { count: Invoice, by: day, view: groupedBar, series: status } } }\n  report: { sections: { split: { chart: { sum: Invoice.total, by: customer.name, view: stackedBar, series: status } } } }",
+    ),
+  );
+  expect(values(["pages", "dashboard", "dashboard", "mix", "series"], document)).toEqual([
+    "status",
+  ]);
+  const section = ["pages", "report", "sections", "split", "chart"];
+  expect(values([...section, "series"], document)).toEqual(["status"]);
+  expect(values([...section, "by"], document)).toEqual(
+    expect.arrayContaining(["day", "starts", "status"]),
+  );
+  expect(values([...section, "by"], document)).not.toContain("title");
+  expect(values([...section, "count"], document)).toContain("Invoice");
+  expect(values([...section, "sum"], document)).toContain("Invoice.total");
+  // Each series offered is one core accepts.
+  for (const field of values([...section, "series"], document) ?? []) {
+    const result = applyOperation({ spec }, "addChartSection", {
+      page: "invoices",
+      section: "x",
+      measure: "count",
+      of: "Invoice",
+      by: "day",
+      view: "groupedBar",
+      series: field,
+    });
+    expect(result.ok || result.message, field).not.toContain("series");
+  }
+});

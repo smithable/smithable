@@ -281,7 +281,7 @@ if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
 A change to generated apps' migrations, sign-in, sessions or access rules needs this gate all
 the same: wait for it with GATE_AHEAD_MAX=99 (below). For any other change:
-Let CI run the full check instead: run "pnpm lint && pnpm build && pnpm test" here (no lock
+Let CI run the full check instead: run "pnpm lint && pnpm build" and scripts/verify.sh here (no lock
 needed), commit, push, and open the pull request with the label full-ci
 (gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci). scripts/merge-green.sh
 merges it when that check has passed; read a red hosted Studio walk first (T2637), it does not
@@ -342,13 +342,21 @@ while [ "$(timeout 10 systemctl is-active systemd-tmpfiles-setup.service 2>/dev/
   sleep "${GATE_SWEEP_EVERY:-10}"
 done
 
+# T2817: the checks start on a machine that is not busier than its cores. Three gates on 2026-12-10 failed only on
+# app and Studio start-up timeouts at a load near 14 on 8 cores. The gate reads the first figure of /proc/loadavg
+# (GATE_LOADAVG names another file, for the tests) every GATE_LOAD_POLL seconds (30) while it is at or above the
+# cores, for GATE_LOAD_WAIT seconds at most (900; 0 turns the wait off), then goes on as before:
+# TEST_PATIENCE below is set from the load at that moment.
+. "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
+wait_for_load gate.sh "${GATE_LOAD_WAIT:-900}" GATE_LOAD_WAIT
+
 # How patient the checks are: their waits (a minute for a page in Studio's check, the apps'
 # health) are multiplied by TEST_PATIENCE, set here unless given: 2 as a rule, since the gate's
 # own checks load the machine whatever it was doing at the start (CI's run with patience 1 ran
 # out of a thirty-second wait on a quiet start), 3 when the load is already above the cores. A
 # slow answer under load is then not read as a failure (Johan, 2026-10-18).
 if [ -z "${TEST_PATIENCE:-}" ]; then
-  load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0); cores=$(nproc 2>/dev/null || echo 8)
+  load=$(cut -d' ' -f1 "${GATE_LOADAVG:-/proc/loadavg}" 2>/dev/null || echo 0); cores=$(nproc 2>/dev/null || echo 8)
   TEST_PATIENCE=$(awk -v l="$load" -v c="$cores" -v n="${GATE_NIGHT_CAPPED:-}" 'BEGIN { p = (l < c) ? 2 : 3; print p }')
   export TEST_PATIENCE
   echo "gate.sh: load $load on $cores cores: the checks wait ${TEST_PATIENCE} times as long (TEST_PATIENCE=$TEST_PATIENCE)."
@@ -427,7 +435,8 @@ else
   if [ "${GATE_ALL_APPS:-}" != 1 ] &&
     files=$(GATE_CHANGED=$(changes) node scripts/gate-plan.mjs --tests-alone); then alone=yes; fi
   units() {
-    if [ "$alone" = no ]; then pnpm test; return; fi
+    # The gate's units step is the one local full run: scripts/test.mjs refuses any other (T2744).
+    if [ "$alone" = no ]; then SMITHABLE_FULL_UNITS=1 pnpm test; return; fi
     [ -n "$files" ] || return 0
     local list
     mapfile -t list <<<"$files"

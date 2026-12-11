@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const verify = readFileSync(fileURLToPath(new URL("./verify.sh", import.meta.url)), "utf8");
+const biomeBin = fileURLToPath(new URL("../node_modules/.bin/biome", import.meta.url));
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 
 // verify.sh in a repository of its own, with pnpm, the gate and the marker standing in.
@@ -21,6 +22,11 @@ function run(
     step,
     held = true,
     args = ["--lint"],
+    base,
+    text = "x\n",
+    biome = false,
+    envx = {},
+    extra = [],
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
@@ -43,6 +49,10 @@ function run(
       '#!/bin/sh\nif [ "$1" = --lint ]; then echo marked >> calls; elif [ "$1" != --tree ]; then echo marked-tests >> calls; fi\necho tree\n',
       0o755,
     );
+    write(
+      "scripts/load-wait.sh",
+      readFileSync(fileURLToPath(new URL("./load-wait.sh", import.meta.url)), "utf8"),
+    );
     write("scripts/embed.mjs", "");
     write("scripts/slow-tests.txt", "packages/cli/src/slow.test.ts  a slow one\n");
     // The gate's own folder, so that what runs on this machine does not reach the test.
@@ -56,26 +66,48 @@ function run(
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
     write(".gitignore", "calls\npriority\ngate-home\n");
+    // biome: the real Biome answers `pnpm exec biome` and `pnpm lint`, over files of the test's own (T2821).
+    if (biome) {
+      write("biome.json", '{"vcs":{"enabled":true,"clientKind":"git","useIgnoreFile":true}}');
+      write(
+        "bin/pnpm",
+        `#!/bin/sh\necho "$*" >> calls\nif [ "$1" = exec ] && [ "$2" = biome ]; then shift 2; exec "${biomeBin}" "$@"; fi\n[ "$1" != lint ] || exec "${biomeBin}" check .\n`,
+        0o755,
+      );
+    }
+    for (const [file, content] of extra) write(file, content);
+    if (base) write("package.json", base);
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "main");
     if (main) git("update-ref", "refs/remotes/origin/main", "HEAD");
-    write(changed, "x\n");
+    write(changed, text);
     if (commit) {
       git("add", changed);
       git("commit", "-qm", "branch");
     }
+    // A low load of its own, so no run waits on the machine's real load; the wait test overrides it (T2997).
+    const lowLoad = join(dir, "loadavg");
+    write("loadavg", "0.00 0.00 0.00 1/1 1\n");
     const command = ["bash", "scripts/verify.sh", ...args];
     if (step && held) command.unshift("flock", "gate-home/.gate-lock");
     const r = spawnSync(command[0], command.slice(1), {
       cwd: dir,
-      env: { ...env, PATH: `${join(dir, "bin")}:${env.PATH}`, GATE_HOME: join(dir, "gate-home") },
+      env: {
+        ...env,
+        PATH: `${join(dir, "bin")}:${env.PATH}`,
+        GATE_HOME: join(dir, "gate-home"),
+        GATE_LOADAVG: lowLoad,
+        GATE_LOAD_POLL: "1",
+        ...envx,
+      },
       encoding: "utf8",
     });
     const priority = join(dir, "priority");
     const calls = join(dir, "calls");
     return {
       status: r.status,
+      out: r.stdout,
       priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
       calls: existsSync(calls)
         ? readFileSync(calls, "utf8")
@@ -155,7 +187,7 @@ test("lint and build give way only while a gate is in a browser step", () => {
   assert.deepEqual(of({ step: "studio", held: false }), usual);
 });
 
-test("without --all the unit tests are those of the touched packages, and --all runs the lot", () => {
+test("the unit tests are those of the touched packages, and a shared file runs the lot", () => {
   const units = (changed, opts) =>
     run(changed, { args: [], ...opts }).calls.filter((c) => c.startsWith("exec vitest run"));
   assert.deepEqual(units("packages/cli/src/a.ts"), ["exec vitest run packages/cli/src/"]);
@@ -167,6 +199,19 @@ test("without --all the unit tests are those of the touched packages, and --all 
     ),
     ["exec vitest run --maxWorkers=4 packages/cli/src/"],
   );
+  // The root package.json is a shared file only when its dependency fields change (T2744).
+  const base = JSON.stringify({ scripts: { a: "1" }, dependencies: { x: "1" } });
+  const root = (next) =>
+    run("package.json", { args: [], base, text: JSON.stringify(next) }).calls.filter((c) =>
+      c.startsWith("exec vitest run"),
+    );
+  assert.deepEqual(root({ scripts: { a: "2" }, dependencies: { x: "1" } }), []);
+  assert.deepEqual(root({ scripts: { a: "1" }, dependencies: { x: "2" } }), ["exec vitest run"]);
+  assert.deepEqual(
+    root({ scripts: { a: "1" }, dependencies: { x: "1" }, engines: { node: "24" } }),
+    ["exec vitest run"],
+  );
+  assert.deepEqual(units("package.json"), ["exec vitest run"]); // not JSON: counted as changed
   // Nothing under a package: no unit tests, and the marker is still written.
   const docs = run("docs/a.md", { args: [] });
   assert.deepEqual(
@@ -174,14 +219,6 @@ test("without --all the unit tests are those of the touched packages, and --all 
     [],
   );
   assert.ok(docs.calls.includes("marked-tests"), docs.calls.join());
-  // --all (anywhere among the arguments) runs every package.
-  assert.deepEqual(units("packages/cli/src/a.ts", { args: ["--all"] }).length, 1);
-  assert.deepEqual(
-    run("packages/cli/src/a.ts", { args: ["--all"] }).calls.filter((c) =>
-      c.startsWith("exec vitest run"),
-    ),
-    ["exec vitest run"],
-  );
   // A failing unit run gives no test marker.
   assert.ok(!run("packages/cli/src/a.ts", { args: [], vitest: 1 }).calls.includes("marked-tests"));
   // No origin/main: the list cannot be trusted as a branch's, but git still lists the working tree.
@@ -195,9 +232,7 @@ test("without --all the unit tests are those of the touched packages, and --all 
   );
   assert.ok(!run("packages/cli/src/a.ts", { args: ["-t", "x"] }).calls.includes("marked-tests"));
   assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--all", "123.test.ts"] }).calls.includes(
-      "marked-tests",
-    ),
+    !run("packages/cli/src/a.ts", { args: ["123.test.ts"] }).calls.includes("marked-tests"),
   );
   assert.ok(
     !run("packages/cli/src/a.ts", { args: ["--dir=packages/cli"] }).calls.includes("marked-tests"),
@@ -206,9 +241,7 @@ test("without --all the unit tests are those of the touched packages, and --all 
     !run("packages/cli/src/a.ts", { args: ["--maxWorkers", "4"] }).calls.includes("marked-tests"),
   );
   assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--all", "--shard=1/2"] }).calls.includes(
-      "marked-tests",
-    ),
+    !run("packages/cli/src/a.ts", { args: ["--shard=1/2"] }).calls.includes("marked-tests"),
   );
   assert.ok(
     !run("packages/cli/src/a.ts", { args: ["packages/cli/src/a.test.ts"] }).calls.includes(
@@ -220,4 +253,66 @@ test("without --all the unit tests are those of the touched packages, and --all 
   );
   // A name Git would quote is still read.
   assert.deepEqual(units("packages/cli/src/café.ts"), ["exec vitest run packages/cli/src/"]);
+});
+
+// A fault Biome finds: a debugger statement.
+const bad = "debugger;\n";
+const lintBase = JSON.stringify({ scripts: { lint: "biome check . && true" } });
+
+test("--lint's Biome reads only the files changed against origin/main (T2821)", () => {
+  const extra = [["old.js", bad]];
+  const opts = { biome: true, extra, base: lintBase, commit: true };
+  const clean = run("new.js", { ...opts, text: "export const a = 1;\n" });
+  assert.equal(clean.status, 0, "a fault in an unchanged file does not stop it");
+  assert.ok(
+    clean.calls.includes("exec biome check --changed --since=origin/main --no-errors-on-unmatched"),
+    clean.calls.join("|"),
+  );
+  assert.ok(!clean.calls.includes("lint"));
+  const faulty = run("new.js", { ...opts, text: bad });
+  assert.notEqual(faulty.status, 0, "a fault in a changed file stops it");
+});
+
+test("--lint passes when no changed file is one Biome reads (T2821)", () => {
+  const r = run("docs/a.md", { biome: true, base: lintBase, commit: true, text: "# a\n" });
+  assert.equal(r.status, 0);
+  assert.ok(
+    r.calls.includes("exec biome check --changed --since=origin/main --no-errors-on-unmatched"),
+    r.calls.join("|"),
+  );
+});
+
+test("--lint runs the whole of pnpm lint, and says so, when origin/main is not there (T2821)", () => {
+  const r = run("new.js", {
+    biome: true,
+    main: false,
+    extra: [["old.js", bad]],
+    base: lintBase,
+    commit: true,
+    text: "export const a = 1;\n",
+  });
+  assert.notEqual(r.status, 0, "the whole tree is read: old.js fails");
+  assert.match(r.out, /verify: lint on the whole tree/);
+  assert.ok(r.calls.includes("lint"));
+});
+
+test("a full run waits for the load to fall below the cores, no longer than VERIFY_LOAD_WAIT, and not at 0 (T2821)", () => {
+  const loadavg = join(tmpdir(), `smithable-verify-load-${process.pid}`);
+  writeFileSync(loadavg, "999.00 1.00 1.00 1/100 1\n");
+  try {
+    const envx = { GATE_LOADAVG: loadavg, GATE_LOAD_POLL: "1" };
+    const wait = run("docs/a.md", { args: [], envx: { ...envx, VERIFY_LOAD_WAIT: "2" } });
+    assert.match(
+      wait.out,
+      /verify: load 999.00 on \d+ cores: waiting for it to fall below the cores, 2 seconds at most/,
+    );
+    assert.match(wait.out, /verify: went on after \d+ seconds, load 999.00\./);
+    assert.equal(wait.status, 0);
+    const off = run("docs/a.md", { args: [], envx: { ...envx, VERIFY_LOAD_WAIT: "0" } });
+    assert.doesNotMatch(off.out, /waiting for it to fall/);
+    const lint = run("docs/a.md", { envx });
+    assert.doesNotMatch(lint.out, /waiting for it to fall/, "--lint does not wait");
+  } finally {
+    rmSync(loadavg, { force: true });
+  }
 });

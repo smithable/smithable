@@ -56,8 +56,7 @@ export function writeExplicit(
         parts.push(`side ${b.side.field.name} (${b.side.ours} ours)`);
       }
       if (parts.length) {
-        if (spec.has([...path, "thread"])) spec.set([...path, "thread"], thread);
-        else spec.add(path, "thread", thread);
+        spec.put([...path, "thread"], thread);
         written.push(`${model.name}: thread ${parts.join(", ")}`);
       }
     }

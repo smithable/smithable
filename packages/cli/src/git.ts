@@ -47,6 +47,9 @@ function numbered(dir: string, message: string): string {
     : `${text}\n\n${line}\n`;
 }
 
+/** No hooks, no file monitor and no system configuration: a project's own settings run nothing. */
+const SAFE_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
+
 export function git(dir: string, args: string[]): { ok: boolean; out: string } {
   const who = ["commit", "revert", "tag"].includes(args[0] ?? "") ? identity(dir) : [];
   // Every change commit gets its number here, the one place they all pass through; the
@@ -54,13 +57,38 @@ export function git(dir: string, args: string[]): { ok: boolean; out: string } {
   const m = args[0] === "commit" ? args.indexOf("-m") + 1 : 0;
   if (m > 0 && isChangeMessage(args[m] ?? ""))
     args = [...args.slice(0, m), numbered(dir, args[m] ?? ""), ...args.slice(m + 1)];
-  const safeConfig = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
-  const result = spawnSync("git", [...safeConfig, ...who, ...args], {
+  const result = spawnSync("git", [...SAFE_CONFIG, ...who, ...args], {
     cwd: dir,
     encoding: "utf8",
     ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }),
   });
   return { ok: result.status === 0, out: `${result.stdout}${result.stderr}`.trim() };
+}
+
+/**
+ * A Git command that changes nothing in the repository (show, ls-tree, ls-files, rev-list,
+ * merge-file -p), with git()'s safe configuration: its standard output untrimmed, as text and as
+ * the bytes Git wrote, its error output apart, and whether it succeeded (output past
+ * `maxBuffer`, Node's own 1 MiB unless given, is a failure).
+ */
+export function gitRead(
+  dir: string,
+  args: string[],
+  maxBuffer = 1024 * 1024,
+): { ok: boolean; out: string; bytes: Buffer; err: string } {
+  const result = spawnSync("git", [...SAFE_CONFIG, ...args], {
+    cwd: dir,
+    maxBuffer,
+    stdio: ["ignore", "pipe", "pipe"],
+    ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }),
+  });
+  const bytes = result.stdout ?? Buffer.alloc(0);
+  return {
+    ok: result.status === 0 && !result.error,
+    out: bytes.toString("utf8"),
+    bytes,
+    err: String(result.stderr ?? ""),
+  };
 }
 
 /**

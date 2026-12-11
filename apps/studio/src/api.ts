@@ -1,5 +1,6 @@
 import type { PictureKind, ThemeIR, Verification } from "@smithable/core";
 import type { ConceptInfo } from "@smithable/index";
+import type { Start } from "@smithable/look-editor";
 import { showCosts } from "./receipt";
 
 /** The change trace (ARCHITECTURE §9.7), as `smithable studio` reports it. */
@@ -65,6 +66,8 @@ export interface Making {
   files?: Project["files"];
   /** What the draft assumed, to be asked at the part of Smith's presentation it concerns. */
   assumptions?: Assumption[];
+  /** While a local model reads or drafts: which, how long so far, how much it wrote. */
+  model?: { model: string; seconds: number; characters: number };
   /** What went wrong, when it failed. */
   error?: string;
 }
@@ -184,6 +187,8 @@ export interface Project {
   localDir?: string;
   /** Changes offers "See this version": on the person's own machine, not when hosted. */
   oldVersions?: true;
+  /** An administrator: the content lab is offered (T2471). Whoever runs Studio locally. */
+  admin?: boolean;
   /** Where the project's publishing and settings live, when Studio is hosted. */
   home?: string;
   /** A message for the first to open Studio, e.g. why a description could not be used. */
@@ -276,7 +281,23 @@ export interface Result {
   diagnostics?: import("@smithable/core").Diagnostic[];
   /** A change that loses data: ask, then send it again confirmed. */
   needsConfirm?: boolean;
+  /** What the change did, or what it asks about, without the command to run next. */
+  summary?: string;
+  /** It failed partway and was put back as it was. */
+  rolledBack?: boolean;
   confirmation?: { digest: string; impact: string };
+  /** An undo that drops data added since its snapshot: what it drops, and the token to confirm it. */
+  undoPreview?: {
+    change: string;
+    subject: string;
+    tables: { table: string; added: number; changed: number }[];
+    unknown: string[];
+    reshaped: string[];
+    added: number;
+    changed: number;
+    confirmation: string;
+    warning: string;
+  };
   /** A failure whose report can be offered. */
   report?: "offer";
   /** For an editSpec: the newest change's id after it (grown or new), for the editor to grow. */
@@ -401,14 +422,9 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
  * ("changed", a few seconds later): until then the preview is updating (see Preview).
  */
 export const EXPECT_RELOAD = "smithable:expect-reload";
-/** The change the last editSpec made or grew, as the server said. */
-let latestChange: string | undefined;
-export const lastChange = () => latestChange;
-
 const changing = async <R extends Result>(result: Promise<R>): Promise<R> => {
   const r = await result;
   if (r.ok) window.dispatchEvent(new Event(EXPECT_RELOAD));
-  latestChange = r.ok ? r.change : undefined;
   return r;
 };
 
@@ -526,6 +542,11 @@ export const api = {
     lookProject: string,
     envelope: { expectedRevision?: string; requestId?: string } = {},
   ) => changing(call<Result>("/api/op", { name, args, confirm: true, lookProject, ...envelope })),
+  /** The look editor's start for a preview path, with the project it is of. */
+  look: (path: string) =>
+    call<Start & { lookProject?: string }>(`/api/look?path=${encodeURIComponent(path)}`),
+  /** The preview's look generation, which the editor shows after an Apply. */
+  lookGeneration: () => call<{ generation?: unknown }>("/api/look-generation"),
   pictureStyles: (project: string) =>
     call<PictureStyles>(`/api/picture-styles?project=${encodeURIComponent(project)}&language=en`),
   inkWashOffer: (project: string, revision: string) =>
@@ -617,9 +638,27 @@ export const api = {
   reloadPicture: (file: string) => changing(call<Result>("/api/proposal/picture", { file })),
   /** New sample records for one model, written by the configured model. */
   reloadSamples: (model: string) => changing(call<Result>("/api/proposal/samples", { model })),
+  /** The content lab (T2471): what the content command proposes, for an administrator. */
+  lab: () =>
+    call<{
+      pictures: {
+        file: string;
+        place: string;
+        alt?: string;
+        why: string[];
+        entry?: string;
+        seed?: number;
+      }[];
+      texts: { page: string; section?: string; texts: Record<string, string> }[];
+      samples: { model: string; records: string[] }[];
+      misses: string[];
+    }>("/api/lab"),
+  /** A page's or section's texts drafted again by the model, as one change undo takes back. */
+  reloadTexts: (page: string, section?: string) =>
+    changing(call<Result>("/api/lab/texts", { page, ...(section ? { section } : {}) })),
   /** The language's empty texts drafted by the configured model (smithable translate). */
   translate: (language: string) => changing(call<Result>("/api/translate", { language })),
-  undo: () => changing(call<Result>("/api/undo", {})),
+  undo: (undoConfirmation?: string) => changing(call<Result>("/api/undo", { undoConfirmation })),
   /** Opens a held fix's version on its own branch (A 245). */
   openFix: (id: string) =>
     call<{ ok: boolean; branch?: string; newer?: true; replaced?: true; message?: string }>(
@@ -627,11 +666,10 @@ export const api = {
       { id },
     ),
   /** One change undone by its id (studio-v3.md §3): an earlier one as a new change, or refused. */
-  undoChange: (change: string, confirm = false) =>
-    changing(call<Result>("/api/undo", { change, confirm })),
+  undoChange: (change: string, confirm = false, undoConfirmation?: string) =>
+    changing(call<Result>("/api/undo", { change, confirm, undoConfirmation })),
   /** Whether undoing it is safe, in the check's words; nothing is changed (ask-flows.md §8). */
-  undoCheck: (change: string) =>
-    call<{ ok: boolean; output: string }>("/api/undo", { change, check: true }),
+  undoCheck: (change: string) => call<Result>("/api/undo", { change, check: true }),
   redo: () => changing(call<Result>("/api/redo", {})),
   /** Names a change as a milestone, renames it, or (an empty name) unnames it (A 232). */
   milestone: (change: string, name: string) =>

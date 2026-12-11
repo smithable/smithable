@@ -2,6 +2,7 @@ import {
   type CompletionRequest,
   CutOffAnswerError,
   completeJson,
+  FailedAnswerError,
   JsonAnswerError,
   type Provider,
   type Usage,
@@ -79,7 +80,10 @@ export async function completeDraftJson(
       if (error instanceof JsonAnswerError) {
         const repaired = repairDraftJson(error.text);
         if (repaired !== undefined) return JSON.parse(repaired);
-      } else if (!(error instanceof CutOffAnswerError)) {
+      } else if (
+        !(error instanceof CutOffAnswerError) &&
+        !(error instanceof FailedAnswerError && error.malformed)
+      ) {
         throw error;
       }
       if (attempt) throw error;
