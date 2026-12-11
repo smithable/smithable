@@ -11314,15 +11314,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -14467,7 +14469,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "8cdb1ad7 generated",
+  "src/lib/auth.ts": "f817db2f generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -19872,15 +19874,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -22524,7 +22528,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "86f8f526 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "2f8e44ff generated",
+  "src/lib/auth.ts": "0588e53b generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -32791,15 +32795,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -38410,7 +38416,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "a5e9568e generated",
+  "src/lib/auth.ts": "6c500c86 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -43840,15 +43846,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -46664,7 +46672,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "b498b974 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "74358ecd generated",
+  "src/lib/auth.ts": "7d911095 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -50054,15 +50062,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -52347,7 +52357,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "3347575a generated",
+  "src/lib/auth.ts": "a634a096 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -59512,15 +59522,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -62530,7 +62542,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "a5bc8760 generated",
+  "src/lib/auth.ts": "c398c5d4 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -70597,15 +70609,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -73159,7 +73173,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/lib/app-card.server.ts": "eacbd913 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "abeccae5 generated",
+  "src/lib/auth.ts": "26751999 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -81772,15 +81786,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -85175,7 +85191,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/lib/app-card.server.ts": "d20208f8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "5a8d99b1 generated",
+  "src/lib/auth.ts": "15e797d9 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -88387,15 +88403,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -90745,7 +90763,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "074b32c0 generated",
+  "src/lib/auth.ts": "dcb24550 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -95344,15 +95362,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -97863,7 +97883,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "3596eec9 generated",
+  "src/lib/auth.ts": "629809c9 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -101681,15 +101701,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -103218,7 +103240,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "79f9bae2 generated",
+  "src/lib/auth.ts": "379234e2 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -108184,15 +108206,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -110768,7 +110792,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "657d6921 generated",
+  "src/lib/auth.ts": "31fe98c9 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -121800,15 +121824,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -125664,7 +125690,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "5849713f generated",
+  "src/lib/auth.ts": "0eff72e7 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -131673,15 +131699,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -134085,7 +134113,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "c686a476 generated",
+  "src/lib/auth.ts": "d666d5a2 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
