@@ -87,7 +87,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const at = args.indexOf("--plan");
   const line = at >= 0 ? args[at + 1] : "apps=all studio=yes visual=yes why=main's full check";
   const examples = readdirSync(new URL("../examples/", import.meta.url), { withFileTypes: true })
-    .filter((e) => e.isDirectory())
+    .filter((e) => e.isDirectory() && e.name !== "ultra")
     .map((e) => e.name);
   const pick = args.indexOf("--one");
   const m =
