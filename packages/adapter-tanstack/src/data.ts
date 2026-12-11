@@ -24,8 +24,6 @@ import {
   type PatternOf,
   PICTURES_MAX,
   pageModel,
-  pascal,
-  plural,
   reviewRoles,
   type SpecIR,
   snake,
@@ -95,6 +93,18 @@ import {
   userFields,
 } from "./shared.js";
 
+export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/server-names.js";
+
+// The parts load after the modules above, which load in the order they always have: the adapter's
+// modules import one another, and a part loaded first would reach them in another order.
+import {
+  cancelNames,
+  reserveNames,
+  savedToggle,
+  timesName,
+  trashNames,
+} from "./data/server-names.js";
+
 // ── Models: UI description, validation and server functions ─────────────────
 
 /**
@@ -105,12 +115,6 @@ import {
 function columnsOf(model: ModelIR, shown: FieldIR[]): FieldIR[] {
   const names = defaultColumns(model);
   return names.map((name) => shown.find((f) => f.name === name)).filter((f): f is FieldIR => !!f);
-}
-
-/** The trash's server functions of a model: its list, restore and removal for good. */
-export function trashNames(model: ModelIR) {
-  const many = pascal(plural(model.name));
-  return { list: `trashed${many}`, restore: `restore${many}`, erase: `erase${many}` };
 }
 
 /** The most records a trash view shows; the oldest are removed after thirty days anyway. */
@@ -532,21 +536,6 @@ export const ${savedToggle(model)} = createServerFn({ method: "POST" })
 }${reservation}`;
 }
 
-/** The server function behind a model's hearts (marketplace.md §2.3). */
-export function savedToggle(model: ModelIR): string {
-  return `toggleSaved${model.name}`;
-}
-
-/** The record page's Cancel for a model that occupies someone's time (appointments.md §4). */
-export const cancelNames = (model: ModelIR) => ({
-  state: `${model.name.charAt(0).toLowerCase()}${model.name.slice(1)}CancelState`,
-  cancel: `cancelOwn${model.name}`,
-});
-
-/** The server function that answers the picker of a model that occupies someone's time. */
-const timesName = (model: ModelIR) =>
-  `${model.name.charAt(0).toLowerCase()}${model.name.slice(1)}Times`;
-
 /** The model a reference of `model` points to. */
 function relationTarget(model: ModelIR, field: string, ir: SpecIR): ModelIR | undefined {
   const f = model.fields.find((x) => x.name === field);
@@ -578,12 +567,6 @@ export function reserveElement(
   add("#/kit/Reserve", "Reserve");
   // The pages that show the block (a record's, a calendar's) import the app's settings already.
   return `<Reserve id={${id}} load={${r.places}} book={${r.book}} cancel={${bn.remove}}${t.reserve(booked)} texts="models.${booked.name}.reserve" timeZone={app.timeZone} />`;
-}
-
-/** The reservation block's server functions for a model with a capacity, e.g. bookingPlaces. */
-export function reserveNames(model: ModelIR) {
-  const base = model.name.charAt(0).toLowerCase() + model.name.slice(1);
-  return { places: `${base}Places`, book: `reserve${model.name}` };
 }
 
 /**
