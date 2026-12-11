@@ -8,7 +8,7 @@
  * line and the question is kept as written, so the host can say what it finds now ("'Is anything
  * down?' finds nothing; its expectation still says down"). Gone with the sample data, never published.
  */
-import { isMap, isScalar, isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
+import { isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
 import type { AuthIR } from "./auth.js";
 import { checkKeys, type Entry, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";

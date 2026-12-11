@@ -5,13 +5,13 @@ import {
   actionAccess,
   type FieldIR,
   kebab,
-  type ModelIR,
   type SpecIR,
   type StandardActionIR,
   titleField,
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
+import { checksLoaded, hasLocks } from "./data.js";
 import {
   addressFrom,
   addressOwned,
@@ -112,6 +112,16 @@ export function splitActionServer(
   const { model, child, backKey } = splitList(ir, action);
   const n = names(model, t);
   const cn = names(child, t);
+  // A child moves through its own change checks, as any change does (A 153): its locks, its rules;
+  // the reference it is moved on is the split's to change, freed as an action's set is.
+  // A child's rule that reads a formula reads it as the page loads the record (update does the same).
+  const load = (ids: string) =>
+    checksLoaded(child)
+      ? `  const loaded = new Map(await Promise.all(${ids}.map(async (c) => { const row = await ${cn.data}.get(viewer, c); if (!row) throw new AccessDenied(viewer !== null); return [c, row as Record<string, unknown>] as const; })));\n`
+      : "";
+  const move = (to: string, from: string, ids: string) =>
+    `for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
+        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""})).where(eq(${cn.table}.id, c.id)).run();`;
   const signedIn = hasSignIn(auth);
   const copied = (action.split?.copy ?? []).map((name) =>
     dataKey(model.fields.find((f) => f.name === name) as FieldIR),
@@ -154,9 +164,9 @@ export async function ${a.undo}(viewer: Viewer | null, id: number) {
   const back = childrenOf(viewer, id)
     .filter((c) => split.moved.includes(c.id) && allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""}))
     .map((c) => c.id);
-  try {
+${load("back")}  try {
     db.transaction((tx) => {
-      if (back.length) tx.update(${cn.table}).set({ ${backKey}: split.from }).where(and(inArray(${cn.table}.id, back), eq(${cn.table}.${backKey}, id))).run();
+      ${move("split.from", "id", "back")}
       tx.update(${n.table}).set({ deletedAt: new Date()${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, id)).run();${links ? `\n      endLinks(tx, viewer, ${JSON.stringify(model.name)}, id, "trashed");` : ""}
       audit(tx, viewer, { action: "split undone", model: ${JSON.stringify(model.name)}, record: id, title: row.${title}, details: { into: split.from, back } });
     });
@@ -204,7 +214,7 @@ export async function ${a.run}(viewer: Viewer | null, id: number, picked: number
   // Each record that moves is the viewer's to change.
   for (const c of on.filter((o) => chosen.includes(o.id)))
     if (!allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""})) throw new Conflict(w.splitMayNotChange(${cn.ui}.pluralLabel));
-  let created: typeof ${n.table}.$inferSelect;
+${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
   try {
     // The copied fields as the viewer sees them, as a new record takes them (its defaults fill the rest).
     const shown = row as unknown as Record<string, unknown>;
@@ -213,7 +223,7 @@ export async function ${a.run}(viewer: Viewer | null, id: number, picked: number
       // Made as any new record is (A 153): its rules, its numbers counting up.
       const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
       // Only those still on it: one moved meanwhile stays where it went.
-      tx.update(${cn.table}).set({ ${backKey}: made.id }).where(and(inArray(${cn.table}.id, chosen), eq(${cn.table}.${backKey}, id))).run();
+      ${move("made.id", "id", "chosen")}
       // What moved, so the split can be undone (by ids, never values).
       audit(tx, viewer, { action: "split", model: ${JSON.stringify(model.name)}, record: made.id, details: { from: id, by: ${JSON.stringify(action.name)}, moved: chosen } });
       return made;

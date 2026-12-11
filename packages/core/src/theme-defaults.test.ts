@@ -4,7 +4,7 @@ import { parse } from "yaml";
 import { applyOperation } from "./apply.js";
 import { validateAuth } from "./auth.js";
 import { validateSpec } from "./spec.js";
-import { BUILT_IN_THEMES, parseTheme, type ThemeIR } from "./theme.js";
+import { builtInThemes, parseTheme, type ThemeIR } from "./theme.js";
 import type { ThemeUxDefaults } from "./theme-default-schema.js";
 import { THEME_DEFAULT_TREE, themeDefaultsSchema } from "./theme-default-schema.js";
 import { buildThemeSchema } from "./theme-schema.js";
@@ -21,7 +21,7 @@ const authText = files["../../../examples/booking/smithable.auth.yml"] as string
 const ir = validateSpec({ path: "smithable.yml", text: specText }).ir;
 if (!ir) throw new Error("invalid fixture");
 const auth = validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-const base = BUILT_IN_THEMES[0];
+const base = builtInThemes()[0];
 if (!base) throw new Error("missing theme");
 const direction: ThemeIR & { defaults: ThemeUxDefaults } = {
   ...base,
@@ -143,7 +143,7 @@ test("published theme schema agrees on valid defaults, rejects unknown values an
 });
 
 test("legacy themes keep the exact platform UX without defaults metadata", () => {
-  for (const theme of BUILT_IN_THEMES) {
+  for (const theme of builtInThemes()) {
     const result = validateUx(
       { path: "smithable.ux.yml", text: `smithableUx: 0.1\ntheme: {preset: ${theme.name}}\n` },
       ir,
@@ -405,7 +405,7 @@ test.each(exampleApps)(
       // The theme the file names (else modern) takes the default, as a project theme of that name.
       const preset = parse(uxText)?.theme?.preset;
       const named = typeof preset === "string" ? preset : "modern";
-      const own = BUILT_IN_THEMES.find((t) => t.name === named) ?? base;
+      const own = builtInThemes().find((t) => t.name === named) ?? base;
       for (const leaf of all)
         for (const value of leaf.values) {
           const theme: ThemeIR = {

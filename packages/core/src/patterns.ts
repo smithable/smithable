@@ -10,7 +10,7 @@ import type { ParseContext } from "./context.js";
 import type { YamlEditor } from "./edit.js";
 import "./hours.js";
 import "./ir.js";
-import type { LandingSection, PageIR, PatternKind, PatternOf, SpecIR } from "./ir.js";
+import type { PageIR, PatternKind, PatternOf, SpecIR } from "./ir.js";
 import "./naming.js";
 import type { AnyOperation, Effect, Note, Refusal } from "./operation.js";
 import "./samples.js";

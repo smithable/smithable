@@ -49,16 +49,36 @@ export function searchWords(text: string): string[] {
   );
 }
 
+/** Documents' word counts and how many documents hold each word, for bm25. */
+interface Corpus {
+  counted: { length: number; counts: Map<string, number> }[];
+  holding: Map<string, number>;
+  average: number;
+}
+
+function corpus(docs: string[][]): Corpus {
+  const holding = new Map<string, number>();
+  const counted = docs.map((d) => {
+    const counts = new Map<string, number>();
+    for (const w of d) counts.set(w, (counts.get(w) ?? 0) + 1);
+    for (const w of counts.keys()) holding.set(w, (holding.get(w) ?? 0) + 1);
+    return { length: d.length, counts };
+  });
+  return {
+    counted,
+    holding,
+    average: docs.reduce((sum, d) => sum + d.length, 0) / docs.length || 1,
+  };
+}
+
 /**
  * BM25 over documents given as word lists (k1 1.2, b 0.75): each document's score for the
  * query, 0 where it shares no word. A word in a heading is counted as three.
  */
-function bm25(docs: string[][], query: string[], typos = false): number[] {
-  const n = docs.length;
+function bm25(docs: string[][] | Corpus, query: string[], typos = false): number[] {
+  const { counted, holding, average } = Array.isArray(docs) ? corpus(docs) : docs;
+  const n = counted.length;
   if (!n) return [];
-  const average = docs.reduce((sum, d) => sum + d.length, 0) / n || 1;
-  const holding = new Map<string, number>();
-  for (const d of docs) for (const w of new Set(d)) holding.set(w, (holding.get(w) ?? 0) + 1);
   // A word of five letters or more found nowhere is also each word one edit from it (T844 D):
   // "publsh" finds publish.
   const near = (w: string) =>
@@ -66,16 +86,14 @@ function bm25(docs: string[][], query: string[], typos = false): number[] {
       ? [...holding.keys()].filter((v) => v.length >= 5 && oneEdit(w, v))
       : [];
   const wanted = [...new Set(query.flatMap((w) => [w, ...near(w)]))];
-  return docs.map((d) => {
-    const counts = new Map<string, number>();
-    for (const w of d) counts.set(w, (counts.get(w) ?? 0) + 1);
+  return counted.map(({ length, counts }) => {
     let score = 0;
     for (const w of wanted) {
       const tf = counts.get(w);
       if (!tf) continue;
       const df = holding.get(w) ?? 0;
       const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
-      score += (idf * tf * 2.2) / (tf + 1.2 * (0.25 + (0.75 * d.length) / average));
+      score += (idf * tf * 2.2) / (tf + 1.2 * (0.25 + (0.75 * length) / average));
     }
     return score;
   });
@@ -99,17 +117,26 @@ const weighted = (heading: string, text: string) => {
   return [...head, ...head, ...head, ...searchWords(text)];
 };
 
+// Words of the whole docs, counted once per index: most of a search's time otherwise.
+const corpora = new WeakMap<DocsIndex, Corpus>();
+function indexCorpus(index: DocsIndex): Corpus {
+  let found = corpora.get(index);
+  if (!found) {
+    found = corpus(
+      index.parts.map(([page, heading, , text]) =>
+        weighted(`${index.pages[page]?.[1] ?? ""} ${heading}`, text),
+      ),
+    );
+    corpora.set(index, found);
+  }
+  return found;
+}
+
 /** The docs' parts that answer a request best, at most `count`, best first. */
 export function searchDocs(index: DocsIndex, request: string, count = 3): DocsHit[] {
   const query = searchWords(request);
   if (!query.length) return [];
-  const scores = bm25(
-    index.parts.map(([page, heading, , text]) =>
-      weighted(`${index.pages[page]?.[1] ?? ""} ${heading}`, text),
-    ),
-    query,
-    true,
-  );
+  const scores = bm25(indexCorpus(index), query, true);
   return index.parts
     .map((part, i) => ({ part, score: scores[i] ?? 0 }))
     .filter((h) => h.score > 0)

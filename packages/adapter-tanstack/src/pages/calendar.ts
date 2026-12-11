@@ -28,7 +28,6 @@ import {
   literal,
   modelNamed,
   names,
-  relatedTitle,
   shownTitleKey,
   templateText,
   titleField,

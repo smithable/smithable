@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { draftSamples, type Provider } from "@smithable/ai";
 import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "@smithable/core";
@@ -11,6 +11,7 @@ import { sampleFiles } from "./new.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
+import { treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 
@@ -358,7 +359,7 @@ export async function reloadSamples(
   const others = ir.models.flatMap((m) => {
     const path = `samples/${m.name}.yml`;
     return m.name !== model && existsSync(join(dir, path))
-      ? [{ path, text: readFileSync(join(dir, path), "utf8") }]
+      ? [{ path, text: treeText(join(dir, path)) }]
       : [];
   });
   const remapped = remapSampleReferences(

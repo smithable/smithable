@@ -369,17 +369,24 @@ export function applyOperation(
   for (const c of COMPANIONS) {
     const editor = editors[c.key];
     if (!editor || (files[c.key] === undefined && editor.text === c.empty)) continue;
-    // A later companion sees the earlier ones as the operation leaves them: the sample users'
-    // roles are the auth file's now.
-    const problems = c.check(editor.text, after.ir, { ...known, ...written });
+    // Each companion sees the others as the operation leaves them: the sample users' roles and
+    // what visitors may read (a public hero's facts, an outgoing text's view) are the auth file's
+    // now, though the auth file is checked after the ux and content files (T3007).
+    const problems = c.check(editor.text, after.ir, {
+      ...known,
+      ...(editors.auth ? { auth: editors.auth.text } : {}),
+      ...written,
+    });
     if (hasErrors(problems)) return fail(`${name} would make ${c.file} invalid.`, problems);
     written[c.key] = editor.text;
   }
   // Each language file against the content file as it is now: the same keys, texts only.
-  const contentNow = validateContent(
-    { path: "smithable.content.yml", text: editors.content?.text ?? "" },
-    after.ir,
-  ).content;
+  const contentNow = translated.size
+    ? validateContent(
+        { path: "smithable.content.yml", text: editors.content?.text ?? "" },
+        after.ir,
+      ).content
+    : undefined;
   const translationsNow: Record<string, string> = {};
   for (const [language, editor] of translated) {
     if (contentNow) {

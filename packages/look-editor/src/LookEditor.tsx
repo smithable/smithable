@@ -5,7 +5,7 @@
 // nothing is regenerated until Save adds the theme.
 import { themeCss } from "@smithable/adapter-tanstack";
 import {
-  BUILT_IN_THEMES,
+  builtInThemes,
   contrast,
   DISPLAY_FONTS,
   deriveTokens,
@@ -136,7 +136,7 @@ export function LookEditor({
   const [start, setStart] = useState<Start>();
   const [startingTheme, setStartingTheme] = useState("modern");
   const [history, setHistory] = useState(() =>
-    draftHistory(themeText(BUILT_IN_THEMES.find((t) => t.name === "modern") as ThemeIR)),
+    draftHistory(themeText(builtInThemes().find((t) => t.name === "modern") as ThemeIR)),
   );
   const text = history.present.text;
   const setText = (edit: string | ((text: string) => string), yaml = false) =>
@@ -254,7 +254,7 @@ export function LookEditor({
     projectPreview?.impact.kind === "structural" || (!start?.look && !!theme?.defaults);
   const galleryThemes = useMemo(
     () => [
-      ...BUILT_IN_THEMES.map((theme) => ({ value: theme.name, theme })),
+      ...builtInThemes().map((theme) => ({ value: theme.name, theme })),
       ...(start?.look?.themeFiles ?? start?.themes ?? []).flatMap((file) => {
         const theme = parseTheme({ path: `themes/${file.name}.yml`, text: file.text }).theme;
         return theme ? [{ value: `${start?.look ? "shown" : "own"}:${file.name}`, theme }] : [];
@@ -551,7 +551,7 @@ export function LookEditor({
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
   }, [dirty]);
-  const builtin = BUILT_IN_THEMES.find((t) => t.name === name);
+  const builtin = builtInThemes().find((t) => t.name === name);
   const owned = start?.look?.themeFiles.find((t) => t.name === name);
   const applyMode =
     builtin && text === themeText(builtin)
@@ -570,7 +570,7 @@ export function LookEditor({
       : [];
   const copy = () => {
     const taken = new Set([
-      ...BUILT_IN_THEMES.map((t) => t.name),
+      ...builtInThemes().map((t) => t.name),
       ...(start?.look?.themes ?? []).map((t) => t.name),
     ]);
     const base = name.slice(0, 48);
@@ -689,7 +689,7 @@ export function LookEditor({
     const own =
       start?.look?.themeFiles.find((t) => `shown:${t.name}` === value) ??
       start?.themes.find((t) => `own:${t.name}` === value);
-    const builtIn = BUILT_IN_THEMES.find((t) => t.name === value);
+    const builtIn = builtInThemes().find((t) => t.name === value);
     const source = own?.text ?? (builtIn && themeText(builtIn));
     if (source)
       setHistory((history) =>
@@ -1179,13 +1179,6 @@ function Controls({
         >
           Make the {mode === "light" ? "dark" : "light"} mode from this one (replaces it)
         </button>
-        <p className="hint">
-          {follows
-            ? "The text changes to white or ink when a background or surface would make it hard to read."
-            : "The text stays as chosen; a warning above says where it is hard to read."}{" "}
-          The text is one color on the background and the surfaces; text on the primary color
-          (buttons) is a second one, white or ink, whichever reads on it.
-        </p>
       </fieldset>
       <fieldset>
         <legend>Fonts</legend>
