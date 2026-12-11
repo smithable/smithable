@@ -690,7 +690,13 @@ export function uploadResponse(
     if (found && copy && copyBytes) found = { ...found, file: copy.file };
   }
   const bytes = copyBytes ?? (found && (kind === "picture" ? readPicture(found) : readFile(found)));
-  if (!found || !bytes) return new Response("Not found", { status: 404 });
+  // A windowed record out of its window reads as no record: that answer is kept by nobody either, so
+  // the file shows as soon as its window opens.
+  if (!found || !bytes)
+    return new Response("Not found", {
+      status: 404,
+      ...(windowed ? { headers: { "Cache-Control": "private, no-store" } } : {}),
+    });
   const tag = kind === "picture" ? pictureTag(found) : fileTag(found);
   const headers = {
     ...(kind === "picture"

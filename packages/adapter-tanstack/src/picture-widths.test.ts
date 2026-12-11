@@ -179,4 +179,12 @@ test("a windowed record's file is kept by nobody, so after its window it is aske
       kit.uploadResponse(at(query), "picture", stored, true, true).headers.get("cache-control"),
       query,
     ).toBe("private, no-store");
+  // Out of its window the record reads as none: that Not found is not kept either, so the file shows
+  // as soon as the window opens. A model without a window leaves its Not found to the defaults.
+  const missing = kit.uploadResponse(at(""), "picture", undefined, true, true);
+  expect(missing.status).toBe(404);
+  expect(missing.headers.get("cache-control")).toBe("private, no-store");
+  expect(kit.uploadResponse(at(""), "picture", undefined, true).headers.get("cache-control")).toBe(
+    null,
+  );
 });
