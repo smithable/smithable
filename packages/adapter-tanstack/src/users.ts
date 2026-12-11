@@ -276,14 +276,23 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
-    audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });${
-      hasKeys(ir, auth)
-        ? `
+    audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });${
+          hasKeys(ir, auth)
+            ? `
     // The keys they made were made at the role they had: a new role ends them.
     if (role !== target.role)
       for (const key of tx
@@ -293,8 +302,8 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
         .returning()
         .all())
         audit(tx, by, { action: "key revoked", details: { name: key.name, role: key.role, why: "its maker's role changed" } });`
-        : ""
-    }
+            : ""
+        }
   });
 }
 
@@ -370,6 +379,9 @@ ${uses
       }`,
   )
   .join("")}
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -380,8 +392,8 @@ ${uses
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {

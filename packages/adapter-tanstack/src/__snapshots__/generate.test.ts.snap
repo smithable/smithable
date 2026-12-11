@@ -10613,12 +10613,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
     // The keys they made were made at the role they had: a new role ends them.
     if (role !== target.role)
       for (const key of tx
@@ -10705,6 +10714,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.notes).set({ ownerId: heir?.id ?? null }).where(eq(schema.notes.ownerId, userId)).returning({ id: schema.notes.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Note", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -10715,8 +10727,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -14372,7 +14384,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.ts": "eb8e7957 generated",
   "src/generated/uploads.ts": "4c667ab4 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "83f3f37a generated",
+  "src/generated/users.server.ts": "05164b50 generated",
   "src/generated/users.test.ts": "1b241b8a generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -14495,8 +14507,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/api/v1/users.ts": "0798ee24 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "aafcc5e4 generated",
   "src/routes/mcp.ts": "911cee15 generated",
@@ -22531,8 +22543,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/day/index.tsx": "d7a12fe7 generated",
   "src/routes/events.ts": "cdf9dd08 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6a31552f generated",
   "src/routes/privacy/index.tsx": "9fcb262e generated",
@@ -38440,8 +38452,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8141551e generated",
   "src/routes/instructors/$id.tsx": "8125c286 generated",
@@ -43126,12 +43138,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -43196,6 +43217,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.enquiries).set({ ownerId: heir?.id ?? null }).where(eq(schema.enquiries.ownerId, userId)).returning({ id: schema.enquiries.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Enquiry", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -43206,8 +43230,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -46564,7 +46588,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.ts": "9a7c74b4 generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "d2883bc8 generated",
-  "src/generated/users.server.ts": "d575adba generated",
+  "src/generated/users.server.ts": "e4665064 generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -46654,8 +46678,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/enquiries/index.tsx": "7b3042e4 generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "16096104 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
@@ -49457,12 +49481,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -49522,6 +49555,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.messages).set({ ownerId: heir?.id ?? null }).where(eq(schema.messages.ownerId, userId)).returning({ id: schema.messages.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Message", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -49532,8 +49568,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -52238,7 +52274,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
   "src/generated/uploads.ts": "996d781c generated",
-  "src/generated/users.server.ts": "ba11d538 generated",
+  "src/generated/users.server.ts": "6433a732 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -52323,8 +52359,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "830226c4 generated",
   "src/routes/messages/$id.tsx": "74691aa2 generated",
@@ -58769,12 +58805,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -58839,6 +58884,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.followUps).set({ ownerId: heir?.id ?? null }).where(eq(schema.followUps.ownerId, userId)).returning({ id: schema.followUps.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "FollowUp", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -58849,8 +58897,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -62397,7 +62445,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "3623e039 generated",
+  "src/generated/users.server.ts": "d1908575 generated",
   "src/generated/users.test.ts": "d528ed0e generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -73127,8 +73175,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "c2dc8302 generated",
   "src/routes/invoices/$id.tsx": "cf2e010f generated",
@@ -80833,12 +80881,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -80913,6 +80970,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.cateringEnquiries).set({ ownerId: heir?.id ?? null }).where(eq(schema.cateringEnquiries.ownerId, userId)).returning({ id: schema.cateringEnquiries.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "CateringEnquiry", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -80923,8 +80983,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -85029,7 +85089,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.server.ts": "7e968ad0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "3e6715e1 generated",
-  "src/generated/users.server.ts": "261fc206 generated",
+  "src/generated/users.server.ts": "b6c3d09c generated",
   "src/generated/users.test.ts": "bbe41681 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -85135,8 +85195,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/events.ts": "e5bcb4f0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
@@ -90698,8 +90758,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "fce6c009 generated",
   "src/routes/my-items/$id.tsx": "28cd403a generated",
@@ -94637,12 +94697,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -94702,6 +94771,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.enquiries).set({ ownerId: heir?.id ?? null }).where(eq(schema.enquiries.ownerId, userId)).returning({ id: schema.enquiries.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Enquiry", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -94712,8 +94784,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -97715,7 +97787,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
   "src/generated/uploads.ts": "3af32af5 generated",
-  "src/generated/users.server.ts": "50340fc0 generated",
+  "src/generated/users.server.ts": "2b6a940e generated",
   "src/generated/users.test.ts": "cce68f5b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -97805,8 +97877,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/enquiries/index.tsx": "7602842e generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6d135f0c generated",
   "src/routes/jobs/$id.tsx": "9d421cd4 generated",
@@ -107038,12 +107110,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -107113,6 +107194,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.venues).set({ ownerId: heir?.id ?? null }).where(eq(schema.venues.ownerId, userId)).returning({ id: schema.venues.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Venue", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -107123,8 +107207,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -110613,7 +110697,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.server.ts": "37717c8c generated",
   "src/generated/service-hour.ts": "ecd24c18 generated",
   "src/generated/site.ts": "997347ac generated",
-  "src/generated/users.server.ts": "c79cb310 generated",
+  "src/generated/users.server.ts": "0d4c6346 generated",
   "src/generated/users.test.ts": "991a5259 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "8367f448 generated",
@@ -120903,12 +120987,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
     // The keys they made were made at the role they had: a new role ends them.
     if (role !== target.role)
       for (const key of tx
@@ -120995,6 +121088,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.maintenances).set({ ownerId: heir?.id ?? null }).where(eq(schema.maintenances.ownerId, userId)).returning({ id: schema.maintenances.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Maintenance", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -121005,8 +121101,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -125480,7 +125576,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "39b04dfb generated",
-  "src/generated/users.server.ts": "77532316 generated",
+  "src/generated/users.server.ts": "be260ebc generated",
   "src/generated/users.test.ts": "4e2119d0 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -130854,12 +130950,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -130929,6 +131034,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.messages).set({ ownerId: heir?.id ?? null }).where(eq(schema.messages.ownerId, userId)).returning({ id: schema.messages.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Message", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -130939,8 +131047,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -132839,6 +132947,8 @@ export const Route = createFileRoute("/incoming/support")({
             }
             const to = thread;
             let madeId: number | undefined;
+            // Whether the sender was known before this reply joined: the reply itself would count.
+            let fromKnown = false;
             try {
               const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
                 // The thread once more inside the reply's own insert: a change to the record since
@@ -132846,7 +132956,8 @@ export const Route = createFileRoute("/incoming/support")({
                 const added = await messageData.createGuarded(caller, joining.data, (tx) => {
                   claim(tx);
                   const now = tx.select().from(schema.supportCases).where(and(eq(schema.supportCases.id, to), supportCaseData.readable(caller))).get();
-                  if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
+                  fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
+                  if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
                 });
                 // The reply is made: from here the id is kept whatever else fails (T2187).
                 madeId = added.id;
@@ -133884,7 +133995,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.ts": "5907cc67 generated",
   "src/generated/uploads.ts": "8e5fb9e5 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "9aae7c06 generated",
+  "src/generated/users.server.ts": "41f53328 generated",
   "src/generated/users.test.ts": "a153d273 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -133990,10 +134101,10 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/cases/new.tsx": "0befc28f generated",
   "src/routes/events.ts": "f683a575 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "27809ccc generated",
+  "src/routes/incoming/support.ts": "9ae7c064 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
