@@ -981,6 +981,8 @@ export const w = {
       `${fields} unika tillsammans ${scope === "owner" ? "per ägare" : "i hela appen"}`,
     belongs: (field: string) => `Var och en hör till sin ${field}.`,
     trash: "Borttagna hamnar först i papperskorgen.",
+    window:
+      "Var och en kan ha en starttid och en sluttid för när besökare ser den; utanför den perioden syns den bara för dem som får ändra den.",
     rules: (rules: string) => `Regler, med skaparens ord: ${rules}`,
     pageKinds: {
       crud: "en lista",

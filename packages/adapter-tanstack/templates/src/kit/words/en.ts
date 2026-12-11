@@ -1033,6 +1033,8 @@ export const w = {
       `${fields} unique together ${scope === "owner" ? "per owner" : "in the whole app"}`,
     belongs: (field: string) => `Each belongs to its ${field}.`,
     trash: "Deleted ones go to a trash first.",
+    window:
+      "Each may have a time visitors start seeing it and a time they stop; outside it, only those who may change it see it.",
     rules: (rules: string) => `Rules, in the maker's words: ${rules}`,
     pageKinds: {
       crud: "a list",

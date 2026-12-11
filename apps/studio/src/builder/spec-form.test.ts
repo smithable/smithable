@@ -79,6 +79,15 @@ test("a key with an operation of its own goes through it; the rest through editS
     "setTrash",
     { model: "Customer", trash: true },
   ]);
+  // The show window's switch: on and off through setWindow (T3117).
+  expect(operationFor("smithable.yml", ["models", "Film", "window"], true)).toEqual([
+    "setWindow",
+    { model: "Film", window: true },
+  ]);
+  expect(operationFor("smithable.yml", ["models", "Film", "window"], undefined)).toEqual([
+    "setWindow",
+    { model: "Film", window: false },
+  ]);
   expect(operationFor("smithable.yml", ["models", "Customer", "unique"], [])).toBeUndefined();
   expect(
     operationFor("smithable.yml", ["models", "Customer", "fields", "phone"], "phone!"),

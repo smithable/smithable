@@ -11,6 +11,7 @@ import {
   PEOPLE_MAX,
   type SpecIR,
   THEME_PRESETS,
+  USER_MODEL,
 } from "@smithable/core";
 import "./request-words.js";
 import "./summary.js";
@@ -36,7 +37,7 @@ import { MODEL_RULES } from "./phrases/models.js";
 import { FEATURE_RULES } from "./phrases/page-features.js";
 import { PAGE_RULES } from "./phrases/pages.js";
 import type { PhraseOperation, Rule } from "./phrases/rule.js";
-import { normalize } from "./phrases/words.js";
+import { normalize, plural, sentence, words } from "./phrases/words.js";
 
 export interface PhraseMatch {
   operations: PhraseOperation[];
@@ -193,6 +194,36 @@ const RULES: Rule[] = [
   },
   ...HEADER_RULES,
   ...BOOKING_RULES,
+  {
+    // A show window (show-window.md): "show films from a date", "only show events between two
+    // dates", "let dishes have a day", "give posts a time to appear and go". Just before the field
+    // rules, which would read "let dishes have a day" as a field named day. Not "a specific day"
+    // or a bare "window": those are as likely a list's filter or a field. Only these wordings,
+    // about when records are shown, never a model's or a field's name (no name assumptions).
+    name: "show window",
+    match(text, scope) {
+      const model =
+        /^(?:only )?show (?<model>[a-z][a-z ]*?) (?:only )?(?:from|between|until|till) (?:a |two |set |certain )*(?:dates?|times?|date and time|(?:a )?start (?:date |time )?and (?:an )?end(?: date| time)?)$/.exec(
+          text,
+        )?.groups?.model ??
+        /^(?:let|allow) (?<model>[a-z][a-z ]*?) (?:to )?have (?:a day|(?:a|their own|its own) (?:show window|time to (?:appear|show)(?: and (?:a time to )?(?:go|end|disappear))?))$/.exec(
+          text,
+        )?.groups?.model ??
+        /^give (?:each |every )?(?<model>[a-z][a-z ]*?) (?:a|its own|their own) (?:show window|time to appear(?: and (?:a time to )?(?:go|end|disappear))?)$/.exec(
+          text,
+        )?.groups?.model;
+      if (!model) return undefined;
+      const found = modelFor(scope.ir, model);
+      if (!found) return null;
+      if (found.name === USER_MODEL)
+        return { refusal: "The people who sign in have no time to appear and go." };
+      if (found.window)
+        return {
+          refusal: `${sentence(plural(words(found.name)))} have a time to appear and go already.`,
+        };
+      return [{ op: "setWindow", args: { model: found.name, window: true } }];
+    },
+  },
   ...FIELD_RULES,
   {
     // "only invited people may sign in", "anyone can sign up"

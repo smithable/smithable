@@ -829,6 +829,14 @@ export function operationFor(
         (typeof value === "boolean" || value === undefined)
       )
         return ["setTrash", { model, trash: value === true }];
+      // A show window (show-window.md): on or off through its own operation, which asks first when
+      // turning it off would put records outside their times back on show.
+      if (
+        path.length === 3 &&
+        own === "window" &&
+        (typeof value === "boolean" || value === undefined)
+      )
+        return ["setWindow", { model, window: value === true }];
       if (
         path.length === 3 &&
         own === "ownedBy" &&
