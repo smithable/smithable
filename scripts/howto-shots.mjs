@@ -125,7 +125,12 @@ async function standInModel() {
 /** Asks in the app's Ask panel and waits for the answer, marked AI. */
 async function ask(page, question) {
   const panel = page.locator('dialog[aria-labelledby="ask-title"]');
-  if (!(await panel.isVisible())) await page.locator('[data-kit="ask-launch"]').click();
+  // A click before the page has loaded its code opens nothing (a server just restarted): again.
+  for (let attempt = 1; !(await panel.isVisible()); attempt++) {
+    if (attempt > 5) throw new Error("Ask's panel did not open");
+    await page.locator('[data-kit="ask-launch"]').click();
+    await panel.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+  }
   await panel.getByLabel("Question").fill(question);
   await panel.getByRole("button", { name: "Ask", exact: true }).click();
   await panel.locator("[data-answer]").last().getByText("AI", { exact: true }).waitFor();
