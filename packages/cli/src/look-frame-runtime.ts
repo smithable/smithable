@@ -33,7 +33,10 @@ export const LOOK_FRAME_BODY = String.raw`
       await new Promise(resolve=>setTimeout(resolve,50));
     if (mine !== epoch) return;
     let state = status();
-    if (!lookConfig.static && document.body?.dataset.hydrated !== "true") state="error";
+    // What this document saw, for Studio's failure line: no tickets, no keys.
+    const detail={phase:"hydration",hydrated:document.body?.dataset.hydrated === "true",css:"",endpoint:""};
+    if (!lookConfig.static && !detail.hydrated) state="error";
+    else detail.phase="generation";
     try {
       if (lookConfig.static) generation=lookConfig.generation || "static";
       else {
@@ -41,13 +44,16 @@ export const LOOK_FRAME_BODY = String.raw`
         if (!answer.ok) throw new Error("generation unavailable");
         const value=await answer.json();
         const rendered=getComputedStyle(document.documentElement).getPropertyValue("--sm-look-generation").trim().replace(/^"|"$/g, "");
+        detail.css=rendered;detail.endpoint=String(value.generation ?? "");
+        if (rendered !== value.generation) detail.phase="stale-css";
         if (value.project !== lookConfig.project || !value.generation.startsWith(lookConfig.boot+":") || rendered !== value.generation) throw new Error("The rendered CSS generation is stale.");
         generation=rendered;
       }
+      if (state === "ready") detail.phase="ready";
     } catch {state="error";generation="unavailable";}
     if (mine !== epoch) return;
     for (const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,
-      type:"look-ready",challenge,navigation:turn,project:lookConfig.project,document:nonce,page:path(),generation,status:state},target);
+      type:"look-ready",challenge,navigation:turn,project:lookConfig.project,document:nonce,page:path(),generation,status:state,detail},target);
   };
   const forceMode = mode => {
     if (!previous) previous={appearance:document.documentElement.dataset.appearance,
@@ -114,7 +120,7 @@ export const LOOK_FRAME_BODY = String.raw`
         if (mine !== epoch || checked.version !== 1 || checked.session !== m.session || checked.project !== lookConfig.project || checked.document !== nonce || checked.parentOrigin !== event.origin || typeof checked.ttl !== "number" || checked.ttl<=0 || checked.ttl>120000 || checked.generation !== generation) return;
         binding=checked;deadline=verificationStarted+checked.ttl;ticket=m.ticket;highest=-1;inputRevision=0;lastCommand="";applied=null;
         tell("look-bound",m.revision);
-      } catch {for(const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,type:"look-ready",challenge,navigation:++navigation,project:lookConfig.project,document:nonce,page:path(),generation,status:"error"},target);}
+      } catch {for(const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,type:"look-ready",challenge,navigation:++navigation,project:lookConfig.project,document:nonce,page:path(),generation,status:"error",detail:{phase:"verify",hydrated:true,css:generation,endpoint:""}},target);}
       return;
     }
     const command=parseLookCommand(m);

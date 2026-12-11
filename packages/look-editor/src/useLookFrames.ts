@@ -9,6 +9,7 @@ import {
 } from "@smithable/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LookEditorHost } from "./LookEditor";
+import { LookCommit } from "./look-commit";
 
 type Binding = LookRevision & {
   ready: LookReady;
@@ -20,11 +21,17 @@ type Binding = LookRevision & {
   timer?: ReturnType<typeof setTimeout>;
 };
 type Commit = {
-  generation: string;
-  frames: Set<HTMLIFrameElement>;
+  track: LookCommit<HTMLIFrameElement>;
   resolve(): void;
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
+  follow: ReturnType<typeof setInterval>;
+  check: () => void;
+};
+const reloadFrame = (frame: HTMLIFrameElement) => {
+  const url = new URL(frame.src);
+  url.searchParams.set("__sm_reload", crypto.randomUUID());
+  frame.src = url.href;
 };
 /** One binding per owned document. A WindowProxy alone cannot identify a reloaded document. */
 export function useLookFrames(
@@ -46,6 +53,18 @@ export function useLookFrames(
   const tours = useRef(new Set<string>());
   const bindings = useRef(new Map<HTMLIFrameElement, Binding>());
   const commit = useRef<Commit | undefined>(undefined);
+  const endCommit = useCallback((error?: Error) => {
+    const pending = commit.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    clearInterval(pending.follow);
+    commit.current = undefined;
+    if (error) pending.reject(error);
+    else {
+      pending.resolve();
+      setStatus("Saved preview ready");
+    }
+  }, []);
   const connected = useRef(new WeakSet<HTMLIFrameElement>());
   const connectionTimers = useRef(new Map<HTMLIFrameElement, ReturnType<typeof setTimeout>>());
   const clearConnection = useCallback((frame: HTMLIFrameElement) => {
@@ -132,6 +151,21 @@ export function useLookFrames(
         )
           return;
         if (frame.dataset.frame) current.current.navigated(frame, reply.page);
+        const pending = commit.current;
+        // A confirmed frame that loads a new document is waited for again.
+        pending?.track.revoke(frame, frame.dataset.frame ?? "frame", new URL(frame.src).pathname);
+        if (pending?.track.steps.has(frame)) {
+          pending.track.step(frame, reply.detail?.phase ?? reply.status, reply.detail);
+          if (reply.status !== "ready") {
+            if (pending.track.retry(frame)) {
+              bindings.current.get(frame)?.controller?.abort();
+              bindings.current.delete(frame);
+              challenges.current.delete(frame);
+              reloadFrame(frame);
+            } else endCommit(new Error(pending.track.failure(Date.now())));
+            return;
+          }
+        }
         const old = bindings.current.get(frame);
         if (
           !old?.session &&
@@ -233,6 +267,7 @@ export function useLookFrames(
       if (!currentLookReply(reply, b)) return;
       clearTimeout(b.timer);
       if (reply.type === "look-bound") {
+        commit.current?.track.step(frame, "bound");
         clearConnection(frame);
         b.bound = true;
         if (frame.dataset.discovery)
@@ -244,8 +279,12 @@ export function useLookFrames(
       } else if (reply.type === "look-record") {
         current.current.discovered(frame, reply.path, reply.status);
       } else if (reply.type === "look-applied") {
-        if (commit.current?.frames.has(frame) && b.generation === commit.current.generation)
+        const pending = commit.current;
+        if (pending?.track.steps.has(frame) && b.generation === pending.track.generation) {
+          pending.track.step(frame, "confirming");
           send.current(frame, b, true);
+        } else if (pending?.track.steps.has(frame))
+          pending.track.step(frame, `applied at ${b.generation.split(":").pop()?.slice(0, 8)}`);
         else {
           setStatus("Draft preview ready");
           const tour = frame.dataset.tour
@@ -258,21 +297,14 @@ export function useLookFrames(
         }
       } else if (reply.type === "look-reset-done") {
         b.saved = b.css;
-        const pending = commit.current;
-        if (pending?.frames.delete(frame) && pending.frames.size === 0) {
-          clearTimeout(pending.timer);
-          commit.current = undefined;
-          pending.resolve();
-          setStatus("Saved preview ready");
+        if (commit.current) {
+          commit.current.track.done(frame);
+          // Settled only once the frames on screen now are reconciled, a new one included.
+          commit.current.check();
         }
       } else if (reply.type === "look-failed") {
         setStatus(reply.error ?? "The preview could not finish. Reload its connection.");
-        const pending = commit.current;
-        if (pending) {
-          clearTimeout(pending.timer);
-          commit.current = undefined;
-          pending.reject(new Error(reply.error ?? "Saved preview failed."));
-        }
+        endCommit(new Error(reply.error ?? "Saved preview failed."));
       }
     };
     window.addEventListener("message", heard);
@@ -298,14 +330,9 @@ export function useLookFrames(
       bindings.current.clear();
       for (const timer of connectionTimers.current.values()) clearTimeout(timer);
       connectionTimers.current.clear();
-      const pending = commit.current;
-      if (pending) {
-        clearTimeout(pending.timer);
-        commit.current = undefined;
-        pending.reject(new Error("The editor closed before its saved preview was ready."));
-      }
+      endCommit(new Error("The editor closed before its saved preview was ready."));
     };
-  }, [enabled, project, origin, host, frames, armConnection, clearConnection]);
+  }, [enabled, project, origin, host, frames, armConnection, clearConnection, endCommit]);
   useEffect(() => {
     if (!enabled) return;
     current.current.css = css;
@@ -330,25 +357,43 @@ export function useLookFrames(
       const visible = new Set([...frames.current].filter((f) => f.isConnected && f.dataset.frame));
       if (!generation || !visible.size)
         return reject(new Error("The saved generation could not be checked. The draft is kept."));
-      const timer = setTimeout(() => {
-        commit.current = undefined;
-        reject(
-          new Error(
-            "Saved, but the matching preview did not become ready. The draft is kept; reconnect before continuing.",
-          ),
-        );
-      }, 30000);
-      commit.current = { generation, frames: visible, resolve, reject, timer };
-      setStatus("Waiting for the saved generation…");
-      for (const frame of visible) {
+      // A wait still open is ended first, so no timer of its ends this one.
+      endCommit(new Error("A newer save replaced this wait."));
+      const track = new LookCommit<HTMLIFrameElement>(generation, Date.now());
+      const label = (frame: HTMLIFrameElement): [string, string] => [
+        frame.dataset.frame ?? "frame",
+        new URL(frame.src).pathname,
+      ];
+      const load = (frame: HTMLIFrameElement) => {
         bindings.current.get(frame)?.controller?.abort();
         bindings.current.delete(frame);
         clearConnection(frame);
         armConnection(frame);
         challenges.current.delete(frame);
-        const url = new URL(frame.src);
-        url.searchParams.set("__sm_reload", crypto.randomUUID());
-        frame.src = url.href;
+        reloadFrame(frame);
+      };
+      // A frame replaced while the save waits is not waited for; its replacement is (loaded).
+      const check = () => {
+        if (commit.current?.track !== track) return;
+        const onScreen = [...frames.current].filter((f) => f.isConnected && f.dataset.frame);
+        const { settled, fresh } = track.follow(onScreen, label);
+        for (const frame of fresh) load(frame);
+        if (settled) endCommit();
+      };
+      commit.current = {
+        track,
+        resolve,
+        reject,
+        check,
+        timer: setTimeout(() => {
+          if (commit.current?.track === track) endCommit(new Error(track.failure(Date.now())));
+        }, 30000),
+        follow: setInterval(check, 1000),
+      };
+      setStatus("Waiting for the saved generation…");
+      for (const frame of visible) {
+        track.track(frame, ...label(frame));
+        load(frame);
       }
     });
   const reload = () => {
