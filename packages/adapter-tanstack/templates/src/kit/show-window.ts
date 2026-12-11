@@ -66,3 +66,23 @@ export function windowBanner(
   if (state === "ended" && end) return w.notOnShowEnded(long(end, zone));
   return undefined;
 }
+
+/**
+ * Looking at another time (show-window.md §6): the tab keeps the chosen time in its own session,
+ * never saved to the app, and sends it with every call in this header.
+ */
+export const LOOK_HEADER = "x-look-at";
+const LOOK_KEY = "smithable.lookAt";
+
+/** The time this tab looks at, when one was chosen; undefined on the server and at now. */
+export function lookTime(): number | undefined {
+  if (typeof sessionStorage === "undefined") return undefined;
+  const at = Number(sessionStorage.getItem(LOOK_KEY));
+  return Number.isSafeInteger(at) && at > 0 ? at : undefined;
+}
+
+/** Choose a time to look at, or undefined to go back to now. */
+export function lookAtTime(at: number | undefined): void {
+  if (at === undefined) sessionStorage.removeItem(LOOK_KEY);
+  else sessionStorage.setItem(LOOK_KEY, String(at));
+}
