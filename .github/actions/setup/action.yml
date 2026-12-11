@@ -44,7 +44,8 @@ runs:
           shopt -s nullglob
           files=()
           for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-            [ -f "$f" ] && files+=("$f")
+            # apt reads only names of letters, digits, _ . - in sources.list.d (another is ignored there).
+            [ -f "$f" ] && [[ $f == /etc/apt/sources.list || ${f##*/} =~ ^[A-Za-z0-9_.-]+$ ]] && files+=("$f")
           done
           stanzas=""
           for su in "$VERSION_CODENAME" "$VERSION_CODENAME-updates" "$VERSION_CODENAME-security"; do
@@ -68,7 +69,7 @@ runs:
                   field = ""; sub(/^[ \t]+/, "", line); sub(/[ \t]#.*/, "", line); low = tolower(line); rest = line
                   if (match(low, /signed-by=[^] \t]+/)) key = substr(line, RSTART + 10, RLENGTH - 10); else key = ""
                   gsub(/\[[^]]*\]/, "", rest); split(rest, F, /[ \t]+/)
-                  if (F[2] ~ /^http:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/ && F[3] == su && key != "") { print key; exit }
+                  if (tolower(substr(F[2], 1, 31)) == "http://azure.archive.ubuntu.com" && substr(F[2], 32) ~ /^\/ubuntu\/?$/ && F[3] == su && key != "") { print key; exit }
                   continue
                 }
                 if (line ~ /^[ \t]/) { if (field != "") V[field] = V[field] "\n" line; continue }
@@ -78,8 +79,9 @@ runs:
               }
               en = tolower(V["enabled"]); gsub(/[ \t\n]/, "", en)
               if (en == "no" || en == "false" || en == "0") next
-              azure = 0; m = split(tolower(V["uris"]), U, /[ \t\n]+/)
-              for (j = 1; j <= m; j++) if (U[j] ~ /^http:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/) azure = 1
+              # The host is matched in any case, the path as written (apt keeps its case).
+              azure = 0; m = split(V["uris"], U, /[ \t\n]+/)
+              for (j = 1; j <= m; j++) if (tolower(substr(U[j], 1, 31)) == "http://azure.archive.ubuntu.com" && substr(U[j], 32) ~ /^\/ubuntu\/?$/) azure = 1
               ours = !("suites" in V); m = split(tolower(V["suites"]), S, /[ \t\n]+/)
               for (j = 1; j <= m; j++) if (S[j] == su) ours = 1
               key = V["signed-by"]; sub(/^[ \t]+/, "", key)
