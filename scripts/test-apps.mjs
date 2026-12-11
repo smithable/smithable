@@ -44,11 +44,10 @@ const DOOR_SECRET = `door-${process.pid}-${Date.now()}`;
 
 const repo = new URL("..", import.meta.url).pathname;
 const cli = join(repo, "packages/cli/dist/bin.js");
-// ultra is not in the full run until T3047 (its generated access tests fail) is merged; `test:apps:one ultra` still runs it.
 const examples = process.argv.slice(2).length
   ? process.argv.slice(2)
   : readdirSync(join(repo, "examples"), { withFileTypes: true })
-      .filter((e) => e.isDirectory() && e.name !== "ultra")
+      .filter((e) => e.isDirectory())
       .map((e) => e.name);
 
 const passed = walkRecord("scripts/test-apps.mjs");

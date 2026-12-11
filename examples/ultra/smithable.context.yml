@@ -1,9 +1,0 @@
-smithableContext: 0.1
-adapter: tanstack
-database: sqlite
-payments: { provider: fake }
-conventions:
-  - Give record fields and formulas names that staff use at the repair desk.
-guidance: Keep the public pages focused on choosing a repair or finding a class. Group the staff forms by the information people enter together.
-ai:
-  policy: local-only

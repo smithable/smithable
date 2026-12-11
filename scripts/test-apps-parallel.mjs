@@ -17,11 +17,10 @@ import { walkRecord } from "./walk-record.mjs";
 const repo = new URL("..", import.meta.url).pathname;
 // The examples named on the command line, or every example (scripts/gate.sh names the ones a
 // change needs).
-// ultra is not in the full run until T3047 (its generated access tests fail) is merged; `test:apps:one ultra` still runs it.
 const named = process.argv.slice(2).length
   ? process.argv.slice(2)
   : readdirSync(join(repo, "examples"), { withFileTypes: true })
-      .filter((e) => e.isDirectory() && e.name !== "ultra")
+      .filter((e) => e.isDirectory())
       .map((e) => e.name);
 // The slowest first, so that none of them starts last and runs alone (CI's times, 2026-11-25);
 // the rest keep their order after them.

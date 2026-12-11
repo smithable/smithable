@@ -4,7 +4,7 @@
 // it), `--list` prints every gap, `--json` the same as data. A change that adds a spec key or kind
 // adds its use to ultra (docs/development.md).
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -18,6 +18,10 @@ const FILES = [
   "smithable.context",
 ];
 const ultra = join(repo, "examples/ultra");
+if (!existsSync(ultra)) {
+  console.log("ultra coverage: examples/ultra is not on main yet");
+  process.exit(0);
+}
 
 /** The object schemas a node may be, looking through oneOf, anyOf, allOf and not. */
 function alternatives(node, seen = new Set()) {
