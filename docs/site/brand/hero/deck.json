@@ -16,8 +16,8 @@
       "after": "crm/after.webp"
     },
     "alt": {
-      "prompt": "Studio's prompt box with \"Customers need a website\" and the change it proposes",
-      "nocode": "Studio's form for adding a field, filled in: Website, Web address",
+      "prompt": "Smith in Studio: \"Customers need a website\" and the change proposed",
+      "nocode": "Studio's No code view with the field Website and its type, Web address",
       "code": "smithable.yml in Studio's editor with the new line \"website: url\"",
       "before": "The app's /customers/new page before the change",
       "after": "The app's /customers/new page after the change: the new-customer form gains a Website field"
@@ -40,8 +40,8 @@
       "after": "booking/after.webp"
     },
     "alt": {
-      "prompt": "Studio's prompt box with \"Sessions need a room\" and the change it proposes",
-      "nocode": "Studio's form for adding a field, filled in: Room, Text",
+      "prompt": "Smith in Studio: \"Sessions need a room\" and the change proposed",
+      "nocode": "Studio's No code view with the field Room and its type, Text",
       "code": "smithable.yml in Studio's editor with the new line \"room: string\"",
       "before": "The app's /sessions/new page before the change",
       "after": "The app's /sessions/new page after the change: the new-session form gains a Room field"
@@ -64,8 +64,8 @@
       "after": "invoicing/after.webp"
     },
     "alt": {
-      "prompt": "Studio's prompt box with \"Invoices need a reference\" and the change it proposes",
-      "nocode": "Studio's form for adding a field, filled in: Reference, Text",
+      "prompt": "Smith in Studio: \"Invoices need a reference\" and the change proposed",
+      "nocode": "Studio's No code view with the field Reference and its type, Text",
       "code": "smithable.yml in Studio's editor with the new line \"reference: string\"",
       "before": "The app's /invoices/new page before the change",
       "after": "The app's /invoices/new page after the change: the new-invoice form gains a Reference field"
@@ -88,8 +88,8 @@
       "after": "marketplace/after.webp"
     },
     "alt": {
-      "prompt": "Studio's prompt box with \"Items need a brand\" and the change it proposes",
-      "nocode": "Studio's form for adding a field, filled in: Brand, Text",
+      "prompt": "Smith in Studio: \"Items need a brand\" and the change proposed",
+      "nocode": "Studio's No code view with the field Brand and its type, Text",
       "code": "smithable.yml in Studio's editor with the new line \"brand: string\"",
       "before": "The app's /my-items/new page before the change",
       "after": "The app's /my-items/new page after the change: the new-item form gains a Brand field"
@@ -112,8 +112,8 @@
       "after": "status/after.webp"
     },
     "alt": {
-      "prompt": "Studio's prompt box with \"Incidents need a monitoring date and time\" and the change it proposes",
-      "nocode": "Studio's form for adding a field, filled in: Monitoring at, Date and time",
+      "prompt": "Smith in Studio: \"Incidents need a monitoring date and time\" and the change proposed",
+      "nocode": "Studio's No code view with the field Monitoring at and its type, Date and time",
       "code": "smithable.yml in Studio's editor with the new line \"monitoringAt: datetime\"",
       "before": "The app's /incidents/new page before the change",
       "after": "The app's /incidents/new page after the change: the new-incident form gains a Monitoring at field"
@@ -136,8 +136,8 @@
       "after": "records/after.webp"
     },
     "alt": {
-      "prompt": "Studio's prompt box with \"Items need a tag\" and the change it proposes",
-      "nocode": "Studio's form for adding a field, filled in: Tag, Text",
+      "prompt": "Smith in Studio: \"Items need a tag\" and the change proposed",
+      "nocode": "Studio's No code view with the field Tag and its type, Text",
       "code": "smithable.yml in Studio's editor with the new line \"tag: string\"",
       "before": "The app's /items/new page before the change",
       "after": "The app's /items/new page after the change: the new-item form gains a Tag field"
@@ -161,8 +161,8 @@
       "after": "api/after.webp"
     },
     "alt": {
-      "prompt": "Studio's prompt box with \"Tasks need a priority\" and the change it proposes",
-      "nocode": "Studio's form for adding a field, filled in: Priority, One of a list…",
+      "prompt": "Smith in Studio: \"Tasks need a priority\" and the change proposed",
+      "nocode": "Studio's No code view with the field Priority and its type, One of a list…",
       "code": "smithable.yml in Studio's editor with the new line \"priority: low | normal | high\"",
       "before": "The app's /admin/tasks/new page before the change",
       "after": "The app's /admin/tasks/new page after the change: the new-task form gains a Priority field"
