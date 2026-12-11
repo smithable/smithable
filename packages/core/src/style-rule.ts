@@ -325,8 +325,16 @@ function whereOf(selector: StyleCompound[]): { ok: true; where: StyleWhere } | S
  * `@media` of STYLE_MEDIA. Comments, `!important`, `url(`, other at-rules and anything off the
  * allow-list are refused with the part named.
  */
+/** The longest rule text checked: one rule set is far shorter, and the checks stay quick. */
+export const STYLE_RULE_MAX = 2000;
+
 export function checkStyleRule(text: string): StyleChecked {
   const source = text.trim();
+  if (source.length > STYLE_RULE_MAX)
+    return refuse(
+      `${source.slice(0, 40)}…`,
+      `a rule is at most ${STYLE_RULE_MAX} characters; this one has ${source.length}`,
+    );
   for (const [needle, reason] of [
     ["/*", "comments are not written into the stylesheet"],
     ["!important", "!important is not allowed: the file's rules already win over the kit's"],

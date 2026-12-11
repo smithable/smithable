@@ -4,6 +4,7 @@ import {
   STYLE_BLOCK_END,
   STYLE_BLOCK_START,
   STYLE_BOUNDS,
+  STYLE_RULE_MAX,
   type StyleRule,
   serializeStyleRule,
   styleRuleId,
@@ -134,6 +135,19 @@ describe("checkStyleRule", () => {
     expect(refused('@media (max-width: 500px) { [data-part="title"] { font-size: 1rem } }')).toBe(
       "(max-width: 500px)",
     );
+  });
+});
+
+describe("checkStyleRule's length", () => {
+  it("refuses a rule text over the cap before any other check, quickly", () => {
+    const long = `[data-part="title"] { color: ${"color-mix(in oklab, ".repeat(200)}#fff 1%, #000) }`;
+    const started = Date.now();
+    const r = checkStyleRule(long);
+    expect(r).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining(`at most ${STYLE_RULE_MAX}`),
+    });
+    expect(Date.now() - started).toBeLessThan(50);
   });
 });
 
