@@ -435,7 +435,9 @@ ${expectedRows}
     const row = insert${model.name}(stranger.id, { ${ref.name}Id: hidden.id${fits ? `, ...${fits.slice(2)}` : ""} });
     expect((await ${data}.list(viewer)).find((r) => r.id === row.id)?.${ref.name} ?? null).not.toBeNull();
     const seen = await lookingAt(new Date(Date.now() + 2 * 60 * 60 * 1000), async () => ${data}.asVisitors(viewer, await ${data}.list(viewer)));
-    expect(seen.find((r) => r.id === row.id)?.${ref.name} ?? null).toBeNull();
+    const previewed = seen.find((r) => r.id === row.id);
+    expect(previewed).toBeDefined();
+    expect(previewed?.${ref.name} ?? null).toBeNull();
   });`);
       if (
         tField !== undefined &&

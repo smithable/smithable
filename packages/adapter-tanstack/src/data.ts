@@ -463,7 +463,8 @@ export const ${n.list} = createServerFn()
   .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    const rows = await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : undefined);
+    // Visitors' rows whatever else is asked: visitors alone narrows as reading with it does.
+    const rows = await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : data?.visitors ? ${n.data}.previewed(viewer) : undefined);
     // A public page looked at another time gets its rows as visitors do (show-window.md §6).
     return { rows: data?.visitors ? ${n.data}.asVisitors(viewer, rows) : rows, canCreate: allows(${n.access}.create, viewer) };
   });`

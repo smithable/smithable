@@ -83,7 +83,8 @@ test("a chosen time is one the server takes, and storage a browser refuses keeps
     expect(() => kit.lookAtTime(Date.now() + day)).not.toThrow();
     expect(() => kit.lookAtTime(undefined)).not.toThrow();
     expect(kit.lookTime()).toBeUndefined();
-    expect(events.length).toBe(2);
+    // Told every time, refused storage too: whoever follows the time reads it again.
+    expect(events.length).toBe(4);
   } finally {
     delete g.window;
     delete g.sessionStorage;

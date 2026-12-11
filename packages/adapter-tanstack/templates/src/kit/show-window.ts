@@ -92,13 +92,12 @@ export function lookTime(): number | undefined {
 
 /** Choose a time to look at, or undefined to go back to now; the bar hears of it at once. */
 export function lookAtTime(at: number | undefined): void {
-  // A time the server would not take is no time chosen; storage a browser refuses keeps now.
+  // A time the server would not take is no time chosen; storage a browser refuses keeps now
+  // (lookTime reads nothing from it then), and whoever follows the time is told either way.
   try {
     if (at === undefined || !lookable(at)) sessionStorage.removeItem(LOOK_KEY);
     else sessionStorage.setItem(LOOK_KEY, String(at));
-  } catch {
-    return;
-  }
+  } catch {}
   window.dispatchEvent(new Event(LOOK_KEY));
 }
 

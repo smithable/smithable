@@ -146,7 +146,7 @@ test("each reading page reads through reading(viewer) and badges a record outsid
   // page is previewed as visitors get it while a person looks at another time (show-window.md §6).
   expect(containing("({ data: { reading: true, visitors: true } })").length).toBeGreaterThan(0);
   expect(file("src/generated/post.ts")).toContain(
-    "postData.list(viewer, data?.reading ? postData.reading(viewer, data.visitors) : undefined)",
+    "postData.list(viewer, data?.reading ? postData.reading(viewer, data.visitors) : data?.visitors ? postData.previewed(viewer) : undefined)",
   );
   expect(file("src/generated/post.server.ts")).toContain(
     "if (visitors) return and(postData.previewed(viewer), postData.reading(viewer));",
