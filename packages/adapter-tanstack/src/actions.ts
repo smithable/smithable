@@ -544,7 +544,7 @@ export const ${a.askUi}: ModelUi = {
   titleField: "id",
   columns: [],
   fields: [
-${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? "locked: undefined, " : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
+${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? (x.model === action.on && action.set.some((v) => v.field === x.field) ? "locked: undefined, " : "") : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
   ],
   sections: ${literal(
     [...new Set(asked.filter((x) => x.key !== x.field).map((x) => x.model))].map((m) => ({
@@ -694,11 +694,11 @@ export function standardActionServer(
       ? `\n      outgoing(tx, viewer, ${JSON.stringify(m)}, ${what}, ${record}${before && `, ${before}`});`
       : "";
   // The columns the action may change although locked: the fields its set names, given a value
-  // or asked for, and what its change makes required (docs/design/actions.md, Access). Its when
-  // and access still decide who runs it on which record; nothing else in the request is freed.
-  const frees = [...action.set.map((v) => v.field), ...(action.asksRequired ?? [])].map((name) =>
-    dataKey(model.fields.find((f) => f.name === name) as FieldIR),
-  );
+  // or asked for (docs/design/actions.md, Access); never a field its change makes required. Its
+  // when and access still decide who runs it on which record; nothing else in the request is freed.
+  const frees = action.set
+    .map((v) => v.field)
+    .map((name) => dataKey(model.fields.find((f) => f.name === name) as FieldIR));
   // A record an action adds gets its numbers counting up as a create does (orders.md §4).
   const numbered = (m: ModelIR, table: string, values: string, source?: string) =>
     sequenceEntries(m, auth, table, ownerExpr(m, names(m, t), values, source))

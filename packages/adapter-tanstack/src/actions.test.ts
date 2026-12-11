@@ -434,3 +434,16 @@ pages:
   expect(server.match(/c, loaded\.get\(c\.id\)[,)]/g)).toHaveLength(2);
   expect(server).not.toContain("c as Record<string, unknown>");
 });
+
+test("a locked field an action asks for only because its change makes it required stays locked (T2938)", () => {
+  const close = generate(
+    "close",
+    "{ on: Task, when: { status: open }, set: { status: done } }",
+    emptyContent(),
+    "status: open | done\n      note: { type: text, required: { status: done }, locked: { status: open } }",
+  );
+  const server = close("src/generated/actions/close.server.ts");
+  expect(server).toContain('"close", ["status"]');
+  expect(close("src/generated/actions/close.ts")).toContain('f.name === "note"');
+  expect(close("src/generated/actions/close.ts")).not.toContain("locked: undefined");
+});
