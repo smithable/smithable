@@ -666,7 +666,9 @@ function keeper(mailId: string) {
   return (record: number, sender = "") => {
     const from = sender.toLowerCase() || null;
     if (!mailId) {
-      if (from) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: "", received: true, sender: from }).run();
+      // The sender once for the record is enough: what the reply check reads (T3030).
+      const known = from && db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), eq(mailThreads.recordId, record), eq(mailThreads.sender, from))).get();
+      if (from && !known) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: "", received: true, sender: from }).run();
       return;
     }
     const kept = db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), eq(mailThreads.messageId, mailId))).get();

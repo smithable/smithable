@@ -132872,7 +132872,9 @@ function keeper(mailId: string) {
   return (record: number, sender = "") => {
     const from = sender.toLowerCase() || null;
     if (!mailId) {
-      if (from) db.insert(mailThreads).values({ model: "SupportCase", recordId: record, messageId: "", received: true, sender: from }).run();
+      // The sender once for the record is enough: what the reply check reads (T3030).
+      const known = from && db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, "SupportCase"), eq(mailThreads.recordId, record), eq(mailThreads.sender, from))).get();
+      if (from && !known) db.insert(mailThreads).values({ model: "SupportCase", recordId: record, messageId: "", received: true, sender: from }).run();
       return;
     }
     const kept = db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, "SupportCase"), eq(mailThreads.messageId, mailId))).get();
@@ -134142,7 +134144,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
   "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "53c92eb4 generated",
+  "src/routes/incoming/support.ts": "479b305d generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
