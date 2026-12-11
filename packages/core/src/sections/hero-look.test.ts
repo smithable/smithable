@@ -72,6 +72,23 @@ test("setSectionLook writes a hero's facts as a list of models", () => {
   ).toBe(false);
 });
 
+test("an auth change that closes a model the public hero shows is refused (T3007)", () => {
+  const set = applyOperation({ spec, auth: authText, ux: "smithableUx: 0.1\n" }, "setSectionLook", {
+    page: "home",
+    section: "hero",
+    key: "facts",
+    value: "Instructor ClassType",
+  });
+  if (!set.ok) throw new Error(set.message);
+  // The ux file is checked against the auth file as the operation leaves it, not as it was.
+  const closed = applyOperation(set.files, "setPublic", { read: ["ClassType"] });
+  expect(closed.ok).toBe(false);
+  expect(closed.ok ? "" : closed.message).toContain("smithable.ux.yml");
+  expect(applyOperation(set.files, "setPublic", { read: ["ClassType", "Instructor"] }).ok).toBe(
+    true,
+  );
+});
+
 test("a hero's height: auto or full (A 215)", () => {
   expect(read("{ layout: photo, height: auto }").ux?.pages.home?.looks?.hero?.height).toBe("auto");
   expect(read("{ layout: split, height: full }").ux?.pages.home?.looks?.hero?.height).toBe("full");

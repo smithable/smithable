@@ -1179,13 +1179,6 @@ function Controls({
         >
           Make the {mode === "light" ? "dark" : "light"} mode from this one (replaces it)
         </button>
-        <p className="hint">
-          {follows
-            ? "The text changes to white or ink when a background or surface would make it hard to read."
-            : "The text stays as chosen; a warning above says where it is hard to read."}{" "}
-          The text is one color on the background and the surfaces; text on the primary color
-          (buttons) is a second one, white or ink, whichever reads on it.
-        </p>
       </fieldset>
       <fieldset>
         <legend>Fonts</legend>
