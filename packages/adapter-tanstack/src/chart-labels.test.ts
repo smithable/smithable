@@ -16,6 +16,11 @@ const path: string = "../templates/src/kit/Chart.tsx";
 const kit = (await import(path)) as {
   Chart: (props: Record<string, unknown>) => El;
   textWidth: (text: string) => number;
+  axisLabels: (
+    names: string[],
+    x: (i: number) => number,
+    space: number,
+  ) => { i: number; at: number; text: string }[];
 };
 
 /** Every element of a rendered tree with this tag, in order. */
@@ -164,6 +169,22 @@ test("each name stays under its own point, moved only as far as an edge needs", 
     period: "month",
   });
   expect(labels(three)[1]?.at).toBe(W / 2);
+});
+
+test("in any room, a name is whole, cut beside its ellipsis, or the ellipsis alone; never wider than its room", () => {
+  for (const name of ["W", "WW", "i", "Wide name"])
+    for (let space = 1; space <= 40; space++) {
+      const x = (i: number) => 12 + i * space;
+      for (const l of kit.axisLabels([name, name, name], x, space)) {
+        // Its room: as far as the next shown name's, and inside the drawing.
+        const step = Math.max(1, Math.ceil(kit.textWidth("aaaa") / space));
+        const from = Math.max(x(l.i) - (space * step) / 2, 0);
+        const to = Math.min(x(l.i) + (space * step) / 2, W);
+        expect(kit.textWidth(l.text), `${name} in ${space}`).toBeLessThanOrEqual(to - from);
+        expect(l.text === name || l.text.endsWith("…"), `${name} in ${space}`).toBe(true);
+        expect(l.text, `${name} in ${space}`).not.toBe(`${name}…`);
+      }
+    }
 });
 
 test("a line over many periods shows every few names, each whole, inside the drawing", () => {

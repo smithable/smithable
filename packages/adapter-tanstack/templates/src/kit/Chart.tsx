@@ -37,7 +37,8 @@ export function axisLabels(names: string[], x: (i: number) => number, space: num
     const to = Math.min(x(i) + (space * step) / 2, W);
     let text = name;
     if (textWidth(name) > to - from) {
-      // The letters that fit beside the ellipsis, in one pass; at least the first.
+      // The letters that fit beside the ellipsis, in one pass; with none, the ellipsis alone, or
+      // no name where even that does not fit.
       let width = glyph("…");
       let kept = "";
       for (const c of name) {
@@ -45,8 +46,9 @@ export function axisLabels(names: string[], x: (i: number) => number, space: num
         width += glyph(c);
         kept += c;
       }
-      text = `${kept || [...name][0]}…`;
+      text = kept ? `${kept}…` : glyph("…") <= to - from ? "…" : "";
     }
+    if (!text) return [];
     const half = textWidth(text) / 2;
     return [{ i, at: Math.min(Math.max(x(i), from + half), to - half), text }];
   });
