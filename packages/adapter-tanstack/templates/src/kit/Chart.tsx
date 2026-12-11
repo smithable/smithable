@@ -16,26 +16,33 @@ const H = 160;
 const PAD = 12;
 /** Room under a line for its periods' names. */
 const LABELS = 18;
-/** About how wide a character of those 10-unit names is, in the drawing's units. */
-const CHAR = 6;
+/** How wide a character of those 10-unit names can be, in the drawing's units: a little more than
+ * a common sans font draws it, so a name measured by it never runs wider than measured. */
+const glyph = (c: string) =>
+  /[MWmw@%]/.test(c) || (c.codePointAt(0) ?? 0) >= 0x2e80 ? 10 : /[A-Z0-9#&]/.test(c) ? 7.5 : 6;
+export const textWidth = (text: string) => [...text].reduce((sum, c) => sum + glyph(c), 0);
 
 /**
  * The names under a chart's marks, the marks `space` apart: each name in its own room around its
  * mark, inside the drawing, cut with an ellipsis to fit, so none overlaps the next or is clipped
- * at an edge. When that room would leave a name fewer than four characters, only every second
- * (third...) name is shown, with that much more room. Every full name stays in its mark's title
- * and in the table.
+ * at an edge. Each stays under its mark, moved only as far as an edge needs. When that room would
+ * leave a name fewer than four characters, only every second (third...) name is shown, with that
+ * much more room. Every full name stays in its mark's title and in the table.
  */
 export function axisLabels(names: string[], x: (i: number) => number, space: number) {
-  const step = Math.max(1, Math.ceil((4 * CHAR) / space));
+  const step = Math.max(1, Math.ceil(textWidth("aaaa") / space));
   return names.flatMap((name, i) => {
     if (i % step !== 0) return [];
     const from = Math.max(x(i) - (space * step) / 2, 0);
     const to = Math.min(x(i) + (space * step) / 2, W);
-    const room = Math.floor((to - from) / CHAR);
     const chars = [...name];
-    const text = chars.length <= room ? name : `${chars.slice(0, Math.max(room - 1, 1)).join("")}…`;
-    return [{ i, at: (from + to) / 2, text }];
+    let text = name;
+    while (textWidth(text) > to - from && chars.length > 1) {
+      chars.pop();
+      text = `${chars.join("")}…`;
+    }
+    const half = textWidth(text) / 2;
+    return [{ i, at: Math.min(Math.max(x(i), from + half), to - half), text }];
   });
 }
 

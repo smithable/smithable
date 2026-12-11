@@ -13,7 +13,10 @@ vi.mock("#/components/ui/card", () => ({
 
 // The kit's Chart.tsx, as the generated apps get it (a path the build does not follow).
 const path: string = "../templates/src/kit/Chart.tsx";
-const kit = (await import(path)) as { Chart: (props: Record<string, unknown>) => El };
+const kit = (await import(path)) as {
+  Chart: (props: Record<string, unknown>) => El;
+  textWidth: (text: string) => number;
+};
 
 /** Every element of a rendered tree with this tag, in order. */
 const all = (node: unknown, type: string): El[] => {
@@ -33,14 +36,13 @@ const text = (node: unknown): string =>
 
 const app = { currency: "EUR" };
 const W = 320;
-const CHAR = 6;
 /** The names under the drawing: where each sits and what it says. */
 const labels = (chart: El) =>
   all(chart, "text").map((t) => ({ at: Number(t.props.x), text: text(t.props.children) }));
 /** None reaches past the drawing's edges or into the next one, at the width the kit allows. */
 const apart = (shown: { at: number; text: string }[]) => {
   const spans = shown.map((l) => {
-    const half = ([...l.text].length * CHAR) / 2;
+    const half = kit.textWidth(l.text) / 2;
     return [l.at - half, l.at + half] as const;
   });
   for (const [from, to] of spans) {
@@ -75,6 +77,67 @@ test("a split chart's long names are cut to their bars and never overlap; the wh
   expect(titles).toContain("A very long choice label number 12, Small: 12");
   const rows = all(chart, "th").map((t) => text(t.props.children));
   expect(rows).toContain("A very long choice label number 12");
+});
+
+test("wide letters are measured as wide: twelve names of capitals W still never overlap", () => {
+  const wide = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`w${i}`, "WWWW"]));
+  const chart = kit.Chart({
+    view: "groupedBar",
+    label: "Wide",
+    kind: "int",
+    app,
+    buckets: Object.keys(wide).map((key) => ({ key, value: 1, parts: { a: 1 } })),
+    labels: wide,
+    series: ["a"],
+    seriesLabels: { a: "Small" },
+  });
+  const shown = labels(chart);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.every((l) => l.text !== "WWWW")).toBe(true);
+  apart(shown);
+  // A W draws at most about 9.4 units at 10px in common sans fonts; the kit counts 10.
+  expect(kit.textWidth("W")).toBeGreaterThanOrEqual(9.4);
+});
+
+test("each name stays under its own point, moved only as far as an edge needs", () => {
+  const chart = kit.Chart({
+    view: "line",
+    label: "Two",
+    kind: "int",
+    app,
+    buckets: [
+      { key: "2026-01", value: 1 },
+      { key: "2026-02", value: 2 },
+    ],
+    period: "month",
+  });
+  const [first, last] = labels(chart);
+  // The points sit at 12 and 308: a name under its point, moved in only if it would cross an edge.
+  expect(first?.at).toBe(Math.max(12, kit.textWidth(first?.text ?? "") / 2));
+  expect(last?.at).toBe(Math.min(308, W - kit.textWidth(last?.text ?? "") / 2));
+  const wide = kit.Chart({
+    view: "line",
+    label: "Wide",
+    kind: "int",
+    app,
+    buckets: [
+      { key: "a", value: 1 },
+      { key: "b", value: 2 },
+    ],
+    labels: { a: "MMMMMM", b: "WWWWWW" },
+  });
+  // 60 units wide: the first moved in to 30, the last to 290.
+  expect(labels(wide).map((l) => l.at)).toEqual([30, 290]);
+  apart([first, last].filter((l) => l !== undefined));
+  const three = kit.Chart({
+    view: "line",
+    label: "Three",
+    kind: "int",
+    app,
+    buckets: ["2026-01", "2026-02", "2026-03"].map((key, i) => ({ key, value: i })),
+    period: "month",
+  });
+  expect(labels(three)[1]?.at).toBe(W / 2);
 });
 
 test("a line over many periods shows every few names, each whole, inside the drawing", () => {
