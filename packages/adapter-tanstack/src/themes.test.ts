@@ -79,13 +79,33 @@ test("the theme's motion is a few variables, all 0 for a visitor who asks for le
   );
 });
 
-test("only lively motion moves a landing page: its sections rise into view and the hero settles", () => {
+test("only lively motion moves a landing page: the entry, the hero's leaving, a field that never settles", () => {
   const css = (motion: "none" | "subtle" | "lively") =>
     themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, motion } });
-  expect(css("lively")).toContain("--landing-motion: kit-rise;");
-  expect(css("lively")).toContain("--hero-motion: kit-settle;");
-  expect(css("subtle")).toContain("--landing-motion: none;");
-  expect(css("lively")).toMatch(/prefers-reduced-motion: reduce[^}]*--landing-motion: none;/);
+  const names = [
+    "landing-motion",
+    "hero-motion",
+    "hero-leave",
+    "hero-recede",
+    "field-travel",
+    "landing-draw",
+  ];
+  const lively = ["kit-enter", "kit-settle", "kit-leave", "kit-recede", "kit-travel", "kit-draw"];
+  names.forEach((name, i) => {
+    expect(css("lively")).toContain(`--${name}: ${lively[i]};`);
+    expect(css("subtle")).toContain(`--${name}: none;`);
+    // A visitor who asks for less motion gets none of it.
+    expect(css("lively")).toMatch(
+      new RegExp(`prefers-reduced-motion: reduce[^}]*--${name}: none;`),
+    );
+  });
+  // The hero's field: subtle drifts in once, lively loops endlessly, none and "reduce" are still.
+  expect(css("subtle")).toContain("--field-motion: kit-drift;");
+  expect(css("lively")).toContain("--field-motion: kit-wander;");
+  expect(css("lively")).toContain("--field-timing: 48s ease-in-out infinite alternate both;");
+  expect(css("subtle")).not.toContain("--field-timing");
+  expect(css("none")).toContain("--field-motion: none;");
+  expect(css("lively")).toMatch(/prefers-reduced-motion: reduce[^}]*--field-motion: none;/);
 });
 
 test("the three densities size the kit's controls, rows, cells and cards; standard sits between", () => {
