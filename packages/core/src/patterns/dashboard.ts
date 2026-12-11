@@ -3,8 +3,10 @@
 import type { ParsedNode } from "yaml";
 import { followRenamed, lostValues, readCondition } from "../condition.js";
 import { checkKeys, mapEntries, type ParseContext, readNumber, readString } from "../context.js";
+import type { YamlEditor } from "../edit.js";
 import type { ChartPeriod, ChartView, DashboardItem, FieldIR, SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
+import type { Effect, Refusal } from "../operation.js";
 import type { PagePattern } from "../patterns.js";
 import type { JsonSchema } from "../section.js";
 import { FIELD_NAME_PATTERN } from "../sections/names.js";
@@ -56,9 +58,14 @@ export const TILE_SCHEMA: JsonSchema = {
     },
     view: {
       type: "string",
-      enum: ["bar", "line", "pie", "donut"],
+      enum: ["bar", "line", "pie", "donut", "groupedBar", "stackedBar"],
       description:
-        "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum).",
+        "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series.",
+    },
+    series: {
+      type: "string",
+      description:
+        "groupedBar and stackedBar: a choice field of the model, of five values at most, that splits each bar.",
     },
     limit: { type: "integer", minimum: 1, description: "A list: how many records it shows." },
   },
@@ -69,7 +76,7 @@ export const CHART_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
   properties: Object.fromEntries(
-    ["count", "sum", "average", "by", "period", "where", "view"].map((k) => [
+    ["count", "sum", "average", "by", "period", "where", "view", "series"].map((k) => [
       k,
       (TILE_SCHEMA.properties as Record<string, JsonSchema>)[k],
     ]),
@@ -98,36 +105,13 @@ export const dashboard: PagePattern<"dashboard"> = {
   queries: (p) => p.items.flatMap((i) => (i.query ? [i.query] : [])),
   operations: dashboardOperations,
   follow(spec, page, effect) {
-    // A tile follows a renamed field, and a renamed value its "where" names; a removal is refused
-    // while a tile counts on the field, and so is a retyped field that loses such a value.
-    if (effect.kind === "change-field") {
-      for (const item of page.pattern.items) {
-        const named = item.model === effect.model ? item.where?.[effect.field] : undefined;
-        const wanted =
-          named === undefined
-            ? undefined
-            : followRenamed(
-                spec,
-                ["pages", page.id, "dashboard", item.name, "where", effect.field],
-                named,
-                effect.renamed,
-              );
-        const lost = wanted === undefined ? [] : lostValues(wanted, effect.choices);
-        if (lost.length)
-          return {
-            refusal: `The "${item.name}" tile of the ${page.id} page counts ${effect.model} records where ${effect.field} is ${lost.join(" or ")}; change its "where" first.`,
-          };
-      }
-      return undefined;
-    }
     const path = ["pages", page.id, "period"];
     if (effect.kind === "rename-model" && spec.has([...path, effect.from]))
       spec.renameKey([...path, effect.from], effect.to);
     const f = fieldEffect(effect);
-    if (!f) return undefined;
     // The clock: a field per model follows; one written for all becomes one per model when only
     // this model's changed.
-    if (page.period?.[f.model] === f.from) {
+    if (f && page.period?.[f.model] === f.from) {
       if (!f.to)
         return {
           refusal: `The ${page.id} page's period uses ${f.model}.${f.from}; change or remove it first.`,
@@ -137,39 +121,82 @@ export const dashboard: PagePattern<"dashboard"> = {
       else spec.set(path, { ...page.period, [f.model]: f.to });
     }
     for (const item of page.pattern.items) {
-      // "by" may reach one reference away (customer.segment): the reference is this model's
-      // field, the choice the other model's.
-      const [byFirst, bySecond] = (item.by ?? "").split(".");
-      const own = item.model === f.model;
-      const away =
-        item.choice?.reference !== undefined &&
-        item.choice.model === f.model &&
-        item.choice.field === f.from;
-      const uses =
-        (own &&
-          (item.field === f.from ||
-            byFirst === f.from ||
-            item.when === f.from ||
-            (item.where && Object.hasOwn(item.where, f.from)))) ||
-        away;
-      if (!uses) continue;
-      if (!f.to)
-        return {
-          refusal: `The "${item.name}" tile of the ${page.id} page uses ${f.model}.${f.from}; change or remove the tile first.`,
-        };
-      const tile = ["pages", page.id, "dashboard", item.name];
-      if (own && item.field === f.from && item.measure)
-        spec.set([...tile, item.measure], `${f.model}.${f.to}`);
-      if (own && byFirst === f.from)
-        spec.set([...tile, "by"], bySecond === undefined ? f.to : `${f.to}.${bySecond}`);
-      if (away) spec.set([...tile, "by"], `${byFirst}.${f.to}`);
-      if (own && item.when === f.from) spec.set([...tile, "when"], f.to);
-      if (own && item.where && Object.hasOwn(item.where, f.from))
-        spec.renameKey([...tile, "where", f.from], f.to);
+      const at = ["pages", page.id, "dashboard", item.name];
+      const refused = followTile(
+        spec,
+        item,
+        at,
+        effect,
+        `the "${item.name}" tile of the ${page.id} page`,
+        "tile",
+      );
+      if (refused) return refused;
     }
     return undefined;
   },
 };
+
+/**
+ * A dashboard tile or a chart section (`at` its place in the spec, `what` how a refusal names it)
+ * following a change elsewhere: a renamed field in its measure, "by", "series", "when" and
+ * "where", and a renamed value its "where" names. A removal is refused while it counts on the
+ * field, and so is a retyped field that loses such a value.
+ */
+export function followTile(
+  spec: YamlEditor,
+  item: DashboardItem,
+  at: string[],
+  effect: Effect,
+  what: string,
+  kind: "tile" | "section",
+): Refusal | undefined {
+  if (effect.kind === "change-field") {
+    const named = item.model === effect.model ? item.where?.[effect.field] : undefined;
+    const wanted =
+      named === undefined
+        ? undefined
+        : followRenamed(spec, [...at, "where", effect.field], named, effect.renamed);
+    const lost = wanted === undefined ? [] : lostValues(wanted, effect.choices);
+    return lost.length
+      ? {
+          refusal: `${capitalize(what)} counts ${effect.model} records where ${effect.field} is ${lost.join(" or ")}; change its "where" first.`,
+        }
+      : undefined;
+  }
+  const f = fieldEffect(effect);
+  if (!f) return undefined;
+  // "by" may reach one reference away (customer.segment): the reference is this model's field,
+  // the choice the other model's.
+  const [byFirst, bySecond] = (item.by ?? "").split(".");
+  const own = item.model === f.model;
+  const away =
+    item.choice?.reference !== undefined &&
+    item.choice.model === f.model &&
+    item.choice.field === f.from;
+  const uses =
+    (own &&
+      (item.field === f.from ||
+        byFirst === f.from ||
+        item.series === f.from ||
+        item.when === f.from ||
+        (item.where && Object.hasOwn(item.where, f.from)))) ||
+    away;
+  if (!uses) return undefined;
+  if (!f.to)
+    return {
+      refusal: `${capitalize(what)} uses ${f.model}.${f.from}; change or remove the ${kind} first.`,
+    };
+  if (own && item.field === f.from && item.measure)
+    spec.set([...at, item.measure], `${f.model}.${f.to}`);
+  if (own && byFirst === f.from)
+    spec.set([...at, "by"], bySecond === undefined ? f.to : `${f.to}.${bySecond}`);
+  if (away) spec.set([...at, "by"], `${byFirst}.${f.to}`);
+  if (own && item.series === f.from) spec.set([...at, "series"], f.to);
+  if (own && item.when === f.from) spec.set([...at, "when"], f.to);
+  if (own && item.where && Object.hasOwn(item.where, f.from))
+    spec.renameKey([...at, "where", f.from], f.to);
+  return undefined;
+}
 
 /** Dashboard tiles; every model, field and value they name is checked against the models. */
 function readDashboard(
@@ -224,6 +251,7 @@ export function readTile(
       "when",
       "within",
       "view",
+      "series",
     ],
     content: ["label", "title"],
   });
@@ -256,7 +284,7 @@ export function readTile(
     }
     const item: DashboardItem = { name, kind: "activity", model: "" };
     for (const o of options)
-      if (o.key === "where" || o.key === "by" || o.key === "period" || o.key === "view")
+      if (["where", "by", "period", "view", "series"].includes(o.key))
         ctx.error(o.keyNode, "invalid-key", `"${o.key}" does not apply to the latest changes.`);
     const limit = options.find((o) => o.key === "limit");
     const n = limit ? readNumber(ctx, limit.value, `"limit" in ${itemWhere}`) : undefined;
@@ -282,7 +310,7 @@ export function readTile(
     if (n !== undefined && (!Number.isInteger(n) || n < 1))
       ctx.error(limit?.value ?? null, "invalid-value", `"limit" must be a whole number above 0.`);
     else if (n !== undefined) item.limit = n;
-    for (const o of options.filter((o) => o.key === "where" || o.key === "by" || o.key === "view"))
+    for (const o of options.filter((o) => ["where", "by", "view", "series"].includes(o.key)))
       ctx.error(
         o.keyNode,
         "invalid-key",
@@ -472,10 +500,14 @@ export function readTile(
   // How a chart shows its numbers (docs/design/dashboard-and-section-charts.md): bars unless said,
   // a line over dates, a pie or donut sharing a whole among a choice's values.
   const viewOption = options.find((o) => o.key === "view");
+  const view = viewOption && readString(ctx, viewOption.value, `"view" in ${itemWhere}`);
   if (viewOption) {
-    const view = readString(ctx, viewOption.value, `"view" in ${itemWhere}`);
     if (view !== undefined && !(CHART_VIEWS as readonly string[]).includes(view))
-      ctx.error(viewOption.value, "invalid-value", `"view" is bar, line, pie or donut.`);
+      ctx.error(
+        viewOption.value,
+        "invalid-value",
+        `"view" is bar, line, pie, donut, groupedBar or stackedBar.`,
+      );
     else if (!options.some((o) => o.key === "by"))
       ctx.error(
         viewOption.keyNode,
@@ -502,10 +534,80 @@ export function readTile(
         "invalid-dashboard",
         `A ${view}'s slices add up to a whole, and averages do not: count or sum, or bar.`,
       );
+    else if (view === "stackedBar" && item.measure === "average")
+      ctx.error(
+        viewOption.value,
+        "invalid-dashboard",
+        `Stacked bars add up, and averages do not: count or sum, or groupedBar to set averages side by side.`,
+      );
+    else if (SPLIT.includes(view as ChartView) && !options.some((o) => o.key === "series"))
+      ctx.error(
+        viewOption.value,
+        "invalid-dashboard",
+        `A ${view} splits each bar by a second choice: name it in "series", as in series: <a choice field of ${modelName}>.`,
+      );
     else if (view !== undefined && view !== "bar") item.view = view as Exclude<ChartView, "bar">;
+  }
+  // The second group (dashboard-and-section-charts.md): a stored choice of the model itself, of
+  // five values at most, that splits each bar; only grouped or stacked bars show it.
+  const seriesOption = options.find((o) => o.key === "series");
+  if (seriesOption) {
+    const series = readString(ctx, seriesOption.value, `"series" in ${itemWhere}`);
+    const field = series === undefined ? undefined : model?.fields.find((f) => f.name === series);
+    const split = item.view !== undefined && SPLIT.includes(item.view);
+    // A view refused above (or a refused "by") is said there: one error is enough.
+    const refused = view !== undefined && view !== "bar" && item.view === undefined;
+    if (series === undefined || refused) {
+      // readString said so, or the view's error did.
+    } else if (!split)
+      ctx.error(
+        seriesOption.keyNode,
+        "invalid-key",
+        item.view
+          ? `"series" splits each bar by a second choice: a ${item.view} draws one; view groupedBar or stackedBar.`
+          : `"series" splits each bar by a second choice: it goes with "by" and view groupedBar or stackedBar.`,
+      );
+    else if (series.includes("."))
+      ctx.error(
+        seriesOption.value,
+        "invalid-dashboard",
+        `"series" is a choice field of ${modelName} itself, not one reached through a reference: ${series}.`,
+      );
+    else if (!field) fieldOf(series, seriesOption.value);
+    else if (field.type.kind !== "choice")
+      ctx.error(
+        seriesOption.value,
+        "invalid-dashboard",
+        `"series" needs a choice field: ${series} is not one.`,
+      );
+    else if (field.formula)
+      ctx.error(
+        seriesOption.value,
+        "invalid-dashboard",
+        `"series" needs a stored field: ${series} is computed per record.`,
+      );
+    else if (item.choice && item.choice.field === series && !item.choice.reference)
+      ctx.error(
+        seriesOption.value,
+        "invalid-dashboard",
+        `"series" splits each bar by another choice than "by": both are ${series}.`,
+      );
+    else if (field.type.values.length > MAX_SERIES)
+      ctx.error(
+        seriesOption.value,
+        "invalid-dashboard",
+        `"series" splits each bar ${MAX_SERIES} ways at most: ${series} has ${field.type.values.length} values.`,
+      );
+    else item.series = series;
+    // A split view whose series was refused draws nothing: one error is enough.
+    if (split && item.series === undefined) delete item.view;
   }
   return item;
 }
 
 const PERIODS: ChartPeriod[] = ["week", "month", "quarter", "year"];
-const CHART_VIEWS: ChartView[] = ["bar", "line", "pie", "donut"];
+const CHART_VIEWS: ChartView[] = ["bar", "line", "pie", "donut", "groupedBar", "stackedBar"];
+/** The views that split each bar by `series`. */
+const SPLIT: ChartView[] = ["groupedBar", "stackedBar"];
+/** How many values a series may have: one bar each, told apart by the five chart colors. */
+const MAX_SERIES = 5;

@@ -69,13 +69,22 @@ export type Measure = "count" | "sum" | "average";
  * choice's value) and its figure. A count or sum with no records in it is 0; an average with no
  * number in it is null, missing rather than zero.
  */
-export type Bucket = { key: string; value: number | null };
+export type Bucket = {
+  key: string;
+  value: number | null;
+  /** Split by a series: each series value's figure in this bucket, by the same rules. */
+  parts?: Record<string, number | null>;
+};
 
 /**
  * What a chart shows (docs/design/dashboard-and-section-charts.md): its buckets in order, and how
  * many records went into them, so no records at all reads apart from a legitimate total of 0.
+ * Split by a series, `series` is the values some record has, in the choice's order.
  */
-export type Aggregate = { measure: Measure; buckets: Bucket[]; records: number };
+export type Aggregate = { measure: Measure; buckets: Bucket[]; records: number; series?: string[] };
+
+/** A second group that splits each bucket (groupedBar, stackedBar): a choice and its values. */
+export type Series<R> = { of: (row: R) => unknown; values: readonly string[] };
 
 /** How a chart groups: by a date's periods, or by a choice's values in the choice's order. */
 export type Grouping<R> =
@@ -91,41 +100,67 @@ type Tally = { total: number; count: number };
  * period, eight weeks (from Monday), six months, four quarters or three years, in the app's time
  * zone; `inside` (a dashboard's period) gives only the periods from the first record's to the
  * last's. By a choice: a bar per value some record has, in the choice's order, and for an average
- * none for a value whose records hold no number.
+ * none for a value whose records hold no number. With `series`, a record with no series value is
+ * left out too, and each bucket has a figure per series value some record has: a count or sum
+ * none of its records reach is 0, an average with no number in it null.
  */
 export function aggregate<R>(
   rows: R[],
   measure: Measure,
   value: (row: R) => unknown,
   group: Grouping<R>,
+  series?: Series<R>,
 ): Aggregate {
   const tallies = new Map<string, Tally>();
+  /** Each bucket's tallies by series value. */
+  const split = new Map<string, Map<string, Tally>>();
   let records = 0;
   for (const row of rows) {
     const key =
       group.by === "period"
         ? bucketOfDay(dayOf(group.date(row), group.timeZone), group.period)
         : textOf(group.choice(row));
-    if (key === undefined) continue;
+    // A series value the choice no longer has counts nowhere, as a missing one: the bar's total
+    // stays the sum of its parts.
+    const part = series ? textOf(series.of(row)) : undefined;
+    if (key === undefined || (series && (part === undefined || !series.values.includes(part))))
+      continue;
     records++;
-    const tally = tallies.get(key) ?? { total: 0, count: 0 };
     const raw = measure === "count" ? 1 : value(row);
-    if (raw !== null && raw !== undefined && raw !== "") {
-      tally.total += measure === "average" ? Number(raw) : Number(raw) || 0;
-      tally.count += 1;
+    tallies.set(key, add(tallies.get(key), raw));
+    if (part !== undefined) {
+      const parts = split.get(key) ?? new Map<string, Tally>();
+      parts.set(part, add(parts.get(part), raw));
+      split.set(key, parts);
     }
-    tallies.set(key, tally);
   }
-  const figure = (key: string): number | null => {
-    const tally = tallies.get(key);
-    if (measure === "average") return tally?.count ? tally.total / tally.count : null;
-    return tally?.total ?? 0;
-  };
+  const figureOf = (tally: Tally | undefined): number | null =>
+    measure === "average" ? (tally?.count ? tally.total / tally.count : null) : (tally?.total ?? 0);
+  const figure = (key: string) => figureOf(tallies.get(key));
+  const keys = keysOf(group, [...tallies.keys()]);
+  // The series some record in a shown bucket has: one seen only outside the window is not named.
+  const shown = series?.values.filter((v) => keys.some((key) => split.get(key)?.has(v)));
   return {
     measure,
-    buckets: keysOf(group, [...tallies.keys()]).map((key) => ({ key, value: figure(key) })),
+    buckets: keys.map((key) => ({
+      key,
+      value: figure(key),
+      ...(shown
+        ? { parts: Object.fromEntries(shown.map((s) => [s, figureOf(split.get(key)?.get(s))])) }
+        : {}),
+    })),
     records,
+    ...(shown ? { series: shown } : {}),
   };
+
+  function add(tally: Tally | undefined, raw: unknown): Tally {
+    const next = tally ?? { total: 0, count: 0 };
+    if (raw !== null && raw !== undefined && raw !== "") {
+      next.total += measure === "average" ? Number(raw) : Number(raw) || 0;
+      next.count += 1;
+    }
+    return next;
+  }
 
   function keysOf(g: Grouping<R>, seen: string[]): string[] {
     if (g.by === "choice")
@@ -140,6 +175,27 @@ export function aggregate<R>(
     if (g.inside) for (count = 1; before(last, g.period, count - 1) > first; ) count++;
     return Array.from({ length: count }, (_, i) => before(last, g.period, count - 1 - i));
   }
+}
+
+/**
+ * A stacked bar's parts, in the series' order: each starts where the parts of its sign before it
+ * end, the positive ones above zero and the negative ones below, so +3 and −2 reach 3 and −2
+ * rather than 1. A part of 0 or with no number takes no room.
+ */
+export function stack(
+  parts: Record<string, number | null>,
+  order: readonly string[],
+): { key: string; from: number; to: number }[] {
+  let up = 0;
+  let down = 0;
+  return order.flatMap((key) => {
+    const v = parts[key] ?? 0;
+    if (!v) return [];
+    const from = v > 0 ? up : down;
+    if (v > 0) up += v;
+    else down += v;
+    return [{ key, from, to: from + v }];
+  });
 }
 
 const textOf = (v: unknown) => (v === null || v === undefined || v === "" ? undefined : String(v));

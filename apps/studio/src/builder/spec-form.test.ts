@@ -19,6 +19,7 @@ import {
   renameFor,
   semanticDraftReady,
   uncovered,
+  valuesFor,
   wordOrList,
 } from "./spec-form";
 
@@ -910,4 +911,208 @@ test("a page's kind key reads in Studio's words, not the spec's (T1669)", () => 
   // A key below the kind, or a kind's name elsewhere, keeps its own label.
   expect(kindLabel(["pages", "visits", "calendar", "model"])).toBeUndefined();
   expect(kindLabel(["models", "Order", "crud"])).toBeUndefined();
+});
+
+test("a chart's choices go through setChart, so Studio and the command line write the same files (T2910)", () => {
+  const spec = `smithable: 0.1
+app: { name: Kiln }
+models:
+  Firing:
+    fields:
+      firedOn: date
+      glaze: matte | gloss | raw
+      kiln: gas | wood
+      hours: decimal
+pages:
+  firings: { crud: Firing }
+  overview:
+    dashboard:
+      glazes: { sum: Firing.hours, by: glaze }
+      total: { count: Firing }
+  log:
+    route: /log
+    sections:
+      intro: { text: }
+      weekly: { chart: { count: Firing, by: firedOn, period: week } }
+      outro: { text: }
+`;
+  const content = `smithableContent: 0.1
+languages: [sv]
+pages:
+  log:
+    title: Log
+    weekly: { title: Firings a week }
+  overview:
+    glazes: { label: Hours by glaze }
+`;
+  const translations = {
+    sv: `smithableContent: 0.1\npages:\n  log:\n    title: Logg\n    weekly: { title: Bränningar i veckan }\n  overview:\n    glazes: { label: Timmar per glasyr }\n`,
+  };
+  const files = { spec, content, translations };
+  const whole = parse(spec);
+  const steps: [(string | number)[], unknown, Record<string, unknown>][] = [
+    [["pages", "log", "sections", "weekly", "chart", "view"], "line", { view: "line" }],
+    [["pages", "log", "sections", "weekly", "chart", "period"], undefined, { period: "none" }],
+    [["pages", "overview", "dashboard", "glazes", "view"], "donut", { view: "donut" }],
+    [["pages", "overview", "dashboard", "glazes", "view"], undefined, { view: "bar" }],
+  ];
+  for (const [path, value, args] of steps) {
+    const chart = path[3] as string;
+    const page = path[1] as string;
+    const form = operationFor("smithable.yml", path, value, whole);
+    expect(form).toEqual(["setChart", { page, chart, ...args }]);
+    const studio = applyOperation(files, "setChart", form?.[1] ?? {});
+    const line = applyOperation(files, "setChart", { page, chart, ...args });
+    if (!studio.ok || !line.ok)
+      throw new Error(JSON.stringify(studio.ok ? line : studio).slice(0, 600));
+    expect(studio.files).toEqual(line.files);
+    // The measure, the order of the sections and of the keys, and every language's texts kept.
+    expect(line.files.content).toBe(content);
+    expect(line.files.translations).toEqual(translations);
+    const changed = line.files.spec;
+    expect(changed.indexOf("intro:")).toBeLessThan(changed.indexOf("weekly:"));
+    expect(changed.indexOf("weekly:")).toBeLessThan(changed.indexOf("outro:"));
+    expect(changed.indexOf("glazes:")).toBeLessThan(changed.indexOf("total:"));
+  }
+  expect(
+    applyOperation(
+      files,
+      "setChart",
+      steps[0]?.[2] && { page: "log", chart: "weekly", view: "line" },
+    ),
+  ).toMatchObject({
+    ok: true,
+    files: {
+      spec: expect.stringContaining(
+        "weekly: { chart: { count: Firing, by: firedOn, period: week, view: line } }",
+      ),
+    },
+  });
+  // Entering or leaving a split view changes the view and the series in one edit.
+  const split = parse(
+    spec.replace(
+      "glazes: { sum: Firing.hours, by: glaze }",
+      "glazes: { sum: Firing.hours, by: glaze, view: stackedBar, series: kiln }",
+    ),
+  );
+  const tile = ["pages", "overview", "dashboard", "glazes"];
+  expect(operationFor("smithable.yml", [...tile, "series"], "kiln", whole)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", series: "kiln", view: "groupedBar" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "series"], undefined, split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", series: "none", view: "bar" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "view"], "donut", split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", view: "donut", series: "none" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "view"], "groupedBar", split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", view: "groupedBar" },
+  ]);
+  for (const [path, value, document] of [
+    [[...tile, "series"], "kiln", whole],
+    [[...tile, "series"], undefined, split],
+    [[...tile, "view"], "donut", split],
+  ] as const) {
+    const text =
+      document === whole
+        ? spec
+        : spec.replace(
+            "glazes: { sum: Firing.hours, by: glaze }",
+            "glazes: { sum: Firing.hours, by: glaze, view: stackedBar, series: kiln }",
+          );
+    const args = operationFor("smithable.yml", [...path], value, document)?.[1] ?? {};
+    expect(
+      applyOperation({ spec: text, content, translations }, "setChart", args).ok,
+      JSON.stringify(args),
+    ).toBe(true);
+  }
+  // Not a chart yet, or a by taken away: the file's own edit, as before.
+  expect(
+    operationFor(
+      "smithable.yml",
+      ["pages", "overview", "dashboard", "total", "view"],
+      "line",
+      whole,
+    )?.[0],
+  ).not.toBe("setChart");
+  expect(
+    operationFor(
+      "smithable.yml",
+      ["pages", "log", "sections", "weekly", "chart", "by"],
+      undefined,
+      whole,
+    )?.[0],
+  ).not.toBe("setChart");
+});
+
+test("a chart's view offers split views only with a series, and only them while it has one; each accepted", () => {
+  const spec = `smithable: 0.1
+app: { name: Quarry }
+models:
+  Load:
+    fields: { cutOn: date!, stone: slate | granite, truck: small | large, tons: decimal, site: Site }
+  Site:
+    fields: { name: string!, region: east | west, openedOn: date }
+pages:
+  loads: { crud: Load }
+  yard:
+    dashboard:
+      total: { count: Load }
+      plain: { count: Load, by: cutOn }
+      split: { count: Load, by: cutOn, view: stackedBar, series: truck }
+      stones: { count: Load, by: stone }
+      regions: { count: Load, by: site.region }
+      mean: { average: Load.tons, by: stone }
+      meanSplit: { average: Load.tons, by: stone, view: groupedBar, series: truck }
+`;
+  const views = ["bar", "line", "pie", "donut", "groupedBar", "stackedBar"];
+  const whole = parse(spec);
+  const offered = (tile: string) =>
+    valuesFor("smithable.yml", ["pages", "yard", "dashboard", tile, "view"], views, whole);
+  expect(offered("total")).toEqual([]);
+  expect(offered("plain")).toEqual(["bar", "line"]);
+  expect(offered("split")).toEqual(["groupedBar", "stackedBar"]);
+  expect(offered("stones")).toEqual(["bar", "pie", "donut"]);
+  expect(offered("regions")).toEqual(["bar", "pie", "donut"]);
+  // A path that names no choice (the file's own error) offers bars alone.
+  const broken = parse(spec.replace("by: site.region", "by: site.missing"));
+  expect(
+    valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, broken),
+  ).toEqual(["bar"]);
+  // A date one reference away, or a path further than one: no line, no pie.
+  for (const by of ["site.openedOn", "site.region.extra"]) {
+    const far = parse(spec.replace("by: site.region", `by: ${by}`));
+    expect(
+      valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, far),
+      by,
+    ).toEqual(["bar"]);
+  }
+  expect(offered("mean")).toEqual(["bar"]);
+  expect(offered("meanSplit")).toEqual(["groupedBar"]);
+  // Every view offered, sent as the form sends it, is one core takes.
+  for (const tile of ["plain", "split", "stones", "regions", "mean", "meanSplit"])
+    for (const view of offered(tile)) {
+      const args =
+        operationFor(
+          "smithable.yml",
+          ["pages", "yard", "dashboard", tile, "view"],
+          view,
+          whole,
+        )?.[1] ?? {};
+      expect(applyOperation({ spec }, "setChart", args).ok, `${tile} ${view}`).toBe(true);
+    }
+  expect(valuesFor("smithable.yml", ["pages", "yard", "period"], views, whole)).toEqual(views);
+  // What the form sends for each view a line chart can be drawn as, and a split one, core takes.
+  for (const [tile, view] of [
+    ["plain", "line"],
+    ["split", "groupedBar"],
+  ] as const) {
+    const path = ["pages", "yard", "dashboard", tile, "view"];
+    const args = operationFor("smithable.yml", path, view, whole)?.[1] ?? {};
+    expect(applyOperation({ spec }, "setChart", args).ok, `${tile} ${view}`).toBe(true);
+  }
 });

@@ -86,6 +86,9 @@ function run(
       git("add", changed);
       git("commit", "-qm", "branch");
     }
+    // A low load of its own, so no run waits on the machine's real load; the wait test overrides it (T2997).
+    const lowLoad = join(dir, "loadavg");
+    write("loadavg", "0.00 0.00 0.00 1/1 1\n");
     const command = ["bash", "scripts/verify.sh", ...args];
     if (step && held) command.unshift("flock", "gate-home/.gate-lock");
     const r = spawnSync(command[0], command.slice(1), {
@@ -94,6 +97,8 @@ function run(
         ...env,
         PATH: `${join(dir, "bin")}:${env.PATH}`,
         GATE_HOME: join(dir, "gate-home"),
+        GATE_LOADAVG: lowLoad,
+        GATE_LOAD_POLL: "1",
         ...envx,
       },
       encoding: "utf8",

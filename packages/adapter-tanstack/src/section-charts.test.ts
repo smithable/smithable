@@ -50,7 +50,7 @@ test("a page of sections draws its chart from numbers the server works out", () 
   expect(route).not.toContain("...charts");
   expect(route).toContain('{data.charts["intake"] && (');
   expect(route).toContain(
-    '<Chart view="line" label="Intake" kind="int" app={app} buckets={data.charts["intake"].buckets} period="month" />',
+    '<Chart view="line" label="Intake" kind="int" app={app} buckets={data.charts["intake"].buckets} period="month" texts="pages.report.intake" />',
   );
   expect(route).toContain(
     '<Chart view="donut" label="Methods" kind="decimal" app={app} buckets={data.charts["methods"].buckets}',
@@ -86,7 +86,7 @@ test("bars stay the dashboard's own, and an app with no line, pie or donut gets 
 `);
   const route = file("src/routes/report/index.tsx") ?? "";
   expect(route).toContain(
-    '<BarChart label="Intake" kind="int" app={app} bars={data.charts["intake"].buckets} period="month" />',
+    '<BarChart label="Intake" kind="int" app={app} bars={data.charts["intake"].buckets} period="month" texts="pages.report.intake" />',
   );
   expect(file("src/kit/Dashboard.tsx")).toBeDefined();
   expect(file("src/kit/Chart.tsx")).toBeUndefined();
