@@ -52,19 +52,19 @@ runs:
             BEGIN { RS = "" }
             {
               # deb822: each field whole (the value after the colon and its continuation lines), decided
-              # at the stanza's end; one-line entries decided as read.
+              # at the end of the stanza; one-line entries (indented or not) decided as read.
               n = split($0, L, "\n"); field = ""; delete V
               for (i = 1; i <= n; i++) {
                 line = L[i]; low = tolower(line)
                 if (line ~ /^[ \t]*#/) continue
-                if (line ~ /^[ \t]/) { if (field != "") V[field] = V[field] "\n" line; continue }
-                if (low ~ /^deb(-src)?[ \t]/) {
-                  field = ""; sub(/[ \t]#.*/, "", line); low = tolower(line); rest = line
+                if (low ~ /^[ \t]*deb(-src)?[ \t]/) {
+                  field = ""; sub(/^[ \t]+/, "", line); sub(/[ \t]#.*/, "", line); low = tolower(line); rest = line
                   if (match(low, /signed-by=[^] \t]+/)) key = substr(line, RSTART + 10, RLENGTH - 10); else key = ""
                   gsub(/\[[^]]*\]/, "", rest); split(rest, F, /[ \t]+/)
                   if (F[2] ~ /^https?:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/ && (F[3] == cn || F[3] == cn "-updates" || F[3] == cn "-security") && key != "") { print key; exit }
                   continue
                 }
+                if (line ~ /^[ \t]/) { if (field != "") V[field] = V[field] "\n" line; continue }
                 if (index(line, ":") == 0) { field = ""; continue }
                 field = substr(low, 1, index(low, ":") - 1); sub(/[ \t]+$/, "", field)
                 V[field] = substr(line, index(line, ":") + 1)
