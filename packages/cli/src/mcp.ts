@@ -209,13 +209,16 @@ function tools(dir: string): Tool[] {
         additionalProperties: false,
         properties: {
           depth: { type: "string", enum: [...DEPTHS], description: "change when unsaid." },
-          record: { type: "string", description: "The path of a sampleusers report to record." },
+          record: {
+            type: "string",
+            description: "The path of a sampleusers report to record, a file in the project.",
+          },
         },
       },
       run: ({ depth, record }, io, result) =>
         verify(dir, io, {
           ...(typeof depth === "string" ? { depth } : {}),
-          ...(typeof record === "string" ? { record } : {}),
+          ...(typeof record === "string" ? { record, inProject: true } : {}),
           onResult: (v) => {
             result.verification = v;
           },

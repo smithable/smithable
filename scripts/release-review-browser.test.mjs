@@ -230,10 +230,10 @@ test("Review and Publish use current evidence and preserve the release destinati
       run(process.execPath, [
         "--input-type=module",
         "-e",
-        `import {beginDeployment,recordDeployment,recordChecks,projectRevision,writerLock} from ${JSON.stringify(module)};const dir=${JSON.stringify(dir)};${code}`,
+        `import {beginDeployment,recordDeployment,recordChecks,releaseRevision,writerLock} from ${JSON.stringify(module)};const dir=${JSON.stringify(dir)};${code}`,
       ]);
     metadata(
-      'recordDeployment(dir);recordChecks(dir,"release",[{what:"Synthetic fixture check",by:"fixture",ok:true,findings:[]}],projectRevision(dir));',
+      'recordDeployment(dir);recordChecks(dir,"release",[{what:"Synthetic fixture check",by:"fixture",ok:true,findings:[]}],releaseRevision(dir));',
     );
     dialog = await open();
     for (const [id, state] of [
@@ -320,7 +320,7 @@ test("Review and Publish use current evidence and preserve the release destinati
       });
     await close(dialog);
     metadata(
-      'recordChecks(dir,"release",[{what:"Incomplete fixture check",by:"fixture",ok:true,checked:false,findings:[]}],projectRevision(dir));',
+      'recordChecks(dir,"release",[{what:"Incomplete fixture check",by:"fixture",ok:true,checked:false,findings:[]}],releaseRevision(dir));',
     );
     dialog = await open();
     await dialog.getByText("Incomplete fixture check: not checked", { exact: true }).waitFor();
