@@ -65,6 +65,8 @@ export function smithableEditor(
   const boot = randomUUID();
   const look = options.look;
   const dir = process.cwd();
+  // The look generation the CSS Vite last compiled was stamped with.
+  let stamped: string | undefined;
   // In Studio: each source file the server loaded, with its stamp taken before the read, kept
   // from the first load until the file is dropped (a later variant's load never hides an older
   // one). A write the watcher reports drops the file (Vite takes it in); one still here with
@@ -115,6 +117,13 @@ export function smithableEditor(
      * caught by the watcher: outside a settled, a changed stamp starts the server again too.
      */
     configureServer(server: DevServer) {
+      const restyle = () => {
+        for (const environment of Object.values(server.environments ?? {})) {
+          const graph = environment.moduleGraph;
+          for (const module of graph?.getModulesByFile(join(dir, "src/styles.css")) ?? [])
+            graph?.invalidateModule(module);
+        }
+      };
       // First, before Vite's own middlewares: nothing is served without the token.
       if (options.token) {
         const digest = process.env[PREVIEW_TOKEN_DIGEST] || undefined;
@@ -128,6 +137,18 @@ export function smithableEditor(
             "Content-Security-Policy",
             "frame-ancestors 'self' " + look.parentOrigins.join(" "),
           );
+          next();
+        });
+        // Asked for after a save (by the Lab, then by each frame), the generation first drops CSS
+        // compiled for an earlier one, so the next frame renders this one, seen by the watcher yet
+        // or not (T3026).
+        server.middlewares.use((req, _res, next) => {
+          if (
+            req.url?.split("?")[0] === "/__smithable/look/generation" &&
+            stamped !== undefined &&
+            stamped !== lookGeneration(dir, boot)
+          )
+            restyle();
           next();
         });
         server.middlewares.use(
@@ -162,12 +183,7 @@ export function smithableEditor(
             fresh();
           // A content/auth/source change may regenerate identical CSS bytes. Invalidate the
           // compiled generation marker anyway, so a new document cannot inherit an old label.
-          if (look)
-            for (const environment of Object.values(server.environments ?? {})) {
-              const graph = environment.moduleGraph;
-              for (const module of graph?.getModulesByFile(join(dir, "src/styles.css")) ?? [])
-                graph?.invalidateModule(module);
-            }
+          if (look) restyle();
         });
       server.middlewares.use("/__smithable/settled", async (_req, res) => {
         const start = Date.now();
@@ -226,8 +242,10 @@ if (typeof window !== "undefined") {
         : undefined;
     },
     transform: (code: string, id: string) => {
-      if (id.split("?")[0]?.endsWith("/src/styles.css") && !id.includes("?url"))
-        return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${lookGeneration(dir, boot)}"; }\n` : ""}`;
+      if (id.split("?")[0]?.endsWith("/src/styles.css") && !id.includes("?url")) {
+        if (look) stamped = lookGeneration(dir, boot);
+        return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${stamped}"; }\n` : ""}`;
+      }
       return id.endsWith("/src/router.tsx") ? `${code}\nimport "${ID}";\n` : undefined;
     },
   };
