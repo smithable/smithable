@@ -17,6 +17,7 @@ vi.mock("@smithable/core", async (original) => {
         : core.applyOperations(...args)) as typeof core.applyOperations,
   };
 });
+
 import { accessChoice, accessQuestion, keptOwn, keptPrivate } from "./new.js";
 import { STARTERS } from "./starters.gen.js";
 
