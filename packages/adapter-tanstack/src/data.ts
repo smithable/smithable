@@ -8,7 +8,6 @@ import {
   defaultColumns,
   emptyUx,
   type FieldIR,
-  fieldsUsed,
   type GroupEdge,
   humanize,
   isFile,
@@ -109,6 +108,12 @@ import {
   timesName,
   trashNames,
 } from "./data/server-names.js";
+import {
+  defaultOrder,
+  formulaDefaultsFunction,
+  missingReferenceFunction,
+  usesFunction,
+} from "./data/write-values.js";
 
 // ── Models: UI description, validation and server functions ─────────────────
 
@@ -601,44 +606,6 @@ function localized<U extends { label: string; pluralLabel: string; fields: objec
       };
     }),
   } as unknown as U;
-}
-
-/**
- * Fields with a formula default, each after the defaulted fields its formula reads, so a default
- * computed from another (dueOn from issuedOn) is filled after it. Defaults may read each other
- * (startOn from endOn and endOn from startOn, so either given fills the other): when nothing is
- * ready, the first field on such a cycle in the spec's order goes next, alone, and the sorting
- * resumes, so a field reading into the cycle still comes after the fields it reads (T1383).
- */
-function defaultOrder(fields: FieldIR[]): FieldIR[] {
-  const reads = (f: FieldIR) =>
-    fieldsUsed(f.defaultFormula as NonNullable<FieldIR["defaultFormula"]>).filter(
-      (name) => name !== f.name,
-    );
-  const placed: FieldIR[] = [];
-  let left = [...fields];
-  const leftNamed = (name: string) => left.find((o) => o.name === name);
-  // Whether following the reads among the fields left comes back to start.
-  const onCycle = (start: FieldIR) => {
-    const seen = new Set<string>();
-    const walk = (f: FieldIR): boolean =>
-      reads(f).some((name) => {
-        if (name === start.name) return true;
-        const next = leftNamed(name);
-        if (!next || seen.has(name)) return false;
-        seen.add(name);
-        return walk(next);
-      });
-    return walk(start);
-  };
-  while (left.length) {
-    const ready = left.filter((f) => reads(f).every((name) => !leftNamed(name)));
-    // Nothing ready means every field left waits on another left, so one is on a cycle.
-    const next = ready.length ? ready : [left.find(onCycle) as FieldIR];
-    placed.push(...next);
-    left = left.filter((f) => !next.includes(f));
-  }
-  return placed;
 }
 
 export function dataModule(
@@ -3073,32 +3040,6 @@ ${
 }`;
 }
 
-/** What missingReference reads of the model: its references and their labels. */
-interface MissingReferenceBlock {
-  ir: SpecIR;
-  pointers: FieldIR[];
-  label: (f: FieldIR) => string;
-}
-
-/** missingReference: the reference of a refused add or change that names no record, by its label. */
-function missingReferenceFunction(c: MissingReferenceBlock): string {
-  const { ir, pointers, label } = c;
-  return `
-/** The reference of an add or a change that names no record, by its label, once the database refused one. */
-function missingReference(values: Record<string, unknown>): string | undefined {
-${pointers
-  .map((f) => {
-    const target = f.type.kind === "relation" ? f.type.model : "";
-    const table = target === USER_MODEL ? "schema.user" : tableRef(modelNamed(ir, target));
-    const key = dataKey(f);
-    return `  if (values.${key} != null && !db.select({ id: ${table}.id }).from(${table}).where(eq(${table}.id, values.${key} as never)).get()) return ${label(f)};`;
-  })
-  .join("\n")}
-  return undefined;
-}
-`;
-}
-
 /** What a settings page's one record reads of the model. */
 interface FirstBlock {
   n: ReturnType<typeof names>;
@@ -3124,28 +3065,6 @@ function firstFunctions(c: FirstBlock): string {
     ${asListed("rows", "return ", "[0] ?? null")}
   },`;
   return `${member(false)}${read ? member(true) : ""}`;
-}
-
-/** What withFormulaDefaults reads of the model: a line per field with a formula default. */
-interface FormulaDefaultsBlock {
-  formulaDefaults: string[];
-}
-
-/** withFormulaDefaults: each formula default the values leave out, filled in on the server. */
-function formulaDefaultsFunction(c: FormulaDefaultsBlock): string {
-  const { formulaDefaults } = c;
-  return `
-/**
- * A formula default (\`default: TODAY()\`) for a field the values leave out: a form fills it in before
- * it is sent, but a visitor's form that does not ask it, a field the app fills, an action that adds
- * a record and custom code leave it to the server. A value given, null too, is kept.
- */
-function withFormulaDefaults<T extends Record<string, unknown>>(given: T): T {
-  const values: Record<string, unknown> = { ...given };
-${formulaDefaults.join("\n")}
-  return values as T;
-}
-`;
 }
 
 /** What a block that reads only the model's names reads (ownerOf, count, shownTo). */
@@ -3499,17 +3418,6 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
   return { ...row, ownerId: null };
 }
 `;
-}
-
-/** What uses reads of the model: whether a record still shows a file. */
-interface UsesBlock {
-  stillShown: (k: string, file: string) => string;
-}
-
-/** uses, for a model with pictures or documents: whether a stored file is on any record. */
-function usesFunction(c: UsesBlock): string {
-  const { stillShown } = c;
-  return `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
