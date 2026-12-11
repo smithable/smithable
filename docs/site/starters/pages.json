@@ -31,7 +31,7 @@
     "description": "A marketplace where neighbors sell second-hand things: a public catalog with photos, prices and filters. Change it by prompt, form or code.",
     "sentences": [
       "Buy and sell second-hand things in your neighborhood.",
-      "New photos are checked before others see them, so nothing unwanted goes up.",
+      "New photos are checked before others see them.",
       "Anyone can browse the catalog without an account."
     ]
   },
