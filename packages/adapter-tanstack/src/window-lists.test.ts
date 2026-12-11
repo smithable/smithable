@@ -5,6 +5,7 @@ import {
   validateAuth,
   validateContent,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
@@ -66,4 +67,43 @@ test("outside its window a person reads their own records only where the update 
   expect(project).toContain(
     'const changesOwn = change === "own" && viewer && (!among || among.includes(viewer.role));',
   );
+});
+
+// A case's conversation (the support example, its messages a thread): with windowed messages the
+// counts and unread marks take only what a reader would see now (T3083).
+const support = import.meta.glob("../../../examples/support/smithable*.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+const desk = (file: string) => support[`../../../examples/support/${file}`] as string;
+
+function caseData(windowed: boolean): string {
+  const spec = windowed
+    ? desk("smithable.yml").replace("  Message:\n", "  Message:\n    window: true\n")
+    : desk("smithable.yml");
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+  const auth = validateAuth({ path: "smithable.auth.yml", text: desk("smithable.auth.yml") }, ir)
+    .auth as AuthIR;
+  const content = validateContent(
+    { path: "smithable.content.yml", text: desk("smithable.content.yml") },
+    ir,
+  ).content as ContentIR;
+  const ux = validateUx({ path: "smithable.ux.yml", text: desk("smithable.ux.yml") }, ir).ux;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content, ux });
+  return files.find((x) => x.path === "src/generated/support-case.server.ts")?.content ?? "";
+}
+
+test("a conversation's counts and unread marks leave out a message outside its window (T3083)", () => {
+  const shown =
+    "or(isNull(target.windowFrom), lte(target.windowFrom, requestNow())), or(isNull(target.windowUntil), gt(target.windowUntil, requestNow()))";
+  const windowed = caseData(true);
+  expect(windowed).toContain("threadCounts(");
+  expect(windowed).toContain(`const theirs = and(inArray(parent, ids), ${shown});`);
+  expect(windowed).toContain(`.where(and(isNotNull(target.supportCaseId), ${shown},`);
+  expect(windowed).toContain('import { requestNow } from "#/kit/trace.server";');
+  // Without a window the conversation reads as before.
+  const plain = caseData(false);
+  expect(plain).toContain("const theirs = inArray(parent, ids);");
+  expect(plain).not.toContain("requestNow");
 });

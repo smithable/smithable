@@ -1090,6 +1090,8 @@ export function dataModule(
   if (model.fields.some((f) => f.sequence)) drizzle.push("max");
   if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
+  // A message outside its window is not counted (show-window.md §4), as a reader would not see it.
+  if (reads && threadTarget?.window) drizzle.push("and", "lte");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
   if (group.length) drizzle.push("count");
@@ -1140,7 +1142,7 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
+  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), threadWindowed: Boolean(reads && threadTarget?.window) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
@@ -1737,6 +1739,21 @@ function threadFunctions(c: ThreadBlock): string {
     : author?.type.kind === "relation"
       ? `${author.name}Id`
       : undefined;
+  // What a reader would see of the messages: none in the trash, and none outside its window at
+  // the request's one time (show-window.md §4).
+  const kept = (first: string[]) => {
+    const all = [
+      ...first,
+      ...(threadTarget.trash ? ["isNull(target.deletedAt)"] : []),
+      ...(threadTarget.window
+        ? [
+            "or(isNull(target.windowFrom), lte(target.windowFrom, requestNow()))",
+            "or(isNull(target.windowUntil), gt(target.windowUntil, requestNow()))",
+          ]
+        : []),
+    ];
+    return all.length > 1 ? `and(${all.join(", ")})` : all.join("");
+  };
   return `
   /** Marks the ${inert(n.label.toLowerCase())}'s conversation read for the viewer, now. */
   markRead(viewer: Viewer | null, id: number): void {
@@ -1753,7 +1770,7 @@ function threadFunctions(c: ThreadBlock): string {
     if (!ids.length) return counts;
     const target = ${tableRef(threadTarget)};
     const parent = target.${dataKey(threadRef)};
-    const theirs = ${threadTarget.trash ? "and(inArray(parent, ids), isNull(target.deletedAt))" : "inArray(parent, ids)"};
+    const theirs = ${kept(["inArray(parent, ids)"])};
     // Counted in the query, a group per record: its messages, then those after the viewer's mark.
     for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
       if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
@@ -1778,7 +1795,7 @@ function threadFunctions(c: ThreadBlock): string {
       .select({ id: target.${dataKey(threadRef)} })
       .from(target)
       .leftJoin(${reads}, and(eq(${reads}.recordId, target.${dataKey(threadRef)}), eq(${reads}.userId, viewer.id)))
-      .where(and(isNotNull(target.${dataKey(threadRef)}),${threadTarget.trash ? " isNull(target.deletedAt)," : ""}${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
+      .where(and(${kept([`isNotNull(target.${dataKey(threadRef)})`]).replace(/^and\((.*)\)$/, "$1")},${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
     return inArray(${n.table}.id, fresh) as SQL;
   },
 `;
@@ -3361,6 +3378,7 @@ interface ImportsBlock extends DataBlock {
   formulas: boolean;
   formulaDefaults: string[];
   counted: string[];
+  threadWindowed: boolean;
 }
 
 /**
@@ -3419,14 +3437,14 @@ function importsFunction(c: ImportsBlock): string {
   const { filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists } =
     c;
   const { docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others } = c;
-  const { labelledKinds, sided, formulas, formulaDefaults, counted } = c;
+  const { labelledKinds, sided, formulas, formulaDefaults, counted, threadWindowed } = c;
   return `import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${model.window || windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${model.window || windowedLists(model, ir) || threadWindowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called
