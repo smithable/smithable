@@ -170,7 +170,7 @@ test("the settings offer the choice to those who keep windowed records, kept on 
   expect(root).toContain("<SeesAllChoice api={SEES_ALL} />");
   // Two windowed models: the whole either-or before the switch (a second reviewer on #1788).
   expect(root).toMatch(
-    /\{\(\(viewer != null[^}]*\) \|\| \(viewer != null[^}]*\)\) && <SeesAllChoice/,
+    /\{\(\(viewer != null[^}]*\) \|\| \(viewer != null[^}]*\)\) && <><SeesAllChoice api=\{SEES_ALL\} \/><LookAtChoice zone=\{app\.timeZone\} \/><\/>\}/,
   );
   const choice = file("src/generated/sees-all.ts");
   expect(choice).toContain(

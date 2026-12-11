@@ -81,8 +81,18 @@ export function lookTime(): number | undefined {
   return Number.isSafeInteger(at) && at > 0 ? at : undefined;
 }
 
-/** Choose a time to look at, or undefined to go back to now. */
+/** Choose a time to look at, or undefined to go back to now; the bar hears of it at once. */
 export function lookAtTime(at: number | undefined): void {
   if (at === undefined) sessionStorage.removeItem(LOOK_KEY);
   else sessionStorage.setItem(LOOK_KEY, String(at));
+  window.dispatchEvent(new Event(LOOK_KEY));
 }
+
+/** Calls back when this tab's chosen time changes; returns the way to stop. */
+export function onLookChange(change: () => void): () => void {
+  window.addEventListener(LOOK_KEY, change);
+  return () => window.removeEventListener(LOOK_KEY, change);
+}
+
+/** A chosen time as the bar says it: "Friday 12 December 18:00". */
+export const lookText = (at: number, zone?: string) => long(new Date(at), zone);
