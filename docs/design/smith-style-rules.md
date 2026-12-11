@@ -15,13 +15,13 @@ was seen on.
 
 ## What was asked, and where it is met
 
-The product owner's notes hold three asks; each is met in the section named.
+The product owner asked three things, quoted here as recorded; each is met in the section named.
 
 | Asked | Met in |
 | --- | --- |
-| A request to Smith for a look the normal controls and theme cannot give becomes a CSS change, shown before it is applied; is the risk of a broken page acceptable? | "The rule" and "Within bounds" limit what a rule can do; "Before it is applied" is the preview |
-| Smith asks each time whether the change applies everywhere or only to the selected page or section; applying is a notification bar that encourages a look through the whole app and shows warnings, such as failed contrast or a screen size not previewed | "Where it applies"; "Before it is applied" |
-| Studio gathers which pages the person has visited and on which screen sizes, and that becomes a feedback list in the app's review (low priority) | "What the person has looked at"; step 3 of the order of work |
+| "One thing I thought of was could a command to Smith be translated into a css change? Would it be high risk of the UI breaking? Else I think it's a good idea. If a UI change is not possible via the normal controls and theme changes it becomes a CSS change instead, with preview before applying." | "The rule" and "Within bounds" limit what a rule can do; "Before it is applied" is the preview |
+| "I think Smith should ask if it should apply everywhere or the "current"/selected page/section. The apply can be shown like a notification bar with an encouragement to check the whole app before applying and warnings when needed." | "Where it applies"; "Before it is applied" |
+| "Perhaps Studio should gather information about what the user has actually tested/visited and on which screen sizes. Then that can become a feedback list in the app review. Low prio task." | "What the person has looked at"; step 3 of the order of work |
 
 ## What stays as it is
 
