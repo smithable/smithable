@@ -100,6 +100,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
 
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
+
 `;
 }
 

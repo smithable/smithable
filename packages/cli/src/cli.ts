@@ -38,6 +38,7 @@ import { restore as applyVersion } from "./restore.js";
 import { capabilityFault, holdSecrets, holdSecretsFromJson, projectUser } from "./secrets.js";
 import { type Level, security, updateSecurity } from "./security.js";
 import { staticPages } from "./static.js";
+import { styleRules } from "./style-rules.js";
 import { teach } from "./teach.js";
 import { themes } from "./themes.js";
 import { timers } from "./timers.js";
@@ -289,6 +290,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   if (command === "timers") return timers(values.dir ?? ".", io, args, values.at);
   if (command === "inspect") return inspect(values.dir ?? ".", io, args[0], values.json === true);
   if (command === "customize") return customize(values.dir ?? ".", io, args[0]);
+  if (command === "style")
+    return styleRules(values.dir ?? ".", io, args, {
+      ...(values.hash !== undefined ? { hash: values.hash } : {}),
+      ...(values.revision !== undefined ? { revision: values.revision } : {}),
+      ...(values.words !== undefined ? { words: values.words } : {}),
+      ...(values.ai !== undefined ? { ai: values.ai } : {}),
+    });
   if (command === "media" && args[0] === "in-use")
     return mediaInUseCommand(args[1] ?? values.dir ?? ".", io);
   if (command === "themes") return themes(args[0] ?? values.dir ?? ".", io);
@@ -700,6 +708,10 @@ const CONFIG = {
     verify: { type: "string" },
     depth: { type: "string" },
     record: { type: "string" },
+    hash: { type: "string" },
+    revision: { type: "string" },
+    words: { type: "string" },
+    ai: { type: "string" },
   },
 } as const;
 

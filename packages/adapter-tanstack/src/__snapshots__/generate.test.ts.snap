@@ -62,6 +62,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
 
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
+
 ## Licenses
 
 The app's code is yours: the app kit (\`src/kit/\`) comes under the Zero-Clause BSD license, which asks nothing of you, and the generated code carries no license of its own. The components in \`src/components/ui/\` are shadcn/ui's (MIT); their notice is in \`LICENSES/shadcn-ui.txt\` and travels with the container image. Libraries from npm keep their own licenses in \`node_modules/\`.
@@ -14335,7 +14337,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "66c58e90 generated",
+  "README.md": "11a72af3 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "3d0d787e generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -14586,6 +14588,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -22399,7 +22403,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "656dcf28 generated",
+  "README.md": "4a4c628b generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "7526d459 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -22631,6 +22635,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -38254,7 +38260,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3bafa6fc generated",
+  "README.md": "3bd4bebf generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c2c1a626 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -38561,6 +38567,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -46643,7 +46651,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "f66017d9 generated",
+  "README.md": "ec585e2c generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "3979d39d generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -46877,6 +46885,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -52347,7 +52357,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ec208e93 generated",
+  "README.md": "f9b737aa generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "29132f51 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -52562,6 +52572,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -62507,7 +62519,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "8c6db726 generated",
+  "README.md": "5d793d25 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "9d7e2009 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -62744,6 +62756,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -73125,7 +73139,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "9393846d generated",
+  "README.md": "5ead5780 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "9ae526fa generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -73384,6 +73398,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -85134,7 +85150,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "278592c6 generated",
+  "README.md": "884f2945 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "2188ae32 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -85403,6 +85419,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -90752,7 +90770,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "308c834a generated",
+  "README.md": "576a91d9 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "10fa0281 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -90975,6 +90993,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -97869,7 +97889,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "576863d1 generated",
+  "README.md": "c5d3ba24 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c276571b generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -98075,6 +98095,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -99079,7 +99101,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3b1b0660 generated",
+  "README.md": "9d3a34a3 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "5e6c61b2 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -99235,6 +99257,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -103240,7 +103264,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "dc5f9838 generated",
+  "README.md": "c5dff1bb generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "6032d1fb generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -103443,6 +103467,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -110786,7 +110812,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "38d783e1 generated",
+  "README.md": "728a3d94 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "97e058c5 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -111004,6 +111030,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -125654,7 +125682,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "07adc3df generated",
+  "README.md": "4b3bd0e6 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "8b76c74a generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -125919,6 +125947,8 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 | \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
+
+Style rules Smithable writes for you (\`smithable style add\`) go between the \`smithable:style-rules\` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; \`smithable style remove <id>\` or \`smithable undo\` takes one out. Keep your own rules outside the markers.
 
 ## Licenses
 
@@ -134100,7 +134130,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "919e3cd9 generated",
+  "README.md": "3d4b652c generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "5cf63611 generated",
   "playwright.config.ts": "5ffef2a7 kit",
