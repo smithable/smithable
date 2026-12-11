@@ -65,6 +65,14 @@ export function smithableEditor(
   const boot = randomUUID();
   const look = options.look;
   const dir = process.cwd();
+  // Per styles module: the look generation read before Vite loaded the file, and the one its
+  // compiled CSS was stamped with. A save during the read leaves an older stamp, never a newer.
+  // Loads of one module may overlap, and their transforms finish in any order: then none of them
+  // is stamped current, so the frame reloads and the next load is read alone.
+  const reading = new Map<string, string[]>();
+  const stamped = new Map<string, string>();
+  const isStyles = (id: string) =>
+    id.split("?")[0]?.endsWith("/src/styles.css") === true && !id.includes("?url");
   // In Studio: each source file the server loaded, with its stamp taken before the read, kept
   // from the first load until the file is dropped (a later variant's load never hides an older
   // one). A write the watcher reports drops the file (Vite takes it in); one still here with
@@ -115,6 +123,14 @@ export function smithableEditor(
      * caught by the watcher: outside a settled, a changed stamp starts the server again too.
      */
     configureServer(server: DevServer) {
+      const restyle = () => {
+        for (const environment of Object.values(server.environments ?? {})) {
+          const graph = environment.moduleGraph;
+          for (const module of graph?.getModulesByFile(join(dir, "src/styles.css")) ?? [])
+            graph?.invalidateModule(module);
+        }
+        stamped.clear();
+      };
       // First, before Vite's own middlewares: nothing is served without the token.
       if (options.token) {
         const digest = process.env[PREVIEW_TOKEN_DIGEST] || undefined;
@@ -128,6 +144,18 @@ export function smithableEditor(
             "Content-Security-Policy",
             "frame-ancestors 'self' " + look.parentOrigins.join(" "),
           );
+          next();
+        });
+        // Asked for after a save (by the Lab, then by each frame), the generation first drops CSS
+        // compiled for an earlier one, so the next frame renders this one, seen by the watcher yet
+        // or not (T3026).
+        server.middlewares.use((req, _res, next) => {
+          if (
+            req.url?.split("?")[0] === "/__smithable/look/generation" &&
+            stamped.size &&
+            [...stamped.values()].some((g) => g !== lookGeneration(dir, boot))
+          )
+            restyle();
           next();
         });
         server.middlewares.use(
@@ -162,12 +190,7 @@ export function smithableEditor(
             fresh();
           // A content/auth/source change may regenerate identical CSS bytes. Invalidate the
           // compiled generation marker anyway, so a new document cannot inherit an old label.
-          if (look)
-            for (const environment of Object.values(server.environments ?? {})) {
-              const graph = environment.moduleGraph;
-              for (const module of graph?.getModulesByFile(join(dir, "src/styles.css")) ?? [])
-                graph?.invalidateModule(module);
-            }
+          if (look) restyle();
         });
       server.middlewares.use("/__smithable/settled", async (_req, res) => {
         const start = Date.now();
@@ -189,6 +212,8 @@ export function smithableEditor(
     },
     resolveId: (id: string) => (id === ID ? `\0${ID}` : undefined),
     load: (id: string) => {
+      if (look && isStyles(id))
+        reading.set(id, [...(reading.get(id) ?? []), lookGeneration(dir, boot)]);
       const file = slashes(id.split("?")[0] ?? "");
       if (options.holdUpdates && file.startsWith(source) && !compiled.has(file))
         compiled.set(file, fileStamp(file));
@@ -226,11 +251,24 @@ if (typeof window !== "undefined") {
         : undefined;
     },
     transform: (code: string, id: string) => {
-      if (id.split("?")[0]?.endsWith("/src/styles.css") && !id.includes("?url"))
-        return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${lookGeneration(dir, boot)}"; }\n` : ""}`;
+      if (isStyles(id)) {
+        const generation = look
+          ? styleStamp(reading.get(id) ?? [], () => lookGeneration(dir, boot))
+          : "";
+        if (look) stamped.set(id, generation);
+        return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${generation}"; }\n` : ""}`;
+      }
       return id.endsWith("/src/router.tsx") ? `${code}\nimport "${ID}";\n` : undefined;
     },
   };
+}
+
+/** The stamp for one transform of the styles: its own reading, or none current while loads overlap. */
+export function styleStamp(open: string[], now: () => string): string {
+  const overlapped = open.length > 1;
+  const read = open.shift();
+  if (overlapped) open.fill("overlap");
+  return overlapped ? "overlap" : (read ?? now());
 }
 
 /**
