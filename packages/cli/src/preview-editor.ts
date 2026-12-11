@@ -67,7 +67,8 @@ export function smithableEditor(
   const dir = process.cwd();
   // Per styles module: the look generation read before Vite loaded the file, and the one its
   // compiled CSS was stamped with. A save during the read leaves an older stamp, never a newer.
-  // Loads of one module may overlap: each transform takes the oldest reading still open.
+  // Loads of one module may overlap, and their transforms finish in any order: then none of them
+  // is stamped current, so the frame reloads and the next load is read alone.
   const reading = new Map<string, string[]>();
   const stamped = new Map<string, string>();
   const isStyles = (id: string) =>
@@ -251,13 +252,22 @@ if (typeof window !== "undefined") {
     },
     transform: (code: string, id: string) => {
       if (isStyles(id)) {
-        const generation = look ? (reading.get(id)?.shift() ?? lookGeneration(dir, boot)) : "";
+        const generation = look
+          ? styleStamp(reading.get(id) ?? [], () => lookGeneration(dir, boot))
+          : "";
         if (look) stamped.set(id, generation);
         return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${generation}"; }\n` : ""}`;
       }
       return id.endsWith("/src/router.tsx") ? `${code}\nimport "${ID}";\n` : undefined;
     },
   };
+}
+
+/** The stamp for one transform of the styles: its own reading, or none current while loads overlap. */
+export function styleStamp(open: string[], now: () => string): string {
+  const overlapped = open.length > 1;
+  const read = open.shift();
+  return overlapped ? "overlap" : (read ?? now());
 }
 
 /**

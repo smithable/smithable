@@ -8,6 +8,7 @@ import {
   previewConfig,
   RUNTIME,
   smithableEditor,
+  styleStamp,
   tokenDigest,
   tokenGuard,
   type UpgradeServer,
@@ -1211,4 +1212,11 @@ test("asked for the look generation after a save the watcher has not seen, the p
     cwd.mockRestore();
     rmSync(app, { recursive: true, force: true });
   }
+});
+
+test("overlapping loads of the styles stamp none current, in whichever order they finish (T3026)", () => {
+  const open = ["boot:old", "boot:new"];
+  expect(styleStamp(open, () => "boot:now")).toBe("overlap");
+  expect(styleStamp(open, () => "boot:now")).toBe("boot:new");
+  expect(styleStamp([], () => "boot:now")).toBe("boot:now");
 });
