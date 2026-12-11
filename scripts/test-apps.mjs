@@ -2862,8 +2862,38 @@ async function mailThreadFlow(dir, base) {
       throw new Error(`a stranger's tag: ${stranger.status} ${JSON.stringify(strangers)}`);
     if (replies().length !== 3)
       throw new Error(`the replies after a stranger's tag: ${replies().length}`);
+    // A stranger's answer by a Message-ID it was passed joins, but does not make it known: its
+    // tag alone after that is still a new message (T3002).
+    const passed = await post({
+      from: "eve@example.org",
+      subject: "Re: Tuesday evenings",
+      text: "Answering a mail I was forwarded.",
+      messageId: "<eve-1@example.org>",
+      inReplyTo: ackId,
+      references: [],
+      autoSubmitted: "",
+    });
+    if ((await passed.json()).thread !== id) throw new Error("a passed-on Message-ID did not join");
+    const later = await post({
+      from: "eve@example.org",
+      subject: `Re: ${/\[[^\]]*#\d+\]$/.exec(header(ack, "Subject"))?.[0]}`,
+      text: "Now by the tag.",
+      messageId: "",
+      inReplyTo: "",
+      references: [],
+      autoSubmitted: "",
+    });
+    const laters = await later.json();
+    if (later.status !== 201 || laters.thread !== undefined)
+      throw new Error(`a joined stranger's tag: ${later.status} ${JSON.stringify(laters)}`);
+    const senders = query(
+      dir,
+      `select distinct sender from mail_threads where record_id = ${Number(id)} and sender is not null`,
+    ).map((r) => r.sender);
+    if (senders.join() !== "ada@example.org")
+      throw new Error(`known senders: ${JSON.stringify(senders)}`);
     console.log(
-      "  ✓ mail threads: the acknowledgement carries the tag and the thread's headers and is kept; an answer by its headers, and one by the tag from its own address, become replies on the message; an auto-reply joins and tells nobody; a stranger's tag starts a new one",
+      "  ✓ mail threads: the acknowledgement carries the tag and the thread's headers and is kept; an answer by its headers, and one by the tag from its own address, become replies on the message; an auto-reply joins and tells nobody; a stranger's tag starts a new one, and so does it after its answer by a passed-on Message-ID",
     );
   } catch (error) {
     console.log(`  ✗ mail threads: ${error.message.split("\n")[0]}`);

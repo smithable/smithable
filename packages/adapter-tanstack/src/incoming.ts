@@ -61,6 +61,9 @@ export const MAIL_THREADS_TABLE = `export const mailThreads = sqliteTable(
     messageId: text().notNull(),
     /** A mail that came in, not one the app sent. */
     received: integer({ mode: "boolean" }).notNull().default(false),
+    /** A received mail's sender, in lower case, kept only when the record knew that sender as the
+     * mail joined (its own address, or an earlier sender kept here): only these count later (T3002). */
+    sender: text(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   },
   (t) => [index("mail_threads_message").on(t.messageId), index("mail_threads_record").on(t.model, t.recordId)],
@@ -600,7 +603,7 @@ ${update.map((l) => `                  ${l}`).join("\n")}
               }
               return added;
             });
-            keep(to);
+            keep(to, fromKnown ? address(mail.from) : "");
             return answer(201, { id: made.id, thread: to });
           } catch (error) {
             // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
@@ -611,7 +614,7 @@ ${update.map((l) => `                  ${l}`).join("\n")}
             }
             if (acted) {
               console.error("A reply was kept, but what followed it failed:", error);
-              keep(to);
+              keep(to, fromKnown ? address(mail.from) : "");
               return answer(201, { id: madeId, thread: to });
             }
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            // Its id given back: the service's retry reads the thread afresh and makes a new record if it is no longer one.
@@ -633,7 +636,8 @@ import { ${rn.schema} } from "#/generated/${kebab(model.name)}.schema";${outgoin
  * layer's refusal passes it on as it is (T2408). */
 class ThreadMoved extends Conflict {}
 
-/** Whether a sender is the record's own address, or one that already wrote in its thread; read
+/** Whether a sender is the record's own address, or a known sender kept in its thread (a reply
+ * admitted only by its Message-ID makes nobody known, T3002); read
  * through q, the reply's own transaction when it is checked inside its insert (T2272). */
 function known(sender: string, record: Record<string, unknown>, thread: number, q: Pick<typeof db, "select"> = db): boolean {
   const s = sender.toLowerCase();
@@ -645,22 +649,28 @@ function known(sender: string, record: Record<string, unknown>, thread: number, 
   }${
     replyFrom
       ? `
-  return q
-    .select({ from: ${tableRef(model)}.${replyFrom} })
-    .from(${tableRef(model)})
-    .where(eq(${tableRef(model)}.${dataKey(ref)}, thread))
-    .all()
-    .some((r) => address(r.from).toLowerCase() === s);`
+  return (
+    q
+      .select({ id: mailThreads.id })
+      .from(mailThreads)
+      .where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), eq(mailThreads.recordId, thread), eq(mailThreads.sender, s)))
+      .get() !== undefined
+  );`
       : "\n  return false;"
   }
 }
 
-/** The mail's own id, kept in its record's thread so an answer to it finds the record. */
+/** The mail's own id, kept in its record's thread so an answer to it finds the record, with its
+ * sender when the record knew that sender (T3002; a mail without an id keeps only that). */
 function keeper(mailId: string) {
-  return (record: number) => {
-    if (!mailId) return;
+  return (record: number, sender = "") => {
+    const from = sender.toLowerCase() || null;
+    if (!mailId) {
+      if (from) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: "", received: true, sender: from }).run();
+      return;
+    }
     const kept = db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), eq(mailThreads.messageId, mailId))).get();
-    if (!kept) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: mailId, received: true }).run();
+    if (!kept) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: mailId, received: true, sender: from }).run();
   };
 }${outgoing ? "" : "\n/** No mail goes out from this app: a change from a mail is just the change. */\nconst fromMail = <T,>(_mail: unknown, run: () => Promise<T>): Promise<T> => run();"}`;
   return { imports, helpers, block, files, code };
