@@ -67,7 +67,8 @@ export function smithableEditor(
   const dir = process.cwd();
   // Per styles module: the look generation read before Vite loaded the file, and the one its
   // compiled CSS was stamped with. A save during the read leaves an older stamp, never a newer.
-  const reading = new Map<string, string>();
+  // Loads of one module may overlap: each transform takes the oldest reading still open.
+  const reading = new Map<string, string[]>();
   const stamped = new Map<string, string>();
   const isStyles = (id: string) =>
     id.split("?")[0]?.endsWith("/src/styles.css") === true && !id.includes("?url");
@@ -210,7 +211,8 @@ export function smithableEditor(
     },
     resolveId: (id: string) => (id === ID ? `\0${ID}` : undefined),
     load: (id: string) => {
-      if (look && isStyles(id)) reading.set(id, lookGeneration(dir, boot));
+      if (look && isStyles(id))
+        reading.set(id, [...(reading.get(id) ?? []), lookGeneration(dir, boot)]);
       const file = slashes(id.split("?")[0] ?? "");
       if (options.holdUpdates && file.startsWith(source) && !compiled.has(file))
         compiled.set(file, fileStamp(file));
@@ -249,7 +251,7 @@ if (typeof window !== "undefined") {
     },
     transform: (code: string, id: string) => {
       if (isStyles(id)) {
-        const generation = look ? (reading.get(id) ?? lookGeneration(dir, boot)) : "";
+        const generation = look ? (reading.get(id)?.shift() ?? lookGeneration(dir, boot)) : "";
         if (look) stamped.set(id, generation);
         return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${generation}"; }\n` : ""}`;
       }

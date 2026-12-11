@@ -152,6 +152,8 @@ export function useLookFrames(
           return;
         if (frame.dataset.frame) current.current.navigated(frame, reply.page);
         const pending = commit.current;
+        // A confirmed frame that loads a new document is waited for again.
+        pending?.track.revoke(frame, frame.dataset.frame ?? "frame", new URL(frame.src).pathname);
         if (pending?.track.steps.has(frame)) {
           pending.track.step(frame, reply.detail?.phase ?? reply.status, reply.detail);
           if (reply.status !== "ready") {

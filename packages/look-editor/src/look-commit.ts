@@ -55,6 +55,9 @@ export class LookCommit<F> {
     const fresh = onScreen.filter((frame) => this.track(frame, ...label(frame)));
     return { settled: this.steps.size === 0 && this.confirmed.size > 0, fresh };
   }
+  revoke(frame: F, label: string, path: string) {
+    if (this.confirmed.delete(frame)) this.steps.set(frame, { label, path, phase: "navigated" });
+  }
   done(frame: F): boolean {
     if (!this.steps.delete(frame)) return false;
     this.confirmed.add(frame);

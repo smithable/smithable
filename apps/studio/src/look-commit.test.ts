@@ -73,3 +73,13 @@ test("the last tracked frame done is not settled while a new frame on screen is 
   expect(commit.follow(["b"], label).settled).toBe(true);
   expect(commit.follow([], label).settled).toBe(false);
 });
+
+test("a confirmed frame that loads a new document is waited for again (T3026)", () => {
+  const commit = new LookCommit<string>("boot:new", 0);
+  commit.track("a", "Page", "/");
+  commit.track("b", "Page", "/x");
+  commit.done("a");
+  commit.revoke("a", "Page", "/y");
+  expect(commit.done("b")).toBe(false);
+  expect(commit.done("a")).toBe(true);
+});
