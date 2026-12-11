@@ -107,6 +107,15 @@ function color(value: string): string | undefined {
   return "a colour is a theme variable like var(--primary), a hex colour, or color-mix of those";
 }
 
+/** Text's colour: one with nothing see-through in it, so a rule never hides the text it colours. */
+function textColor(value: string): string | undefined {
+  const wrong = color(value);
+  if (wrong) return wrong;
+  if (/transparent|#(?:[0-9a-f]{4}|[0-9a-f]{8})\b/i.test(value))
+    return "text's colour may not be see-through: no transparent, no hex colour with alpha";
+  return undefined;
+}
+
 /** The comma-separated arguments of a function, respecting nested parentheses. */
 function args(text: string): string[] | undefined {
   const out: string[] = [];
@@ -216,7 +225,7 @@ function border(value: string): string | undefined {
 
 /** The allow-list: a look's properties and what each value may be. Anything else is refused. */
 export const STYLE_PROPERTIES: Record<string, Check> = {
-  color,
+  color: textColor,
   "background-color": color,
   background,
   "border-color": color,
@@ -364,9 +373,13 @@ export function checkStyleRule(text: string): StyleChecked {
       );
     const wrong = check(value);
     if (wrong) return refuse(`${property}: ${value}`, wrong);
-    if (declarations.some((x) => x.property === property))
-      return refuse(property, `${property} is set twice`);
-    declarations.push({ property, value });
+    // A plain colour is written as background-color: the shorthand would take a variable as an image.
+    const as =
+      property === "background" && !/^(?:linear|radial)-gradient\(/.test(value)
+        ? "background-color"
+        : property;
+    if (declarations.some((x) => x.property === as)) return refuse(property, `${as} is set twice`);
+    declarations.push({ property: as, value });
   }
   if (!declarations.length) return refuse(m[1]?.trim() ?? "", "the rule changes nothing");
   return {
@@ -384,6 +397,25 @@ const selectorText = (selector: StyleCompound[]) =>
  * (:not(:focus-visible)), so the kit's focus ring, itself a shadow, is kept.
  */
 export function serializeStyleRule(rule: StyleRule): string {
+  // A rule is plain data and may have changed since it was checked: each part is checked again.
+  const bad =
+    (rule.media !== undefined && !STYLE_MEDIA.includes(rule.media)) ||
+    !rule.declarations.length ||
+    rule.selector.some(
+      (c) => !c.length || c.some((h) => !STYLE_HOOKS.includes(h.hook) || !NAME.test(h.value)),
+    ) ||
+    rule.declarations.some((d) => {
+      const check = Object.hasOwn(STYLE_PROPERTIES, d.property)
+        ? STYLE_PROPERTIES[d.property]
+        : undefined;
+      return (
+        !check ||
+        check(d.value) !== undefined ||
+        /[;{}]/.test(d.value) ||
+        (d.property === "background" && !d.value.includes("gradient("))
+      );
+    });
+  if (bad) throw new Error("The style rule is not a checked one.");
   const sel = selectorText(rule.selector);
   const block = (s: string, ds: StyleDeclaration[], pad: string) =>
     `${pad}${s} {\n${ds.map((d) => `${pad}  ${d.property}: ${d.value};\n`).join("")}${pad}}\n`;
@@ -481,6 +513,13 @@ export function withoutStyleRule(text: string, id: string): StylesEdit {
     };
   const found = block?.rules.find((r) => r.id === id);
   if (!found) return { ok: false, reason: `there is no applied rule ${id}` };
+  // Only the rule set its id names: an entry changed by hand, or a marker lost, is refused.
+  const body = text.slice(text.indexOf("\n", found.from) + 1, found.to);
+  if (`r${sha256Hex(body).slice(0, 12)}` !== id)
+    return {
+      ok: false,
+      reason: `the rule ${id} was changed by hand or lost its neighbour's marker; edit the file yourself`,
+    };
   return { ok: true, text: text.slice(0, found.from) + text.slice(found.to) };
 }
 

@@ -137,6 +137,51 @@ describe("checkStyleRule", () => {
 });
 
 describe("serializeStyleRule", () => {
+  it("never writes see-through text, nor a variable where the shorthand takes an image", () => {
+    for (const value of [
+      "transparent",
+      "#0000",
+      "#00000000",
+      "color-mix(in oklab, var(--foreground) 10%, transparent)",
+    ])
+      expect(refused(`[data-part="title"] { color: ${value} }`)).toBe(`color: ${value}`);
+    expect(serializeStyleRule(rule('[data-kit="tile"] { background: var(--card) }'))).toContain(
+      "background-color: var(--card);",
+    );
+    expect(refused('[data-kit="tile"] { background: var(--card); background-color: #fff }')).toBe(
+      "background-color",
+    );
+  });
+
+  it("refuses a rule changed after it was checked", () => {
+    const r = rule('[data-part="title"] { color: #333 }');
+    const tampered = (change: (x: StyleRule) => void) => {
+      const copy = structuredClone(r);
+      change(copy);
+      return () => serializeStyleRule(copy);
+    };
+    expect(
+      tampered((x) => {
+        (x.declarations[0] as { value: string }).value = "#333 } body { display: none";
+      }),
+    ).toThrow();
+    expect(
+      tampered((x) => {
+        (x.declarations[0] as { property: string }).property = "display";
+      }),
+    ).toThrow();
+    expect(
+      tampered((x) => {
+        (x.selector[0] as { value: string }[])[0] = { value: 'x"] *, [a="' } as never;
+      }),
+    ).toThrow();
+    expect(
+      tampered((x) => {
+        x.media = "screen";
+      }),
+    ).toThrow();
+  });
+
   it("writes from the parsed rule, the shadow never on a focused control", () => {
     const r = rule(
       '[data-kit="field"]   [data-part="input"]{box-shadow: 0 1px 2px #0003;color:var(--foreground)}',
@@ -178,6 +223,21 @@ describe("the marked block", () => {
     if (!one.ok) throw new Error(one.reason);
     expect(withStyleRule(one.text, title).ok).toBe(false);
     expect(withoutStyleRule(one.text, "r000000000000").ok).toBe(false);
+  });
+
+  it("removes only the rule set its id names, refusing one changed by hand", () => {
+    const one = withStyleRule("", title);
+    if (!one.ok) throw new Error(one.reason);
+    const two = withStyleRule(one.text, label);
+    if (!two.ok) throw new Error(two.reason);
+    const lost = two.text.replace(`/* smithable:rule ${styleRuleId(label)} */\n`, "");
+    expect(withoutStyleRule(lost, styleRuleId(title))).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("by hand"),
+    });
+    const edited = two.text.replace("italic", "normal");
+    expect(withoutStyleRule(edited, styleRuleId(label)).ok).toBe(false);
+    expect(withoutStyleRule(edited, styleRuleId(title)).ok).toBe(true);
   });
 
   it("refuses broken markers with the line, writing nothing", () => {
