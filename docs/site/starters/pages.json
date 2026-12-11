@@ -3,18 +3,18 @@
     "title": "Build a CRM for your sales team, and own it",
     "description": "A CRM for a small sales team: customers, orders and who owns each one. Change it in your own words, by form or in code; the app follows at once.",
     "sentences": [
-      "Lightweight CRM for a small B2B sales team.",
-      "Each customer lists its orders.",
-      "Deleted customers stay in the trash for thirty days, where they can be restored."
+      "A small sales team's customers and orders, in one place.",
+      "Open a customer to see every order they placed.",
+      "A customer deleted by mistake stays in the trash for thirty days and can be restored."
     ]
   },
   "booking": {
     "title": "Build a class booking site for your studio",
-    "description": "A booking site for a yoga studio or any class: a public schedule, places that run out, bookings by mail, a blog. Change it by prompt, form or code.",
+    "description": "A booking site for a studio or any class: a public schedule, classes that fill up, an email for every booking, a blog. Change it by prompt, form or code.",
     "sentences": [
-      "Class schedule and online booking for a small yoga studio.",
-      "The places left is calculated as the capacity minus the number of its bookings.",
-      "Everyone sees, changes and deletes only their own records."
+      "A public class schedule and online booking for a small studio.",
+      "Shows how many places are left in each class, and stops taking bookings when it is full.",
+      "Members see and manage their own bookings; the studio sees them all."
     ]
   },
   "invoicing": {
@@ -22,8 +22,8 @@
     "description": "Invoicing for freelancers: clients, invoices with their lines and totals, sent and paid. Change it in your own words, by form or in code.",
     "sentences": [
       "Simple invoicing for freelancers.",
-      "Each user manages their own clients and invoices.",
-      "The total is calculated as the total amount of its lines."
+      "Each freelancer keeps their own clients and invoices, private to them.",
+      "An invoice's total adds itself up from its lines."
     ]
   },
   "marketplace": {
@@ -31,8 +31,8 @@
     "description": "A marketplace where neighbors sell second-hand things: a public catalog with photos, prices and filters. Change it by prompt, form or code.",
     "sentences": [
       "Buy and sell second-hand things in your neighborhood.",
-      "Photos of items are reviewed before others see them; an item waits until its photos are.",
-      "Open to anyone without signing in: the home page, the catalog page and reading items."
+      "New photos are checked before others see them, so nothing unwanted goes up.",
+      "Anyone can browse the catalog without an account."
     ]
   },
   "status": {
@@ -40,8 +40,8 @@
     "description": "A status page: services and their state, incidents with a timeline of updates, planned maintenance. Change it by prompt, form or code.",
     "sentences": [
       "Is it working? The state of our services, live.",
-      "Each component lists its incidents.",
-      "Each incident lists its updates."
+      "Each service shows its incidents.",
+      "Follow an incident through its updates, from the first report to fixed."
     ]
   },
   "records": {
@@ -49,8 +49,8 @@
     "description": "Keep a collection of books, plants or wine with pictures, on a public site visitors browse. The smallest starter; change it by prompt, form or code.",
     "sentences": [
       "A place to keep and show a collection of items.",
-      "Open to anyone without signing in: the home page, the items page and reading items.",
-      "Everyone sees, changes and deletes only their own records."
+      "Anyone can browse the collection without an account.",
+      "Each person adds and edits only their own items."
     ]
   },
   "api": {
@@ -58,8 +58,8 @@
     "description": "A backend with an API and tools for AI assistants: projects, tasks and notes a team's assistant keeps, private by key. Change it by prompt, form or code.",
     "sentences": [
       "Tasks and notes, grouped in projects, that an AI assistant keeps for a small team.",
-      "Each project lists its tasks.",
-      "Each task can have an assignee (a user)."
+      "See a project's tasks together.",
+      "Give a task to someone on the team."
     ]
   }
 }
