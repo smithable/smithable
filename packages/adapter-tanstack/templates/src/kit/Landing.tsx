@@ -841,7 +841,7 @@ function HeroView({
     </Link>
   );
   const text = (
-    <div>
+    <div data-part="hero-text">
       {/* In the hero's own text color, so it reads on a picture and on the cover's wash too. */}
       {eyebrow && (
         <p

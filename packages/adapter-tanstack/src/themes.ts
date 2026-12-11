@@ -273,9 +273,17 @@ ${block(look.tokens.light, "  ")}
   --motion-slow: ${motion.slow};
   --motion-ease: ${motion.ease};
   --motion-distance: ${motion.distance};
-  --landing-motion: ${from.theme.motion === "lively" ? "kit-rise" : "none"};
+  --landing-motion: ${from.theme.motion === "lively" ? "kit-enter" : "none"};
   --hero-motion: ${from.theme.motion === "lively" ? "kit-settle" : "none"};
-  --field-motion: ${from.theme.motion === "none" ? "none" : "kit-drift"};
+  --hero-leave: ${from.theme.motion === "lively" ? "kit-leave" : "none"};
+  --hero-recede: ${from.theme.motion === "lively" ? "kit-recede" : "none"};
+  --field-travel: ${from.theme.motion === "lively" ? "kit-travel" : "none"};
+  --landing-draw: ${from.theme.motion === "lively" ? "kit-draw" : "none"};${
+    from.theme.motion === "lively"
+      ? "\n  --field-timing: 48s ease-in-out infinite alternate both;\n  --field-phone: 48s;"
+      : ""
+  }
+  --field-motion: ${from.theme.motion === "none" ? "none" : from.theme.motion === "lively" ? "kit-wander" : "kit-drift"};
 ${block(styleVariables(theme, font), "  ")}
 ${HOVER.light}
 }`,
@@ -336,6 +344,10 @@ ${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.ligh
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }

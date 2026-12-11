@@ -2,7 +2,7 @@ smithableUx: 0.1
 theme:
   preset: editorial
   brand: { font: Inter }
-  motion: subtle
+  motion: lively
 pages:
   home:
     header: { over: hero, compact: scroll }
