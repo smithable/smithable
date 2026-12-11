@@ -215,7 +215,16 @@ export function keptOwn(
           }
         : { files: back };
     }
-    return asked ? { files, assumption: asked } : { files };
+    // Not made private: said, as for people from outside below (T2940), never kept shared quietly.
+    return {
+      files,
+      assumption: {
+        part: "signedIn",
+        question,
+        chosen: `${shared}: it could not be made private (${closed.ok ? "no rules file" : closed.message}).`,
+        options: [own],
+      },
+    };
   }
   if (audience === undefined && sharing !== "own")
     return {
