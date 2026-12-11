@@ -46,7 +46,14 @@ export type PreviewMessage =
   /** The page loaded without its stylesheet (the theme's variables are missing). */
   | { type: "unstyled" }
   /** What a proposed style rule's selector matches on the page shown (T3060); null: unreadable. */
-  | { type: "style-matched"; count: number | null; page: string | null; path: string };
+  | {
+      type: "style-matched";
+      /** The shown rule's hash, echoed: a late answer for another rule is not this one's. */
+      hash: string | null;
+      count: number | null;
+      page: string | null;
+      path: string;
+    };
 
 export type Selection = Extract<PreviewMessage, { type: "select" }>;
 
@@ -96,10 +103,17 @@ export function letGoTriedTheme(takeOff: boolean) {
  * each page that loads, until Apply or Discard lets it go. Nothing is written.
  */
 let shownStyle: { css: string; selector: string } | undefined;
-export function showStyleInPreview(style: { css: string; selector: string } | undefined) {
+export function showStyleInPreview(
+  style: { css: string; selector: string; hash: string } | undefined,
+) {
   shownStyle = style;
   previewWindow?.postMessage(
-    { type: "smithable:style-css", css: style?.css ?? "", selector: style?.selector },
+    {
+      type: "smithable:style-css",
+      css: style?.css ?? "",
+      selector: style?.selector,
+      hash: style?.hash,
+    },
     previewTarget(),
   );
 }

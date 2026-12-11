@@ -143,16 +143,16 @@ test("apply writes only the rule placed and shown, once, on the revision shown; 
   writeFileSync(join(dir, "notes.txt"), "moved\n");
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "smithable: moved"]);
-  expect((await call("POST", "/api/style", { id: placed.id })).ok).toBe(false);
+  expect((await call("POST", "/api/style", { id: placed.id, hash: placed.hash })).ok).toBe(false);
   expect(styles()).toBe("/* mine */\n");
   // Shown again on this revision: applied once, then the same id is no longer the one shown.
   const shown = await ask();
-  expect(await call("POST", "/api/style", { id: shown.id, words: "grey card text" })).toMatchObject(
-    { ok: true },
-  );
+  expect(
+    await call("POST", "/api/style", { id: shown.id, hash: shown.hash, words: "grey card text" }),
+  ).toMatchObject({ ok: true });
   expect(ctx.changed).toHaveBeenCalled();
   expect((await call("GET", "/api/style")).rules).toHaveLength(1);
-  expect((await call("POST", "/api/style", { id: shown.id })).ok).toBe(false);
+  expect((await call("POST", "/api/style", { id: shown.id, hash: shown.hash })).ok).toBe(false);
   expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
   expect(styles()).toBe("/* mine */\n");
   expect((await call("GET", "/api/style")).rules).toEqual([]);
@@ -173,4 +173,22 @@ test("the selector the preview counts is the rule set's, inside its media query 
   expect(
     selectorOf('@media (max-width: 640px) {\n  [data-part="title"] {\n    color: red;\n  }\n}\n'),
   ).toBe('[data-part="title"]');
+});
+
+test("placed again elsewhere, the earlier placement is no longer the one Apply writes", async () => {
+  const { call } = studio(project());
+  const asked = await call("POST", "/api/ask", {
+    request: "grey card text",
+    place: { page: "home" },
+  });
+  const everywhere = await call("POST", "/api/style/place", { id: asked.id, answer: "Everywhere" });
+  const page = await call("POST", "/api/style/place", {
+    id: asked.id,
+    answer: "On this page (home)",
+  });
+  expect(everywhere.hash).not.toBe(page.hash);
+  expect((await call("POST", "/api/style", { id: asked.id, hash: everywhere.hash })).ok).toBe(
+    false,
+  );
+  expect((await call("POST", "/api/style", { id: asked.id, hash: page.hash })).ok).toBe(true);
 });

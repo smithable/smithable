@@ -58,9 +58,10 @@ export function StyleBar({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
-    showStyleInPreview({ css: style.css, selector: style.selector });
+    showStyleInPreview({ css: style.css, selector: style.selector, hash: style.hash });
     const heard = (e: MessageEvent) => {
       if (!isPreviewMessage(e) || e.data.type !== "style-matched") return;
+      if (e.data.hash !== style.hash) return;
       const { page, count } = e.data;
       setSeen((s) => ({
         ...s,

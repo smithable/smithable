@@ -92,11 +92,13 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
   if (req.method === "POST" && url.pathname === "/api/style") {
     // Apply: the rule this proposal placed and showed, kept here, on the revision shown, once;
     // Remove: an applied rule by its id. One undo each.
-    const { id, words, remove } = await body();
+    const { id, hash, words, remove } = await body();
     const shown = typeof remove === "string" ? undefined : pending.standard;
-    if (typeof remove !== "string" && (!shown || shown.id !== id || !shown.placed))
+    if (typeof remove !== "string" && (!shown || shown.id !== id || shown.placed?.hash !== hash))
       return json({ ok: false, output: "That style rule is no longer the one shown." });
+    // Taken before the write: a newer proposal meanwhile is never cleared by this one.
     const placed = shown?.placed;
+    if (shown) delete shown.placed;
     const args = placed ? ["add", placed.css] : ["remove", String(remove)];
     const result = await capture((io) =>
       styleRules(dir, io, args, {
@@ -104,8 +106,9 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
         ...(typeof words === "string" ? { words } : {}),
       }),
     );
+    if (!result.ok && placed && shown && pending.standard === shown) shown.placed = placed;
     if (result.ok) {
-      if (typeof remove !== "string") delete pending.standard;
+      if (shown && pending.standard === shown) delete pending.standard;
       await changed({ description: result.output });
     }
     return json(result);
