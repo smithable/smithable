@@ -128,6 +128,23 @@ test("wide letters are measured as wide: twelve names of capitals W still never 
   apart(shown);
   // A W draws at most about 9.4 units at 10px in common sans fonts; the kit counts 10.
   expect(kit.textWidth("W")).toBeGreaterThanOrEqual(9.4);
+  // So do a dash, a symbol and another script's letters: what the kit does not know is wide.
+  for (const c of ["—", "€", "→", "Ж", "字", "😀"]) expect(kit.textWidth(c), c).toBe(10);
+  // An accented letter is as wide as its letter; Arial's widest capital besides M and W is 7.78.
+  expect(kit.textWidth("é")).toBe(kit.textWidth("e"));
+  expect(kit.textWidth("O")).toBeGreaterThanOrEqual(7.78);
+  const dashes = kit.Chart({
+    view: "groupedBar",
+    label: "Dashes",
+    kind: "int",
+    app,
+    buckets: Object.keys(wide).map((key) => ({ key, value: 1, parts: { a: 1 } })),
+    labels: Object.fromEntries(Object.keys(wide).map((key) => [key, "————"])),
+    series: ["a"],
+    seriesLabels: { a: "Small" },
+  });
+  expect(labels(dashes).every((l) => l.text !== "————")).toBe(true);
+  apart(labels(dashes));
 });
 
 test("each name stays under its own point, moved only as far as an edge needs", () => {

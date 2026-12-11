@@ -16,10 +16,17 @@ const H = 160;
 const PAD = 12;
 /** Room under a line for its periods' names. */
 const LABELS = 18;
+/** Characters narrower than most, in a common sans font at 10px: at most 6 units, or 8. */
+const NARROW = /[a-ln-vx-z .,:;'"!?|()[\]\-_/]/;
+const MIDDLE = /[A-LN-VX-Z0-9#&+=*$]/;
 /** How wide a character of those 10-unit names can be, in the drawing's units: a little more than
- * a common sans font draws it, so a name measured by it never runs wider than measured. */
-const glyph = (c: string) =>
-  /[MWmw@%…]/.test(c) || (c.codePointAt(0) ?? 0) >= 0x2e80 ? 10 : /[A-Z0-9#&]/.test(c) ? 7.5 : 6;
+ * a common sans font draws it, so a name measured by it never runs wider than measured. Any other
+ * character (a dash, a symbol, another script's letter) counts as wide; an accented Latin letter
+ * as its letter. */
+const glyph = (c: string) => {
+  const base = c.normalize("NFD")[0] ?? c;
+  return NARROW.test(base) ? 6 : MIDDLE.test(base) ? 8 : 10;
+};
 export const textWidth = (text: string) => [...text].reduce((sum, c) => sum + glyph(c), 0);
 
 /**
