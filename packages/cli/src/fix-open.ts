@@ -2,7 +2,6 @@
 // migrations, on the project's one dev database. So opening it keeps a snapshot of that database,
 // and leaving the branch puts it back: the held version's migrations never stay on today's dev
 // data (T240, Fable M433; the full copy, with edits brought back, is an open design question).
-import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { restoreDatabase, snapshotDatabase } from "./database.js";
 import { git } from "./git.js";

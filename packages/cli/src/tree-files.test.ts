@@ -35,22 +35,18 @@ const WRITES_ITSELF: Record<string, string> = {
   "picture-style.ts": "inside asProject",
   "pictures.ts": "the picture cache, and a new app's pictures (from new.ts)",
   "pitr.ts": "its own scratch folders (wx); --yes writes the app's database, command line only",
-  "preview-editor.ts":
-    "the theme lab's and the frame's own files; the preview's config goes through changeTree",
   "project-mutation.ts": "its lock folder, private under the temp folder",
   "release-review.ts":
     "the command line's deploy and Studio's release review: data/.smithable/release-review, wx and checked links (left for a later step)",
   "replace.ts":
     "the folder beside the project, and syncHere inside asProject; touches src/db/index.ts's time",
   "report.ts": "the reports list in the home folder; the last failure goes through changeTree",
-  "rules.ts": "the rule baseline goes through changeTree; nothing else",
   "sample-scenario.ts": "a path its caller gives (wx)",
   "secrets.ts": "its own scratch folders",
   "security.ts":
     "the command line's security and deploy, in data/.smithable/reports of a project of the person's own",
   "static.ts": "--out, or data/static of a project of the person's own (command line only)",
   "studio-ink-wash.ts": "cleans up its private scratch folder outside the project",
-  "studio.ts": "the notice goes through changeTree; removes nothing else in the tree",
   "test-dir.ts": "the tests' folders",
   "theme-fonts.ts": "a folder its caller gives",
   "theme-lab.ts": "its own scratch app, or --app's preview config (a local command)",
@@ -63,8 +59,6 @@ const WRITES_ITSELF: Record<string, string> = {
     "a new app's assets (from new.ts) and review-assets --approve, wx and checked links",
   "website-generation.ts": "a new app's site (from new.ts)",
   "website-input.ts": "the inputs folder beside the project, owner, mode and links checked",
-  "context.ts": "the token log goes through changeTree",
-  "fix-open.ts": "the kept record goes through changeTree",
 };
 
 const WRITE =

@@ -376,10 +376,12 @@ export function applyOperation(
     written[c.key] = editor.text;
   }
   // Each language file against the content file as it is now: the same keys, texts only.
-  const contentNow = validateContent(
-    { path: "smithable.content.yml", text: editors.content?.text ?? "" },
-    after.ir,
-  ).content;
+  const contentNow = translated.size
+    ? validateContent(
+        { path: "smithable.content.yml", text: editors.content?.text ?? "" },
+        after.ir,
+      ).content
+    : undefined;
   const translationsNow: Record<string, string> = {};
   for (const [language, editor] of translated) {
     if (contentNow) {

@@ -23,7 +23,6 @@ import {
   pageModel,
   reviewRoles,
   type SpecIR,
-  snake,
   storesFiles,
   storesPictures,
   threadBindings,
@@ -60,7 +59,6 @@ import {
   Getter,
   HEADER,
   hasFavorites,
-  type importList,
   inert,
   inlineLists,
   keyOf,
@@ -211,7 +209,6 @@ function needsRecordOptions(ir: SpecIR, model: ModelIR): boolean {
 
 export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, ux: UxIR): string {
   const n = names(model, t);
-  const stored = storedFields(model);
   const shown = shownFields(model);
   const formulas = hasFormulas(model);
   const titleField = shownTitleKey(ir, model.name);
@@ -283,23 +280,7 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
       ? { compute: code(withFormulasName(model)), defaults: code(defaultsName(model)) }
       : {}),
   });
-  // Records visitors add, without an account (e.g. a contact form's messages).
-  const visitors = modelAccess(model, auth).create.public;
-  const refinements = stored.flatMap((f) => {
-    const r = refinement(f, visitors, kebab(model.name));
-    return r ? [`  ${f.name}: ${r},`] : [];
-  });
-  const schema = refinements.length
-    ? `createInsertSchema(${n.table}, {\n${refinements.join("\n")}\n})`
-    : `createInsertSchema(${n.table})`;
-  const omitted = [
-    "id",
-    ...(!creatorOwned(model) || !hasSignIn(auth) ? [] : ["ownerId"]),
-    "createdAt",
-    "updatedAt",
-  ];
   const referenced = needsRecordOptions(ir, model);
-  const owner = ownerKey(model);
   const options = referenced
     ? `
 /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}. */
@@ -843,11 +824,6 @@ export function dataModule(
       per?.type.kind === "relation" && per.type.model === model.name && typeof c.max === "string"
     );
   });
-  const listed = [
-    ...Object.values(access.read.where ?? {}),
-    ...Object.values(capacity?.where ?? {}),
-    ...holds.flatMap((m) => Object.values(m.capacity?.where ?? {})),
-  ].some(Array.isArray);
   // A reviewed field that is required holds the whole record until its file is approved; the
   // reviewers are admin and the roles granted review (docs/design/file-review.md).
   const held = (model.review ?? []).filter((f) => model.fields.find((x) => x.name === f)?.required);

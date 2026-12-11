@@ -5,7 +5,6 @@ import {
   actionAccess,
   type FieldIR,
   kebab,
-  type ModelIR,
   type SpecIR,
   type StandardActionIR,
   titleField,

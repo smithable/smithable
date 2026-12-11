@@ -1,5 +1,5 @@
 // The host supplies source text and validated IR; the editor resolves it without filesystem I/O.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type ProjectLook, parseTheme } from "@smithable/core";
 import { projectRevision } from "./project-revision.js";

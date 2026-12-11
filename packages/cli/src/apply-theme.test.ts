@@ -206,9 +206,9 @@ test("untracked and custom editor files created during generation are neither co
 test("an unchanged built-in selection is a source/commit no-op", async () => {
   const dir = fixture(false);
   const before = head(dir);
-  const { BUILT_IN_THEMES, hexOf, SHADOWS } = await import("@smithable/core");
+  const { builtInThemes, hexOf, SHADOWS } = await import("@smithable/core");
 
-  const modern = BUILT_IN_THEMES.find((theme) => theme.name === "modern");
+  const modern = builtInThemes().find((theme) => theme.name === "modern");
   if (!modern) throw new Error("missing fixture theme");
   const io = captureIo();
   expect(

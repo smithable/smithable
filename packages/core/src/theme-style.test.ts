@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { BUILT_IN_THEMES, parseTheme } from "./theme.js";
+import { builtInThemes, parseTheme } from "./theme.js";
 import { themeFit } from "./theme-fit.js";
 import { DEFAULT_STYLE } from "./theme-style.js";
 
@@ -68,7 +68,7 @@ test("fonts from the list only, values from their sets, and no tight capitals", 
 });
 
 test("the four presets carry their shapes as data", () => {
-  const style = (name: string) => BUILT_IN_THEMES.find((t) => t.name === name)?.style;
+  const style = (name: string) => builtInThemes().find((t) => t.name === name)?.style;
   expect(style("modern")).toEqual(DEFAULT_STYLE);
   expect(style("minimal")?.headings).toMatchObject({ weight: 600, tracking: "normal" });
   expect(style("playful")).toMatchObject({
@@ -92,11 +92,11 @@ test("the four presets carry their shapes as data", () => {
     "midnight",
     "craft",
   ])
-    expect(BUILT_IN_THEMES.find((t) => t.name === name)?.style, name).toEqual(DEFAULT_STYLE);
+    expect(builtInThemes().find((t) => t.name === name)?.style, name).toEqual(DEFAULT_STYLE);
 });
 
 test("the theme lab's three styles (§6) read with their fields, and none has an avoid", () => {
-  const theme = (name: string) => BUILT_IN_THEMES.find((t) => t.name === name);
+  const theme = (name: string) => builtInThemes().find((t) => t.name === name);
   expect(theme("restaurant")?.style).toMatchObject({
     headingFont: "Fraunces",
     headings: { weight: 600, scale: "large" },
@@ -223,5 +223,5 @@ test("a one-mode theme (modes: light | dark) carries one block and fills the oth
   // A wrong word for modes is one error, and both blocks still read.
   expect(codes("modes: dusk\n")).toEqual(["invalid-value"]);
   expect(read("").theme?.modes).toBe("both");
-  for (const t of BUILT_IN_THEMES) expect(t.modes, t.name).toBe("both");
+  for (const t of builtInThemes()) expect(t.modes, t.name).toBe("both");
 });

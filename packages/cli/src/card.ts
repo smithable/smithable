@@ -1,7 +1,7 @@
 // `smithable card` (docs/design/app-card.md): the app card, from the spec files by core's appCard,
 // with what only the project's folder knows (the commit, the custom files by path and size, files
 // edited by hand, the migrations) gathered here and kept apart. Custom code is never read.
-import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   appCard,
