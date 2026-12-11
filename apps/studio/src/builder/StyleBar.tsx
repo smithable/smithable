@@ -13,6 +13,25 @@ export function styleWhereText(where: StyleProposal["where"]): string {
       : `in the section ${where.section} on the page ${where.page}`;
 }
 
+/** What the preview has seen while the bar is open: pages, widths and the match count on this page. */
+export type StyleSeen = { pages: string[]; widths: string[]; count?: number | null };
+
+/** The bar's warnings, each a line: the host's contrast lines, then what the preview saw. */
+export function styleBarWarnings(style: StyleProposal, pages: string[], seen: StyleSeen): string[] {
+  const reaches =
+    style.where.kind === "everywhere" ? pages : [style.where.page].filter((p) => pages.includes(p));
+  const unopened = reaches.filter((p) => !seen.pages.includes(p));
+  return [
+    ...style.warnings,
+    ...(seen.count === 0 ? ["It reaches nothing on this page."] : []),
+    ...(seen.count === null ? ["What it reaches on this page is unknown."] : []),
+    ...(unopened.length
+      ? [`It also applies on pages not opened while this was shown: ${unopened.join(", ")}.`]
+      : []),
+    `Shown at: ${seen.widths.join(", ")} width${seen.widths.length > 1 ? "s" : ""} only.`,
+  ];
+}
+
 /**
  * The bar over the preview for a style rule Smith proposed (T3060, smith-style-rules.md): what
  * changes and where, a prompt to look through the app, the warnings, Apply and Discard. The rule
@@ -32,7 +51,7 @@ export function StyleBar({
   pages: string[];
   onClose: (applied?: Result) => void;
 }) {
-  const [seen, setSeen] = useState<{ pages: string[]; widths: string[]; count?: number | null }>({
+  const [seen, setSeen] = useState<StyleSeen>({
     pages: [],
     widths: [keptWidth()],
   });
@@ -61,18 +80,7 @@ export function StyleBar({
       showStyleInPreview(undefined);
     };
   }, [style]);
-  const reaches =
-    style.where.kind === "everywhere" ? pages : [style.where.page].filter((p) => pages.includes(p));
-  const unopened = reaches.filter((p) => !seen.pages.includes(p));
-  const warnings = [
-    ...style.warnings,
-    ...(seen.count === 0 ? ["It reaches nothing on this page."] : []),
-    ...(seen.count === null ? ["What it reaches on this page is unknown."] : []),
-    ...(unopened.length
-      ? [`It also applies on pages not opened while this was shown: ${unopened.join(", ")}.`]
-      : []),
-    `Shown at: ${seen.widths.join(", ")} width${seen.widths.length > 1 ? "s" : ""} only.`,
-  ];
+  const warnings = styleBarWarnings(style, pages, seen);
   const apply = () => {
     setBusy(true);
     setProblem(undefined);
