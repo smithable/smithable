@@ -212,6 +212,16 @@ export const w = {
   onShowComing: "Coming",
   onShowEnded: "Ended",
   windowOrder: "Until must come after From.",
+  seeAnotherTime: "See another time",
+  seeAnotherTimeHint:
+    "The pages show what is on show then, for what you may change; the rest stays as now.",
+  lookTomorrow: "Tomorrow",
+  lookWeekend: "The weekend",
+  lookShow: "Show",
+  lookingAt: (when: string) => `Showing ${when}, as you see it.`,
+  lookOnlyShow: "Only what is on show changes.",
+  lookChange: "Change",
+  lookBack: "Back to now",
   showHidden: "Show me what is not on show",
   showHiddenHint:
     "Pages also show the records you may change that are waiting or ended, each marked.",

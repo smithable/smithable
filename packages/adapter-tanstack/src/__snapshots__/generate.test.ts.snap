@@ -13884,6 +13884,10 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -13934,6 +13938,10 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -14459,18 +14467,18 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -14524,9 +14532,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/sign-in.tsx": "9eb77c47 generated",
   "src/routes/team/activity.tsx": "f071bc95 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "da71eb59 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -21934,6 +21942,10 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -21984,6 +21996,10 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -22475,7 +22491,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
@@ -22526,16 +22542,16 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/slots.ts": "911e04a7 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "86f8f526 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -22573,9 +22589,9 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/$id.tsx": "0270277f generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "55a80551 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -37694,6 +37710,10 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -37744,6 +37764,10 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -38358,7 +38382,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
@@ -38417,19 +38441,19 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -38501,9 +38525,9 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "2cfd60c9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -38973,6 +38997,18 @@ import { runVisited, runVisitedMany } from "./actions/visited.server";
 import { runQuoted, runQuotedMany } from "./actions/quoted.server";
 import { runWon, runWonMany } from "./actions/won.server";
 import { runLost, runLostMany } from "./actions/lost.server";
+import { traced } from "#/kit/trace.server";
+
+/** Runs a read inside a request whose tab looks at another time (show-window.md §6). */
+async function lookingAt<T>(at: Date, read: () => Promise<T>): Promise<T> {
+  let out: T | undefined;
+  const request = new Request("http://app.test/", { headers: { "x-look-at": String(at.getTime()) } });
+  await traced(request, undefined, async () => {
+    out = await read();
+    return new Response();
+  });
+  return out as T;
+}
 
 let counter = 0;
 const next = () => ++counter;
@@ -39334,6 +39370,39 @@ describe("Project: on show between its times", () => {
     // A time sent as undefined is left as stored, so it is weighed as stored (a second reviewer on #1788).
     await expect(projectData.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
     await projectData.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
+  });
+  test("admin: looking at another time sees at it only what they may change", async () => {
+    const viewer = signedIn("admin");
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    const shown = (await lookingAt(friday, () => projectData.list(viewer as never, projectData.reading(viewer as never)))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([true,false,false]);
+  });
+  test("crew: looking at another time sees at it only what they may change", async () => {
+    const viewer = signedIn("crew");
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    const shown = (await lookingAt(friday, () => projectData.list(viewer as never, projectData.reading(viewer as never)))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([true,false,false]);
+  });
+  test("a visitor who has not signed in: looking at another time sees at it only what they may change", async () => {
+    const viewer = null;
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    const shown = (await lookingAt(friday, () => projectData.list(viewer as never, projectData.reading(viewer as never)))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([false,true,false]);
   });
   test("a visitor who has not signed in: is not sent the times of a record on show", async () => {
     const viewer = null;
@@ -41933,7 +42002,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { requestNow } from "#/kit/trace.server";
+import { lookingAt, requestNow } from "#/kit/trace.server";
 import { contains } from "#/kit/search";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
@@ -42061,9 +42130,8 @@ export const projectData = {
     return change === "all" || (change === "own" && !!viewer && (!among || among.includes(viewer.role)));
   },
 
-  /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
-  onShow() {
-    const at = requestNow();
+  /** The records on show at a time, the request's one time unless said: "from" empty or passed, "until" empty or to come. */
+  onShow(at = requestNow()) {
     return and(
       or(isNull(schema.projects.windowFrom), lte(schema.projects.windowFrom, at)),
       or(isNull(schema.projects.windowUntil), gt(schema.projects.windowUntil, at)),
@@ -42077,9 +42145,27 @@ export const projectData = {
    * rule above still applies, so nothing they may not change): read from their own row, never
    * from the request (show-window.md §5).
    */
-  reading(viewer: Viewer | null) {
+  reading(viewer: Viewer | null, visitors = false): SQL | undefined {
+    // A public page looked at another time is previewed as its visitors get it: their read,
+    // narrowed further by the person's own and the time per record (show-window.md §6).
+    if (visitors) return and(projectData.previewed(viewer), projectData.reading(viewer));
+    // A person looking at another time (show-window.md §6) sees at it what they may change, and
+    // the rest at now; a visitor, a key or the app itself who sends a time gets now.
+    const looking = lookingAt();
+    const change = looking && personOf(viewer) ? readScope(projectAccess.write, viewer) : "none";
+    if (looking && change === "all") return projectData.onShow(looking);
+    const among = projectAccess.write.among;
+    if (looking && viewer && change === "own" && (!among || among.includes(viewer.role))) {
+      const own = eq(schema.projects.ownerId, viewer.id);
+      return or(and(own, projectData.onShow(looking)), and(sql\`not coalesce(\${own}, 0)\`, projectData.onShow()));
+    }
     if (viewer && !viewer.system && db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id)).get()?.on) return undefined;
     return projectData.onShow();
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? projectData.scoped(null) : undefined;
   },
 
   /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
@@ -42473,10 +42559,10 @@ export const projectDeleteRule: Rule = { public: false, roles: ["admin"], owner:
  * shows only what is on show now (show-window.md §5). It only ever takes records away.
  */
 export const listProjects = createServerFn()
-  .validator(z.object({ reading: z.boolean().optional() }).optional())
+  .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    return { rows: await projectData.list(viewer, data?.reading ? projectData.reading(viewer) : undefined), canCreate: allows(projectAccess.create, viewer) };
+    return { rows: await projectData.list(viewer, data?.reading ? projectData.reading(viewer, data.visitors) : undefined), canCreate: allows(projectAccess.create, viewer) };
   });
 
 export const getProject = createServerFn()
@@ -44362,7 +44448,7 @@ import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
 import { isRefusal } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
-import { SeesAllChoice } from "#/kit/ShowWindow";
+import { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";
 import { mySeesAll, saveMySeesAll } from "#/generated/sees-all";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -44542,8 +44628,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : (
-          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<>{((viewer != null)) && <SeesAllChoice api={SEES_ALL} />}</>}>
-            {children}
+          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<>{((viewer != null)) && <><SeesAllChoice api={SEES_ALL} /><LookAtChoice zone={app.timeZone} /></>}</>}>
+            {((viewer != null)) && <LookBar zone={app.timeZone} />}{children}
           </AppShell>
         )}
         <Consent privacy="/privacy" />
@@ -45052,7 +45138,7 @@ export const Route = createFileRoute("/")({
   head: () => pageHead("home"),
   loader: async () => {
     const services = (await listServices()).rows;
-    const projects = (await listProjects({ data: { reading: true } })).rows;
+    const projects = (await listProjects({ data: { reading: true, visitors: true } })).rows;
     return { "services": services.slice(0, 6), "latest": projects.slice(0, 6) };
   },
   component: HomePage,
@@ -46340,6 +46426,10 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -46390,6 +46480,10 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -46814,7 +46908,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "0670468a generated",
   "src/db/seed.ts": "263f799f generated",
-  "src/generated/access.test.ts": "e69667d1 generated",
+  "src/generated/access.test.ts": "b0cd1dd7 generated",
   "src/generated/actions/contacted.server.ts": "a8328751 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
   "src/generated/actions/lost.server.ts": "78c2046e generated",
@@ -46841,8 +46935,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "d5b35c7e generated",
-  "src/generated/project.ts": "f21f564e generated",
+  "src/generated/project.server.ts": "a2a1e632 generated",
+  "src/generated/project.ts": "42d7bb9c generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
@@ -46870,7 +46964,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
@@ -46881,7 +46975,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/ShowWindow.tsx": "5abd766c kit",
+  "src/kit/ShowWindow.tsx": "1a0f1a9d kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/Users.tsx": "747e91fd kit",
@@ -46918,14 +47012,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -46937,7 +47031,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "45684f58 generated",
+  "src/routes/__root.tsx": "8f9b4fa4 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "52913e46 generated",
@@ -46947,7 +47041,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "4970ce1c generated",
+  "src/routes/index.tsx": "dbd43ef1 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "8ac2988b generated",
   "src/routes/projects/index.tsx": "3743437b generated",
@@ -46961,9 +47055,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/start/index.tsx": "991e373b generated",
   "src/routes/team/activity.tsx": "6b0a8c76 generated",
   "src/routes/team/index.tsx": "66862ce0 generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "3f79461b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -52085,6 +52179,10 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -52135,6 +52233,10 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -52563,7 +52665,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
@@ -52609,14 +52711,14 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -52650,9 +52752,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/sitemap[.]xml.ts": "193938e2 generated",
   "src/routes/team/activity.tsx": "ea69a859 generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "f792de40 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -62207,6 +62309,10 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -62257,6 +62363,10 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -62744,7 +62854,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
@@ -62795,17 +62905,17 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -62842,9 +62952,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/activity.tsx": "7c53973c generated",
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "bbce40d6 generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "7b346047 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -72805,6 +72915,10 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -72855,6 +72969,10 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -73372,7 +73490,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
@@ -73430,19 +73548,19 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eacbd913 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -73478,9 +73596,9 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/sign-in.tsx": "f931fe7c generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "ad2a6a87 generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "733dba3b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -84807,6 +84925,10 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -84857,6 +84979,10 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -85400,7 +85526,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
@@ -85458,15 +85584,15 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "d20208f8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -85509,9 +85635,9 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/team/activity.tsx": "8822160b generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "57405fb7 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -90497,6 +90623,10 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -90547,6 +90677,10 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -90982,7 +91116,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -91033,18 +91167,18 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -91079,9 +91213,9 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
   "src/routes/welcome/index.tsx": "427e81bc generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "0dc63634 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -97612,6 +97746,10 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -97662,6 +97800,10 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -98116,7 +98258,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
@@ -98163,14 +98305,14 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -98203,9 +98345,9 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/start/index.tsx": "973769b9 generated",
   "src/routes/team/activity.tsx": "5a20d270 generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "334de5a0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -98992,6 +99134,10 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -99042,6 +99188,10 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -99295,7 +99445,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -99333,13 +99483,13 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -99353,9 +99503,9 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/robots[.]txt.ts": "886420eb generated",
   "src/routes/sample/index.tsx": "2b0ef5ea generated",
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
-  "src/start.ts": "ca04f376 kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "eeabe564 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -103045,6 +103195,10 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -103095,6 +103249,10 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -103478,7 +103636,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -103525,17 +103683,17 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -103559,9 +103717,9 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "22e07c3e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -110532,6 +110690,10 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -110582,6 +110744,10 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -111042,7 +111208,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -111085,13 +111251,13 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -111124,9 +111290,9 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/team/activity.tsx": "c577850a generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "5574d5f6 generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "7ca39fcb generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -125350,6 +125516,10 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -125400,6 +125570,10 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -125930,7 +126104,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
-  "src/kit/Landing.tsx": "871fe4e5 kit",
+  "src/kit/Landing.tsx": "829467a2 kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "3a460f9c kit",
@@ -125983,17 +126157,17 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -126043,9 +126217,9 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/$id.tsx": "1027ea11 generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "2e2e1eea generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -133873,6 +134047,10 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --motion-distance: 6px;
   --landing-motion: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
   --field-motion: kit-drift;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -133923,6 +134101,10 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
     --motion-distance: 0px;
     --landing-motion: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
     --field-motion: none;
   }
 }
@@ -134422,19 +134604,19 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "a27a5f42 kit",
+  "src/kit/show-window.ts": "d61d5049 kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "8e0973b7 kit",
+  "src/kit/trace.server.ts": "a11fab66 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "154b06a5 kit",
+  "src/kit/words/en.ts": "f526b63a kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -134464,9 +134646,9 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "e52e206e generated",
   "src/routes/team/activity.tsx": "468cb15a generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
-  "src/start.ts": "6b874d2d kit",
-  "src/styles.css": "7a00788f kit",
-  "src/theme.css": "5f3fb772 generated",
+  "src/start.ts": "b0988775 kit",
+  "src/styles.css": "28cb6a32 kit",
+  "src/theme.css": "b86e9952 generated",
   "tests/smoke.spec.ts": "39de9f19 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",

@@ -114,18 +114,8 @@
   [data-kit="model-table"] tbody tr {
     animation: kit-ease-in var(--motion-fast) var(--motion-ease) both;
   }
-  /* Lively motion only (--landing-motion is none otherwise, and under "reduce motion"): a
-     landing page's sections rise into place as they scroll into view, and the hero's picture
-     settles once. Browsers without scroll-driven animations show the sections as they are, and
-     so does anything not scrolled to (a whole-page picture, printing). */
-  @supports (animation-timeline: view()) {
-    [data-kit="landing"] [data-kit="section"]:not([data-hero]) {
-      animation-name: var(--landing-motion);
-      animation-timing-function: linear;
-      animation-timeline: view();
-      animation-range: entry 0% entry 40%;
-    }
-  }
+  /* Lively motion only: the hero's picture settles once (--hero-motion; the entry below the hero
+     and the hero's leaving are at the end of this file). */
   [data-hero] img {
     animation-name: var(--hero-motion);
     animation-duration: 500ms;
@@ -218,12 +208,14 @@
   [data-aurora="dark"] {
     --field-share: 35%;
   }
+  /* Subtle: the washes drift in once (9s, 4s on a phone). Lively: they never settle, a slow
+     loop of the field's own layer (kit-wander, 48s, there and back). */
   [data-hero][data-aurora] [data-field-layer]::before {
-    animation: var(--field-motion) 9s cubic-bezier(0.2, 0, 0, 1) both;
+    animation: var(--field-motion) var(--field-timing, 9s cubic-bezier(0.2, 0, 0, 1) both);
   }
   @media (max-width: 40rem) {
     [data-hero][data-aurora] [data-field-layer]::before {
-      animation-duration: 4s;
+      animation-duration: var(--field-phone, 4s);
     }
   }
   @media print {
@@ -343,13 +335,6 @@
   font-family: var(--font-labels, inherit);
   text-transform: var(--label-case, none);
   letter-spacing: var(--label-tracking, normal);
-}
-
-@keyframes kit-rise {
-  from {
-    opacity: 0;
-    translate: 0 2rem;
-  }
 }
 
 /* A hero's field drifts into place once (--field-motion). */
@@ -551,5 +536,236 @@
   }
   [data-kit="document"] tr {
     break-inside: avoid;
+  }
+}
+
+/* A landing page's motion and gradients past the field (unlayered, so the sections' own padding
+   utilities give way where a gradient needs room). CSS alone: scroll and view timelines,
+   transforms, opacity, gradients; no script, no canvas, no blur. Every motion name is a theme
+   variable that is none unless the theme's motion is lively, and none under "reduce motion";
+   browsers without scroll-driven animations, printing and a page without script show the final
+   state at once. */
+@supports (animation-timeline: view()) {
+  /* The shared entry below the hero: each heading, text block, card, figure and list item comes
+     in tied to its own entry into view, from low, set back and tipped, to flat over 300px of
+     scroll (solid by 40% of it), reversing with it. Items of one group start 27px apart. A phone
+     has half of every distance, so an item near a short page's end is whole before the page
+     stops scrolling. */
+  [data-kit="landing"] {
+    --enter-rise: 6rem;
+    --enter-depth: -9rem;
+    --enter-tilt: 16deg;
+    --enter-base: 90px;
+    --enter-step: 27px;
+    --enter-span: 300px;
+  }
+  [data-kit="landing"]
+    [data-kit="section"]:not([data-hero])
+    :is(h2, h3, p, figure, li, blockquote, dl, [data-kit="card"]):not(
+      :is(li, figure, blockquote, dl, [data-kit="card"], [data-field-layer]) *
+    ) {
+    --enter-n: 0;
+    --enter-at: calc(var(--enter-base) + var(--enter-n) * var(--enter-step));
+    animation-name: var(--landing-motion);
+    animation-fill-mode: both;
+    animation-timing-function: linear;
+    animation-timeline: view();
+    animation-range: entry var(--enter-at) entry calc(var(--enter-at) + var(--enter-span));
+    &:nth-child(2) {
+      --enter-n: 1;
+    }
+    &:nth-child(3) {
+      --enter-n: 2;
+    }
+    &:nth-child(4) {
+      --enter-n: 3;
+    }
+    &:nth-child(n + 5) {
+      --enter-n: 4;
+    }
+  }
+  /* A rule draws from nothing to its full width over the same range. */
+  [data-kit="landing"]
+    [data-kit="section"]:not([data-hero])
+    hr:not(:is(li, figure, blockquote, dl, [data-kit="card"]) *) {
+    transform-origin: left;
+    animation: var(--landing-draw) linear both;
+    animation-timeline: view();
+    animation-range: entry var(--enter-base) entry calc(var(--enter-base) + var(--enter-span));
+  }
+  /* The hero leaves in depth as the page scrolls off it: its text rises away, its field travels
+     a little, and a picture tips back and shrinks to three quarters. Not on a phone. */
+  @media (min-width: 40rem) {
+    [data-kit="landing"] [data-hero] [data-part="hero-text"] {
+      animation: var(--hero-leave) linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 90%;
+    }
+    [data-kit="landing"] [data-hero] > [data-field-layer] {
+      animation: var(--field-travel) linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+    [data-kit="landing"]
+      [data-hero]:not([data-layout="plain"])
+      :not([data-part="hero-text"], [data-part="hero-text"] *):has(> img) {
+      animation: var(--hero-recede) linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 80%;
+    }
+  }
+}
+@media (max-width: 40rem) {
+  [data-kit="landing"] {
+    --enter-rise: 3rem;
+    --enter-depth: -4rem;
+    --enter-tilt: 10deg;
+    --enter-base: 45px;
+    --enter-step: 13.5px;
+    --enter-span: 150px;
+  }
+}
+
+/* A dark chapter (an inverse band on a landing page) with soft edges: it starts in the page's
+   colour, reaches its dark over 200px (6rem on a phone), holds, and returns before it ends, as
+   one still gradient. Its padding keeps the text on the held dark, the color core checks; a
+   field's streaks stay there too. The :is() lifts it to the rhythm's padding rule (0,3,0), which
+   it follows. */
+[data-kit="landing"] [data-band="inverse"]:is([data-band]) {
+  --chapter-edge: 12.5rem;
+  --chapter-fade: linear-gradient(
+    to bottom in oklab,
+    var(--background),
+    var(--band-surface) var(--chapter-edge),
+    var(--band-surface) calc(100% - var(--chapter-edge)),
+    var(--background)
+  );
+  background-image: var(--chapter-fade);
+  border-image-source: var(--chapter-fade);
+  padding-block: calc(var(--chapter-edge) + 2rem);
+  /* Entering text rises no further than the padding past the fade. */
+  --enter-rise: 2rem;
+  @media (max-width: 40rem) {
+    --chapter-edge: 6rem;
+  }
+}
+[data-kit="landing"] [data-band="inverse"] > [data-field-layer] {
+  inset-block: var(--chapter-edge);
+}
+/* The dark field's luminous streaks of the primary, still, behind the text. */
+[data-kit="landing"] [data-aurora="dark"] [data-field-layer]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      112deg,
+      transparent 28%,
+      color-mix(in oklab, var(--field-tint) 22%, transparent) 40%,
+      transparent 52%
+    ),
+    linear-gradient(
+      104deg,
+      transparent 54%,
+      color-mix(in oklab, var(--field-tint) 14%, transparent) 63%,
+      transparent 72%
+    );
+}
+
+/* A call to action on a field is an inset card: the wash of the primary on the card's surface,
+   with a soft glow at its edge. */
+[data-kit="landing"] [data-aurora="light"]:not([data-hero]) > [data-field-layer] {
+  inset-inline: 0;
+  border-radius: calc(var(--radius) * 3);
+  background-color: var(--card);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--primary) 18%, transparent),
+    0 1.5rem 6rem -2rem color-mix(in oklab, var(--primary) 35%, transparent);
+}
+/* A button on a field gets a still glint at its upper left. */
+[data-kit="landing"] [data-aurora] :is(a, button)[class~="bg-primary"] {
+  background-image: radial-gradient(120% 140% at 0% 0%, rgb(255 255 255 / 0.28), transparent 60%);
+}
+/* The landing footer: a still fade towards the muted surface with three very soft pools at its
+   foot, deepest to the right. */
+[data-kit="landing"] [data-part="footer"]:not(.bg-muted) {
+  background-image:
+    radial-gradient(
+      58% 72% at 82% 108%,
+      color-mix(in oklab, var(--foreground) 7%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      44% 48% at 50% 112%,
+      color-mix(in oklab, var(--foreground) 5%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      48% 62% at 14% 118%,
+      color-mix(in oklab, var(--foreground) 4%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(to bottom, var(--background), var(--muted));
+}
+
+/* On paper every motion is off, as under reduced motion: the final state prints. */
+@media print {
+  [data-kit="landing"] {
+    --landing-motion: none;
+    --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
+    --field-motion: none;
+  }
+}
+
+/* Lively's entry below the hero (--landing-motion). */
+@keyframes kit-enter {
+  from {
+    opacity: 0;
+    transform: perspective(48rem) translate3d(0, var(--enter-rise), var(--enter-depth))
+      rotateX(var(--enter-tilt));
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes kit-draw {
+  from {
+    scale: 0 1;
+  }
+}
+/* The hero leaving (--hero-leave, --hero-recede, --field-travel). */
+@keyframes kit-leave {
+  to {
+    opacity: 0.15;
+    translate: 0 -6rem;
+  }
+}
+@keyframes kit-recede {
+  to {
+    transform: perspective(60rem) translateY(18%) rotateX(14deg) scale(0.75);
+  }
+}
+@keyframes kit-travel {
+  to {
+    translate: 0 12%;
+  }
+}
+/* A lively hero's field never settles (--field-motion): a slow loop, there and back. */
+@keyframes kit-wander {
+  0% {
+    translate: -6% 4%;
+    scale: 1;
+  }
+  50% {
+    translate: 5% -3%;
+    scale: 1.08;
+  }
+  100% {
+    translate: -2% -5%;
+    scale: 1.03;
   }
 }

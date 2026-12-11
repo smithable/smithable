@@ -66,3 +66,37 @@ export function windowBanner(
   if (state === "ended" && end) return w.notOnShowEnded(long(end, zone));
   return undefined;
 }
+
+/**
+ * Looking at another time (show-window.md §6): the tab keeps the chosen time in its own session,
+ * never saved to the app, and sends it with every call in this header.
+ */
+export const LOOK_HEADER = "x-look-at";
+const LOOK_KEY = "lookAt";
+
+/** The time this tab looks at, when one was chosen; undefined on the server and at now. */
+export function lookTime(): number | undefined {
+  // Storage a browser refuses (a SecurityError) is no time chosen: the call goes on at now.
+  try {
+    const at = Number(sessionStorage.getItem(LOOK_KEY));
+    return Number.isSafeInteger(at) && at > 0 ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Choose a time to look at, or undefined to go back to now; the bar hears of it at once. */
+export function lookAtTime(at: number | undefined): void {
+  if (at === undefined) sessionStorage.removeItem(LOOK_KEY);
+  else sessionStorage.setItem(LOOK_KEY, String(at));
+  window.dispatchEvent(new Event(LOOK_KEY));
+}
+
+/** Calls back when this tab's chosen time changes; returns the way to stop. */
+export function onLookChange(change: () => void): () => void {
+  window.addEventListener(LOOK_KEY, change);
+  return () => window.removeEventListener(LOOK_KEY, change);
+}
+
+/** A chosen time as the bar says it: "Friday 12 December 18:00". */
+export const lookText = (at: number, zone?: string) => long(new Date(at), zone);

@@ -142,17 +142,27 @@ test("each reading page reads through reading(viewer) and badges a record outsid
   const files = bookingApp();
   const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";
   const containing = (text: string) => files.filter(([, c]) => c.includes(text)).map(([p]) => p);
-  // The landing section asks for the reading read, and the list function applies it.
-  expect(containing("({ data: { reading: true } })").length).toBeGreaterThan(0);
+  // The landing section asks for the reading read, and the list function applies it; a public
+  // page is previewed as visitors get it while a person looks at another time (show-window.md §6).
+  expect(containing("({ data: { reading: true, visitors: true } })").length).toBeGreaterThan(0);
   expect(file("src/generated/post.ts")).toContain(
-    "postData.list(viewer, data?.reading ? postData.reading(viewer) : undefined)",
+    "postData.list(viewer, data?.reading ? postData.reading(viewer, data.visitors) : undefined)",
   );
+  expect(file("src/generated/post.server.ts")).toContain(
+    "if (visitors) return and(postData.previewed(viewer), postData.reading(viewer));",
+  );
+  expect(file("src/generated/post.server.ts")).toContain(
+    "return lookingAt() && personOf(viewer) ? postData.scoped(null) : undefined;",
+  );
+  expect(
+    containing("postData.articleRows(viewer, postData.previewed(viewer),").length,
+  ).toBeGreaterThan(0);
   // The articles page's rows, and the calendar's.
   expect(file("src/generated/post.server.ts")).toMatch(
     /articleRows[\s\S]*postData\.reading\(viewer\)/,
   );
   const calendar = containing("calendarRange").find((p) => p.includes("routes")) ?? "";
-  expect(file(calendar)).toContain("sessionData.reading(viewer)");
+  expect(file(calendar)).toMatch(/sessionData\.reading\(viewer(, true)?\)/);
   // reading() reads the person's own choice from their row, never from the request.
   expect(file("src/generated/post.server.ts")).toContain(
     "db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id))",
@@ -170,7 +180,7 @@ test("the settings offer the choice to those who keep windowed records, kept on 
   expect(root).toContain("<SeesAllChoice api={SEES_ALL} />");
   // Two windowed models: the whole either-or before the switch (a second reviewer on #1788).
   expect(root).toMatch(
-    /\{\(\(viewer != null[^}]*\) \|\| \(viewer != null[^}]*\)\) && <SeesAllChoice/,
+    /\{\(\(viewer != null[^}]*\) \|\| \(viewer != null[^}]*\)\) && <><SeesAllChoice api=\{SEES_ALL\} \/><LookAtChoice zone=\{app\.timeZone\} \/><\/>\}/,
   );
   const choice = file("src/generated/sees-all.ts");
   expect(choice).toContain(
