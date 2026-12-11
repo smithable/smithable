@@ -98,6 +98,7 @@ export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/serve
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
 import { fieldUi, isMarkdown, refinement } from "./data/fields.js";
+import { firstPart, fits, namedThrough, withClause, wordFits } from "./data/helpers.js";
 import { systemKeys, withoutSystem } from "./data/record-rules.js";
 import {
   cancelNames,
@@ -637,15 +638,6 @@ function defaultOrder(fields: FieldIR[]): FieldIR[] {
   }
   return placed;
 }
-
-/** One `where` entry as SQL: equality, or `inArray` for a list of choice values. */
-const fits = (table: string, [k, v]: [string, string | boolean | string[]]) =>
-  Array.isArray(v)
-    ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
-    : `eq(${table}.${k}, ${JSON.stringify(v)})`;
-
-const withClause = (entries: string[], indent: string) =>
-  entries.length ? `\n${indent}with: { ${entries.join(", ")} },` : "";
 
 export function dataModule(
   model: ModelIR,
@@ -3930,40 +3922,6 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
   setInterval(purgeTrash, 24 * 60 * 60 * 1000).unref();
 }
 `;
-}
-
-/** A search word's condition: any of the conditions, none at all finding nothing. */
-function wordFits(own: string[], through: string[]): string {
-  const all = [...own, ...through];
-  if (!all.length) return "() => sql`false`";
-  return `(word) => ${all.length === 1 ? all[0] : `or(${all.join(", ")})`}`;
-}
-
-/** Whether a model's name or the lines under it read a reference: it is then loaded, even back to a parent. */
-function namedThrough(ir: SpecIR, ux: UxIR, model: ModelIR, ref: string): boolean {
-  return [...(model.nameParts ?? []), ...linesParts(ir, ux, model)].some(
-    (p) => (p.through ?? p.field) === ref,
-  );
-}
-
-/** A composed name's first part, for ordering by it: its value, or a reference's name. */
-function firstPart(model: ModelIR, ir: SpecIR): string {
-  const part = model.nameParts?.[0];
-  if (!part) return "row.id";
-  const f = model.fields.find((x) => x.name === (part.through ?? part.field));
-  // A record in the trash names nothing, so it sorts as an empty part (docs/design/trash.md).
-  const live = (ref: string) =>
-    f?.type.kind === "relation" && f.type.model !== USER_MODEL && modelNamed(ir, f.type.model).trash
-      ? `${ref} && !${ref}.deletedAt`
-      : ref;
-  if (part.through)
-    return `${live(`row.${part.through}`)} ? (row.${part.through}.${part.field} ?? null) : null`;
-  if (f?.type.kind !== "relation") return `row.${part.field} ?? null`;
-  if (f.type.model === USER_MODEL) return `row.${part.field}?.name ?? null`;
-  const target = modelNamed(ir, f.type.model);
-  return composedName(target)
-    ? `${live(`row.${part.field}`)} ? ${nameFunction(target)}(row.${part.field}) : null`
-    : `${live(`row.${part.field}`)} ? (row.${part.field}.${titleField(target)} ?? null) : null`;
 }
 
 /** Records a computed field is added up over in one call, at most (computedRows in a data module). */
