@@ -895,6 +895,17 @@ export const CONTENT_SCHEMA: JsonSchema = {
               booked: text("When the viewer has a place."),
             },
           },
+          window: {
+            type: "object",
+            description:
+              "A model with window: true: its show window's words. setWindow fills them in the app's languages.",
+            additionalProperties: false,
+            properties: {
+              title: text("The form's group and the list's filter."),
+              from: text("The time it appears, and the list's mark before that time."),
+              until: text("The time it goes."),
+            },
+          },
         },
       },
     },

@@ -1,5 +1,5 @@
 // The models' texts in the content file (../content.ts): a model's labels, its fields' labels,
-// help and values, and its reservation block's words.
+// help and values, its reservation block's words, and its show window's.
 import type { ParsedNode } from "yaml";
 import type { ContentIR, FieldContent, ModelContent } from "../content.js";
 import { checkKeys, mapEntries, type ParseContext, readString } from "../context.js";
@@ -9,6 +9,9 @@ import { named, readTexts } from "./shared.js";
 
 /** The reservation block's texts: the buttons, and what it says when full or booked. */
 export const RESERVE_TEXTS = ["book", "cancel", "full", "booked"];
+
+/** A show window's words (show-window.md §9): the form's group and filter, and its two times. */
+export const WINDOW_TEXTS = ["title", "from", "until"];
 
 export function readModels(
   ctx: ParseContext,
@@ -29,7 +32,7 @@ export function readModels(
     const where = `model "${model.key}"`;
     const entries = mapEntries(ctx, model.value, where) ?? [];
     const known = checkKeys(ctx, entries, where, {
-      allowed: ["label", "pluralLabel", "fields", "reserve"],
+      allowed: ["label", "pluralLabel", "fields", "reserve", "window"],
     });
     const result: ModelContent = { fields: {} };
     for (const { key, value, keyNode } of known) {
@@ -45,6 +48,15 @@ export function readModels(
             `${capitalize(where)} has no capacity, so nothing is reserved on it.`,
           );
         else result.reserve = readTexts(ctx, value, `"reserve" of ${where}`, RESERVE_TEXTS);
+      }
+      if (key === "window") {
+        if (spec && !spec.window)
+          ctx.error(
+            keyNode,
+            "invalid-key",
+            `${capitalize(where)} has no show window, so it has no words for one.`,
+          );
+        else result.window = readTexts(ctx, value, `"window" of ${where}`, WINDOW_TEXTS);
       }
       if (key !== "fields" || !spec) continue;
       for (const field of named(

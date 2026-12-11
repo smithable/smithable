@@ -528,10 +528,12 @@ ${values.join("\n")}
           );
         // Outside its window (only a person who chose to see it is given one), the card's one badge
         // says so, over a choice's (show-window.md §5; Johan: one badge per record is enough).
+        const fromWord = model.window ? t.windowFrom(model, n.ui) : "";
         const mark = model.window
-          ? "windowMark(row.windowFrom, row.windowUntil, app.timeZone)"
+          ? `windowMark(row.windowFrom, row.windowUntil, app.timeZone${fromWord})`
           : undefined;
         if (mark) imports.add("#/kit/show-window", "windowMark");
+        if (fromWord) imports.add(n.module, n.ui);
         const choiceBadge = choice
           ? `${n.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.name)})?.choices?.find((c) => c.value === row.${choice.name})?.label`
           : undefined;

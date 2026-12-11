@@ -4,7 +4,7 @@ import { conditionArgs } from "../../condition.js";
 import type { YamlValue } from "../../edit.js";
 import { isUpload, USER_MODEL } from "../../ir.js";
 import { humanize, plural } from "../../naming.js";
-import { type Operation, OperationError, refTo } from "../../operation.js";
+import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
 import { WINDOW_KEY } from "../../show-window.js";
 import { readDeadline } from "../models.js";
 import { isCalculator, model, name } from "./shared.js";
@@ -212,7 +212,8 @@ export const setWindow: Operation<{ model: string; window: boolean }> = {
       : `Show every ${model} record always`,
   destructive: ({ model, window }, ir) =>
     !window && ir.models.find((m) => m.name === model)?.window === true,
-  apply({ spec }, { model, window }, ir) {
+  apply(editors, { model, window }, ir) {
+    const { spec } = editors;
     if (model === USER_MODEL)
       throw new OperationError(
         `${USER_MODEL} is the people who sign in: they have no time to appear and go.`,
@@ -227,9 +228,36 @@ export const setWindow: Operation<{ model: string; window: boolean }> = {
       );
     if (window) spec.add(["models", model], WINDOW_KEY, true);
     else spec.remove(["models", model, WINDOW_KEY]);
+    windowWords(editors, model, window);
     return [];
   },
 };
+
+/** A show window's own words in each language an app may be in (show-window.md §9), as the kit says them. */
+const WINDOW_WORDS: Record<string, Record<string, string>> = {
+  en: { title: "On show", from: "From", until: "Until" },
+  sv: { title: "Visas", from: "Från", until: "Till" },
+};
+
+/**
+ * The content files' words for a model's window: given in each of the app's languages when it is
+ * turned on, for the maker to change; gone with it when it is turned off.
+ */
+function windowWords(editors: Editors, model: string, on: boolean): void {
+  const main = (editors.content.get(["language"]) as string | undefined) ?? "en";
+  const others = (editors.content.get(["languages"]) as string[] | undefined) ?? [];
+  for (const language of [main, ...others]) {
+    const file = language === main ? editors.content : editors.translations.get(language);
+    const path = ["models", model, "window"];
+    if (!file) continue;
+    if (!on) {
+      if (file.has(path)) file.removeAndPrune(path, 0);
+      continue;
+    }
+    const words = WINDOW_WORDS[language];
+    if (words && !file.has(path)) file.add(["models", model], "window", words);
+  }
+}
 
 /**
  * Pictures and files that wait for a reviewer before others see them (docs/design/file-review.md):

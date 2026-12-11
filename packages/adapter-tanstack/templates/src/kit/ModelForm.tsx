@@ -329,9 +329,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         {!inline && (
           <Label htmlFor={id} id={`${id}-label`} data-part="label">
             <span
-              // A show window's labels are the kit's words, not the maker's: nothing to edit in place.
+              // A show window's labels are its own words in the content file (show-window.md §9).
               {...(ui.window && WINDOW_FIELDS.includes(field.name)
-                ? {}
+                ? textMarker(
+                    `models.${ui.model}.window.${field.name === "windowFrom" ? "from" : "until"}`,
+                  )
                 : textMarker(
                     field.text ??
                       `models.${ui.model}.fields.${field.relation?.key ?? field.name}.label`,
@@ -883,7 +885,7 @@ function groups(
     return [
       ...rest.filter((g) => g.fields.length),
       // Marked as the window's own, so a section the maker named "window" stays theirs.
-      { name: "show-window", title: w.onShow, fields: shown, window: true },
+      { name: "show-window", title: ui.windowTitle ?? w.onShow, fields: shown, window: true },
     ];
   }
   if (!ui.sections?.length) return [{ fields: ui.fields }];

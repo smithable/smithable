@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { applyOperation, type ProjectFiles } from "./apply.js";
 import { validateAuth } from "./auth.js";
+import { validateContent } from "./content.js";
 import { WINDOW_KEY, windowWords } from "./show-window.js";
 import { validateSpec } from "./spec.js";
 
@@ -105,4 +106,39 @@ test("the words for What it does and --explain", () => {
   expect(windowWords("Offer", "Offers")).toBe(
     "An offer may have a time to appear and a time to go. Outside them only the people who may change offers see it.",
   );
+});
+
+test("setWindow gives the window's words in the content files, for the maker to change, and takes them back (T3088)", () => {
+  const content = "smithableContent: 0.1\nlanguage: en\nlanguages: [sv]\n";
+  const files = {
+    spec: spec(),
+    auth: auth("  member: { pages: all }\n"),
+    content,
+    translations: { sv: "smithableContent: 0.1\n" },
+  };
+  const on = applyOperation(files, "setWindow", { model: "Film", window: true });
+  if (!on.ok) throw new Error(on.message);
+  expect(on.files.content).toContain(
+    "models:\n  Film:\n    window:\n      title: On show\n      from: From\n      until: Until\n",
+  );
+  expect(on.files.translations?.sv).toContain("title: Visas");
+  // A maker's own word is kept and read; on a model with no window it is refused.
+  const changed = (on.files.content ?? "").replace("title: On show", "title: Showing");
+  const ir = validateSpec({ path: "smithable.yml", text: on.files.spec }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const read = validateContent({ path: "smithable.content.yml", text: changed }, ir);
+  expect(read.content?.models.Film?.window).toEqual({
+    title: "Showing",
+    from: "From",
+    until: "Until",
+  });
+  const plain = validateSpec({ path: "smithable.yml", text: spec() }).ir;
+  if (!plain) throw new Error("invalid spec");
+  const none = validateContent({ path: "smithable.content.yml", text: changed }, plain);
+  expect(none.diagnostics.map((d) => d.message).join(" ")).toContain("has no show window");
+  // Off takes them back, from every file: on then off gives the files back (undo).
+  const off = applyOperation(on.files, "setWindow", { model: "Film", window: false });
+  if (!off.ok) throw new Error(off.message);
+  expect(off.files.content).toBe(content);
+  expect(off.files.translations).toEqual(files.translations);
 });

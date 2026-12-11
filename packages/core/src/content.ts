@@ -17,7 +17,7 @@ import "./suggest.js";
 import "./template.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
-export { RESERVE_TEXTS } from "./content/models.js";
+export { RESERVE_TEXTS, WINDOW_TEXTS } from "./content/models.js";
 export { sectionItemTexts, sectionTakesPicture, sectionTextKeys } from "./content/pages.js";
 export {
   AI_BADGE_OFF_REFUSAL,
@@ -231,6 +231,8 @@ export interface ModelContent {
   fields: Record<string, FieldContent>;
   /** The reservation block's words, for a model with a capacity. */
   reserve?: Record<string, string>;
+  /** A show window's words, for a model with one (show-window.md §9): title, from, until. */
+  window?: Record<string, string>;
 }
 
 export interface FieldContent {

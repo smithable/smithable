@@ -371,3 +371,44 @@ test("a public page looked at another time is previewed as its visitors get it, 
   expect(plain.get("src/generated/service.server.ts") ?? "").not.toContain("asVisitors");
   expect(plain.get("src/routes/index.tsx") ?? "").not.toContain("visitors: true");
 });
+
+test("a show window's own words from the content file: the form's group and times, the filter, the marks (T3088)", () => {
+  const ir = validateSpec({ path: "smithable.yml", text: at("smithable.yml") }).ir as SpecIR;
+  const auth = validateAuth({ path: "smithable.auth.yml", text: at("smithable.auth.yml") }, ir)
+    .auth as AuthIR;
+  const made = (text: string) => {
+    const read = validateContent({ path: "smithable.content.yml", text }, ir);
+    expect(read.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return new Map(
+      generateApp(ir, { smithableVersion: "0.0.0", auth, content: read.content as ContentIR }).map(
+        (f) => [f.path, f.content],
+      ),
+    );
+  };
+  const own = made(
+    at("smithable.content.yml").replace(
+      "  Project:\n",
+      "  Project:\n    window: { title: Showing, from: Showing from, until: Taken down }\n",
+    ),
+  );
+  const ui = own.get("src/generated/project.ts") ?? "";
+  expect(ui).toContain('label: "Showing from"');
+  expect(ui).toContain('label: "Taken down"');
+  expect(ui).toContain('windowTitle: "Showing"');
+  // The list page's filter, and the landing's card mark, say the maker's words too.
+  const list =
+    [...own].find(
+      ([path, text]) => path.startsWith("src/routes/") && text.includes('name: "window"'),
+    )?.[1] ?? "";
+  expect(list).toContain('label: "Showing"');
+  expect(own.get("src/routes/index.tsx") ?? "").toContain(
+    'windowMark(row.windowFrom, row.windowUntil, app.timeZone, undefined, projectUi.fields.find((f) => f.name === "windowFrom")?.label)',
+  );
+  // With none given, the kit's words, as before.
+  const kit = made(at("smithable.content.yml"));
+  expect(kit.get("src/generated/project.ts") ?? "").toContain("w.from");
+  expect(kit.get("src/generated/project.ts") ?? "").not.toContain("windowTitle");
+  expect(kit.get("src/routes/index.tsx") ?? "").toContain(
+    "windowMark(row.windowFrom, row.windowUntil, app.timeZone)",
+  );
+});
