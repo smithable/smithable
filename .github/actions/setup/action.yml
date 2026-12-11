@@ -46,24 +46,30 @@ runs:
             # The key of the Azure entry itself (a one-line entry, or the deb822 stanza that names
             # the archive by its URI field, comments left out), never another repository's; inactive files
             # (a .bak beside them) are not read.
-            found=$(awk '
+            # A deb822 stanza counts only when enabled and for this release; a key given inline on
+            # continuation lines is copied whole.
+            found=$(awk -v cn="$VERSION_CODENAME" '
             BEGIN { RS = "" }
             {
-              n = split($0, L, "\n"); azure = 0; key = ""
+              n = split($0, L, "\n"); azure = 0; key = ""; off = 0; ours = 1; inkey = 0
               for (i = 1; i <= n; i++) {
                 line = L[i]; low = tolower(line)
+                if (inkey && line ~ /^[ \t]/) { key = key "\n" line; continue }
+                inkey = 0
                 if (line ~ /^[ \t]*#/) continue
                 if (low ~ /^deb(-src)?[ \t]/) {
                   sub(/[ \t]#.*/, "", line); low = tolower(line); rest = line
               if (match(low, /signed-by=[^] \t]+/)) key = substr(line, RSTART + 10, RLENGTH - 10); else key = ""
               gsub(/\[[^]]*\]/, "", rest); split(rest, F, /[ \t]+/)
-              if (F[2] ~ /^https?:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/ && key != "") { print key; exit }
+              if (F[2] ~ /^https?:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/ && (F[3] == cn || index(F[3], cn "-") == 1) && key != "") { print key; exit }
                   continue
                 }
                 if (low ~ /^uris:/) { sub(/#.*/, "", low); if (low ~ /[ \t]https?:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?([ \t]|$)/) azure = 1 }
-                if (low ~ /^signed-by:/) { key = line; sub(/^[^:]*:[ \t]*/, "", key) }
+                if (low ~ /^enabled:[ \t]*no/) off = 1
+                if (low ~ /^suites:/) { ours = 0; m = split(low, S, /[ \t]+/); for (j = 2; j <= m; j++) if (S[j] == cn || index(S[j], cn "-") == 1) ours = 1 }
+                if (low ~ /^signed-by:/) { key = line; sub(/^[^:]*:[ \t]*/, "", key); inkey = 1 }
               }
-              if (azure && key != "") { print key; exit }
+              if (azure && !off && ours && key != "") { print key; exit }
             }
             ' $files)
             [ -n "$found" ] && key=$found
