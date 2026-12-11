@@ -120,14 +120,15 @@ Consequences, each following from "as a trashed record" for those who may not ch
 - **The record's page** outside its window carries a banner for them: "Not on show: visitors see
   this from Friday 12 December 18:00."
 - **Reading pages** (the public pages, sections that list records, the articles and menu patterns,
-  the calendar) show the crew what visitors see now, unless the person has chosen otherwise. The
-  **profile page** of a person who may change records of a windowed model has one switch, "Show me
-  what is not on show", off at first and kept per person. With it on, the reading pages also show
-  that person the records they may change that are waiting or ended, each with one **badge** ("From
-  12 Dec 18:00", "Ended 7 Dec") on whatever the record is drawn as there: its row, its card, its
-  block. One per record is enough, so its pictures carry none of their own. The badge is drawn by
-  the page from the record's two times, never into a file,
-  so nobody else gets it. The look ahead (§6) is still how they see a coming day as it will be.
+  the calendar) show the crew what visitors see now, unless the person has chosen otherwise. A
+  person who may change records of a windowed model has one switch in **their own settings** (the
+  dialog under their name, beside their time zone and notifications; generated apps have no
+  profile page), "Show me what is not on show", off at first and kept per person on their own row.
+  With it on, the reading pages also show that person the records they may change that are
+  waiting or ended, each with one **badge** ("From 12 Dec 18:00", "Ended 7 Dec") on whatever
+  the record is drawn as there: its row, its card, its block. One per record is enough, so its
+  pictures carry none of their own. The badge is drawn by the page from the record's two times,
+  never into a file, so nobody else gets it. The look ahead (§6) is still how they see a coming day as it will be.
 
 So there are two reads, and each page uses one. The **keeping read** (the crud page, the data page,
 the record's own page, pickers in the crew's forms) is the rule of §4 as written. The **reading-page
@@ -185,8 +186,10 @@ never from the request.
 ## 9. Choices made (Johan, 2026-12-10)
 
 1. **The word in the spec** is `window: true`. The app's own words ("On show", "From", "Until")
-   live in the content file.
-2. **What the crew see on reading pages** is each person's own choice, on their profile page, and
+   live in the content file. Step 3 ships them as the kit's own words in the app's language
+   (English and Swedish, like the trash's); the content-file words a maker can change follow as
+   T3088.
+2. **What the crew see on reading pages** is each person's own choice, in their own settings, and
    what is not on show carries one badge per record, on its row, card or block (§5).
 
 ## 10. Delivery and acceptance
@@ -206,7 +209,7 @@ never from the request.
    changes generated apps' access rules and migrations, so it is reviewed before merge and runs the
    local gate.
 3. **The generated app, keeping:** the form's group, the list's mark and filter, the banner, the
-   time zone, the choice on the profile page and the badge on reading pages. Tests: set, clear,
+   time zone, the choice in the person's settings and the badge on reading pages. Tests: set, clear,
    each line of words, the filter; with the choice off a person who may change films sees the
    front page as a visitor does; with it on they see a waiting and an ended film there, each with
    one badge on its card or row, and still not a record they may not change; a

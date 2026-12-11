@@ -53,6 +53,8 @@ function shared(page: ArticlesPage, ctx: GenContext) {
   if (crud) imports.add("#/generated/pages", "pageAccess");
   if (dateField) imports.add("#/kit/format", dated ? "dayText" : "instantText");
   if (dateField && !dated) imports.add("#/generated/app", "app");
+  // An article not on show now carries one badge, for a person who chose to see it (show-window.md §5).
+  if (model.window) imports.add("#/generated/app", "app").add("#/kit/show-window", "windowMark");
   const picture = p.picture
     ? `row.${p.picture} ? { src: \`/files/${kebab(model.name)}/\${row.id}/${p.picture}?v=\${row.${p.picture}.file.slice(-29, -5)}\`, alt: row.${p.picture}.alt, width: row.${p.picture}.width, height: row.${p.picture}.height, generated: row.${p.picture}.generated, kind: row.${p.picture}.kind } : undefined`
     : "undefined";
@@ -81,7 +83,7 @@ const cardOf = (row: Row) => ({
   href: hrefOf(row),
   title: String(row.${p.title} ?? ""),
   summary: summaryOf(row),
-  date: dateText(row),
+  date: dateText(row),${model.window ? "\n  badge: windowMark(row.windowFrom, row.windowUntil, app.timeZone)," : ""}
   picture: ${picture},
 });
 `;

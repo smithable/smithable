@@ -229,10 +229,32 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
     titleField,
     ...(description ? { descriptionField: dataKey(description) } : {}),
     columns: columnsOf(model, shown).map(dataKey),
-    fields: shown.map((field) => ({
-      ...fieldUi(model, field, t, ir, ux),
-      get: code(accessor(field)),
-    })),
+    fields: [
+      ...shown.map((field) => ({
+        ...fieldUi(model, field, t, ir, ux),
+        get: code(accessor(field)),
+      })),
+      // A show window's two times, in the kit's words: the form closes with them (show-window.md §5).
+      ...(model.window
+        ? [
+            {
+              name: "windowFrom",
+              label: new Getter("w.from"),
+              kind: "datetime",
+              required: false,
+              get: code("(row) => row.windowFrom"),
+            },
+            {
+              name: "windowUntil",
+              label: new Getter("w.onShowUntil"),
+              kind: "datetime",
+              required: false,
+              get: code("(row) => row.windowUntil"),
+            },
+          ]
+        : []),
+    ],
+    ...(model.window ? { window: true } : {}),
   };
   // A record as the kit reads it: its columns, and the references and computed values it may
   // carry (a list's rows have them, a record's own list of related records does not).
@@ -2288,11 +2310,26 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
   /**
    * The reading pages' read (the public pages, sections, articles, the calendar): what is on show
    * now, for the people who keep the records too, so a page looks to its owner as to a guest.
-   * \`crewSeesAll\` is each person's own choice on their profile page (show-window.md §5): true
-   * gives the keeping read. Never taken from a request; off until the profile page offers it.
+   * A person who chose in their settings to see what is not on show gets the keeping read (the
+   * rule above still applies, so nothing they may not change): read from their own row, never
+   * from the request (show-window.md §5).
    */
-  reading(_viewer: Viewer | null, crewSeesAll = false) {
-    return crewSeesAll ? undefined : ${self}.onShow();
+  reading(viewer: Viewer | null) {${
+    signedIn
+      ? `
+    if (viewer && !viewer.system && db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id)).get()?.on) return undefined;`
+      : ""
+  }
+    return ${self}.onShow();
+  },
+
+  /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
+  standing(states: string) {
+    const at = requestNow();
+    const picked = states.split(",").flatMap((state) =>
+      state === "shown" ? [${self}.onShow()] : state === "coming" ? [gt(${n.table}.windowFrom, at)] : state === "ended" ? [lte(${n.table}.windowUntil, at)] : [],
+    );
+    return picked.length ? or(...picked) : undefined;
   },`
       : ""
   }${
@@ -2610,7 +2647,13 @@ ${
       // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = ${self}.checkCreate(tx, viewer, values);
+        values = ${self}.checkCreate(tx, viewer, values);${
+          model.window
+            ? `
+        // A show window ends after it starts (show-window.md §3).
+        if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);`
+            : ""
+        }
         ${insertAudited}
       });
     } catch (error) {
@@ -2724,7 +2767,15 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
             : ""
         }
         const updated = withOwner(before);
-        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});
+        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});${
+          model.window
+            ? `
+        // A show window ends after it starts, either time changed or kept (show-window.md §3).
+        const shownFrom = "windowFrom" in checked ? checked.windowFrom : before.windowFrom;
+        const shownUntil = "windowUntil" in checked ? checked.windowUntil : before.windowUntil;
+        if (shownFrom && shownUntil && shownFrom.getTime() >= shownUntil.getTime()) throw new BadInput(w.windowOrder);`
+            : ""
+        }
         const after = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "${model.name}", record: id, fields: before && changedFields(before, after, Object.keys(updated)${computedKeys.length ? `.filter((k) => !${literal(computedKeys)}.includes(k))` : ""}) });${queue("id", "before", "after")}${tell("what", "after", "before")}
         return after;

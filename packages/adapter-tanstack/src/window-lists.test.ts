@@ -107,3 +107,102 @@ test("a conversation's counts and unread marks leave out a message outside its w
   expect(plain).toContain("const theirs = inArray(parent, ids);");
   expect(plain).not.toContain("requestNow");
 });
+
+// Each reading page reads through reading(viewer), so a person sees there what visitors see
+// unless they chose otherwise, and a record outside its window carries one badge (T2973, T3087):
+// the booking example's news (a landing section and an articles page) and its class calendar.
+const bookingFiles = import.meta.glob("../../../examples/booking/smithable*.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+const booking = (file: string) => bookingFiles[`../../../examples/booking/${file}`] as string;
+
+function bookingApp(): [string, string][] {
+  const spec = booking("smithable.yml")
+    .replace("  Post:\n", "  Post:\n    window: true\n")
+    .replace("  Session:\n", "  Session:\n    window: true\n");
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+  const auth = validateAuth({ path: "smithable.auth.yml", text: booking("smithable.auth.yml") }, ir)
+    .auth as AuthIR;
+  const content = validateContent(
+    { path: "smithable.content.yml", text: booking("smithable.content.yml") },
+    ir,
+  ).content as ContentIR;
+  const ux = validateUx({ path: "smithable.ux.yml", text: booking("smithable.ux.yml") }, ir).ux;
+  return generateApp(ir, { smithableVersion: "0.0.0", auth, content, ux }).map((f) => [
+    f.path,
+    f.content,
+  ]);
+}
+
+test("each reading page reads through reading(viewer) and badges a record outside its window (T2973)", () => {
+  const files = bookingApp();
+  const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";
+  const containing = (text: string) => files.filter(([, c]) => c.includes(text)).map(([p]) => p);
+  // The landing section asks for the reading read, and the list function applies it.
+  expect(containing("({ data: { reading: true } })").length).toBeGreaterThan(0);
+  expect(file("src/generated/post.ts")).toContain(
+    "postData.list(viewer, data?.reading ? postData.reading(viewer) : undefined)",
+  );
+  // The articles page's rows, and the calendar's.
+  expect(file("src/generated/post.server.ts")).toMatch(
+    /articleRows[\s\S]*postData\.reading\(viewer\)/,
+  );
+  const calendar = containing("calendarRange").find((p) => p.includes("routes")) ?? "";
+  expect(file(calendar)).toContain("sessionData.reading(viewer)");
+  // reading() reads the person's own choice from their row, never from the request.
+  expect(file("src/generated/post.server.ts")).toContain(
+    "db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id))",
+  );
+  // One badge each: the landing card's slot, the article card, the calendar item.
+  const mark = "windowMark(row.windowFrom, row.windowUntil, app.timeZone)";
+  expect(containing(`badge: ${mark}`).length).toBeGreaterThanOrEqual(3);
+  expect(file(calendar)).toContain(`badge: ${mark},`);
+});
+
+test("the settings offer the choice to those who keep windowed records, kept on their own row", () => {
+  const files = bookingApp();
+  const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";
+  const root = file("src/routes/__root.tsx");
+  expect(root).toContain("<SeesAllChoice api={SEES_ALL} />");
+  expect(root).toMatch(/\{\(viewer != null[^}]*\) && <SeesAllChoice/);
+  const choice = file("src/generated/sees-all.ts");
+  expect(choice).toContain(
+    'if (!viewer || viewer.id.startsWith("key:")) throw new AccessDenied(viewer !== null);',
+  );
+  expect(choice).toContain("db.update(user).set({ seesAll: data }).where(eq(user.id, viewer.id))");
+  expect(file("src/db/schema.ts")).toContain(
+    'seesAll: integer({ mode: "boolean" }).default(false).notNull(),',
+  );
+  // An app without a window has neither the column nor the choice.
+  const plain = caseData(false);
+  expect(plain).not.toContain("seesAll");
+});
+
+test("a windowed list has the mark, the keepers' filter and the banner; the form closes with On show", () => {
+  const files = bookingApp();
+  const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";
+  const data = file("src/generated/session.server.ts");
+  expect(data).toContain("standing(states: string)");
+  expect(data).toContain("throw new BadInput(w.windowOrder)");
+  expect(file("src/generated/session.ts")).toContain("window: true");
+  const lists = files.filter(
+    ([p, c]) =>
+      p.startsWith("src/routes/") &&
+      c.includes("sessionData.standing(") &&
+      c.includes("<ModelTable"),
+  );
+  expect(lists.length).toBeGreaterThan(0);
+  for (const [, list] of lists) {
+    expect(list).toContain('name: "window"');
+    expect(list).toContain("keepers: true");
+    expect(list).toMatch(/keeping=\{/);
+  }
+  const record = files.find(
+    ([p, c]) => p.startsWith("src/routes/") && c.includes("windowBanner(row.windowFrom"),
+  );
+  expect(record?.[1]).toContain(
+    "{canWrite && windowBanner(row.windowFrom, row.windowUntil, app.timeZone) && (",
+  );
+});

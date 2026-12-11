@@ -576,7 +576,16 @@ ${tests.join("\n\n")}
     expect([await reads(${data}, viewer, before.id), await reads(${data}, viewer, inside.id), await reads(${data}, viewer, after.id)]).toEqual(${JSON.stringify(e.changeOthers ? [true, true, true] : [false, true, false])});
     // A reading page shows what is on show now, to everyone, the crew too (show-window.md §5).
     const reading = (await ${data}.list(viewer as never, ${data}.reading(viewer as never))).map((row) => row.id);
-    expect([before.id, inside.id, after.id].map((id) => reading.includes(id))).toEqual([false, true, false]);`
+    expect([before.id, inside.id, after.id].map((id) => reading.includes(id))).toEqual([false, true, false]);${
+      role !== null && signedIn
+        ? `
+    // With the choice in their settings on, a reading page also shows them what they may change
+    // outside its times, and nothing more: read from their own row (show-window.md §5).
+    db.update(user).set({ seesAll: true }).where(eq(user.id, viewer.id)).run();
+    const chosen = (await ${data}.list(viewer, ${data}.reading(viewer))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => chosen.includes(id))).toEqual(${JSON.stringify(e.changeOthers ? [true, true, true] : [false, true, false])});`
+        : ""
+    }`
         : "";
       const own =
         role !== null && e.readOwn
@@ -592,6 +601,44 @@ ${tests.join("\n\n")}
   });`,
       ];
     });
+    // A window that ends before it starts is refused, on a new record and on a change, the time
+    // not changed read from the record (show-window.md §3).
+    const maker = roles.find(
+      (role) =>
+        role !== null && expected(access, role).create && expected(access, role).changeOthers,
+    );
+    if (maker && signedIn) {
+      const made = `${camel(model.name)}Values(viewer.id${sendsFiles(model) ? ", viewer.id" : ""})`;
+      cases.push(`  test("a window that ends before it starts is refused", async () => {
+    const viewer = signedIn(${JSON.stringify(maker)});
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    await expect(${data}.create(viewer, { ...${made}, windowFrom: later, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    const waiting = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
+    await expect(${data}.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await ${data}.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
+  });`);
+    }
+    // An articles page reads through articleRows, as the page does (T2973): a visitor gets only
+    // the article on show.
+    const articled = ir.pages.filter(
+      (p) => p.pattern.kind === "articles" && p.pattern.model === model.name,
+    );
+    if (articled.length && access.read.public) {
+      const by = articled.some((p) => p.pattern.kind === "articles" && p.pattern.date)
+        ? "undefined, "
+        : "";
+      const owner = signedIn ? "stranger.id" : "null";
+      cases.push(`  test("its articles page shows a visitor only the article on show", async () => {
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const before = insert${model.name}(${owner}, { ${fits}windowFrom: later });
+    const inside = insert${model.name}(${owner}, { ${fits}windowFrom: earlier, windowUntil: later });
+    const after = insert${model.name}(${owner}, { ${fits}windowUntil: earlier });
+    const shown = (await ${data}.articleRows(null, undefined, true, ${by}1000)).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([false, true, false]);
+  });`);
+    }
     // A count over a list of the windowed model takes in only what is on show, for a visitor as on
     // a reading page (show-window.md §4): a parent with one record before, one inside, one after
     // counts 1.
@@ -808,6 +855,7 @@ ${tests.join("\n\n")}
       ...(audited ? ["and", "eq"] : standard.length || updates ? ["eq"] : []),
       ...(flooded.length ? ["and", "count", "eq", "gt", "inArray"] : []),
       ...(settleOwned && settled.length ? ["eq"] : []),
+      ...(signedIn && ir.models.some((m) => m.window) ? ["eq"] : []),
     ]),
   ].sort();
   if (audited) {
