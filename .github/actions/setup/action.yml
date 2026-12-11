@@ -40,15 +40,22 @@ runs:
           . /etc/os-release
           # An entry of the image for the same archive (deb or deb-src) with another Signed-By would
           # make apt reject both (T2845): the one added takes the image's own key when it names one.
+          # One stanza per suite, each with the key the image gives that suite at the same URI.
+          shopt -s nullglob
+          files=()
+          for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [ -f "$f" ] && files+=("$f")
+          done
+          stanzas=""
+          for su in "$VERSION_CODENAME" "$VERSION_CODENAME-updates" "$VERSION_CODENAME-security"; do
           key=/usr/share/keyrings/ubuntu-archive-keyring.gpg
-          files=$(ls /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true)
-          if [ -n "$files" ]; then
+          if [ "${#files[@]}" -gt 0 ]; then
             # The key of the Azure entry itself (a one-line entry, or the deb822 stanza that names
             # the archive by its URI field, comments left out), never another repository's; inactive files
             # (a .bak beside them) are not read.
             # A deb822 stanza counts only when enabled and for this release; a key given inline on
             # continuation lines is copied whole.
-            found=$(awk -v cn="$VERSION_CODENAME" '
+            found=$(awk -v su="$su" '
             BEGIN { RS = "" }
             {
               # deb822: each field whole (the value after the colon and its continuation lines), decided
@@ -61,7 +68,7 @@ runs:
                   field = ""; sub(/^[ \t]+/, "", line); sub(/[ \t]#.*/, "", line); low = tolower(line); rest = line
                   if (match(low, /signed-by=[^] \t]+/)) key = substr(line, RSTART + 10, RLENGTH - 10); else key = ""
                   gsub(/\[[^]]*\]/, "", rest); split(rest, F, /[ \t]+/)
-                  if (F[2] ~ /^https?:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/ && (F[3] == cn || F[3] == cn "-updates" || F[3] == cn "-security") && key != "") { print key; exit }
+                  if (F[2] ~ /^http:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/ && F[3] == su && key != "") { print key; exit }
                   continue
                 }
                 if (line ~ /^[ \t]/) { if (field != "") V[field] = V[field] "\n" line; continue }
@@ -72,18 +79,19 @@ runs:
               en = tolower(V["enabled"]); gsub(/[ \t\n]/, "", en)
               if (en == "no" || en == "false" || en == "0") next
               azure = 0; m = split(tolower(V["uris"]), U, /[ \t\n]+/)
-              for (j = 1; j <= m; j++) if (U[j] ~ /^https?:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/) azure = 1
+              for (j = 1; j <= m; j++) if (U[j] ~ /^http:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/?$/) azure = 1
               ours = !("suites" in V); m = split(tolower(V["suites"]), S, /[ \t\n]+/)
-              for (j = 1; j <= m; j++) if (S[j] == cn || S[j] == cn "-updates" || S[j] == cn "-security") ours = 1
+              for (j = 1; j <= m; j++) if (S[j] == su) ours = 1
               key = V["signed-by"]; sub(/^[ \t]+/, "", key)
               if (azure && ours && key ~ /[^ \t\n]/) { print key; exit }
             }
-            ' $files)
+            ' "${files[@]}")
             [ -n "$found" ] && key=$found
           fi
+          stanzas+=$(printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s\nComponents: main universe\nSigned-By: %s\n' "$su" "$key")$'\n\n'
+          done
           echo "::warning::The runner image's apt sources carry no universe; adding Ubuntu's archive with it (T2815)."
-          printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe\nSigned-By: %s\n' \
-            "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" "$key" | sudo tee /etc/apt/sources.list.d/smithable-ubuntu-archive.sources >/dev/null
+          printf '%s' "$stanzas" | sudo tee /etc/apt/sources.list.d/smithable-ubuntu-archive.sources >/dev/null
         fi
         # A file of its own: the image's sources are never overwritten, at worst listed twice.
       shell: bash
