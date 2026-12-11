@@ -60,3 +60,16 @@ test("the failure line stays bounded with many frames", () => {
   for (let i = 0; i < 40; i++) commit.track(`frame-${i}`, `frame-${i}`, `/a/long/path/${i}`);
   expect(commit.failure(1).length).toBeLessThanOrEqual(600);
 });
+
+test("the last tracked frame done is not settled while a new frame on screen is unchecked (T3026)", () => {
+  const commit = new LookCommit<string>("boot:new", 0);
+  const label = (f: string): [string, string] => [f, "/"];
+  commit.track("a", ...label("a"));
+  expect(commit.done("a")).toBe(true);
+  const { settled, fresh } = commit.follow(["a", "b"], label);
+  expect(settled).toBe(false);
+  expect(fresh).toEqual(["b"]);
+  commit.done("b");
+  expect(commit.follow(["b"], label).settled).toBe(true);
+  expect(commit.follow([], label).settled).toBe(false);
+});

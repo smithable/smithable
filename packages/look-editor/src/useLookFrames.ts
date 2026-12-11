@@ -26,6 +26,7 @@ type Commit = {
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
   follow: ReturnType<typeof setInterval>;
+  check: () => void;
 };
 const reloadFrame = (frame: HTMLIFrameElement) => {
   const url = new URL(frame.src);
@@ -294,7 +295,11 @@ export function useLookFrames(
         }
       } else if (reply.type === "look-reset-done") {
         b.saved = b.css;
-        if (commit.current?.track.done(frame)) endCommit();
+        if (commit.current) {
+          commit.current.track.done(frame);
+          // Settled only once the frames on screen now are reconciled, a new one included.
+          commit.current.check();
+        }
       } else if (reply.type === "look-failed") {
         setStatus(reply.error ?? "The preview could not finish. Reload its connection.");
         endCommit(new Error(reply.error ?? "Saved preview failed."));
@@ -350,6 +355,8 @@ export function useLookFrames(
       const visible = new Set([...frames.current].filter((f) => f.isConnected && f.dataset.frame));
       if (!generation || !visible.size)
         return reject(new Error("The saved generation could not be checked. The draft is kept."));
+      // A wait still open is ended first, so no timer of its ends this one.
+      endCommit(new Error("A newer save replaced this wait."));
       const track = new LookCommit<HTMLIFrameElement>(generation, Date.now());
       const label = (frame: HTMLIFrameElement): [string, string] => [
         frame.dataset.frame ?? "frame",
@@ -363,18 +370,23 @@ export function useLookFrames(
         challenges.current.delete(frame);
         reloadFrame(frame);
       };
+      // A frame replaced while the save waits is not waited for; its replacement is (loaded).
+      const check = () => {
+        if (commit.current?.track !== track) return;
+        const onScreen = [...frames.current].filter((f) => f.isConnected && f.dataset.frame);
+        const { settled, fresh } = track.follow(onScreen, label);
+        for (const frame of fresh) load(frame);
+        if (settled) endCommit();
+      };
       commit.current = {
         track,
         resolve,
         reject,
-        timer: setTimeout(() => endCommit(new Error(track.failure(Date.now()))), 30000),
-        // A frame replaced while the save waits is not waited for; its replacement is (loaded).
-        follow: setInterval(() => {
-          const onScreen = [...frames.current].filter((f) => f.isConnected && f.dataset.frame);
-          const { settled, fresh } = track.follow(onScreen, label);
-          for (const frame of fresh) load(frame);
-          if (settled) endCommit();
-        }, 1000),
+        check,
+        timer: setTimeout(() => {
+          if (commit.current?.track === track) endCommit(new Error(track.failure(Date.now())));
+        }, 30000),
+        follow: setInterval(check, 1000),
       };
       setStatus("Waiting for the saved generation…");
       for (const frame of visible) {

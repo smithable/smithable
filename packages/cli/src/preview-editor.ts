@@ -65,8 +65,12 @@ export function smithableEditor(
   const boot = randomUUID();
   const look = options.look;
   const dir = process.cwd();
-  // The look generation the CSS Vite last compiled was stamped with.
-  let stamped: string | undefined;
+  // Per styles module: the look generation read before Vite loaded the file, and the one its
+  // compiled CSS was stamped with. A save during the read leaves an older stamp, never a newer.
+  const reading = new Map<string, string>();
+  const stamped = new Map<string, string>();
+  const isStyles = (id: string) =>
+    id.split("?")[0]?.endsWith("/src/styles.css") === true && !id.includes("?url");
   // In Studio: each source file the server loaded, with its stamp taken before the read, kept
   // from the first load until the file is dropped (a later variant's load never hides an older
   // one). A write the watcher reports drops the file (Vite takes it in); one still here with
@@ -123,6 +127,7 @@ export function smithableEditor(
           for (const module of graph?.getModulesByFile(join(dir, "src/styles.css")) ?? [])
             graph?.invalidateModule(module);
         }
+        stamped.clear();
       };
       // First, before Vite's own middlewares: nothing is served without the token.
       if (options.token) {
@@ -145,8 +150,8 @@ export function smithableEditor(
         server.middlewares.use((req, _res, next) => {
           if (
             req.url?.split("?")[0] === "/__smithable/look/generation" &&
-            stamped !== undefined &&
-            stamped !== lookGeneration(dir, boot)
+            stamped.size &&
+            [...stamped.values()].some((g) => g !== lookGeneration(dir, boot))
           )
             restyle();
           next();
@@ -205,6 +210,7 @@ export function smithableEditor(
     },
     resolveId: (id: string) => (id === ID ? `\0${ID}` : undefined),
     load: (id: string) => {
+      if (look && isStyles(id)) reading.set(id, lookGeneration(dir, boot));
       const file = slashes(id.split("?")[0] ?? "");
       if (options.holdUpdates && file.startsWith(source) && !compiled.has(file))
         compiled.set(file, fileStamp(file));
@@ -242,9 +248,10 @@ if (typeof window !== "undefined") {
         : undefined;
     },
     transform: (code: string, id: string) => {
-      if (id.split("?")[0]?.endsWith("/src/styles.css") && !id.includes("?url")) {
-        if (look) stamped = lookGeneration(dir, boot);
-        return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${stamped}"; }\n` : ""}`;
+      if (isStyles(id)) {
+        const generation = look ? (reading.get(id) ?? lookGeneration(dir, boot)) : "";
+        if (look) stamped.set(id, generation);
+        return `${code}\n${BADGES_HIDDEN}\n${look ? `:root { --sm-look-generation: "${generation}"; }\n` : ""}`;
       }
       return id.endsWith("/src/router.tsx") ? `${code}\nimport "${ID}";\n` : undefined;
     },

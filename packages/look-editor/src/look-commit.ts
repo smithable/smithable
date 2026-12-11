@@ -50,8 +50,8 @@ export class LookCommit<F> {
    * True when every frame on screen showed the saved generation; never with none confirmed.
    */
   follow(onScreen: F[], label: (frame: F) => [string, string]): { settled: boolean; fresh: F[] } {
-    for (const frame of [...this.steps.keys()])
-      if (!onScreen.includes(frame)) this.steps.delete(frame);
+    for (const frame of [...this.steps.keys(), ...this.confirmed])
+      if (!onScreen.includes(frame)) this.steps.delete(frame) || this.confirmed.delete(frame);
     const fresh = onScreen.filter((frame) => this.track(frame, ...label(frame)));
     return { settled: this.steps.size === 0 && this.confirmed.size > 0, fresh };
   }
