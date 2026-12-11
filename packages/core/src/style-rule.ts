@@ -294,10 +294,10 @@ function parseSelector(text: string): { ok: true; selector: StyleCompound[] } | 
 
 function whereOf(selector: StyleCompound[]): { ok: true; where: StyleWhere } | StyleRefusal {
   const pages = selector.flatMap((c, i) =>
-    c.filter((h) => h.hook === "page").map((h) => ({ i, ...h })),
+    c.filter((h) => h.hook === "page").map((h) => ({ ...h, i })),
   );
   const sections = selector.flatMap((c, i) =>
-    c.filter((h) => h.hook === "section").map((h) => ({ i, ...h })),
+    c.filter((h) => h.hook === "section").map((h) => ({ ...h, i })),
   );
   if (pages.length > 1) return refuse("data-page", "a rule names one page");
   if (pages[0] && (pages[0].i !== 0 || (selector[0] as StyleCompound).length > 1))
@@ -403,10 +403,14 @@ export function serializeStyleRule(rule: StyleRule): string {
     !rule.declarations.length ||
     !rule.selector.length ||
     rule.selector.length > 4 ||
-    !whereOf(rule.selector).ok ||
-    rule.selector.some(
-      (c) => !c.length || c.some((h) => !STYLE_HOOKS.includes(h.hook) || !NAME.test(h.value)),
+    // Every slot, holes included (some() and whereOf skip a deleted compound).
+    Array.from(rule.selector).some(
+      (c) =>
+        !Array.isArray(c) ||
+        !c.length ||
+        Array.from(c).some((h) => !h || !STYLE_HOOKS.includes(h.hook) || !NAME.test(h.value)),
     ) ||
+    !whereOf(rule.selector).ok ||
     rule.declarations.some((d) => {
       const check = Object.hasOwn(STYLE_PROPERTIES, d.property)
         ? STYLE_PROPERTIES[d.property]

@@ -182,6 +182,7 @@ describe("serializeStyleRule", () => {
       }),
     ).toThrow();
     expect(tampered((x) => Object.assign(x, { selector: [] }))).toThrow();
+    expect(tampered((x) => delete x.selector[0])).toThrow();
     expect(
       tampered((x) => Object.assign(x, { selector: [[{ hook: "section", value: "hero" }]] })),
     ).toThrow();
