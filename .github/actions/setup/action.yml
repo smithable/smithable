@@ -69,7 +69,7 @@ runs:
                   field = ""; sub(/^[ \t]+/, "", line); sub(/[ \t]#.*/, "", line); low = tolower(line); rest = line
                   if (match(low, /signed-by=[^] \t]+/)) key = substr(line, RSTART + 10, RLENGTH - 10); else key = ""
                   gsub(/\[[^]]*\]/, "", rest); split(rest, F, /[ \t]+/)
-                  if (tolower(substr(F[2], 1, 31)) == "http://azure.archive.ubuntu.com" && substr(F[2], 32) ~ /^\/ubuntu\/?$/ && F[3] == su && key != "") { print key; exit }
+                  if (tolower(substr(F[2], 1, 31)) == "http://azure.archive.ubuntu.com" && substr(F[2], 32) ~ /^\/ubuntu\/?$/ && F[3] == su) { print (key != "" ? key : "-"); exit }
                   continue
                 }
                 if (line ~ /^[ \t]/) { if (field != "") V[field] = V[field] "\n" line; continue }
@@ -85,12 +85,15 @@ runs:
               ours = !("suites" in V); m = split(tolower(V["suites"]), S, /[ \t\n]+/)
               for (j = 1; j <= m; j++) if (S[j] == su) ours = 1
               key = V["signed-by"]; sub(/^[ \t]+/, "", key)
-              if (azure && ours && key ~ /[^ \t\n]/) { print key; exit }
+              # A matching entry with no key (default trust) prints a dash: the stanza added then names none.
+              if (azure && ours) { print (key ~ /[^ \t\n]/ ? key : "-"); exit }
             }
             ' "${files[@]}")
             [ -n "$found" ] && key=$found
           fi
-          stanzas+=$(printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s\nComponents: main universe\nSigned-By: %s\n' "$su" "$key")$'\n\n'
+          signed=""
+          [ "$key" != - ] && signed="Signed-By: $key"$'\n'
+          stanzas+=$(printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s\nComponents: main universe\n%s' "$su" "$signed")$'\n\n'
           done
           echo "::warning::The runner image's apt sources carry no universe; adding Ubuntu's archive with it (T2815)."
           printf '%s' "$stanzas" | sudo tee /etc/apt/sources.list.d/smithable-ubuntu-archive.sources >/dev/null
