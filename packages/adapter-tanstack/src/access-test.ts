@@ -625,6 +625,45 @@ ${tests.join("\n\n")}
     await ${data}.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });`);
     }
+    // Only someone who may change a record sets its window: another who may only make one is
+    // refused the times, and makes it without them (show-window.md §4).
+    // A visitor above all, where visitors add these records.
+    const creator = roles.find((role) => {
+      const e = expected(access, role);
+      return e.create && !e.changeOthers && !e.changeOwn && !access.write.public;
+    });
+    if (creator !== undefined) {
+      const made =
+        creator === null
+          ? `${camel(model.name)}Values(null)`
+          : `${camel(model.name)}Values(viewer.id${sendsFiles(model) ? ", viewer.id" : ""})`;
+      cases.push(`  test(${JSON.stringify(`${creator ?? "a visitor who has not signed in"}: may not set the window of one they make`)}, async () => {
+    const viewer = ${creator === null ? "null" : `signedIn(${JSON.stringify(creator)})`};
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    await expect(${data}.create(viewer, { ...${made}, windowFrom: later })).rejects.toThrow(AccessDenied);
+    await expect(${data}.create(viewer, { ...${made}, windowUntil: later })).rejects.toThrow(AccessDenied);
+    await ${data}.create(viewer, ${made});
+  });`);
+    }
+    // When a record on show stops being so reaches only those who may change it: a reader of
+    // others' records, a visitor above all, gets its two times as nothing (show-window.md §4).
+    const reader = roles.find((role) => {
+      const e = expected(access, role);
+      return e.readOthers && !e.changeOthers;
+    });
+    if (reader !== undefined) {
+      const owner = signedIn ? "stranger.id" : "null";
+      cases.push(`  test(${JSON.stringify(`${reader ?? "a visitor who has not signed in"}: is not sent the times of a record on show`)}, async () => {
+    const viewer = ${reader === null ? "null" : `signedIn(${JSON.stringify(reader)})`};
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const inside = insert${model.name}(${owner}, { ${fits}windowFrom: earlier, windowUntil: later });
+    const row = (await ${data}.list(viewer as never)).find((r) => r.id === inside.id);
+    expect(row && [row.windowFrom, row.windowUntil]).toEqual([null, null]);
+    const got = await ${data}.get(viewer as never, inside.id);
+    expect(got && [got.windowFrom, got.windowUntil]).toEqual([null, null]);
+  });`);
+    }
     // An articles page reads through articleRows, as the page does (T2973): a visitor gets only
     // the article on show.
     const articled = ir.pages.filter(

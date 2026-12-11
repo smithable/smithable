@@ -212,9 +212,9 @@ test("a windowed list has the mark, the keepers' filter and the banner; the form
   );
 });
 
-// A member reads every topic but only their own notes, the notes a conversation: the generated
-// access test counts a topic with one note of theirs and one of another's as 1 (T3090).
-test("the generated access test counts only the messages a viewer may read (T3090)", () => {
+// A desk: a member reads every topic but only their own notes, the notes a conversation; events
+// have a show window, staff keep them, and visitors send one through the landing's form.
+function deskApp(): Map<string, string> {
   const spec = `smithable: 0.1
 app: { name: Desk }
 models:
@@ -226,9 +226,19 @@ models:
     fields:
       body: text!
       topic: Topic!
+  Event:
+    window: true
+    fields:
+      title: string!
 pages:
+  home:
+    route: /
+    landing:
+      contact: { form: Event }
   topics:
     crud: Topic
+  events:
+    crud: Event
 `;
   const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
   const auth = validateAuth(
@@ -239,12 +249,20 @@ signIn: { providers: [email] }
 defaultAccess: private
 roles:
   admin: { description: Runs the desk. }
+  staff:
+    description: Keeps the events.
+    read: [Topic, Event]
+    write: [Event]
   member:
     description: Takes part.
-    read: [Topic]
+    read: [Topic, Event]
     create: [Note]
 defaultRole: member
 admins: [owner@desk.example]
+public:
+  pages: [home, events]
+  read: [Event]
+  create: [Event]
 `,
     },
     ir,
@@ -256,12 +274,60 @@ admins: [owner@desk.example]
     },
     ir,
   ).ux;
-  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, ux });
-  const test = files.find((f) => f.path === "src/generated/access.test.ts")?.content ?? "";
-  expect(test).toContain('describe("Topic: its conversation\'s counts"');
-  expect(test).toContain(
+  return new Map(
+    generateApp(ir, { smithableVersion: "0.0.0", auth, ux }).map((f) => [f.path, f.content]),
+  );
+}
+
+test("the generated access test counts only the messages a viewer may read (T3090)", () => {
+  const files = deskApp();
+  const tests = files.get("src/generated/access.test.ts") ?? "";
+  expect(tests).toContain('describe("Topic: its conversation\'s counts"');
+  expect(tests).toContain(
     "expect(topicData.threadCounts(viewer, [parent.id])[parent.id]?.count).toBe(1);",
   );
-  const data = files.find((f) => f.path === "src/generated/topic.server.ts")?.content ?? "";
-  expect(data).toContain("const theirs = and(inArray(parent, ids), noteData.readable(viewer));");
+  expect(files.get("src/generated/topic.server.ts")).toContain(
+    "const theirs = and(inArray(parent, ids), noteData.readable(viewer));",
+  );
+});
+
+test("only someone who may change a record sets its window, and only they are sent its times (T3093)", () => {
+  const files = deskApp();
+  const data = files.get("src/generated/event.server.ts") ?? "";
+  // The server: a new record's times from anyone else are refused; rows read by anyone else carry none.
+  expect(data).toContain("setsWindow(viewer: Viewer | null) {");
+  expect(data).toContain(
+    "if ((values.windowFrom || values.windowUntil) && !eventData.setsWindow(viewer)) throw new AccessDenied(viewer !== null);",
+  );
+  expect(data).toMatch(
+    /"windowFrom" in row && !allows\(eventAccess\.write, viewer, \(row as Record<string, string \| null>\)\.ownerId\)/,
+  );
+  // The forms: the new page asks the server; a visitor's landing form never offers it.
+  expect(files.get("src/generated/event.ts")).toContain(
+    "export const eventWindowOptions = createServerFn()",
+  );
+  expect(files.get("src/routes/events/new.tsx")).toContain(
+    "...((await eventWindowOptions()) === null ? { windowFrom: null, windowUntil: null } : {})",
+  );
+  expect(files.get("src/routes/index.tsx")).toContain(
+    "options={{ windowFrom: null, windowUntil: null }}",
+  );
+  // The generated tests: a visitor refused the times, a reader sent none.
+  const tests = files.get("src/generated/access.test.ts") ?? "";
+  expect(tests).toContain(
+    '"a visitor who has not signed in: may not set the window of one they make"',
+  );
+  expect(tests).toMatch(/: is not sent the times of a record on show"/);
+});
+
+test("a list with a window or a conversation, and no filters of its own, has the filters' kit file", () => {
+  // Both lists filter (by where a record stands, by what is unread): the kit's Filters must be there.
+  const files = deskApp();
+  expect(files.get("src/routes/events/index.tsx")).toContain(
+    'import { Filters } from "#/kit/Filters";',
+  );
+  expect(files.get("src/routes/topics/index.tsx")).toContain(
+    'import { Filters } from "#/kit/Filters";',
+  );
+  expect(files.has("src/kit/Filters.tsx")).toBe(true);
 });

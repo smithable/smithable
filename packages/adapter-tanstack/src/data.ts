@@ -335,6 +335,12 @@ export const ${n.ownerOptions} = createServerFn().handler(async () => {
 });
 `
       : "";
+  const windowOptions = model.window
+    ? `
+/** Whether the viewer's form offers a new ${inert(n.label.toLowerCase())}'s show window: null leaves it out (show-window.md §4). */
+export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data}.setsWindow(await currentViewer()) ? undefined : null));
+`
+    : "";
   // A capacity: the reservation block's server functions (docs/design/booking.md): a
   // record's places, and taking one in a step. Canceling is the delete above.
   const capacity = hasSignIn(auth) ? model.capacity : undefined;
@@ -503,7 +509,7 @@ export const ${n.get} = createServerFn()
       }
     };
   });
-${options}${ownerOptions}
+${options}${ownerOptions}${windowOptions}
 export const ${n.create} = createServerFn({ method: "POST" })
   .validator(${n.schema})
   .handler(async ({ data }) => ${
@@ -1172,7 +1178,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -2289,6 +2295,16 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
     return changesOwn ? or(onShow, ${ownCondition(model, n)}) : onShow;
   },
 
+  /**
+   * Whether the viewer may set a new record's show window: only someone who could change it once
+   * made, by the same update rule shown() weighs (show-window.md §4).
+   */
+  setsWindow(viewer: Viewer | null) {
+    const change = readScope(${n.access}.write, viewer);
+    const among = ${n.access}.write.among;
+    return change === "all" || (change === "own" && !!viewer && (!among || among.includes(viewer.role)));
+  },
+
   /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
   onShow() {
     const at = requestNow();
@@ -2641,6 +2657,8 @@ ${
         values = ${self}.checkCreate(tx, viewer, values);${
           model.window
             ? `
+        // Only someone who may change the record sets its window (show-window.md §4).
+        if ((values.windowFrom || values.windowUntil) && !${self}.setsWindow(viewer)) throw new AccessDenied(viewer !== null);
         // A show window ends after it starts (show-window.md §3).
         if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);`
             : ""
@@ -2873,12 +2891,19 @@ interface ShownRefsBlock {
   refs: ReturnType<typeof references>;
   composedRefs: ReturnType<typeof references>;
   lined: boolean;
+  signedIn: boolean;
 }
 
 /** shownRefs: rows with each reference the viewer may not read set to nothing, then named. */
 function shownRefsFunction(c: ShownRefsBlock): string {
-  const { model, n, ir, t, refs, composedRefs, lined } = c;
+  const { model, n, ir, t, refs, composedRefs, lined, signedIn } = c;
   const self = n.data;
+  // When a record is on show is for those who may change it (show-window.md §4): to anyone
+  // else, a visitor above all, its two times are nothing, wherever its rows go.
+  const windowKept = (rows: string) =>
+    model.window
+      ? `${rows}.map((row) => ("windowFrom" in row && !allows(${n.access}.write, viewer${signedIn ? `, ${ownerOf(model, n, "(row as Record<string, string | null>)")}` : ""}) ? { ...row, windowFrom: null, windowUntil: null } : row))`
+      : rows;
   const namedRows = (rows: string) =>
     composedName(model) || composedRefs.length || lined
       ? `${rows}.map((row) => {
@@ -2896,17 +2921,19 @@ function shownRefsFunction(c: ShownRefsBlock): string {
       : rows;
   return `
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
-  shownRefs<R extends Record<string, unknown>>(${refs.length ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
-    return ${namedRows(
-      refs.reduce((rows, f) => {
-        const target = modelNamed(ir, f.type.model);
-        const table = tableRef(target);
-        const readable =
-          target === model
-            ? `${self}.readable(viewer)`
-            : `${names(target, t).data}.readable(viewer)`;
-        return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
-      }, "rows"),
+  shownRefs<R extends Record<string, unknown>>(${refs.length || model.window ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
+    return ${windowKept(
+      namedRows(
+        refs.reduce((rows, f) => {
+          const target = modelNamed(ir, f.type.model);
+          const table = tableRef(target);
+          const readable =
+            target === model
+              ? `${self}.readable(viewer)`
+              : `${names(target, t).data}.readable(viewer)`;
+          return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
+        }, "rows"),
+      ),
     )};
   },
 `;

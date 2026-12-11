@@ -91,7 +91,7 @@ export function recordPageRoute(
   const component = `${pascal(page.id)}Page`;
   const fn = `get${pascal(page.id)}`;
   const options =
-    hasChoices(model) || (auth && addressOwnedForm(model, auth))
+    hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
       ? optionsFor(model, t, ir, auth)
       : undefined;
   const start = appStart(ir)?.route ?? "/";
@@ -272,7 +272,7 @@ export function detailRoute(
       ? `\`${templateText(n.label)} #\${row.id}\``
       : `${longTitle(model) ? `titleOf(row.${title})` : `row.${title}`} || \`${templateText(n.label)} #\${row.id}\``;
   const options =
-    hasChoices(model) || (auth && addressOwnedForm(model, auth))
+    hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
       ? optionsFor(model, t, ir, auth)
       : undefined;
   // The trash (docs/design/trash.md): Move to trash, and a trashed record read-only with Restore.
@@ -1066,7 +1066,7 @@ ${asks ? "    const { id: _id, ...fields } = data;\n" : ""}    const sender = vi
           <ModelForm
             ui={keptUi}
             app={app}
-            schema={keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}}${linkKey ? `\n            options={{ ${linkKey}: null }}` : ""}
+            schema={keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}}${linkKey || keep?.window ? `\n            options={{ ${[...(linkKey ? [`${linkKey}: null`] : []), ...(keep?.window ? ["windowFrom: null", "windowUntil: null"] : [])].join(", ")} }}` : ""}
             preset={viewer ? { name: viewer.name, email: viewer.email } : undefined}
             stickyActions={false}
             submitLabel={button}
