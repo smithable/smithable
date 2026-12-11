@@ -365,7 +365,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
     try {
       count = typeof event.data.selector === "string" ? document.querySelectorAll(event.data.selector).length : null;
     } catch {}
-    post({ type: "style-matched", count, page: document.body.dataset.page ?? null, path: location.pathname });
+    // An answer to the one who asked, whose origin is checked above.
+    window.parent.postMessage({ source: "smithable-preview", type: "style-matched", count, page: document.body.dataset.page ?? null, path: location.pathname }, event.origin);
   });
   let scheme = "";
   const applyScheme = () => {
