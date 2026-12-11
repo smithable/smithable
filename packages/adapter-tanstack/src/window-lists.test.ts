@@ -166,7 +166,10 @@ test("the settings offer the choice to those who keep windowed records, kept on 
   const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";
   const root = file("src/routes/__root.tsx");
   expect(root).toContain("<SeesAllChoice api={SEES_ALL} />");
-  expect(root).toMatch(/\{\(viewer != null[^}]*\) && <SeesAllChoice/);
+  // Two windowed models: the whole either-or before the switch (a second reviewer on #1788).
+  expect(root).toMatch(
+    /\{\(\(viewer != null[^}]*\) \|\| \(viewer != null[^}]*\)\) && <SeesAllChoice/,
+  );
   const choice = file("src/generated/sees-all.ts");
   expect(choice).toContain(
     'if (!viewer || viewer.id.startsWith("key:")) throw new AccessDenied(viewer !== null);',

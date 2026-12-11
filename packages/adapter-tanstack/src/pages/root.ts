@@ -185,7 +185,7 @@ export function rootRoute(
   const windowed = hasSignIn(auth) ? ir.models.filter((m) => m.window) : [];
   const keeps = windowed.map((m) => `(${keeping(m, auth)})`).join(" || ");
   const parts = [
-    ...(windowed.length ? [`{${keeps} && <SeesAllChoice api={SEES_ALL} />}`] : []),
+    ...(windowed.length ? [`{(${keeps}) && <SeesAllChoice api={SEES_ALL} />}`] : []),
     ...(live ? ["<NoticeSound />"] : []),
     ...(pushing ? ["<PushChoices api={PUSH} />"] : []),
     ...(texting ? ["<SmsChoices api={SMS} />"] : []),

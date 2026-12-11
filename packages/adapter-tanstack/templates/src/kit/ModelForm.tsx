@@ -404,7 +404,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     const gallery = pictureField && picturesLook ? picturesOf(ui, pictureField, record) : [];
     // The show window is for those who keep the record: someone who only reads it is not told.
     const shownGroups = groups(ui)
-      .filter((group) => group.name !== WINDOW_GROUP)
+      .filter((group) => !group.window)
       .map((group) => ({
         ...group,
         fields: gallery.length ? group.fields.filter((f) => f !== pictureField) : group.fields,
@@ -564,7 +564,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               <div className={ui.formColumns === 2 ? "grid gap-6 sm:grid-cols-2" : "space-y-6"}>
                 {group.fields.map((field) => renderField(field))}
               </div>
-              {group.name === WINDOW_GROUP && (
+              {group.window && (
                 <p data-part="window-line" className="text-sm text-muted-foreground">
                   {windowLine(
                     ...(WINDOW_FIELDS.map((name) => {
@@ -868,10 +868,10 @@ function presented(
   };
 }
 
-const WINDOW_GROUP = "window";
-
 /** The form's fields in their groups: the sections given, then the rest under no heading. */
-function groups(ui: ModelUi): { name?: string; title?: string; fields: FieldUi[] }[] {
+function groups(
+  ui: ModelUi,
+): { name?: string; title?: string; fields: FieldUi[]; window?: true }[] {
   // A show window's From and Until close the form, as their own group (show-window.md §5).
   if (ui.window) {
     const shown = ui.fields.filter((f) => WINDOW_FIELDS.includes(f.name));
@@ -882,7 +882,8 @@ function groups(ui: ModelUi): { name?: string; title?: string; fields: FieldUi[]
     });
     return [
       ...rest.filter((g) => g.fields.length),
-      { name: WINDOW_GROUP, title: w.onShow, fields: shown },
+      // Marked as the window's own, so a section the maker named "window" stays theirs.
+      { name: "show-window", title: w.onShow, fields: shown, window: true },
     ];
   }
   if (!ui.sections?.length) return [{ fields: ui.fields }];

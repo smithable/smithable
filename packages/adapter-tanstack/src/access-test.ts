@@ -616,6 +616,8 @@ ${tests.join("\n\n")}
     await expect(${data}.create(viewer, { ...${made}, windowFrom: later, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
     const waiting = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
     await expect(${data}.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    // A time sent as undefined is left as stored, so it is weighed as stored (a second reviewer on #1788).
+    await expect(${data}.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
     await ${data}.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });`);
     }

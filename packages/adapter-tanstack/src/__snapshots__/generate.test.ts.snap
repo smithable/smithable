@@ -14408,7 +14408,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Keys.tsx": "f32c246d kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -22474,7 +22474,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -38357,7 +38357,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -39323,6 +39323,8 @@ describe("Project: on show between its times", () => {
     await expect(projectData.create(viewer, { ...projectValues(viewer.id), windowFrom: later, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
     const waiting = insertProject(stranger.id, { windowFrom: later });
     await expect(projectData.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    // A time sent as undefined is left as stored, so it is weighed as stored (a second reviewer on #1788).
+    await expect(projectData.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
     await projectData.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });
 });
@@ -42220,8 +42222,9 @@ export const projectData = {
         const updated = withOwner(before);
         const checked = projectData.checkUpdate(tx, viewer, id, updated, before);
         // A show window ends after it starts, either time changed or kept (show-window.md §3).
-        const shownFrom = "windowFrom" in checked ? checked.windowFrom : before.windowFrom;
-        const shownUntil = "windowUntil" in checked ? checked.windowUntil : before.windowUntil;
+        // An undefined time is left as stored (the update skips it); null clears it.
+        const shownFrom = checked.windowFrom !== undefined ? checked.windowFrom : before.windowFrom;
+        const shownUntil = checked.windowUntil !== undefined ? checked.windowUntil : before.windowUntil;
         if (shownFrom && shownUntil && shownFrom.getTime() >= shownUntil.getTime()) throw new BadInput(w.windowOrder);
         const after = tx.update(schema.projects).set(checked).where(eq(schema.projects.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Project", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
@@ -44507,7 +44510,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : (
-          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<>{(viewer != null) && <SeesAllChoice api={SEES_ALL} />}</>}>
+          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<>{((viewer != null)) && <SeesAllChoice api={SEES_ALL} />}</>}>
             {children}
           </AppShell>
         )}
@@ -46777,7 +46780,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "0670468a generated",
   "src/db/seed.ts": "263f799f generated",
-  "src/generated/access.test.ts": "0342232a generated",
+  "src/generated/access.test.ts": "8042b0cb generated",
   "src/generated/actions/contacted.server.ts": "a8328751 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
   "src/generated/actions/lost.server.ts": "78c2046e generated",
@@ -46804,7 +46807,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "ff1b27d5 generated",
+  "src/generated/project.server.ts": "efa960a2 generated",
   "src/generated/project.ts": "fd3db558 generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
@@ -46835,7 +46838,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -46900,7 +46903,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "ea675a69 generated",
+  "src/routes/__root.tsx": "45684f58 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "52913e46 generated",
@@ -52526,7 +52529,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -62705,7 +62708,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -73332,7 +73335,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -85357,7 +85360,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "0d915352 kit",
@@ -90936,7 +90939,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -98069,7 +98072,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -99245,7 +99248,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -103426,7 +103429,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -110988,7 +110991,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "efff82bc kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -125876,7 +125879,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Landing.tsx": "efff82bc kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -134310,7 +134313,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "2425cac5 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "54ab8ae8 kit",
+  "src/kit/ModelForm.tsx": "3a460f9c kit",
   "src/kit/ModelTable.tsx": "d36566d9 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",

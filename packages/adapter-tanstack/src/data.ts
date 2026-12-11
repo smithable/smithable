@@ -2771,8 +2771,9 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
           model.window
             ? `
         // A show window ends after it starts, either time changed or kept (show-window.md §3).
-        const shownFrom = "windowFrom" in checked ? checked.windowFrom : before.windowFrom;
-        const shownUntil = "windowUntil" in checked ? checked.windowUntil : before.windowUntil;
+        // An undefined time is left as stored (the update skips it); null clears it.
+        const shownFrom = checked.windowFrom !== undefined ? checked.windowFrom : before.windowFrom;
+        const shownUntil = checked.windowUntil !== undefined ? checked.windowUntil : before.windowUntil;
         if (shownFrom && shownUntil && shownFrom.getTime() >= shownUntil.getTime()) throw new BadInput(w.windowOrder);`
             : ""
         }
