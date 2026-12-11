@@ -10613,12 +10613,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
     // The keys they made were made at the role they had: a new role ends them.
     if (role !== target.role)
       for (const key of tx
@@ -10705,6 +10714,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.notes).set({ ownerId: heir?.id ?? null }).where(eq(schema.notes.ownerId, userId)).returning({ id: schema.notes.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Note", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -10715,8 +10727,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -11302,15 +11314,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -14372,7 +14386,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.ts": "eb8e7957 generated",
   "src/generated/uploads.ts": "4c667ab4 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "83f3f37a generated",
+  "src/generated/users.server.ts": "05164b50 generated",
   "src/generated/users.test.ts": "1b241b8a generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -14423,7 +14437,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -14455,7 +14469,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "8cdb1ad7 generated",
+  "src/lib/auth.ts": "f817db2f generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -14495,8 +14509,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/api/v1/users.ts": "0798ee24 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "aafcc5e4 generated",
   "src/routes/mcp.ts": "911cee15 generated",
@@ -19860,15 +19874,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -22480,7 +22496,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -22512,7 +22528,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "86f8f526 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "2f8e44ff generated",
+  "src/lib/auth.ts": "0588e53b generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -22531,8 +22547,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/day/index.tsx": "d7a12fe7 generated",
   "src/routes/events.ts": "cdf9dd08 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6a31552f generated",
   "src/routes/privacy/index.tsx": "9fcb262e generated",
@@ -26017,6 +26033,10 @@ export const bookingData = {
     return bookingData.create(viewer, values, guard);
   },
 
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<BookingSettable>>(viewer: Viewer | null, given: V, current: typeof schema.bookings.$inferSelect): V {
+    return (!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))) ? { ...given, attendeeId: given.attendeeId === undefined ? current.attendeeId : given.attendeeId } : { ...given, attendeeId: current.attendeeId };
+  },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -26033,7 +26053,7 @@ export const bookingData = {
     if (what === "changed") check(bookingAccess.write, viewer, row.attendeeId);
     let changed: typeof schema.bookings.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.bookings.$inferSelect) => ((!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))) ? { ...given, attendeeId: given.attendeeId === undefined ? current.attendeeId : given.attendeeId } : { ...given, attendeeId: current.attendeeId });
+    const withOwner = (current: typeof schema.bookings.$inferSelect) => bookingData.ownedAfter(viewer, given, current);
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -32775,15 +32795,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -38254,7 +38276,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "3e15b17d generated",
+  "src/generated/booking.server.ts": "f1405cbd generated",
   "src/generated/booking.ts": "e6ebb748 generated",
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
@@ -38359,7 +38381,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -38394,7 +38416,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "a5e9568e generated",
+  "src/lib/auth.ts": "6c500c86 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -38436,8 +38458,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "8141551e generated",
   "src/routes/instructors/$id.tsx": "8125c286 generated",
@@ -43122,12 +43144,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -43192,6 +43223,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.enquiries).set({ ownerId: heir?.id ?? null }).where(eq(schema.enquiries.ownerId, userId)).returning({ id: schema.enquiries.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Enquiry", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -43202,8 +43236,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -43812,15 +43846,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -46560,7 +46596,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.ts": "9a7c74b4 generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "d2883bc8 generated",
-  "src/generated/users.server.ts": "d575adba generated",
+  "src/generated/users.server.ts": "e4665064 generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -46572,7 +46608,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "77a395cc kit",
-  "src/kit/Dashboard.tsx": "5c2e6440 kit",
+  "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
@@ -46609,7 +46645,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -46636,7 +46672,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "b498b974 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "74358ecd generated",
+  "src/lib/auth.ts": "7d911095 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -46650,8 +46686,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/enquiries/index.tsx": "7b3042e4 generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "16096104 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
@@ -49453,12 +49489,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -49518,6 +49563,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.messages).set({ ownerId: heir?.id ?? null }).where(eq(schema.messages.ownerId, userId)).returning({ id: schema.messages.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Message", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -49528,8 +49576,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -50014,15 +50062,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -52234,7 +52284,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
   "src/generated/uploads.ts": "996d781c generated",
-  "src/generated/users.server.ts": "ba11d538 generated",
+  "src/generated/users.server.ts": "6433a732 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -52280,7 +52330,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -52307,7 +52357,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "3347575a generated",
+  "src/lib/auth.ts": "a634a096 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -52319,8 +52369,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "830226c4 generated",
   "src/routes/messages/$id.tsx": "74691aa2 generated",
@@ -55252,6 +55302,10 @@ export const customerData = {
     return customerData.create(viewer, values, guard);
   },
 
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<CustomerSettable>>(viewer: Viewer | null, given: V, current: typeof schema.customers.$inferSelect): V {
+    return (!!viewer && (!!viewer.system || customerAccess.write.roles.includes(viewer.role))) ? { ...given, accountManagerId: given.accountManagerId === undefined ? current.accountManagerId : given.accountManagerId } : { ...given, accountManagerId: current.accountManagerId };
+  },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -55268,7 +55322,7 @@ export const customerData = {
     if (what === "changed") check(customerAccess.write, viewer, row.accountManagerId);
     let changed: typeof schema.customers.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.customers.$inferSelect) => ((!!viewer && (!!viewer.system || customerAccess.write.roles.includes(viewer.role))) ? { ...given, accountManagerId: given.accountManagerId === undefined ? current.accountManagerId : given.accountManagerId } : { ...given, accountManagerId: current.accountManagerId });
+    const withOwner = (current: typeof schema.customers.$inferSelect) => customerData.ownedAfter(viewer, given, current);
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -58761,12 +58815,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -58831,6 +58894,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.followUps).set({ ownerId: heir?.id ?? null }).where(eq(schema.followUps.ownerId, userId)).returning({ id: schema.followUps.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "FollowUp", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -58841,8 +58907,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -59456,15 +59522,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -62367,7 +62435,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "96c41f5d generated",
+  "src/generated/customer.server.ts": "60b93cce generated",
   "src/generated/customer.ts": "a20fcbb7 generated",
   "src/generated/dev-door.server.ts": "2011c475 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
@@ -62389,7 +62457,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "3623e039 generated",
+  "src/generated/users.server.ts": "d1908575 generated",
   "src/generated/users.test.ts": "d528ed0e generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -62403,7 +62471,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Chat.tsx": "04acb0ea kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "5c2e6440 kit",
+  "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
@@ -62445,7 +62513,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -62474,7 +62542,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "a5bc8760 generated",
+  "src/lib/auth.ts": "c398c5d4 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -70541,15 +70609,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -73021,7 +73091,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Chat.tsx": "04acb0ea kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "5c2e6440 kit",
+  "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
@@ -73068,7 +73138,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -73103,7 +73173,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/lib/app-card.server.ts": "eacbd913 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "abeccae5 generated",
+  "src/lib/auth.ts": "26751999 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -73119,8 +73189,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "c2dc8302 generated",
   "src/routes/invoices/$id.tsx": "cf2e010f generated",
@@ -80825,12 +80895,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -80905,6 +80984,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.cateringEnquiries).set({ ownerId: heir?.id ?? null }).where(eq(schema.cateringEnquiries.ownerId, userId)).returning({ id: schema.cateringEnquiries.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "CateringEnquiry", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -80915,8 +80997,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -81704,15 +81786,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -85021,7 +85105,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.server.ts": "7e968ad0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "3e6715e1 generated",
-  "src/generated/users.server.ts": "261fc206 generated",
+  "src/generated/users.server.ts": "b6c3d09c generated",
   "src/generated/users.test.ts": "bbe41681 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -85071,7 +85155,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/hours.ts": "fac9ba0f kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -85107,7 +85191,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/lib/app-card.server.ts": "d20208f8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "5a8d99b1 generated",
+  "src/lib/auth.ts": "15e797d9 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -85127,8 +85211,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/events.ts": "e5bcb4f0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
@@ -88319,15 +88403,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -90645,7 +90731,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -90677,7 +90763,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "074b32c0 generated",
+  "src/lib/auth.ts": "dcb24550 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -90690,8 +90776,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "fce6c009 generated",
   "src/routes/my-items/$id.tsx": "28cd403a generated",
@@ -94629,12 +94715,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -94694,6 +94789,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.enquiries).set({ ownerId: heir?.id ?? null }).where(eq(schema.enquiries.ownerId, userId)).returning({ id: schema.enquiries.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Enquiry", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -94704,8 +94802,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -95264,15 +95362,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -97707,7 +97807,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
   "src/generated/uploads.ts": "3af32af5 generated",
-  "src/generated/users.server.ts": "50340fc0 generated",
+  "src/generated/users.server.ts": "2b6a940e generated",
   "src/generated/users.test.ts": "cce68f5b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -97719,7 +97819,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "77a395cc kit",
-  "src/kit/Dashboard.tsx": "5c2e6440 kit",
+  "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
@@ -97756,7 +97856,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -97783,7 +97883,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "3596eec9 generated",
+  "src/lib/auth.ts": "629809c9 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -97797,8 +97897,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/enquiries/index.tsx": "7602842e generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6d135f0c generated",
   "src/routes/jobs/$id.tsx": "9d421cd4 generated",
@@ -98924,7 +99024,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -101601,15 +101701,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -103109,7 +103211,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -103138,7 +103240,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "79f9bae2 generated",
+  "src/lib/auth.ts": "379234e2 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -107030,12 +107132,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -107105,6 +107216,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.venues).set({ ownerId: heir?.id ?? null }).where(eq(schema.venues.ownerId, userId)).returning({ id: schema.venues.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Venue", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -107115,8 +107229,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -108092,15 +108206,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -110605,7 +110721,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.server.ts": "37717c8c generated",
   "src/generated/service-hour.ts": "ecd24c18 generated",
   "src/generated/site.ts": "997347ac generated",
-  "src/generated/users.server.ts": "c79cb310 generated",
+  "src/generated/users.server.ts": "0d4c6346 generated",
   "src/generated/users.test.ts": "991a5259 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "8367f448 generated",
@@ -110651,7 +110767,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/format.ts": "b9e92275 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -110676,7 +110792,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "657d6921 generated",
+  "src/lib/auth.ts": "31fe98c9 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -120895,12 +121011,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
     // The keys they made were made at the role they had: a new role ends them.
     if (role !== target.role)
       for (const key of tx
@@ -120987,6 +121112,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.maintenances).set({ ownerId: heir?.id ?? null }).where(eq(schema.maintenances.ownerId, userId)).returning({ id: schema.maintenances.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Maintenance", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -120997,8 +121125,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -121696,15 +121824,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -125472,7 +125602,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "39b04dfb generated",
-  "src/generated/users.server.ts": "77532316 generated",
+  "src/generated/users.server.ts": "be260ebc generated",
   "src/generated/users.test.ts": "4e2119d0 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -125486,7 +125616,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Chat.tsx": "04acb0ea kit",
   "src/kit/Combobox.tsx": "c3a18c75 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "5c2e6440 kit",
+  "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/Filters.tsx": "7bb2a465 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
@@ -125530,7 +125660,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -125560,7 +125690,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "5849713f generated",
+  "src/lib/auth.ts": "0eff72e7 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -126001,6 +126131,9 @@ export const mailThreads = sqliteTable(
     messageId: text().notNull(),
     /** A mail that came in, not one the app sent. */
     received: integer({ mode: "boolean" }).notNull().default(false),
+    /** A received mail's sender, in lower case, kept only when the record knew that sender as the
+     * mail joined (its own address, or an earlier sender kept here): only these count later (T3002). */
+    sender: text(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   },
   (t) => [index("mail_threads_message").on(t.messageId), index("mail_threads_record").on(t.model, t.recordId)],
@@ -130846,12 +130979,21 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
-  if (target.role === "admin" && role !== "admin" && admins() === 1)
-    throw new Error("The last administrator stays an administrator.");
   db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error("This user no longer exists.");
+    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error("The last administrator stays an administrator.");
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
   });
 }
 
@@ -130921,6 +131063,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         const moved = tx.update(schema.messages).set({ ownerId: heir?.id ?? null }).where(eq(schema.messages.ownerId, userId)).returning({ id: schema.messages.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Message", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -130931,8 +131076,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   }
 }
 
-function admins(): number {
-  return db.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
 }
 
 async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
@@ -131557,15 +131702,17 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
   socialProviders,
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },
   // Its limits count per address from the one header the auth route sets (src/kit/address.server.ts),
@@ -132703,26 +132850,33 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
  * layer's refusal passes it on as it is (T2408). */
 class ThreadMoved extends Conflict {}
 
-/** Whether a sender is the record's own address, or one that already wrote in its thread; read
+/** Whether a sender is the record's own address, or a known sender kept in its thread (a reply
+ * admitted only by its Message-ID makes nobody known, T3002); read
  * through q, the reply's own transaction when it is checked inside its insert (T2272). */
 function known(sender: string, record: Record<string, unknown>, thread: number, q: Pick<typeof db, "select"> = db): boolean {
   const s = sender.toLowerCase();
   if (!s) return false;
   if (address(record.customerEmail).toLowerCase() === s) return true;
-  return q
-    .select({ from: schema.messages.fromEmail })
-    .from(schema.messages)
-    .where(eq(schema.messages.supportCaseId, thread))
-    .all()
-    .some((r) => address(r.from).toLowerCase() === s);
+  return (
+    q
+      .select({ id: mailThreads.id })
+      .from(mailThreads)
+      .where(and(eq(mailThreads.model, "SupportCase"), eq(mailThreads.recordId, thread), eq(mailThreads.sender, s)))
+      .get() !== undefined
+  );
 }
 
-/** The mail's own id, kept in its record's thread so an answer to it finds the record. */
+/** The mail's own id, kept in its record's thread so an answer to it finds the record, with its
+ * sender when the record knew that sender (T3002; a mail without an id keeps only that). */
 function keeper(mailId: string) {
-  return (record: number) => {
-    if (!mailId) return;
+  return (record: number, sender = "") => {
+    const from = sender.toLowerCase() || null;
+    if (!mailId) {
+      if (from) db.insert(mailThreads).values({ model: "SupportCase", recordId: record, messageId: "", received: true, sender: from }).run();
+      return;
+    }
     const kept = db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, "SupportCase"), eq(mailThreads.messageId, mailId))).get();
-    if (!kept) db.insert(mailThreads).values({ model: "SupportCase", recordId: record, messageId: mailId, received: true }).run();
+    if (!kept) db.insert(mailThreads).values({ model: "SupportCase", recordId: record, messageId: mailId, received: true, sender: from }).run();
   };
 }
 
@@ -132831,6 +132985,8 @@ export const Route = createFileRoute("/incoming/support")({
             }
             const to = thread;
             let madeId: number | undefined;
+            // Whether the sender was known before this reply joined: the reply itself would count.
+            let fromKnown = false;
             try {
               const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
                 // The thread once more inside the reply's own insert: a change to the record since
@@ -132838,14 +132994,15 @@ export const Route = createFileRoute("/incoming/support")({
                 const added = await messageData.createGuarded(caller, joining.data, (tx) => {
                   claim(tx);
                   const now = tx.select().from(schema.supportCases).where(and(eq(schema.supportCases.id, to), supportCaseData.readable(caller))).get();
-                  if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();
+                  fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
+                  if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
                 });
                 // The reply is made: from here the id is kept whatever else fails (T2187).
                 madeId = added.id;
                 acted = true;
                 return added;
               });
-              keep(to);
+              keep(to, fromKnown ? address(mail.from) : "");
               return answer(201, { id: made.id, thread: to });
             } catch (error) {
               // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
@@ -132856,7 +133013,7 @@ export const Route = createFileRoute("/incoming/support")({
               }
               if (acted) {
                 console.error("A reply was kept, but what followed it failed:", error);
-                keep(to);
+                keep(to, fromKnown ? address(mail.from) : "");
                 return answer(201, { id: madeId, thread: to });
               }
               discardUploads(files, messageData.uses);
@@ -133843,7 +134000,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ba378d34 kit",
-  "src/db/schema.ts": "2a6f37dd generated",
+  "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
   "src/generated/access.test.ts": "f5a7206f generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
@@ -133876,7 +134033,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.ts": "5907cc67 generated",
   "src/generated/uploads.ts": "8e5fb9e5 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "9aae7c06 generated",
+  "src/generated/users.server.ts": "41f53328 generated",
   "src/generated/users.test.ts": "a153d273 generated",
   "src/generated/users.ts": "f77bb99b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -133931,7 +134088,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d73c0380 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "52032fd8 kit",
+  "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
@@ -133966,7 +134123,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "c686a476 generated",
+  "src/lib/auth.ts": "d666d5a2 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/router.tsx": "1da2e059 kit",
@@ -133982,10 +134139,10 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/cases/new.tsx": "0befc28f generated",
   "src/routes/events.ts": "f683a575 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
-  "src/routes/files/$model.$id.$field.$n.ts": "5288014d kit",
-  "src/routes/files/$model.$id.$field.ts": "93378bd7 kit",
+  "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
+  "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "27809ccc generated",
+  "src/routes/incoming/support.ts": "53c92eb4 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",

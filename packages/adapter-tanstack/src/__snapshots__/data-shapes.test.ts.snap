@@ -2584,6 +2584,10 @@ export const supportCaseData = {
     return supportCaseData.create(viewer, values, guard);
   },
 
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<SupportCaseSettable>>(viewer: Viewer | null, given: V, current: typeof schema.supportCases.$inferSelect): V {
+    return { ...given, customerEmail: given.customerEmail === undefined || !chooses(viewer) ? current.customerEmail : ownerFor(viewer, given.customerEmail) };
+  },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -2600,7 +2604,7 @@ export const supportCaseData = {
     if (what === "changed") check(supportCaseAccess.write, viewer, addressOwner(row.customerEmail, viewer));
     let changed: typeof schema.supportCases.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.supportCases.$inferSelect) => ({ ...given, customerEmail: given.customerEmail === undefined || !chooses(viewer) ? current.customerEmail : ownerFor(viewer, given.customerEmail) });
+    const withOwner = (current: typeof schema.supportCases.$inferSelect) => supportCaseData.ownedAfter(viewer, given, current);
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -3083,6 +3087,10 @@ export const visitData = {
     return visitData.create(viewer, values, guard);
   },
 
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<VisitSettable>>(viewer: Viewer | null, given: V, current: typeof schema.visits.$inferSelect): V {
+    return { ...given, patientEmail: given.patientEmail === undefined || !chooses(viewer) ? current.patientEmail : ownerFor(viewer, given.patientEmail) };
+  },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -3099,7 +3107,7 @@ export const visitData = {
     if (what === "changed") check(visitAccess.write, viewer, addressOwner(row.patientEmail, viewer));
     let changed: typeof schema.visits.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.visits.$inferSelect) => ({ ...given, patientEmail: given.patientEmail === undefined || !chooses(viewer) ? current.patientEmail : ownerFor(viewer, given.patientEmail) });
+    const withOwner = (current: typeof schema.visits.$inferSelect) => visitData.ownedAfter(viewer, given, current);
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -8533,6 +8541,10 @@ export const taskData = {
     return taskData.create(viewer, values, guard);
   },
 
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<TaskSettable>>(viewer: Viewer | null, given: V, current: typeof schema.tasks.$inferSelect): V {
+    return (!!viewer && (!!viewer.system || taskAccess.write.roles.includes(viewer.role))) ? { ...given, assigneeId: ownerFor(viewer, given.assigneeId ?? current.assigneeId) } : { ...given, assigneeId: current.assigneeId };
+  },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -8549,7 +8561,7 @@ export const taskData = {
     if (what === "changed") check(taskAccess.write, viewer, row.assigneeId);
     let changed: typeof schema.tasks.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (current: typeof schema.tasks.$inferSelect) => ((!!viewer && (!!viewer.system || taskAccess.write.roles.includes(viewer.role))) ? { ...given, assigneeId: ownerFor(viewer, given.assigneeId ?? current.assigneeId) } : { ...given, assigneeId: current.assigneeId });
+    const withOwner = (current: typeof schema.tasks.$inferSelect) => taskData.ownedAfter(viewer, given, current);
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);

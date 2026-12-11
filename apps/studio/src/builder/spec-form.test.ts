@@ -1084,7 +1084,8 @@ pages:
     valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, broken),
   ).toEqual(["bar"]);
   // A date one reference away, or a path further than one: no line, no pie.
-  for (const by of ["site.openedOn", "site.region.extra"]) {
+  // A trailing dot (site., stone.) names no field: bars alone, never the choice it starts with.
+  for (const by of ["site.openedOn", "site.region.extra", "stone.", "site."]) {
     const far = parse(spec.replace("by: site.region", `by: ${by}`));
     expect(
       valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, far),
