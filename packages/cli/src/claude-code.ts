@@ -33,11 +33,10 @@ export function claudeCode(model?: string): Provider {
           "--no-session-persistence",
           ...(model ? ["--model", model] : []),
         ];
-        const { code, signal, stdout, stderr } = await new Promise<{
+        const { code, signal, stdout } = await new Promise<{
           code: number | null;
           signal: NodeJS.Signals | null;
           stdout: string;
-          stderr: string;
         }>((resolve, reject) => {
           const child = spawn("claude", args, {
             ...childOptions(),
@@ -45,13 +44,14 @@ export function claudeCode(model?: string): Provider {
             stdio: ["ignore", "pipe", "pipe"],
           });
           let stdout = "";
-          let stderr = "";
           child.stdout.on("data", (d) => (stdout += d));
-          child.stderr.on("data", (d) => (stderr += d));
+          // Drained so the CLI never blocks on a full pipe, and not kept (T2839): it may echo the
+          // prompt, and nothing here reads it.
+          child.stderr.resume();
           child.on("error", reject);
-          child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr }));
+          child.on("close", (code, signal) => resolve({ code, signal, stdout }));
         });
-        return answerOf(code, stdout, stderr, model, signal);
+        return answerOf(code, stdout, model, signal);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -80,7 +80,6 @@ interface Envelope {
 export function answerOf(
   code: number | null,
   stdout: string,
-  stderr: string,
   model?: string,
   signal?: NodeJS.Signals | null,
 ): Completion {
@@ -93,7 +92,7 @@ export function answerOf(
     // Not an envelope: said below.
   }
   if (!result) {
-    // The exit alone: stderr may echo the prompt or more, and it does not leave this process.
+    // The exit alone: the CLI's stderr is not kept (it may echo the prompt).
     throw new Error(
       code === 0
         ? "Claude Code's answer could not be read."
@@ -119,7 +118,15 @@ export function answerOf(
   const subtype = result.subtype ?? "success";
   const failed = result.is_error === true || subtype !== "success";
   if (!failed && code === 0) return completion;
-  const reason = subtype !== "success" ? subtype : failed ? "error" : `exit ${code}`;
+  // A success envelope from a run then stopped by a signal says the signal, not "exit null" (T2839).
+  const reason =
+    subtype !== "success"
+      ? subtype
+      : failed
+        ? "error"
+        : signal && code === null
+          ? `stopped by ${signal}`
+          : `exit ${code}`;
   throw new FailedAnswerError(
     `Claude Code ended without an answer (${reason}).`,
     reason,
