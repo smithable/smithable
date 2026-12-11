@@ -736,3 +736,39 @@ test.each(FAVORITES_PARAPHRASES)("a held-out favorites instruction: %s", (reques
     { op: "setFavorites", args: { page: "customers", mode: "off" } },
   ]);
 });
+
+test("A show window from the phrases the design names, before the field rules (T3117)", () => {
+  const cinema = `smithable: 0.1
+app: { name: Cinema }
+models:
+  Film:
+    fields: { title: string! }
+  Dish:
+    fields: { name: string! }
+  Order:
+    fields: { total: money }
+  Post:
+    window: true
+    fields: { title: string! }
+pages:
+  films: { crud: Film }
+`;
+  const ir = validateSpec({ path: "smithable.yml", text: cinema }).ir;
+  if (!ir) throw new Error("invalid");
+  const asked = (request: string) => matchRequest(ir, request)?.operations;
+  const film = [{ op: "setWindow", args: { model: "Film", window: true } }];
+  expect(asked("Show films from a date")).toEqual(film);
+  expect(asked("Only show films between two dates")).toEqual(film);
+  expect(asked("show films until a certain time")).toEqual(film);
+  expect(asked("Give each film a time to appear and go")).toEqual(film);
+  expect(asked("Let dishes have a day")).toEqual([
+    { op: "setWindow", args: { model: "Dish", window: true } },
+  ]);
+  // A model that has one already is told so; an unknown one is for a model to read.
+  expect(refusalOf(ir, "Show posts from a date")?.refusal).toBe(
+    "Posts have a time to appear and go already.",
+  );
+  expect(asked("Show trailers from a date")).toBeUndefined();
+  // Not a window: a field stays a field.
+  expect(asked("Give each order a due date")?.[0]?.op).not.toBe("setWindow");
+});

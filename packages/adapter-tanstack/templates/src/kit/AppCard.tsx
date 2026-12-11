@@ -187,6 +187,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
       ...m.unique.map((u) => `${c.uniqueTogether(list(u.fields), u.scope)}.`),
       m.ownedBy ? c.belongs(lower(m.ownedBy)) : "",
       m.trash ? c.trash : "",
+      m.window ? c.window : "",
       rules(m.rules).trim(),
     ]
       .filter(Boolean)
