@@ -267,6 +267,7 @@ if (typeof window !== "undefined") {
 export function styleStamp(open: string[], now: () => string): string {
   const overlapped = open.length > 1;
   const read = open.shift();
+  if (overlapped) open.fill("overlap");
   return overlapped ? "overlap" : (read ?? now());
 }
 

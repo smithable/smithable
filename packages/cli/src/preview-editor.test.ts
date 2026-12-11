@@ -1217,6 +1217,6 @@ test("asked for the look generation after a save the watcher has not seen, the p
 test("overlapping loads of the styles stamp none current, in whichever order they finish (T3026)", () => {
   const open = ["boot:old", "boot:new"];
   expect(styleStamp(open, () => "boot:now")).toBe("overlap");
-  expect(styleStamp(open, () => "boot:now")).toBe("boot:new");
+  expect(styleStamp(open, () => "boot:now")).toBe("overlap");
   expect(styleStamp([], () => "boot:now")).toBe("boot:now");
 });
