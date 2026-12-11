@@ -202,15 +202,17 @@ export const auth = betterAuth({
     email
       ? `
   // A sign-in code is counted before the plugin makes one: a request past its limit gets the same
-  // answer as any other and leaves the code already sent working.
+  // answer as any other and leaves the code already sent working. Where no mail reaches people the
+  // same answer comes with no code made at all: one nobody could be sent is never stored.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in" || !codesReachPeople()) return;
+      if (ctx.path !== "/email-otp/send-verification-otp" || ctx.body?.type !== "sign-in") return;
       try {
         codeAllowed(String(ctx.body?.email ?? "").trim().toLowerCase(), ctx.headers ?? new Headers());
       } catch {
         return ctx.json({ success: true });
       }
+      if (!codesReachPeople()) return ctx.json({ success: true });
     }),
   },`
       : ""

@@ -671,7 +671,6 @@ ${writable.map((f) => `      case ${JSON.stringify(f.name)}:\n        ${writeCod
 /** The routes: list and add, one record, its actions, and the description. */
 export function apiRoutes(ir: SpecIR, auth: AuthIR, t: Texts): Record<string, string> {
   const { models, actions, rowsActions, visitors } = apiParts(ir, auth, t);
-  const users = ir.pages.find((p) => p.pattern.kind === "users");
   const files: Record<string, string> = {
     "src/routes/api/v1/openapi[.]json.ts": `${HEADER}// The API's description in the OpenAPI format, with no key needed to read it: with a key, or
 // signed in, what the caller's role may call (an administrator: all of it); otherwise what anyone

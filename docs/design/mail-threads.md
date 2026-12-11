@@ -83,7 +83,7 @@ outgoing:
 
 1. **By the headers first.** The app keeps every message id it sends or receives about a
    threaded record in a small kit table, `mail_threads` (`model`, `record_id`, `message_id`,
-   `at`). An incoming mail's `In-Reply-To` and `References` are looked up there; the first hit
+   `at`, and `sender` below). An incoming mail's `In-Reply-To` and `References` are looked up there; the first hit
    is the thread. This is what every mail client sets on Reply, and it survives a changed
    subject.
 2. **By the tag second.** A bracket group ending in `#<number>` anywhere in the subject
@@ -91,6 +91,12 @@ outgoing:
    point at the thread. The number must be a record of `create` that exists; otherwise the
    mail is new.
 3. **Neither:** a new record, as today.
+
+A sender the record knows is its own address, or one kept as `sender` on a received mail of
+its thread; a mail keeps its sender there only when the record already knew it as the mail
+joined. A mail by the tag alone joins only from a known sender, and only a known sender's
+reply changes its record: a stranger who answers a mail id passed on to them joins the
+thread, but is not known for it afterwards.
 
 A mail that matches joins the thread whoever sent it (the customer's colleague answering from
 another address is still about request 12; the message shows its own `from`). A mail about a

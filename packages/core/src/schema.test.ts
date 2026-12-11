@@ -89,3 +89,18 @@ test("the content schema takes a film in one of its two forms only (readFilm; T1
   ])
     expect(ok(film), JSON.stringify(film)).toBe(false);
 });
+
+test("a chart section's schema takes a chart only: one measure and a by (readSections; T2908)", () => {
+  const page = (chart: unknown) => ({
+    smithable: "0.1",
+    app: { name: "Shop" },
+    models: { Order: { fields: { placedOn: "date" } } },
+    pages: { report: { sections: { trend: { chart } } } },
+  });
+  const ok = validate(page({ count: "Order", by: "placedOn", view: "line" }));
+  expect(validate.errors ?? []).toEqual([]);
+  expect(ok).toBe(true);
+  expect(validate(page({ list: "Order" }))).toBe(false);
+  expect(validate(page({ count: "Order" }))).toBe(false);
+  expect(validate(page({ count: "Order", sum: "Order.total", by: "placedOn" }))).toBe(false);
+});

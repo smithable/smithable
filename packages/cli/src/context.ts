@@ -1,5 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { buildContext } from "@smithable/index";
 import type { Io } from "./io.js";
 import { projectIndex } from "./rules.js";

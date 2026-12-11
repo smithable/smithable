@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateSpec } from "@smithable/core";
 import {
@@ -31,7 +31,6 @@ import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { scratchDir, treeText } from "./secrets.js";
-import { projectThemes } from "./validate.js";
 import { installing } from "./vite-cache.js";
 
 /** A change in the history that can still be undone, newest first. */

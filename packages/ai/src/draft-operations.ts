@@ -8,6 +8,7 @@ import {
   type AnyOperation,
   type AuthIR,
   applyOperation,
+  checkJson,
   forModels,
   type Language,
   type OperationArgs,
@@ -74,10 +75,13 @@ export function draftOperations(): AnyOperation[] {
   return operationsFor([]).filter((op) => !NOT_FOR_DRAFTS.has(op.name) && forModels(op));
 }
 
-const draftGuidance = (
-  sourceWording: string,
-) => `You design the first version of a web app as a list of Smithable operations, applied in order to an empty app. Smithable generates the whole app from the result.
-Order: setApp (name, one-sentence description, currency, timezone); addModel for each kind of record with its fields; addPage for the records people manage (one crud page per model, the first page is the app's start); addLandingPage only for an app with public visitors (it already has a hero and a footer; addSection adds other sections, and ${sourceWording}), and with it addPrivacyPage (a privacy page written from the app; the operator's details come later); addDataPage or addUsersPage only for administrators' tools; setDefaultAccess only to change the access the app starts with (shared: a team works on the same records; private: each person sees only their own); setRoles when the app has more than one kind of user, then grant for each role (pages, create, write, delete, actions: "all" or a list; the member role already opens every page and adds every kind of record, so grant it less when the description says so, e.g. { role: "member", what: "create", names: ["Booking"] }); setOwner when a record belongs to someone other than whoever created it ("each customer has an account manager", "the salesperson who handles the order": add a field that refers to User, then setOwner with it, and "owner" in the access means that person); setPublic for what visitors may open, read or create; setTheme for the look; setText for the landing page's texts; addAction with "on", "set" and usually "when" for a button that moves a record to its next state (resolve an incident, mark an invoice paid, cancel a booking), e.g. { action: "resolve", on: "Incident", when: { status: "investigating | identified" }, set: { status: "resolved", resolvedAt: "NOW()" }, add: { "IncidentUpdate.at": "NOW()", "IncidentUpdate.status": "resolved", "IncidentUpdate.message": "" } }: "add" also creates a related record (a model that refers to this one), and an empty value asks the person for it when they press the button; "copy" (with "with" for its lists) makes a new record from this one ("duplicate invoice"), and "ME()" sets a User field to whoever presses the button ("take ticket"). Never add a custom action (one without "on") unless the description asks for something only code can do: it does nothing until someone writes its code. Booking a place needs no action: the booking refers to what is booked ("session: Session!", with "unique" only when bookings are private, as in the booking starter, where it means one place per person; in a shared app "unique" would allow one booking per session in all) and setCapacity limits the bookings per session to its places ("session.capacity"); the Book button and the places left come with it. A "when" compares choice and yes/no fields only, never numbers. addOutgoing only when the description says someone is told of something ("send a confirmation when a booking is made", "mail the customer when the order ships"): { outgoing: "bookingMade", when: "Booking created", recipient: "owner" } (when: "<Model> created | changed | deleted" or an action's name; recipient: "owner", a role, an email field, or one reference away as "customer.email"; "where" for "becomes shipped"). setRecordList with look "thread" for a record with messages under it (replies, comments or notes: a model with a long text field and a reference back, listed on the record as "Message[]"), e.g. { page: "cases", field: "messages", look: "thread" }: the record's page shows them as a conversation with a reply box, so they need no page of their own.
+/**
+ * What every draft is told before the operations: the same text for every draft, so a draft's
+ * calls and every other draft share one cached prefix (T2936). What differs between drafts (how
+ * the landing page's texts are written) follows the operations.
+ */
+const DRAFT_GUIDANCE = `You design the first version of a web app as a list of Smithable operations, applied in order to an empty app. Smithable generates the whole app from the result.
+Order: setApp (name, one-sentence description, currency, timezone); addModel for each kind of record with its fields; addPage for the records people manage (one crud page per model, the first page is the app's start); addLandingPage only for an app with public visitors (it already has a hero and a footer; addSection adds other sections, and its texts are written as said after the operations), and with it addPrivacyPage (a privacy page written from the app; the operator's details come later); addDataPage or addUsersPage only for administrators' tools; setDefaultAccess only to change the access the app starts with (shared: a team works on the same records; private: each person sees only their own); setRoles when the app has more than one kind of user, then grant for each role (pages, create, write, delete, actions: "all" or a list; the member role already opens every page and adds every kind of record, so grant it less when the description says so, e.g. { role: "member", what: "create", names: ["Booking"] }); setOwner when a record belongs to someone other than whoever created it ("each customer has an account manager", "the salesperson who handles the order": add a field that refers to User, then setOwner with it, and "owner" in the access means that person); setPublic for what visitors may open, read or create; setTheme for the look; setText for the landing page's texts; addAction with "on", "set" and usually "when" for a button that moves a record to its next state (resolve an incident, mark an invoice paid, cancel a booking), e.g. { action: "resolve", on: "Incident", when: { status: "investigating | identified" }, set: { status: "resolved", resolvedAt: "NOW()" }, add: { "IncidentUpdate.at": "NOW()", "IncidentUpdate.status": "resolved", "IncidentUpdate.message": "" } }: "add" also creates a related record (a model that refers to this one), and an empty value asks the person for it when they press the button; "copy" (with "with" for its lists) makes a new record from this one ("duplicate invoice"), and "ME()" sets a User field to whoever presses the button ("take ticket"). Never add a custom action (one without "on") unless the description asks for something only code can do: it does nothing until someone writes its code. Booking a place needs no action: the booking refers to what is booked ("session: Session!", with "unique" only when bookings are private, as in the booking starter, where it means one place per person; in a shared app "unique" would allow one booking per session in all) and setCapacity limits the bookings per session to its places ("session.capacity"); the Book button and the places left come with it. A "when" compares choice and yes/no fields only, never numbers. addOutgoing only when the description says someone is told of something ("send a confirmation when a booking is made", "mail the customer when the order ships"): { outgoing: "bookingMade", when: "Booking created", recipient: "owner" } (when: "<Model> created | changed | deleted" or an action's name; recipient: "owner", a role, an email field, or one reference away as "customer.email"; "where" for "becomes shipped"). setRecordList with look "thread" for a record with messages under it (replies, comments or notes: a model with a long text field and a reference back, listed on the record as "Message[]"), e.g. { page: "cases", field: "messages", look: "thread" }: the record's page shows them as a conversation with a reply box, so they need no page of their own.
 When a starter is given, it is the example of shape and naming for this kind of app: reuse its models, fields, pages, standard actions (those with "on"; never its custom ones), roles and access that fit the description, under the same names, leave out what does not fit, and add what the description needs. The app already starts with the starter's default access. A role opens only the pages and adds only the records its grants name, and changes or deletes only its own records unless granted "write" or "delete" on a model: grant as the starter does, and as the description says. The starter's app name, its people, places and texts are sample content: never reuse them.
 Use a logo instead of the visible hero title only when the description or the source's layout calls for it: setSectionLook with key mark and value logo. Use pictures behind text, call to action, or features sections, or on features items, only when the description or source's layout calls for that treatment and the input provides a known app-relative picture file. Never guess an image path or attach a picture from an unrelated section.
 Select a footer's contact band with setSectionLook, key layout and value contactBand, only when the description asks for a footer with contact details or opening hours, or the source has that footer shape. Enter those details once in the landing page's contact section, so the footer can use them.
@@ -90,8 +94,9 @@ Keep it small: what the description needs, nothing for later. Every model needs 
 /**
  * Slips models make in the field shorthand, mended without a model: "unique!" for "! unique",
  * "required" for "!", a choice default written with "=" (the first value is the default),
- * prefixes like "choices:", other libraries' type names, and "file[]" or "picture[]" for the
- * list types files and pictures.
+ * prefixes like "choices:", other libraries' type names, "file[]" or "picture[]" for the
+ * list types files and pictures, and a choice written as its label ("Garden", "needs repair") for
+ * its value (garden, needsRepair; T2499: the commonest refusal that cost a draft a second call).
  */
 export function repairFieldShorthand(text: string): string {
   let t = text.trim().replace(/^(?:choices?|enum|options?|type)\s*:\s*/i, "");
@@ -116,18 +121,32 @@ export function repairFieldShorthand(text: string): string {
     .replace(/\s*unique!/g, "! unique")
     .replace(/!\s*!/g, "!");
   if (t.includes("|")) {
-    const m = /^(.*?)\s*=\s*["']?([A-Za-z0-9]+)["']?\s*$/.exec(t);
-    const chosen = m?.[2];
+    const m = /^(.*?)\s*=\s*["']?([A-Za-z0-9](?:[A-Za-z0-9 _-]*[A-Za-z0-9])?)["']?\s*$/.exec(t);
+    const chosen = m?.[2] && choiceValue(m[2]);
     let values = (m?.[1] ?? t)
       .replace(/!|\bunique\b|["']/g, "")
       .split("|")
-      .map((v) => v.trim())
+      .map((v) => choiceValue(v.trim()))
       .filter(Boolean);
     if (chosen && values.includes(chosen)) values = [chosen, ...values.filter((v) => v !== chosen)];
     t = values.join(" | ");
   }
   return t.replace(/\s+/g, " ").trim();
 }
+
+/** A choice's value from its label: plain words of letters and digits camelCased, others kept. */
+const choiceValue = (label: string): string =>
+  /^[a-z][a-zA-Z0-9]*$/.test(label) || !/^[A-Za-z][A-Za-z0-9]*(?:[ _-]+[A-Za-z0-9]+)*$/.test(label)
+    ? label
+    : label
+        .split(/[ _-]+/)
+        .map((word, i) =>
+          i === 0
+            ? word.toLowerCase()
+            : word[0]?.toUpperCase() +
+              (word === word.toUpperCase() ? word.slice(1).toLowerCase() : word.slice(1)),
+        )
+        .join("");
 
 /** The step with its field shorthand mended, or undefined when nothing changed. */
 /**
@@ -248,15 +267,58 @@ export function withoutFragmentLinks(value: unknown): unknown {
   );
 }
 
-function describeOperations(operations: AnyOperation[]): string {
-  return operations
-    .map(
-      (op) => `- ${op.name}: ${op.summary}\n  arguments: ${JSON.stringify(plainSchema(op.schema))}`,
-    )
-    .join("\n");
+/** How the landing page's texts are written: the source's own, or the draft's words. */
+const SOURCE_COPY =
+  "use setText for source headings, labels and descriptions verbatim in their original language, including the hero and section copy; use addSection with kind features and setItems for public menus, portfolios and other lists, with each source entry, its description and its stated price as text; split longer lists into sections of at most 12 items, preserving order";
+const OWN_WORDS =
+  "setItems gives a features, faq or testimonials section its items, three to six written for this app, or the page's own items when the description is a page's, each rewritten in your own words, never its sentences";
+
+/** What a round about a valid draft's flaws for visitors asks for. */
+const REMEDY =
+  "Answer with only the operations that put this right for what the description wants (usually setPublic with the whole list; removeSection for a landing section that shows what visitors may not read), or with no operations if it is as intended.";
+
+/** The landing page's notes in the request, one of which a website draft gets. */
+const FULL_LANDING =
+  "\nThe result needs a landing page with the source home page's content. Start it with addLandingPage.";
+const HERO_TARGET =
+  "\nGive the home hero an explicit local target for the primary visitor action. Use setHeroButtons to point to a public page that serves that purpose.";
+
+/**
+ * The operations a draft is given with their whole arguments: those the guidance, the landing
+ * notes and the remedy round name, and those it cannot do without (T2499). The others are listed by name and
+ * summary only: their argument schemas were most of the ~42k tokens every draft's first call
+ * wrote to the prompt cache. One the model uses and gets refused is sent again with its
+ * arguments. The list is fixed for every draft, so a draft's calls share one cached prefix, and so
+ * do the drafts that word the landing page's texts alike.
+ */
+export function detailedOperations(operations: AnyOperation[], guidance: string): Set<string> {
+  const text = `${guidance}${FULL_LANDING}${HERO_TARGET}${REMEDY}`;
+  return new Set(
+    operations
+      .map((op) => op.name)
+      .filter((name) => ESSENTIAL.has(name) || new RegExp(`\\b${name}\\b`).test(text)),
+  );
 }
 
-function answerSchema(operations: AnyOperation[]): object {
+const argumentsOf = (op: AnyOperation) => JSON.stringify(plainSchema(op.schema));
+
+function describeOperations(operations: AnyOperation[], detailed: Set<string>): string {
+  const others = operations.filter((op) => !detailed.has(op.name));
+  return [
+    ...operations
+      .filter((op) => detailed.has(op.name))
+      .map((op) => `- ${op.name}: ${op.summary}\n  arguments: ${argumentsOf(op)}`),
+    ...(others.length
+      ? [
+          "\nMore operations, for what the description asks that the ones above cannot do (if one is refused, its arguments are sent with the reason):",
+          ...others.map((op) => `- ${op.name}: ${op.summary}`),
+        ]
+      : []),
+  ].join("\n");
+}
+
+function answerSchema(operations: AnyOperation[], detailed: Set<string>): object {
+  const others = operations.filter((op) => !detailed.has(op.name)).map((op) => op.name);
   return {
     type: "object",
     required: ["operations"],
@@ -265,12 +327,27 @@ function answerSchema(operations: AnyOperation[]): object {
       operations: {
         type: "array",
         items: {
-          anyOf: operations.map((op) => ({
-            type: "object",
-            required: ["op", "args"],
-            additionalProperties: false,
-            properties: { op: { const: op.name }, args: plainSchema(op.schema) },
-          })),
+          anyOf: [
+            ...operations
+              .filter((op) => detailed.has(op.name))
+              .map((op) => ({
+                type: "object",
+                required: ["op", "args"],
+                additionalProperties: false,
+                properties: { op: { const: op.name }, args: plainSchema(op.schema) },
+              })),
+            // The others by name: their arguments are checked when they are applied.
+            ...(others.length
+              ? [
+                  {
+                    type: "object",
+                    required: ["op", "args"],
+                    additionalProperties: false,
+                    properties: { op: { enum: others }, args: { type: "object" } },
+                  },
+                ]
+              : []),
+          ],
         },
       },
       // The choices made where the description left the shape open (smith-first.md §4).
@@ -386,11 +463,9 @@ function applyAll(
     if (!result.ok) {
       const mended = repaired(step);
       if (mended) {
-        const again = applyOperation(files, mended.op, mended.args);
-        if (again.ok) {
-          result = again;
-          applied = mended;
-        }
+        // Applied as mended, or refused with what is still wrong once the slips are mended.
+        result = applyOperation(files, mended.op, mended.args);
+        applied = mended;
       }
     }
     if (!result.ok) {
@@ -530,7 +605,7 @@ function applyAll(
         queue.unshift(queue.splice(later, 1)[0] as Step, step);
         continue;
       }
-      refused.push({ step, message });
+      refused.push({ step: applied, message });
       continue;
     }
     // A capacity that can never fill (a unique reference on records not private to their
@@ -538,7 +613,7 @@ function applyAll(
     const next = { ...files, ...result.files };
     const never = neverFills(next);
     if (never) {
-      refused.push({ step, message: never });
+      refused.push({ step: applied, message: never });
       continue;
     }
     files = next;
@@ -927,11 +1002,11 @@ export async function draftProjectByOperations(options: {
   if (options.providers.length === 0)
     return { kind: "failed", message: "No model is available under the AI policy.", usage };
   const operations = options.operations ?? draftOperations();
-  const sourceWording = options.preserveSourceCopy
-    ? "use setText for source headings, labels and descriptions verbatim in their original language, including the hero and section copy; use addSection with kind features and setItems for public menus, portfolios and other lists, with each source entry, its description and its stated price as text; split longer lists into sections of at most 12 items, preserving order"
-    : "setItems gives a features, faq or testimonials section its items, three to six written for this app, or the page's own items when the description is a page's, each rewritten in your own words, never its sentences";
-  const system = `${draftGuidance(sourceWording)}\n\nOperations:\n${describeOperations(operations)}\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
-  const schema = answerSchema(operations);
+  const sourceWording = options.preserveSourceCopy ? SOURCE_COPY : OWN_WORDS;
+  // The same for every draft, whatever its wording: the cached prefix does not change.
+  const detailed = detailedOperations(operations, DRAFT_GUIDANCE + SOURCE_COPY + OWN_WORDS);
+  const system = `${DRAFT_GUIDANCE}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
+  const schema = answerSchema(operations, detailed);
   let problem = "";
   // The starter's spec and its auth file (roles, default access, what is public), as the example.
   const fence = (name: string) => {
@@ -943,6 +1018,8 @@ export async function draftProjectByOperations(options: {
     ? `\n\nThe ${options.starter?.name} starter, the example for this kind of app:${example}${fence("smithable.auth.yml")}`
     : "";
   for (const provider of [...options.providers].reverse()) {
+    /** The listed-only operations whose arguments a correction round has sent this provider. */
+    const shown = new Set<string>();
     let files = toProject(blankFor(options.starter?.files));
     const done: Step[] = [];
     // A description in a language the kit has words in sets the app's language before the model
@@ -952,9 +1029,9 @@ export async function draftProjectByOperations(options: {
       files = applyAll(files, done, [{ op: "setLanguage", args: { language } }]).files;
     const wording = languageNote(options.description, language, options.preserveSourceCopy);
     const landing = options.fullWebsiteImport
-      ? "\nThe result needs a landing page with the source home page's content. Start it with addLandingPage."
+      ? FULL_LANDING
       : options.requireHeroTarget
-        ? "\nGive the home hero an explicit local target for the primary visitor action. Use setHeroButtons to point to a public page that serves that purpose."
+        ? HERO_TARGET
         : "";
     let prompt = `${options.attempt ? `(${options.attempt}.) ` : ""}Description: ${options.description}${wording}${landing}${done.length ? `\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}` : ""}${shape}`;
     let round = 0;
@@ -1039,9 +1116,25 @@ export async function draftProjectByOperations(options: {
       refused = outcome.refused;
       const last = round === MAX_ROUNDS;
       // After the flaws went back, the draft was already valid: a refused remedy is left out.
+      // A listed-only operation refused for its arguments (not for what it names) is asked for
+      // once more, now with them; one refused for anything else is an extra, as before.
+      const unshown = last
+        ? []
+        : operations.filter(
+            (op) =>
+              !detailed.has(op.name) &&
+              !shown.has(op.name) &&
+              refused.some(
+                (r) => r.step.op === op.name && checkJson(op.schema, r.step.args, "").length > 0,
+              ),
+          );
       const essential = told.size
         ? []
-        : refused.filter((r) => ESSENTIAL.has(r.step.op) && !(last && lastRoundDrops(r.step)));
+        : refused.filter(
+            (r) =>
+              (ESSENTIAL.has(r.step.op) && !(last && lastRoundDrops(r.step))) ||
+              unshown.some((op) => op.name === r.step.op),
+          );
       if (essential.length === 0) {
         // Refused extras (a text, a color) are left out rather than failing the draft, and an
         // action or formula field still refused after the last round is named.
@@ -1080,7 +1173,7 @@ export async function draftProjectByOperations(options: {
           for (const f of flaws) told.add(f);
           droppedBefore = dropped;
           refused = [];
-          prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but a visitor would find it broken or too open:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\nAnswer with only the operations that put this right for what the description wants (usually setPublic with the whole list; removeSection for a landing section that shows what visitors may not read), or with no operations if it is as intended.`;
+          prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but a visitor would find it broken or too open:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\n${REMEDY}`;
           continue;
         }
         problem =
@@ -1092,7 +1185,8 @@ export async function draftProjectByOperations(options: {
         problem = essential.map((r) => `${r.step.op}: ${r.message}`).join("\n");
         break;
       }
-      prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThese operations were refused:\n${refused.map((r) => `${JSON.stringify(r.step)}\n  Reason: ${r.message}`).join("\n")}\n\nAnswer with corrected versions of the refused operations only (leave out any that are not needed), in order.`;
+      prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThese operations were refused:\n${refused.map((r) => `${JSON.stringify(r.step)}\n  Reason: ${r.message}`).join("\n")}${unshown.length ? `\n\nTheir arguments:\n${unshown.map((op) => `- ${op.name}: ${argumentsOf(op)}`).join("\n")}` : ""}\n\nAnswer with corrected versions of the refused operations only (leave out any that are not needed), in order.`;
+      for (const op of unshown) shown.add(op.name);
     }
   }
   return { kind: "failed", message: `No model drafted a valid project.\n${problem}`, usage };

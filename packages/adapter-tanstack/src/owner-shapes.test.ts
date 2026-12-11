@@ -1,11 +1,4 @@
-import {
-  type AuthIR,
-  emptyContent,
-  type SpecIR,
-  validateAuth,
-  validateSpec,
-  validateUx,
-} from "@smithable/core";
+import { emptyContent, type SpecIR, validateAuth, validateSpec, validateUx } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
@@ -135,7 +128,10 @@ describe("the support portal: an owner by address, and reading through a referen
     );
     // On a change: left out it stays; given, a chooser's as written, anyone else's own.
     expect(cases).toContain(
-      "const withOwner = (current: typeof schema.supportCases.$inferSelect) => ({ ...given, customerEmail: given.customerEmail === undefined || !chooses(viewer) ? current.customerEmail : ownerFor(viewer, given.customerEmail) });",
+      "const withOwner = (current: typeof schema.supportCases.$inferSelect) => supportCaseData.ownedAfter(viewer, given, current);",
+    );
+    expect(cases).toContain(
+      "{ ...given, customerEmail: given.customerEmail === undefined || !chooses(viewer) ? current.customerEmail : ownerFor(viewer, given.customerEmail) }",
     );
     // Visitors' cases are counted in the audit log, the last day, since no owner column tells them apart.
     expect(cases).toContain(
@@ -341,7 +337,7 @@ pages:`,
     );
     expect(retargets.errors).toEqual([]);
     expect(retargets.file("src/generated/actions/escalate.server.ts")).toContain(
-      "{ ...one.values, ...(one.values.customerEmail === undefined ? {} : { customerEmail: supportCaseData.chooses(viewer) ? supportCaseData.ownerFor(viewer, one.values.customerEmail) : before.customerEmail }) }",
+      "supportCaseData.ownedAfter(viewer, one.values, before)",
     );
   });
 

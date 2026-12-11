@@ -23,7 +23,14 @@ export const Route = createFileRoute("/files/$model/$id/$field/$n")({
           unknown
         > | null;
         const list = row?.[entry.key];
-        const everyone = entry.access.read.public && !entry.access.read.where;
+        // Cached for everyone only when a visitor gets the same file: a file still under review is
+        // shown to its owner and reviewers alone, so it is never kept by a shared cache.
+        const everyone =
+          entry.access.read.public &&
+          !entry.access.read.where &&
+          JSON.stringify(
+            ((await entry.data.get(null, id)) as Record<string, unknown> | null)?.[entry.key],
+          ) === JSON.stringify(row?.[entry.key]);
         return uploadResponse(
           request,
           entry.kind,

@@ -15,9 +15,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 // The MCP SDK is the CLI's dependency.
@@ -25,6 +24,7 @@ import { Client } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/d
 import { StreamableHTTPClientTransport } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { asNewApp, checkFirstLook } from "./first-look-checks.mjs";
+import { saveNotFoundTrace } from "./not-found-trace.mjs";
 import { P } from "./patience.mjs";
 import { checkPicturePicker } from "./picture-picker-browser.mjs";
 import { checkPorts } from "./ports.mjs";
@@ -145,11 +145,19 @@ async function step(name, fn, shotPage = page) {
       .innerText({ timeout: 1000 * P })
       .catch(() => "");
     // A fetch that failed says only "fetch failed": its cause (the socket's error) is the clue.
+    // A preview answering Not found: Studio's log, the dev server's answer, the route tree and
+    // the load are saved beside the picture (T2928).
+    const traced = await saveNotFoundTrace({
+      page: shotPage,
+      studio: base,
+      appDir: dir,
+      into: root,
+    }).catch(() => []);
     const cause = error.cause ? ` (${error.cause.code ?? error.cause.message ?? error.cause})` : "";
     // Twelve lines: a Playwright timeout says why it waited (hidden, disabled, no such option) only
     // after the first lines of its call log (T2259).
     console.log(
-      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 12).join("\n    ")}${cause}\n    see ${shot}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}`,
+      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 12).join("\n    ")}${cause}\n    see ${shot}${traced.length ? `\n    Not found trace: ${traced.join(", ")}` : ""}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}`,
     );
     failed = true;
     throw error;
@@ -4069,7 +4077,6 @@ try {
     "Behavior adds a kind of record and a field, renames the field and a page and changes the field's type and where it is unique, through their operations",
     async () => {
       await sub("Behavior");
-      const app = page.getByRole("region", { name: "What the app does" });
       await area("models");
       const file = join(dir, "smithable.yml");
       const waitFile = async (text) => {

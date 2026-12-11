@@ -1,0 +1,126 @@
+import { during } from "./change-timing.js";
+import type { Outcome } from "./op.js";
+import { redo } from "./redo.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
+
+/** Redo (POST /api/redo): the change undone last, made again. True when it answered. */
+export async function redoRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
+  const { req, url, json } = x;
+  const { dir, installed, timeChange, capture, restored } = ctx;
+  if (req.method === "POST" && url.pathname === "/api/redo") {
+    // As an operation: the app regenerates and the preview follows.
+    const packages = installed();
+    const timing = timeChange("redo");
+    const outcome: Outcome = {};
+    const result = await during(timing, () => capture((io) => redo(dir, io, { outcome })));
+    if (result.ok) restored(packages, timing);
+    return json({ ...result, ...outcome });
+  }
+  return false;
+}
+
+/** Undo (POST /api/undo): Look's own, the newest change, or one by id. True when it answered. */
+export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
+  const { req, url, json, body } = x;
+  const { dir, installed, timeChange, undoing, capture, restored, undoResult, changed } = ctx;
+  if (req.method === "POST" && url.pathname === "/api/undo") {
+    const {
+      change,
+      check,
+      confirm,
+      undoConfirmation,
+      expectedChange,
+      expectedRevision,
+      lookProject: expectedProject,
+    } = await body();
+    if (expectedChange !== undefined || expectedRevision !== undefined) {
+      if (
+        typeof expectedChange !== "string" ||
+        !/^[a-f0-9]{40}$/.test(expectedChange) ||
+        typeof expectedRevision !== "string" ||
+        !/^[a-f0-9]{64}$/.test(expectedRevision) ||
+        expectedProject !== ctx.lookProject
+      )
+        return json(
+          { ok: false, output: "The look picker no longer matches this app. Reopen Look." },
+          409,
+        );
+      const packages = installed();
+      let revision: string | undefined;
+      let lost: UndoPreview | undefined;
+      const timing = timeChange("undo");
+      const result = await undoing(timing, () =>
+        capture((io) =>
+          undo(
+            dir,
+            io,
+            {
+              change: expectedChange,
+              revision: expectedRevision,
+              onResult: (value) => {
+                revision = value;
+              },
+            },
+            // Records added or edited since would be lost: Look does not drop them unasked,
+            // it says so and leaves the choice to Changes, where it can be confirmed (T2846).
+            {
+              requirePreview: true,
+              onPreview: (value: UndoPreview) => {
+                lost = value;
+              },
+            },
+          ),
+        ),
+      );
+      if (result.ok) undoResult(restored(packages, timing));
+      if (!result.ok && lost)
+        return json({
+          ok: false,
+          output: `${lost.warning} Look left its changes in place: undo them from Changes to confirm.`,
+        });
+      return json({ ...result, revision });
+    }
+    const packages = installed();
+    let undoPreview: UndoPreview | undefined;
+    let restoredSnapshot = false;
+    const outcome: Outcome = {};
+    const flags = {
+      check: check === true,
+      outcome,
+      requirePreview: true,
+      ...(typeof undoConfirmation === "string" ? { confirmation: undoConfirmation } : {}),
+      onPreview: (value: UndoPreview) => {
+        undoPreview = value;
+      },
+      onRestored: () => {
+        restoredSnapshot = true;
+      },
+    };
+    // One change by id can also be undone forward, with the ordinary change confirmation.
+    const timing = timeChange("undo");
+    const result = await undoing(timing, () =>
+      capture((io) =>
+        typeof change === "string"
+          ? undoChange(dir, io, change, {
+              ...flags,
+              yes: confirm === true && !undoConfirmation,
+            })
+          : undoLatest(dir, io, flags),
+      ),
+    );
+    if (result.ok && !check)
+      undoResult(
+        restoredSnapshot || typeof change !== "string"
+          ? restored(packages, timing)
+          : changed({ description: result.output }, timing),
+      );
+    return json({
+      ...result,
+      ...outcome,
+      needsConfirm: outcome.needsConfirm === true,
+      undoPreview,
+    });
+  }
+  return false;
+}

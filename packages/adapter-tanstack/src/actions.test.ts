@@ -328,3 +328,91 @@ test("a record page holds Save and Delete while its row is still being fetched (
   expect(page).toContain("m.routeId === Route.id && Boolean(m.isFetching)");
   expect(page).toContain("hold={fetching}");
 });
+
+const app = (spec: string) => {
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  return (path: string) => files.find((f) => f.path === path)?.content ?? "";
+};
+
+test("an action's bulk run and its adds keep the record's owner as an update does: it never passes to the runner (T819)", () => {
+  const files = app(`smithable: 0.1
+app: { name: Tasks }
+models:
+  Task:
+    ownedBy: member
+    fields:
+      title: string!
+      member: User
+      status: open | done
+actions:
+  close: { on: Task, set: { status: done } }
+pages:
+  tasks: { crud: Task, actions: [close] }
+`);
+  const data = files("src/generated/task.server.ts");
+  expect(data).toContain("ownedAfter<V extends Partial<");
+  expect(data).toContain("taskData.ownedAfter(viewer, given, current)");
+  expect(files("src/generated/actions/close.server.ts")).toContain(
+    "taskData.checkUpdate(tx, viewer, p.id, taskData.ownedAfter(viewer, p.values, before)",
+  );
+});
+
+test("a split moves each record through that record's own change checks, and its undo too", () => {
+  const files = app(`smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    trash: true
+    fields:
+      customer: string!
+      lines: Line[]
+  Line:
+    fields:
+      item: string!
+      order: Order
+actions:
+  splitOrder: { split: Order, move: lines, copy: [customer] }
+pages:
+  orders: { crud: Order, actions: [splitOrder] }
+`);
+  const server = files("src/generated/actions/split-order.server.ts");
+  expect(server.match(/lineData\.checkUpdate\(tx, viewer, c\.id, \{ orderId: /g)).toHaveLength(2);
+  expect(server).not.toMatch(/\.set\(\{ orderId: /);
+});
+
+test("a split loads each record first when a check of it reads a formula", () => {
+  const files = app(`smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    trash: true
+    fields:
+      customer: string!
+      lines: Line[]
+  Line:
+    fields:
+      quantity: int!
+      price: money!
+      big: { type: bool, formula: quantity > 10 }
+      item: { type: string!, locked: { big: true } }
+      order: Order
+actions:
+  splitOrder: { split: Order, move: lines, copy: [customer] }
+pages:
+  orders: { crud: Order, actions: [splitOrder] }
+`);
+  const server = files("src/generated/actions/split-order.server.ts");
+  expect(
+    server.match(/await lineData\.get\(viewer, c\); if \(!row\) throw new AccessDenied/g),
+  ).toHaveLength(2);
+  expect(server.match(/c, loaded\.get\(c\.id\)[,)]/g)).toHaveLength(2);
+  expect(server).not.toContain("c as Record<string, unknown>");
+});

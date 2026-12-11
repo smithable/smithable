@@ -9,10 +9,8 @@ import {
   openSync,
   readFileSync,
   realpathSync,
-  renameSync,
   type Stats,
   unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +36,7 @@ import { lostFields } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { privacyStates } from "./privacy-review.js";
 import { projectRevision } from "./project-revision.js";
+import { treeText } from "./secrets.js";
 import type { Level, Result } from "./security.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
@@ -55,9 +54,9 @@ type CheckRecord = {
 };
 type Deployment = { version: 1; run?: string; at: string; revision?: string; files: Files };
 const files = (dir: string): Files => ({
-  spec: readFileSync(join(dir, "smithable.yml"), "utf8"),
+  spec: treeText(join(dir, "smithable.yml")),
   ...(existsSync(join(dir, "smithable.auth.yml"))
-    ? { auth: readFileSync(join(dir, "smithable.auth.yml"), "utf8") }
+    ? { auth: treeText(join(dir, "smithable.auth.yml")) }
     : {}),
 });
 const isObject = (value: unknown): value is Record<string, unknown> =>

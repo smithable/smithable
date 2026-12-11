@@ -120,3 +120,28 @@ test("rapid history input is ordered within its binding even while the next styl
     parseLookReply({ ...reply, type: "look-history", direction: "undo", input: 0 }),
   ).toBeUndefined();
 });
+
+test("a ready message may say what its document saw, in a bounded shape only (T3026)", () => {
+  const ready = {
+    version: 1,
+    source: "smithable-preview",
+    type: "look-ready",
+    challenge: "challenge-one",
+    navigation: 1,
+    project: "project-one",
+    document: "document-one",
+    page: "/tasks",
+    generation: "unavailable",
+    status: "error",
+  };
+  const detail = { phase: "stale-css", hydrated: true, css: "boot:old", endpoint: "boot:new" };
+  expect(parseLookReply({ ...ready, detail })).toMatchObject({ detail });
+  expect(parseLookReply(ready)).toBeTruthy();
+  for (const wrong of [
+    { ...detail, phase: "Stale CSS!" },
+    { ...detail, css: "a ticket: secret" },
+    { ...detail, hydrated: "yes" },
+    { ...detail, extra: 1 },
+  ])
+    expect(parseLookReply({ ...ready, detail: wrong })).toBeUndefined();
+});

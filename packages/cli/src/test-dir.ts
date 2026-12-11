@@ -1,8 +1,6 @@
 // For the tests: a temporary folder that goes when the test ends. Before this, the unit tests
 // left about a thousand folders a day under /tmp (docs: backlog Fable 50, 2026-10-18).
 import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, onTestFinished } from "vitest";
 import { scratchDir } from "./secrets.js";
 

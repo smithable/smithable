@@ -268,6 +268,14 @@ outgoing:
   expect(route).toContain('direction: "in",');
   expect(route).toContain("fromMail({ messageId: mailId || undefined, quiet: automatic }");
   expect(route).toContain('status: "open",');
+  // A reply found by a Message-ID alone joins its thread, but changes the record only from an
+  // address the record knows.
+  expect(route).toContain(
+    "fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);",
+  );
+  expect(route).toContain("if (row && fromKnown)");
+  // Decided in the insert's guard, before the reply joins and counts its own sender.
+  expect(route.indexOf("fromKnown = !!now")).toBeLessThan(route.indexOf("madeId = added.id"));
   expect(at("src/db/schema.ts")).toContain('"mail_threads"');
   const outgoing = at("src/generated/outgoing.server.ts");
   expect(outgoing).toContain("tag: `[${app.name} #${record}]`,");
@@ -406,9 +414,7 @@ incoming:
   expect(route).toContain(
     "tx.select().from(schema.requests).where(and(eq(schema.requests.id, to), requestData.readable(caller))).get();",
   );
-  expect(route).toContain(
-    "if (!now || (byTag && !known(address(mail.from), now as Record<string, unknown>, to, tx))) throw new ThreadMoved();",
-  );
+  expect(route).toContain("if (!now || (byTag && !fromKnown)) throw new ThreadMoved();");
   expect(route).toContain("class ThreadMoved extends Conflict {}");
   // A refused reply gives its id back with 409, so the service's retry reads the thread afresh.
   const refused = route.indexOf("if (error instanceof ThreadMoved) return answer(409,");

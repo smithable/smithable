@@ -12,7 +12,7 @@
     "clean": "tsc -b --clean",
     "test": "node scripts/test.mjs",
     "test:watch": "vitest",
-    "lint": "biome check . && node scripts/kit-words.mjs && node scripts/development-commands.mjs && node scripts/fix-file-rule.mjs --local && node scripts/workflow-guards.mjs && node --test --test-reporter=dot scripts/development-commands.test.mjs scripts/embed-check.test.mjs scripts/gate-ports.test.mjs scripts/gate-idle.test.mjs scripts/gate-plan.test.mjs scripts/lint-guard.test.mjs scripts/main-runs.test.mjs scripts/fix-file-rule.test.mjs scripts/merge-green.test.mjs scripts/sensitive-read.test.mjs scripts/pre-push.test.mjs scripts/speech-paths.test.mjs scripts/stop-leftovers.test.mjs scripts/studio-fixture.test.mjs scripts/test-apps-first-load.test.mjs scripts/verify.test.mjs scripts/test.test.mjs scripts/walk-guard.test.mjs scripts/gh-poll.test.mjs scripts/worktree-busy.test.mjs scripts/weekly-report.test.mjs scripts/stack-release-age.test.mjs scripts/workflow-guards.test.mjs scripts/ci-plan-lookup.test.mjs",
+    "lint": "biome check . && node scripts/kit-words.mjs && node scripts/development-commands.mjs && node scripts/fix-file-rule.mjs --local && node scripts/workflow-guards.mjs && node --test --test-reporter=dot scripts/development-commands.test.mjs scripts/embed-check.test.mjs scripts/gate-ports.test.mjs scripts/gate-idle.test.mjs scripts/gate-plan.test.mjs scripts/lint-guard.test.mjs scripts/main-runs.test.mjs scripts/fix-file-rule.test.mjs scripts/merge-green.test.mjs scripts/sensitive-read.test.mjs scripts/pre-push.test.mjs scripts/speech-paths.test.mjs scripts/stop-leftovers.test.mjs scripts/studio-fixture.test.mjs scripts/test-apps-first-load.test.mjs scripts/verify.test.mjs scripts/test.test.mjs scripts/walk-guard.test.mjs scripts/gh-poll.test.mjs scripts/worktree-busy.test.mjs scripts/weekly-report.test.mjs scripts/stack-release-age.test.mjs scripts/workflow-guards.test.mjs scripts/ci-plan-lookup.test.mjs scripts/not-found-trace.test.mjs",
     "fix": "biome check --write .",
     "check": "pnpm lint && pnpm build && pnpm test && pnpm site && pnpm test:apps && pnpm test:studio && pnpm test:visual",
     "schema": "pnpm build && node scripts/write-schema.mjs",
@@ -27,6 +27,7 @@
     "test:deploy": "node scripts/test-deploy.mjs",
     "test:apps:one": "node scripts/test-apps.mjs",
     "site": "tsc -b packages/core packages/adapter-tanstack packages/cli && node scripts/build-docs.mjs",
+    "shots": "node scripts/starter-shots.mjs && node scripts/hero-pairs.mjs && node scripts/hero-shots.mjs && node scripts/howto-shots.mjs",
     "test:booking": "node scripts/test-booking-assurance.mjs --calibrate && node --test scripts/incoming-attachment-http.test.mjs",
     "test:ci-result": "node --test scripts/ci-result.test.mjs",
     "test:release-review": "node --test scripts/release-review-browser.test.mjs scripts/scenario-clock-http.test.mjs"

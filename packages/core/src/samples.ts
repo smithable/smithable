@@ -534,16 +534,18 @@ export function fitSamples(
   // A record is kept when it validates among the others; dropping one may orphan a reference
   // in another file, so go round until nothing more goes (a few rounds at most).
   for (let round = 0; round < 5; round++) {
-    const next = kept.map((file) => ({
-      path: file.path,
-      records: file.records.filter((record) => {
-        const others = render(kept.filter((f) => f.path !== file.path));
-        const alone = { path: file.path, text: stringify([record], { lineWidth: 0 }) };
-        return validateSamples([...others, alone], ir, undefined, owners).diagnostics.every(
-          (d) => d.file !== file.path,
-        );
-      }),
-    }));
+    const next = kept.map((file) => {
+      const others = render(kept.filter((f) => f.path !== file.path));
+      return {
+        path: file.path,
+        records: file.records.filter((record) => {
+          const alone = { path: file.path, text: stringify([record], { lineWidth: 0 }) };
+          return validateSamples([...others, alone], ir, undefined, owners).diagnostics.every(
+            (d) => d.file !== file.path,
+          );
+        }),
+      };
+    });
     const same = next.every((f, i) => f.records.length === kept[i]?.records.length);
     kept = next;
     if (same) break;

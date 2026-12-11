@@ -156,6 +156,19 @@ interface ChatAnswer {
  * shorter answer. An event the stream ends inside, with no blank line after it, is dropped, as
  * server-sent events define it.
  */
+/** A response's whole body as text, telling `heard` as its bytes come in (T2921). */
+async function readText(response: Response, heard: () => void): Promise<string> {
+  if (!response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let whole = "";
+  for (let piece = await reader.read(); !piece.done; piece = await reader.read()) {
+    heard();
+    whole += decoder.decode(piece.value, { stream: true });
+  }
+  return whole + decoder.decode();
+}
+
 async function readAnswer(
   name: string,
   response: Response,
@@ -163,16 +176,10 @@ async function readAnswer(
   onProgress?: (characters: number) => void,
 ): Promise<ChatAnswer> {
   if (!response.body) return (await response.json()) as ChatAnswer;
+  if (!response.headers.get("content-type")?.toLowerCase().includes("text/event-stream"))
+    return JSON.parse(await readText(response, heard)) as ChatAnswer;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  if (!response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
-    let whole = "";
-    for (let piece = await reader.read(); !piece.done; piece = await reader.read()) {
-      heard();
-      whole += decoder.decode(piece.value, { stream: true });
-    }
-    return JSON.parse(whole + decoder.decode()) as ChatAnswer;
-  }
   let pending = "";
   let data: string[] = [];
   let kind = "";
@@ -225,10 +232,11 @@ async function readAnswer(
   // after it is the rest of that CRLF.
   let afterCr = false;
   const take = () => {
-    if (afterCr && pending.startsWith("\n")) pending = pending.slice(1);
-    afterCr = false;
+    // An empty piece changes nothing, not even whether the last one ended in a CR (T2921).
     if (pending === "") return;
+    if (afterCr && pending.startsWith("\n")) pending = pending.slice(1);
     afterCr = pending.endsWith("\r");
+    if (pending === "") return;
     const lines = pending.split(/\r\n|\r|\n/);
     pending = lines.pop() ?? "";
     feed(lines);
@@ -418,9 +426,15 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
       beforeRetry?.();
       return post(answerSchema);
     };
+    // An error's body is heard as it comes too: a server still sending one is not silent (T2921).
+    const errorText = (given: Response) => readText(given, () => attempt.clock?.heard());
     let current = strict === false && fallbackSchema ? fallbackSchema : schema;
     let response = await post(current);
-    if (response.status === 400 && steady && /temperature/.test(await response.clone().text())) {
+    if (
+      response.status === 400 &&
+      steady &&
+      /temperature/.test(await errorText(response.clone()))
+    ) {
       steady = false;
       response = await postAgain(current, response);
     }
@@ -434,19 +448,21 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     // Hosted APIs limit requests per second: wait as long as they ask (or 1, 2, 4 s), then retry.
     for (let retry = 0; response.status === 429 && retry < 3; retry++) {
       const after = Number(response.headers.get("retry-after"));
+      // Let the refusal go before the wait, not after it (T2921).
+      await response.body?.cancel().catch(() => {});
       await new Promise((r) => setTimeout(r, after > 0 ? after * 1000 : 1000 * 2 ** retry));
       response = await postAgain(current, response);
     }
     if (response.status === 402) {
       // Free building paused (the hosted gateway, 402 so no client retries it): its own error,
       // by its type; any other 402 stays an ordinary one.
-      const text = await response.text();
+      const text = await errorText(response);
       const paused = pausedOf(text);
       if (paused) throw new PausedError(paused);
       throw new Error(`${options.name} answered 402: ${text}`);
     }
     if (!response.ok)
-      throw new Error(`${options.name} answered ${response.status}: ${await response.text()}`);
+      throw new Error(`${options.name} answered ${response.status}: ${await errorText(response)}`);
     const body = await readAnswer(options.name, response, () => attempt.clock?.heard(), onProgress);
     const completion = {
       text: body.choices?.[0]?.message?.content ?? "",

@@ -1,0 +1,274 @@
+import { expect, test, vi } from "vitest";
+
+// A tiny JSX runtime: the kit's chart, rendered to a tree of plain elements, with no React here.
+type El = { type: string; props: Record<string, unknown> };
+const jsx = (type: unknown, props: Record<string, unknown>): unknown =>
+  typeof type === "function" ? type(props) : { type, props };
+vi.mock("react/jsx-runtime", () => ({ jsx, jsxs: jsx, Fragment: "fragment" }));
+vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: jsx, Fragment: "fragment" }));
+vi.mock("@tanstack/react-router", () => ({ Link: () => null }));
+vi.mock("#/components/ui/card", () => ({
+  Card: (props: Record<string, unknown>) => ({ type: "card", props }),
+}));
+
+// The kit's Chart.tsx, as the generated apps get it (a path the build does not follow).
+const path: string = "../templates/src/kit/Chart.tsx";
+const kit = (await import(path)) as {
+  Chart: (props: Record<string, unknown>) => El;
+  textWidth: (text: string) => number;
+  axisLabels: (
+    names: string[],
+    x: (i: number) => number,
+    space: number,
+  ) => { i: number; at: number; text: string }[];
+};
+
+/** Every element of a rendered tree with this tag, in order. */
+const all = (node: unknown, type: string): El[] => {
+  if (Array.isArray(node)) return node.flatMap((n) => all(n, type));
+  if (!node || typeof node !== "object") return [];
+  const el = node as El;
+  return [...(el.type === type ? [el] : []), ...all(el.props.children, type)];
+};
+const text = (node: unknown): string =>
+  Array.isArray(node)
+    ? node.map(text).join("")
+    : node && typeof node === "object"
+      ? text((node as El).props.children)
+      : node === null || node === undefined || node === false
+        ? ""
+        : String(node);
+
+const app = { currency: "EUR" };
+const W = 320;
+/** The names under the drawing: where each sits and what it says. */
+const labels = (chart: El) =>
+  all(chart, "text").map((t) => ({ at: Number(t.props.x), text: text(t.props.children) }));
+/** None reaches past the drawing's edges or into the next one, at the width the kit allows. */
+const apart = (shown: { at: number; text: string }[]) => {
+  const spans = shown.map((l) => {
+    const half = kit.textWidth(l.text) / 2;
+    return [l.at - half, l.at + half] as const;
+  });
+  for (const [from, to] of spans) {
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(to).toBeLessThanOrEqual(W);
+  }
+  for (let i = 1; i < spans.length; i++)
+    expect(spans[i]?.[0]).toBeGreaterThanOrEqual(spans[i - 1]?.[1] ?? 0);
+};
+
+const choices = Object.fromEntries(
+  Array.from({ length: 12 }, (_, i) => [`v${i}`, `A very long choice label number ${i + 1}`]),
+);
+
+test("a split chart's long names are cut to their bars and never overlap; the whole names stay", () => {
+  const chart = kit.Chart({
+    view: "stackedBar",
+    label: "Loads",
+    kind: "int",
+    app,
+    buckets: Object.keys(choices).map((key, i) => ({ key, value: i + 1, parts: { a: i + 1 } })),
+    labels: choices,
+    series: ["a"],
+    seriesLabels: { a: "Small" },
+  });
+  const shown = labels(chart);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.every((l) => l.text.endsWith("…"))).toBe(true);
+  apart(shown);
+  // Measured apart from the kit's estimate, by Arial's advance widths at 10px: each cut name,
+  // its ellipsis included, still fits between its neighbours' centres.
+  const arial: Record<string, number> = {
+    A: 6.67,
+    " ": 2.78,
+    v: 5,
+    e: 5.56,
+    r: 3.33,
+    y: 5,
+    l: 2.22,
+    o: 5.56,
+    n: 5.56,
+    g: 5.56,
+    c: 5,
+    h: 5.56,
+    i: 2.22,
+    a: 5.56,
+    b: 5.56,
+    u: 5.56,
+    m: 8.33,
+    "…": 10,
+  };
+  const drawn = (text: string) => [...text].reduce((sum, c) => sum + (arial[c] ?? 5.56), 0);
+  const gap = (shown[1]?.at ?? W) - (shown[0]?.at ?? 0);
+  for (const l of shown) expect(drawn(l.text)).toBeLessThanOrEqual(gap);
+  expect(kit.textWidth("…")).toBe(10);
+  // The whole name: on each bar's hover and in the table.
+  const titles = all(chart, "title").map((t) => text(t.props.children));
+  expect(titles).toContain("A very long choice label number 12, Small: 12");
+  const rows = all(chart, "th").map((t) => text(t.props.children));
+  expect(rows).toContain("A very long choice label number 12");
+});
+
+test("wide letters are measured as wide: twelve names of capitals W still never overlap", () => {
+  const wide = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`w${i}`, "WWWW"]));
+  const chart = kit.Chart({
+    view: "groupedBar",
+    label: "Wide",
+    kind: "int",
+    app,
+    buckets: Object.keys(wide).map((key) => ({ key, value: 1, parts: { a: 1 } })),
+    labels: wide,
+    series: ["a"],
+    seriesLabels: { a: "Small" },
+  });
+  const shown = labels(chart);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.every((l) => l.text !== "WWWW")).toBe(true);
+  apart(shown);
+  // A W draws at most about 9.4 units at 10px in common sans fonts; the kit counts 10.
+  expect(kit.textWidth("W")).toBeGreaterThanOrEqual(9.4);
+  // So do a dash, a symbol and another script's letters: what the kit does not know is wide.
+  for (const c of ["—", "€", "→", "Ж", "字", "😀"]) expect(kit.textWidth(c), c).toBe(10);
+  // An accented letter is as wide as its letter; Arial's widest capital besides M and W is 7.78.
+  expect(kit.textWidth("é")).toBe(kit.textWidth("e"));
+  expect(kit.textWidth("O")).toBeGreaterThanOrEqual(7.78);
+  const dashes = kit.Chart({
+    view: "groupedBar",
+    label: "Dashes",
+    kind: "int",
+    app,
+    buckets: Object.keys(wide).map((key) => ({ key, value: 1, parts: { a: 1 } })),
+    labels: Object.fromEntries(Object.keys(wide).map((key) => [key, "————"])),
+    series: ["a"],
+    seriesLabels: { a: "Small" },
+  });
+  expect(labels(dashes).every((l) => l.text !== "————")).toBe(true);
+  apart(labels(dashes));
+});
+
+test("each name stays under its own point, moved only as far as an edge needs", () => {
+  const chart = kit.Chart({
+    view: "line",
+    label: "Two",
+    kind: "int",
+    app,
+    buckets: [
+      { key: "2026-01", value: 1 },
+      { key: "2026-02", value: 2 },
+    ],
+    period: "month",
+  });
+  const [first, last] = labels(chart);
+  // The points sit at 12 and 308: a name under its point, moved in only if it would cross an edge.
+  expect(first?.at).toBe(Math.max(12, kit.textWidth(first?.text ?? "") / 2));
+  expect(last?.at).toBe(Math.min(308, W - kit.textWidth(last?.text ?? "") / 2));
+  const wide = kit.Chart({
+    view: "line",
+    label: "Wide",
+    kind: "int",
+    app,
+    buckets: [
+      { key: "a", value: 1 },
+      { key: "b", value: 2 },
+    ],
+    labels: { a: "MMMMMM", b: "WWWWWW" },
+  });
+  // 60 units wide: the first moved in to 30, the last to 290.
+  expect(labels(wide).map((l) => l.at)).toEqual([30, 290]);
+  apart([first, last].filter((l) => l !== undefined));
+  const three = kit.Chart({
+    view: "line",
+    label: "Three",
+    kind: "int",
+    app,
+    buckets: ["2026-01", "2026-02", "2026-03"].map((key, i) => ({ key, value: i })),
+    period: "month",
+  });
+  expect(labels(three)[1]?.at).toBe(W / 2);
+});
+
+test("in any room, a name is whole, cut beside its ellipsis, or the ellipsis alone; never wider than its room", () => {
+  for (const name of ["W", "WW", "i", "Wide name"])
+    for (let space = 1; space <= 40; space++) {
+      const x = (i: number) => 12 + i * space;
+      for (const l of kit.axisLabels([name, name, name], x, space)) {
+        // Its room: as far as the next shown name's, and inside the drawing.
+        const step = Math.max(1, Math.ceil(kit.textWidth("aaaa") / space));
+        const from = Math.max(x(l.i) - (space * step) / 2, 0);
+        const to = Math.min(x(l.i) + (space * step) / 2, W);
+        expect(kit.textWidth(l.text), `${name} in ${space}`).toBeLessThanOrEqual(to - from);
+        expect(l.text === name || l.text.endsWith("…"), `${name} in ${space}`).toBe(true);
+        expect(l.text, `${name} in ${space}`).not.toBe(`${name}…`);
+      }
+    }
+});
+
+test("a line over many periods shows every few names, each whole, inside the drawing", () => {
+  const buckets = Array.from({ length: 36 }, (_, i) => ({
+    key: `${2024 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`,
+    value: i,
+  }));
+  const chart = kit.Chart({
+    view: "line",
+    label: "Monthly",
+    kind: "int",
+    app,
+    buckets,
+    period: "month",
+  });
+  const shown = labels(chart);
+  expect(shown.length).toBeLessThan(buckets.length);
+  expect(shown.length).toBeGreaterThan(3);
+  expect(shown.some((l) => l.text.endsWith("…"))).toBe(false);
+  apart(shown);
+});
+
+test("short names are drawn as they are, one under each mark", () => {
+  const chart = kit.Chart({
+    view: "groupedBar",
+    label: "Few",
+    kind: "int",
+    app,
+    buckets: [
+      { key: "s", value: 1, parts: { a: 1 } },
+      { key: "l", value: 2, parts: { a: 2 } },
+    ],
+    labels: { s: "Slate", l: "Lime" },
+    series: ["a"],
+    seriesLabels: { a: "Small" },
+  });
+  expect(labels(chart).map((l) => l.text)).toEqual(["Slate", "Lime"]);
+  // One point alone sits in the middle.
+  const one = kit.Chart({
+    view: "line",
+    label: "One",
+    kind: "int",
+    app,
+    buckets: [{ key: "2026-03", value: 4 }],
+    period: "month",
+  });
+  expect(labels(one).map((l) => l.at)).toEqual([W / 2]);
+});
+
+test("a split chart of averages with no number says so; an average of 0 is drawn, with its table", () => {
+  const split = (parts: Record<string, number | null>) =>
+    kit.Chart({
+      view: "groupedBar",
+      label: "Mean",
+      kind: "decimal",
+      app,
+      buckets: [{ key: "s", value: null, parts }],
+      labels: { s: "Slate" },
+      series: ["a", "b"],
+      seriesLabels: { a: "Small", b: "Large" },
+    });
+  const none = split({ a: null, b: null });
+  expect(all(none, "svg")).toEqual([]);
+  expect(all(none, "table")).toEqual([]);
+  expect(all(none, "p")).toHaveLength(1);
+  const zero = split({ a: 0, b: null });
+  expect(all(zero, "svg")).toHaveLength(1);
+  expect(all(zero, "p")).toEqual([]);
+  expect(all(zero, "td").map((t) => text(t.props.children))).toEqual(["", "0", "—"]);
+});

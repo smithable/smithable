@@ -1,6 +1,12 @@
 # Why Smithable
 
-Smithable is for two kinds of people: those who have never written code and want an app that keeps working, and developers who want to move faster without inheriting a mess. Both get the same thing: an app described in a short file, generated as ordinary code, and changed by operations that are checked, migrated and tested before they apply. Who builds it: [About Smithable](https://smithable.ai/about).
+You tell Smith, Smithable's assistant, what app you want, in your own words or by voice, or give it a website to start from, and you get a working app. You keep changing it the same way. The people who use the finished app ask it about their records in their own words, and AI assistants can work with it through MCP. Routine changes use no model and cost nothing, because the app is described in a short file and changed by operations that are checked, migrated and tested before they apply. And what you get is ordinary code that is yours. Who builds it: [About Smithable](https://smithable.ai/about).
+
+## Smith, Ask and assistants
+
+- **Smith** is the assistant in Studio. He presents a new app part by part, asks about what a draft had to assume, shows the change you ask for in plain words and makes it when you confirm; you can talk to him instead of typing. Everyday requests are read by rules, with no model; the rest goes to a model ([getting started](start-hosted.md#change-it-in-the-browser), [on your own machine](start-local.md#a-first-app)).
+- **Ask** is the panel in the finished app where the people who use it ask about its records and have changes made, in their own words, as themselves: it may do only what their role may. Questions worded the usual way are read by rules in the app, at no cost ([Ask your app a question](ask.md)).
+- **MCP:** an app can offer its records to AI assistants such as Claude Code as tools at `/mcp`. An assistant gets a key with a role, and may do what that role may, no more ([Use your app from an AI assistant](assistants.md)).
 
 ## A supported change is protected
 
@@ -44,7 +50,7 @@ Smithable is not a prompt-to-code tool that edits arbitrary code, not a programm
 
 ## Questions and answers
 
-Checked against the code on 2026-10-11. Where something is not built yet, this part says so.
+Checked against the code on 2026-12-10. Where something is not built yet, this part says so.
 
 ### How is this different from Lovable, Bolt, v0 or Replit?
 
@@ -56,7 +62,15 @@ No. A generated app has no Smithable package at build time or run time; a test i
 
 ### Do I need an AI model?
 
-No. Everything in [Getting started on your own machine](start-local.md) works without one: starters, Studio, every operation, deploy, backup. A model adds three things: `smithable ask "<request>"`, which turns your words into operations, `smithable new --describe`, which drafts an app from a sentence, and `smithable new --from <url>`, which drafts one from a web page. You can run a local model with Ollama, a hosted model with your own key, or none. See [AI setup](../ai.md).
+No. Everything in [Getting started on your own machine](start-local.md) works without one: starters, Studio, every operation, deploy, backup. Smith reads everyday requests by rules, for free, and Ask in an app answers questions worded the usual way without one. A model adds the rest:
+
+- Smith's requests that no rule reads, and `smithable ask "<request>"`, which turn your words into operations;
+- Ask's answers to the questions its rules do not read, with the model the app's host gives it;
+- `smithable code` and `smithable teach`, which write your own code in `src/custom/` and a section of your own;
+- `smithable translate <language>`, a first draft of an app's texts in another of its languages;
+- `smithable new --describe`, which drafts an app from a sentence, and `smithable new --from <url>`, which drafts one from a web page.
+
+You can run a local model with Ollama, a hosted model with your own key, or none. See [AI setup](../ai.md).
 
 ### What does it cost to run?
 
@@ -78,7 +92,7 @@ On your machine, when you run Smithable yourself. On the hosted service, it is s
 
 ### What can it build today?
 
-Business applications with records, relations, formulas, status workflows, roles and access rules, custom actions, dashboards, calendars, bookings with capacity, articles with pictures and Markdown, calculators, landing pages, invitations and user management; and marketplaces, with several pictures per record, filters and sorting on lists, favorites, "my" pages that show only your own records, and contacting a record's owner. Fourteen [starters](starters.md) show the range, among them a CRM, a booking site, an invoicing app, a marketplace (Torget), a plain records app, a status page, an app for programs and assistants, a support desk fed by mail, a food truck's orders, a barbershop's appointments and a small business's own site. Not yet: payments, which need a few lines of custom code for now. An app already mails people and calls other systems when something happens ([mail and calls out](outgoing.md)) and takes mail and calls in ([mail and calls in](incoming.md)).
+Business applications with records, relations, formulas, status workflows, roles and access rules, custom actions, dashboards with numbers and charts, calendars, bookings with capacity, one person's time and appointments that never overlap ([appointments](appointments.md)), orders, payments on the provider's own page (Stripe or Mollie), articles with pictures and Markdown, calculators, landing pages, invitations and user management; and marketplaces, with several pictures per record, filters and sorting on lists, favorites, "my" pages that show only your own records, and contacting a record's owner. Records come in from a spreadsheet, and an import can be taken back for a day ([import](import.md)); deleted records can wait in a trash; timers do things at a time ([timers](timers.md)); an app can be in other languages ([languages](language.md)); and a drafted app gets its pictures from the [image library](pictures.md). Fifteen [starters](starters.md) show the range, among them a CRM, a booking site, an invoicing app, a marketplace (Torget), a plain records app, a status page, an app for programs and assistants, a support desk fed by mail, a food truck's orders, a barbershop's appointments, a small business's own site and a product's page. An app mails people, sends browser push notifications and calls other systems when something happens ([mail and calls out](outgoing.md)), and takes mail and calls in ([mail and calls in](incoming.md)).
 
 ### Will search engines find my public pages?
 
