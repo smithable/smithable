@@ -72,7 +72,7 @@ export function windowBanner(
  * never saved to the app, and sends it with every call in this header.
  */
 export const LOOK_HEADER = "x-look-at";
-const LOOK_KEY = "smithable.lookAt";
+const LOOK_KEY = "lookAt";
 
 /** The time this tab looks at, when one was chosen; undefined on the server and at now. */
 export function lookTime(): number | undefined {
