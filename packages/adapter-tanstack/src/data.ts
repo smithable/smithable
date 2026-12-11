@@ -92,11 +92,13 @@ import {
 } from "./shared.js";
 
 export { fieldUi, isMarkdown, refinement, TEXT_MAX, textBounds } from "./data/fields.js";
+export { checksLoaded, hasLocks, systemKeys } from "./data/record-rules.js";
 export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/server-names.js";
 
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
 import { fieldUi, isMarkdown, refinement } from "./data/fields.js";
+import { systemKeys, withoutSystem } from "./data/record-rules.js";
 import {
   cancelNames,
   reserveNames,
@@ -3969,25 +3971,6 @@ export const COMPUTED_ROWS = 10_000;
 
 /** Records visitors may add to a model before it takes no more (see create in a data module). */
 export const VISITOR_ROWS = 10_000;
-/** Whether a field of the model is locked, so its change checks take what changes it (A 153). */
-export function hasLocks(model: ModelIR): boolean {
-  // The reference a record belongs through is locked too (support-portal-path.md §2).
-  return model.fields.some((f) => f.locked) || model.ownerKind === "through";
-}
-
-/**
- * Whether the model's rules name a computed field (record-rules.md §5), so its change checks read
- * the record as the page loads it, its formulas worked out (A 153).
- */
-export function checksLoaded(model: ModelIR): boolean {
-  const formulaNames = new Set(model.fields.filter((f) => f.formula).map((f) => f.name));
-  return model.fields.some((f) =>
-    [f.locked === true ? undefined : f.locked, f.requiredWhen].some(
-      (c) => c && Object.keys(c).some((k) => formulaNames.has(k)),
-    ),
-  );
-}
-
 /**
  * The roles that write on our side of a conversation of the model's records (support-portal-path.md
  * §4): granted read or write on everyone's records, and administrators.
@@ -4015,24 +3998,4 @@ export function isMessageModel(model: ModelIR, ir: SpecIR, ux: UxIR): boolean {
   return ir.models.some((m) =>
     lists(m).some((f) => f.type.model === model.name && threadLists(m, ir, ux).includes(f.name)),
   );
-}
-
-/**
- * What the app keeps about a record itself, never given by a form, the API or an action: when and
- * by whom it went to the trash and with what, and its payment hold. Writing them is the trash's
- * and the payment's own work, straight to the table.
- */
-export function systemKeys(model: ModelIR): string[] {
-  return [
-    ...(model.trash ? ["deletedAt", "deletedBy", "deletedWith"] : []),
-    ...(model.heldByPayment ? ["payHeldAt"] : []),
-  ];
-}
-
-/** The given values without what the app keeps itself, whatever the schema they came through. */
-function withoutSystem(model: ModelIR, given: string): string {
-  const keys = systemKeys(model);
-  return keys.length
-    ? `(Object.fromEntries(Object.entries(${given}).filter(([key]) => !${JSON.stringify(keys)}.includes(key))) as typeof ${given})`
-    : given;
 }
