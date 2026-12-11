@@ -34,11 +34,69 @@ runs:
     - if: inputs.browser == 'true'
       run: |
         # apt's own list of active binary sources: a commented, disabled or deb-src one does not count.
-        if ! apt-get indextargets 'Created-By: Packages' --format '$(COMPONENT)' | grep -qx universe; then
+        # Read whole before grep (T2845): under pipefail, grep -q ending early could fail the pipe.
+        components=$(apt-get indextargets 'Created-By: Packages' --format '$(COMPONENT)')
+        if ! grep -qx universe <<<"$components"; then
           . /etc/os-release
-          echo "::warning::The runner image lists no Ubuntu archive; adding it (T2815)."
-          printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
-            "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/smithable-ubuntu-archive.sources >/dev/null
+          # An entry of the image for the same archive (deb or deb-src) with another Signed-By would
+          # make apt reject both (T2845): the one added takes the image's own key when it names one.
+          # One stanza per suite, each with the key the image gives that suite at the same URI.
+          shopt -s nullglob
+          files=()
+          for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            # apt reads only names of letters, digits, _ . - in sources.list.d (another is ignored there).
+            [ -f "$f" ] && [[ $f == /etc/apt/sources.list || ${f##*/} =~ ^[A-Za-z0-9_.-]+$ ]] && files+=("$f")
+          done
+          stanzas=""
+          for su in "$VERSION_CODENAME" "$VERSION_CODENAME-updates" "$VERSION_CODENAME-security"; do
+          key=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          if [ "${#files[@]}" -gt 0 ]; then
+            # The key of the Azure entry itself (a one-line entry, or the deb822 stanza that names
+            # the archive by its URI field, comments left out), never another repository's; inactive files
+            # (a .bak beside them) are not read.
+            # A deb822 stanza counts only when enabled and for this release; a key given inline on
+            # continuation lines is copied whole.
+            found=$(awk -v su="$su" '
+            BEGIN { RS = "" }
+            {
+              # deb822: each field whole (the value after the colon and its continuation lines), decided
+              # at the end of the stanza; one-line entries (indented or not) decided as read.
+              n = split($0, L, "\n"); field = ""; delete V
+              for (i = 1; i <= n; i++) {
+                line = L[i]; low = tolower(line)
+                if (line ~ /^[ \t]*#/) continue
+                if (low ~ /^[ \t]*deb(-src)?[ \t]/) {
+                  field = ""; sub(/^[ \t]+/, "", line); sub(/[ \t]#.*/, "", line); low = tolower(line); rest = line
+                  if (match(low, /signed-by=[^] \t]+/)) key = substr(line, RSTART + 10, RLENGTH - 10); else key = ""
+                  gsub(/\[[^]]*\]/, "", rest); split(rest, F, /[ \t]+/)
+                  if (tolower(substr(F[2], 1, 31)) == "http://azure.archive.ubuntu.com" && substr(F[2], 32) ~ /^\/ubuntu\/?$/ && F[3] == su) { print (key != "" ? key : "-"); exit }
+                  continue
+                }
+                if (line ~ /^[ \t]/) { if (field != "") V[field] = V[field] "\n" line; continue }
+                if (index(line, ":") == 0) { field = ""; continue }
+                field = substr(low, 1, index(low, ":") - 1); sub(/[ \t]+$/, "", field)
+                V[field] = substr(line, index(line, ":") + 1)
+              }
+              en = tolower(V["enabled"]); gsub(/[ \t\n]/, "", en)
+              if (en == "no" || en == "false" || en == "0") next
+              # The host is matched in any case, the path as written (apt keeps its case).
+              azure = 0; m = split(V["uris"], U, /[ \t\n]+/)
+              for (j = 1; j <= m; j++) if (tolower(substr(U[j], 1, 31)) == "http://azure.archive.ubuntu.com" && substr(U[j], 32) ~ /^\/ubuntu\/?$/) azure = 1
+              ours = !("suites" in V); m = split(tolower(V["suites"]), S, /[ \t\n]+/)
+              for (j = 1; j <= m; j++) if (S[j] == su) ours = 1
+              key = V["signed-by"]; sub(/^[ \t]+/, "", key)
+              # A matching entry with no key (default trust) prints a dash: the stanza added then names none.
+              if (azure && ours) { print (key ~ /[^ \t\n]/ ? key : "-"); exit }
+            }
+            ' "${files[@]}")
+            [ -n "$found" ] && key=$found
+          fi
+          signed=""
+          [ "$key" != - ] && signed="Signed-By: $key"$'\n'
+          stanzas+=$(printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s\nComponents: main universe\n%s' "$su" "$signed")$'\n\n'
+          done
+          echo "::warning::The runner image's apt sources carry no universe; adding Ubuntu's archive with it (T2815)."
+          printf '%s' "$stanzas" | sudo tee /etc/apt/sources.list.d/smithable-ubuntu-archive.sources >/dev/null
         fi
         # A file of its own: the image's sources are never overwritten, at worst listed twice.
       shell: bash

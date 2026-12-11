@@ -94,18 +94,20 @@ function caseData(windowed: boolean): string {
   return files.find((x) => x.path === "src/generated/support-case.server.ts")?.content ?? "";
 }
 
-test("a conversation's counts and unread marks leave out a message outside its window (T3083)", () => {
-  const shown =
-    "or(isNull(target.windowFrom), lte(target.windowFrom, requestNow())), or(isNull(target.windowUntil), gt(target.windowUntil, requestNow()))";
-  const windowed = caseData(true);
-  expect(windowed).toContain("threadCounts(");
-  expect(windowed).toContain(`const theirs = and(inArray(parent, ids), ${shown});`);
-  expect(windowed).toContain(`.where(and(isNotNull(target.supportCaseId), ${shown},`);
-  expect(windowed).toContain('import { requestNow } from "#/kit/trace.server";');
-  // Without a window the conversation reads as before.
-  const plain = caseData(false);
-  expect(plain).toContain("const theirs = inArray(parent, ids);");
-  expect(plain).not.toContain("requestNow");
+test("a conversation's counts and unread marks take only the messages the viewer may read (T3083, T3090)", () => {
+  // Their own model's read: its read rule, the trash and, when it has one, its show window.
+  for (const windowed of [true, false]) {
+    const data = caseData(windowed);
+    expect(data).toContain("threadCounts(");
+    expect(data).toContain(
+      "const theirs = and(inArray(parent, ids), messageData.readable(viewer));",
+    );
+    expect(data).toContain(
+      ".where(and(isNotNull(target.supportCaseId), messageData.readable(viewer),",
+    );
+  }
+  // The window itself is weighed in the message model's readable, not here.
+  expect(caseData(true)).not.toContain("requestNow");
 });
 
 // Each reading page reads through reading(viewer), so a person sees there what visitors see
@@ -140,17 +142,27 @@ test("each reading page reads through reading(viewer) and badges a record outsid
   const files = bookingApp();
   const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";
   const containing = (text: string) => files.filter(([, c]) => c.includes(text)).map(([p]) => p);
-  // The landing section asks for the reading read, and the list function applies it.
-  expect(containing("({ data: { reading: true } })").length).toBeGreaterThan(0);
+  // The landing section asks for the reading read, and the list function applies it; a public
+  // page is previewed as visitors get it while a person looks at another time (show-window.md §6).
+  expect(containing("({ data: { reading: true, visitors: true } })").length).toBeGreaterThan(0);
   expect(file("src/generated/post.ts")).toContain(
-    "postData.list(viewer, data?.reading ? postData.reading(viewer) : undefined)",
+    "postData.list(viewer, data?.reading ? postData.reading(viewer, data.visitors) : undefined)",
   );
+  expect(file("src/generated/post.server.ts")).toContain(
+    "if (visitors) return and(postData.previewed(viewer), postData.reading(viewer));",
+  );
+  expect(file("src/generated/post.server.ts")).toContain(
+    "return lookingAt() && personOf(viewer) ? postData.scoped(null) : undefined;",
+  );
+  expect(
+    containing("postData.articleRows(viewer, postData.previewed(viewer),").length,
+  ).toBeGreaterThan(0);
   // The articles page's rows, and the calendar's.
   expect(file("src/generated/post.server.ts")).toMatch(
     /articleRows[\s\S]*postData\.reading\(viewer\)/,
   );
   const calendar = containing("calendarRange").find((p) => p.includes("routes")) ?? "";
-  expect(file(calendar)).toContain("sessionData.reading(viewer)");
+  expect(file(calendar)).toMatch(/sessionData\.reading\(viewer(, true)?\)/);
   // reading() reads the person's own choice from their row, never from the request.
   expect(file("src/generated/post.server.ts")).toContain(
     "db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id))",
@@ -168,7 +180,7 @@ test("the settings offer the choice to those who keep windowed records, kept on 
   expect(root).toContain("<SeesAllChoice api={SEES_ALL} />");
   // Two windowed models: the whole either-or before the switch (a second reviewer on #1788).
   expect(root).toMatch(
-    /\{\(\(viewer != null[^}]*\) \|\| \(viewer != null[^}]*\)\) && <SeesAllChoice/,
+    /\{\(\(viewer != null[^}]*\) \|\| \(viewer != null[^}]*\)\) && <><SeesAllChoice api=\{SEES_ALL\} \/><LookAtChoice zone=\{app\.timeZone\} \/><\/>\}/,
   );
   const choice = file("src/generated/sees-all.ts");
   expect(choice).toContain(
@@ -208,4 +220,124 @@ test("a windowed list has the mark, the keepers' filter and the banner; the form
   expect(record?.[1]).toContain(
     "{canWrite && windowBanner(row.windowFrom, row.windowUntil, app.timeZone) && (",
   );
+});
+
+// A desk: a member reads every topic but only their own notes, the notes a conversation; events
+// have a show window, staff keep them, and visitors send one through the landing's form.
+function deskApp(): Map<string, string> {
+  const spec = `smithable: 0.1
+app: { name: Desk }
+models:
+  Topic:
+    fields:
+      title: string!
+      notes: Note[]
+  Note:
+    fields:
+      body: text!
+      topic: Topic!
+  Event:
+    window: true
+    fields:
+      title: string!
+pages:
+  home:
+    route: /
+    landing:
+      contact: { form: Event }
+  topics:
+    crud: Topic
+  events:
+    crud: Event
+`;
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles:
+  admin: { description: Runs the desk. }
+  staff:
+    description: Keeps the events.
+    read: [Topic, Event]
+    write: [Event]
+  member:
+    description: Takes part.
+    read: [Topic, Event]
+    create: [Note]
+defaultRole: member
+admins: [owner@desk.example]
+public:
+  pages: [home, events]
+  read: [Event]
+  create: [Event]
+`,
+    },
+    ir,
+  ).auth as AuthIR;
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  topics:\n    record:\n      lists: { notes: thread }\n",
+    },
+    ir,
+  ).ux;
+  return new Map(
+    generateApp(ir, { smithableVersion: "0.0.0", auth, ux }).map((f) => [f.path, f.content]),
+  );
+}
+
+test("the generated access test counts only the messages a viewer may read (T3090)", () => {
+  const files = deskApp();
+  const tests = files.get("src/generated/access.test.ts") ?? "";
+  expect(tests).toContain('describe("Topic: its conversation\'s counts"');
+  expect(tests).toContain(
+    "expect(topicData.threadCounts(viewer, [parent.id])[parent.id]?.count).toBe(1);",
+  );
+  expect(files.get("src/generated/topic.server.ts")).toContain(
+    "const theirs = and(inArray(parent, ids), noteData.readable(viewer));",
+  );
+});
+
+test("only someone who may change a record sets its window, and only they are sent its times (T3093)", () => {
+  const files = deskApp();
+  const data = files.get("src/generated/event.server.ts") ?? "";
+  // The server: a new record's times from anyone else are refused; rows read by anyone else carry none.
+  expect(data).toContain("setsWindow(viewer: Viewer | null) {");
+  expect(data).toContain(
+    "if ((made.windowFrom || made.windowUntil) && !allows(eventAccess.write, viewer, made.ownerId)) throw new AccessDenied(viewer !== null);",
+  );
+  expect(data).toMatch(
+    /\("windowFrom" in row \|\| "windowUntil" in row\) && !allows\(eventAccess\.write, viewer, \(row as Record<string, string \| null>\)\.ownerId\)/,
+  );
+  // The forms: the new page asks the server; a visitor's landing form never offers it.
+  expect(files.get("src/generated/event.ts")).toContain(
+    "export const eventWindowOptions = createServerFn()",
+  );
+  expect(files.get("src/routes/events/new.tsx")).toContain(
+    "...((await eventWindowOptions()) === null ? { windowFrom: null, windowUntil: null } : {})",
+  );
+  expect(files.get("src/routes/index.tsx")).toContain(
+    "options={{ windowFrom: null, windowUntil: null }}",
+  );
+  // The generated tests: a visitor refused the times, a reader sent none.
+  const tests = files.get("src/generated/access.test.ts") ?? "";
+  expect(tests).toContain(
+    '"a visitor who has not signed in: may not set the window of one they make"',
+  );
+  expect(tests).toMatch(/: is not sent the times of a record on show"/);
+});
+
+test("a list with a window or a conversation, and no filters of its own, has the filters' kit file", () => {
+  // Both lists filter (by where a record stands, by what is unread): the kit's Filters must be there.
+  const files = deskApp();
+  expect(files.get("src/routes/events/index.tsx")).toContain(
+    'import { Filters } from "#/kit/Filters";',
+  );
+  expect(files.get("src/routes/topics/index.tsx")).toContain(
+    'import { Filters } from "#/kit/Filters";',
+  );
+  expect(files.has("src/kit/Filters.tsx")).toBe(true);
 });

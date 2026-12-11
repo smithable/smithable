@@ -16,6 +16,7 @@ import {
   type SpecIR,
   type StandardActionIR,
   USER_MODEL,
+  type UxIR,
   uniqueScope,
 } from "@smithable/core";
 import { askedKeys } from "./actions.js";
@@ -31,6 +32,7 @@ import {
   literal,
   ownerKey,
   references,
+  threadLists,
 } from "./shared.js";
 
 const HEADER =
@@ -173,6 +175,8 @@ export function accessTestSource(
   auth: AuthIR,
   /** The models whose mails send a link to their document (record-documents.md §5). */
   sends: string[] = [],
+  /** The ux file: which lists are conversations (conversation.md §1). */
+  ux?: UxIR,
 ): string {
   const signedIn = auth.signIn !== "none";
   // A send stores the document, whose `from` reads the settings record: refused while there is
@@ -621,6 +625,78 @@ ${tests.join("\n\n")}
     await ${data}.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });`);
     }
+    // Only someone who may change a record sets its window: another who may only make one is
+    // refused the times, and makes it without them (show-window.md §4).
+    // A visitor above all, where visitors add these records.
+    const creator = roles.find((role) => {
+      const e = expected(access, role);
+      return e.create && !e.changeOthers && !e.changeOwn && !access.write.public;
+    });
+    if (creator !== undefined) {
+      const made =
+        creator === null
+          ? `${camel(model.name)}Values(null)`
+          : `${camel(model.name)}Values(viewer.id${sendsFiles(model) ? ", viewer.id" : ""})`;
+      cases.push(`  test(${JSON.stringify(`${creator ?? "a visitor who has not signed in"}: may not set the window of one they make`)}, async () => {
+    const viewer = ${creator === null ? "null" : `signedIn(${JSON.stringify(creator)})`};
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    await expect(${data}.create(viewer, { ...${made}, windowFrom: later })).rejects.toThrow(AccessDenied);
+    await expect(${data}.create(viewer, { ...${made}, windowUntil: later })).rejects.toThrow(AccessDenied);
+    await ${data}.create(viewer, ${made});
+  });`);
+    }
+    // Looking at another time (show-window.md §6): a record is weighed at the chosen time only
+    // where the viewer may change it; anyone else, a visitor who sends a time above all, gets now.
+    // Before starts later, inside is on show now and ends later, after has ended.
+    for (const role of roles) {
+      const e = expected(access, role);
+      if (!e.readOthers && !e.readOwn) continue;
+      const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
+      const title = role === null ? "a visitor who has not signed in" : role;
+      const owner = signedIn ? "stranger.id" : "null";
+      const others = e.readOthers
+        ? `
+    const before = insert${model.name}(${owner}, { ${fits}windowFrom: later });
+    const inside = insert${model.name}(${owner}, { ${fits}windowFrom: earlier, windowUntil: later });
+    const after = insert${model.name}(${owner}, { ${fits}windowUntil: earlier });
+    const shown = (await lookingAt(friday, () => ${data}.list(viewer as never, ${data}.reading(viewer as never)))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual(${JSON.stringify(e.changeOthers ? [true, false, false] : [false, true, false])});`
+        : "";
+      const own =
+        role !== null && signedIn && e.changeOwn && !e.changeOthers
+          ? `
+    const mine = insert${model.name}(viewer.id, { ${fits}windowFrom: later });
+    const theirs = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
+    const read = (await lookingAt(friday, () => ${data}.list(viewer, ${data}.reading(viewer)))).map((row) => row.id);
+    expect([mine.id, theirs.id].map((id) => read.includes(id))).toEqual([true, false]);`
+          : "";
+      if (!others && !own) continue;
+      cases.push(`  test(${JSON.stringify(`${title}: looking at another time sees at it only what they may change`)}, async () => {
+    const viewer = ${viewer};
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);${others}${own}
+  });`);
+    }
+    // When a record on show stops being so reaches only those who may change it: a reader of
+    // others' records, a visitor above all, gets its two times as nothing (show-window.md §4).
+    const reader = roles.find((role) => {
+      const e = expected(access, role);
+      return e.readOthers && !e.changeOthers;
+    });
+    if (reader !== undefined) {
+      const owner = signedIn ? "stranger.id" : "null";
+      cases.push(`  test(${JSON.stringify(`${reader ?? "a visitor who has not signed in"}: is not sent the times of a record on show`)}, async () => {
+    const viewer = ${reader === null ? "null" : `signedIn(${JSON.stringify(reader)})`};
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const inside = insert${model.name}(${owner}, { ${fits}windowFrom: earlier, windowUntil: later });
+    const row = (await ${data}.list(viewer as never)).find((r) => r.id === inside.id);
+    expect(row && [row.windowFrom, row.windowUntil]).toEqual([null, null]);
+    const got = await ${data}.get(viewer as never, inside.id);
+    expect(got && [got.windowFrom, got.windowUntil]).toEqual([null, null]);
+  });`);
+    }
     // An articles page reads through articleRows, as the page does (T2973): a visitor gets only
     // the article on show.
     const articled = ir.pages.filter(
@@ -676,6 +752,41 @@ ${tests.join("\n\n")}
       describes.push(`describe(${JSON.stringify(`${model.name}: on show between its times`)}, () => {
 ${cases.join("\n")}
 });`);
+  }
+  // A conversation's counts take only the messages the viewer may read, as their own model reads
+  // them: someone who reads only their own messages on a record counts theirs, not another's.
+  for (const model of signedIn && ux ? ir.models : []) {
+    for (const name of ux ? threadLists(model, ir, ux) : []) {
+      const list = model.fields.find((f) => f.name === name);
+      const child =
+        list?.type.kind === "relation"
+          ? ir.models.find((m) => m.name === (list.type as { model: string }).model)
+          : undefined;
+      const back = child?.fields.find(
+        (f) => f.type.kind === "relation" && !f.type.many && f.type.model === model.name,
+      );
+      if (!child || !back || !creatorOwned(child)) continue;
+      const parentAccess = modelAccess(model, auth);
+      const childAccess = modelAccess(child, auth);
+      const role = roles.find((r) => {
+        if (r === null) return false;
+        const parent = expected(parentAccess, r);
+        const message = expected(childAccess, r);
+        return parent.readOthers && message.readOwn && !message.readOthers;
+      });
+      if (!role) continue;
+      describes.push(`describe(${JSON.stringify(`${model.name}: its conversation's counts`)}, () => {
+  test(${JSON.stringify(`${role}: counts only the ${name} they may read`)}, async () => {
+    const viewer = signedIn(${JSON.stringify(role)});
+    const parent = insert${model.name}(stranger.id);
+    insert${child.name}(viewer.id, { ${back.name}Id: parent.id });
+    insert${child.name}(stranger.id, { ${back.name}Id: parent.id });
+    expect(${camel(model.name)}Data.threadCounts(viewer, [parent.id])[parent.id]?.count).toBe(1);
+    // Nor is it unread for them for a message they may not read.
+    expect((await ${camel(model.name)}Data.list(viewer, ${camel(model.name)}Data.unread(viewer))).map((r) => r.id)).not.toContain(parent.id);
+  });
+});`);
+    }
   }
   // A standard action: who may run it on others' records and on their own (whoever may edit,
   // narrowed by "allow"), and that it is refused on a record its condition does not fit.
@@ -951,7 +1062,23 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${signedIn || audited ? `import { ${[...(signedIn ? ["user"] : []), ...(audited ? ["auditLog"] : [])].sort().join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${signedIn ? ", type Viewer" : ""} } from "#/kit/access";
-${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}
+${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
+  ir.models.some((m) => m.window)
+    ? `
+import { traced } from "#/kit/trace.server";
+
+/** Runs a read inside a request whose tab looks at another time (show-window.md §6). */
+async function lookingAt<T>(at: Date, read: () => Promise<T>): Promise<T> {
+  let out: T | undefined;
+  const request = new Request("http://app.test/", { headers: { "x-look-at": String(at.getTime()) } });
+  await traced(request, undefined, async () => {
+    out = await read();
+    return new Response();
+  });
+  return out as T;
+}`
+    : ""
+}
 
 let counter = 0;
 const next = () => ++counter;

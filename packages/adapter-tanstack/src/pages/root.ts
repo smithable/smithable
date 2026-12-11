@@ -185,11 +185,17 @@ export function rootRoute(
   const windowed = hasSignIn(auth) ? ir.models.filter((m) => m.window) : [];
   const keeps = windowed.map((m) => `(${keeping(m, auth)})`).join(" || ");
   const parts = [
-    ...(windowed.length ? [`{(${keeps}) && <SeesAllChoice api={SEES_ALL} />}`] : []),
+    ...(windowed.length
+      ? [
+          `{(${keeps}) && <><SeesAllChoice api={SEES_ALL} /><LookAtChoice zone={app.timeZone} /></>}`,
+        ]
+      : []),
     ...(live ? ["<NoticeSound />"] : []),
     ...(pushing ? ["<PushChoices api={PUSH} />"] : []),
     ...(texting ? ["<SmsChoices api={SMS} />"] : []),
   ];
+  // Looking at another time (show-window.md §6): the bar over every page while a tab does.
+  const looking = windowed.length ? `{(${keeps}) && <LookBar zone={app.timeZone} />}` : "";
   const settings = parts.length
     ? ` settings={${parts.length > 1 || parts[0]?.startsWith("{") ? `<>${parts.join("")}</>` : parts[0]}}`
     : "";
@@ -275,7 +281,7 @@ import { useEffect, useState } from "react";
 ${icons.length ? `import { ${icons.join(", ")} } from "lucide-react";\n` : ""}import { app } from "#/generated/app";
 ${ir.pages.length ? 'import { pageAccess } from "#/generated/pages";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
 ${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}isRefusal } from "#/kit/access";
-import { Consent } from "#/kit/Consent";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
+import { Consent } from "#/kit/Consent";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
 ${signIn ? 'import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";\nimport { saveMyTime } from "#/generated/my-time";\n' : 'import { clockFrom } from "#/kit/time-text";\n'}${analytics ? 'import { type Analytics, startAnalytics } from "#/kit/consent";\n' : ""}import { pageHeaders } from "#/kit/security";${reviews.length ? '\nimport { waitingCount } from "#/generated/review.server";' : ""}
 import { w } from "#/kit/words";${t.translated ? '\nimport { language } from "#/kit/words";\nimport { Alternates, LanguageSwitch } from "#/kit/Languages";' : ""}
 ${signIn ? 'import { authClient } from "#/lib/auth-client";\n' : ""}import appCss from "#/styles.css?url";
@@ -471,11 +477,11 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
                   : ""
               }(
           <AppShell appName={app.name}${t.logo}${home}${layout}${active} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
-            {children}
+            ${looking}{children}
           </AppShell>
         )}`
             : `<AppShell appName={app.name}${t.logo}${home}${layout}${active} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
-          {children}
+          ${looking}{children}
         </AppShell>`
         }
 ${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy ? ` privacy=${JSON.stringify(privacy)}` : ""} ask={(question, turns) => askApp({ data: { question, turns } })}${confirming ? " confirm={(id) => confirmApp({ data: { id } })}" : ""}${assistant && Object.keys(assistant).length ? ` texts={${JSON.stringify(assistant)}}` : ""} />}\n` : ""}${t.translated ? "        <LanguageSwitch path={pathname} />\n" : ""}        <Consent${consentProps} />

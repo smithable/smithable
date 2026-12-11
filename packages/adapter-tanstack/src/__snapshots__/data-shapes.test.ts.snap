@@ -2466,7 +2466,7 @@ export const supportCaseData = {
     if (!ids.length) return counts;
     const target = schema.messages;
     const parent = target.supportCaseId;
-    const theirs = inArray(parent, ids);
+    const theirs = and(inArray(parent, ids), messageData.readable(viewer));
     // Counted in the query, a group per record: its messages, then those after the viewer's mark.
     for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
       if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
@@ -2491,7 +2491,7 @@ export const supportCaseData = {
       .select({ id: target.supportCaseId })
       .from(target)
       .leftJoin(schema.supportCasesReads, and(eq(schema.supportCasesReads.recordId, target.supportCaseId), eq(schema.supportCasesReads.userId, viewer.id)))
-      .where(and(isNotNull(target.supportCaseId), or(isNull(target.ownerId), ne(target.ownerId, viewer.id)), gt(target.createdAt, sql\`coalesce(\${schema.supportCasesReads.readAt}, 0)\`)));
+      .where(and(isNotNull(target.supportCaseId), messageData.readable(viewer), or(isNull(target.ownerId), ne(target.ownerId, viewer.id)), gt(target.createdAt, sql\`coalesce(\${schema.supportCasesReads.readAt}, 0)\`)));
     return inArray(schema.supportCases.id, fresh) as SQL;
   },
 
@@ -10370,7 +10370,7 @@ export const supportCaseData = {
     if (!ids.length) return counts;
     const target = schema.messages;
     const parent = target.supportCaseId;
-    const theirs = inArray(parent, ids);
+    const theirs = and(inArray(parent, ids), messageData.readable(viewer));
     // Counted in the query, a group per record: its messages, then those after the viewer's mark.
     for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
       if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
@@ -10395,7 +10395,7 @@ export const supportCaseData = {
       .select({ id: target.supportCaseId })
       .from(target)
       .leftJoin(schema.supportCasesReads, and(eq(schema.supportCasesReads.recordId, target.supportCaseId), eq(schema.supportCasesReads.userId, viewer.id)))
-      .where(and(isNotNull(target.supportCaseId), or(isNull(target.ownerId), ne(target.ownerId, viewer.id)), gt(target.createdAt, sql\`coalesce(\${schema.supportCasesReads.readAt}, 0)\`)));
+      .where(and(isNotNull(target.supportCaseId), messageData.readable(viewer), or(isNull(target.ownerId), ne(target.ownerId, viewer.id)), gt(target.createdAt, sql\`coalesce(\${schema.supportCasesReads.readAt}, 0)\`)));
     return inArray(schema.supportCases.id, fresh) as SQL;
   },
 

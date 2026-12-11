@@ -764,14 +764,19 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         files: ["src/kit/Filters.tsx", "src/kit/filter.ts"],
         // and the Saved view's tabs (§2.3); a dashboard's period (reports.md §2.4) and a list mail's
         // dates (`when`) take their range from it too.
-        used: ({ ir, auth }) =>
+        // A list of a windowed model filters by where its records stand (show-window.md §5), and a
+        // list whose records hold a conversation by what is unread (conversation.md).
+        used: ({ ir, auth, ux }) =>
           ir.pages.some(
             (p) =>
               p.filters?.length ||
               p.sortable?.length ||
               (hasSignIn(auth) && p.favorites) ||
               p.period,
-          ) || ir.outgoing.some((o) => o.list?.when),
+          ) ||
+          ir.outgoing.some((o) => o.list?.when) ||
+          ir.models.some((m) => m.window) ||
+          Object.values(ux.pages).some((p) => Object.values(p.lists ?? {}).includes("thread")),
       },
       {
         // Numbers counting up (orders.md §4): the counter a record's number is taken from.
@@ -991,6 +996,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
                 ir,
                 auth,
                 viewEntries(ir, options.content).map((o) => o.when.model),
+                options.ux,
               ),
             ),
             // The hook points: after a record changes, and daily (see hooks.ts).

@@ -184,7 +184,7 @@ export function landingRoute(
     const n = names(modelNamed(ir, name), t);
     imports.add(n.module, n.list);
     // A reading page: what is on show now, for the crew too (show-window.md §5).
-    return `    const ${camel(plural(name))} = (await ${n.list}(${modelNamed(ir, name).window ? "{ data: { reading: true } }" : ""})).rows;`;
+    return `    const ${camel(plural(name))} = (await ${n.list}(${modelNamed(ir, name).window ? (auth.public.pages.includes(page.id) ? "{ data: { reading: true, visitors: true } }" : "{ data: { reading: true } }") : ""})).rows;`;
   });
   const shown = records.map((s) => {
     const rows = `${camel(plural(s.model as string))}${kept(s.where)}`;
@@ -621,7 +621,12 @@ ${values.join("\n")}
             <ModelForm
               ui={${n.ui}}
               app={app}
-              schema={${n.schema}}
+              schema={${n.schema}}${
+                // A visitor's form never sets when it is on show (show-window.md §4).
+                model.window
+                  ? "\n              options={{ windowFrom: null, windowUntil: null }}"
+                  : ""
+              }
               stickyActions={false}
               submitLabel=${attr(own.button ?? "Send")}
               onSubmit={async (values) => {

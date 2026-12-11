@@ -335,6 +335,12 @@ export const ${n.ownerOptions} = createServerFn().handler(async () => {
 });
 `
       : "";
+  const windowOptions = model.window
+    ? `
+/** Whether the viewer's form offers a new ${inert(n.label.toLowerCase())}'s show window: null leaves it out (show-window.md §4). */
+export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data}.setsWindow(await currentViewer()) ? undefined : null));
+`
+    : "";
   // A capacity: the reservation block's server functions (docs/design/booking.md): a
   // record's places, and taking one in a step. Canceling is the delete above.
   const capacity = hasSignIn(auth) ? model.capacity : undefined;
@@ -454,10 +460,10 @@ ${
  * shows only what is on show now (show-window.md §5). It only ever takes records away.
  */
 export const ${n.list} = createServerFn()
-  .validator(z.object({ reading: z.boolean().optional() }).optional())
+  .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer) : undefined), canCreate: allows(${n.access}.create, viewer) };
+    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : undefined), canCreate: allows(${n.access}.create, viewer) };
   });`
     : `export const ${n.list} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
@@ -503,7 +509,7 @@ export const ${n.get} = createServerFn()
       }
     };
   });
-${options}${ownerOptions}
+${options}${ownerOptions}${windowOptions}
 export const ${n.create} = createServerFn({ method: "POST" })
   .validator(${n.schema})
   .handler(async ({ data }) => ${
@@ -889,7 +895,7 @@ export function dataModule(
     ...(access.read.where && signedIn && access.read.owner ? ["or"] : []),
     ...(paged ? ["avg", "desc", "isNotNull", "max", "min", "sum"] : []),
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
-    ...(model.window ? ["and", "gt", "isNull", "lte", "or"] : []),
+    ...(model.window ? ["and", "gt", "isNull", "lte", "or", "sql"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
   ];
   const capacityCounted = capacity
@@ -1038,6 +1044,8 @@ export function dataModule(
   const threadRef =
     threadTarget && references(threadTarget).find((f) => f.type.model === model.name);
   const reads = threadTarget && threadRef ? `${n.table}Reads` : undefined;
+  // A conversation's counts take in only the messages the viewer may read: their model's own read.
+  if (reads && threadTarget && threadTarget !== model) others.add(threadTarget);
   // The trash (docs/design/trash.md): a delete moves the record there.
   const trashing = Boolean(model.trash);
   // What points to a record with a required reference cannot exist without it: it goes to the
@@ -1112,8 +1120,6 @@ export function dataModule(
   if (model.fields.some((f) => f.sequence)) drizzle.push("max");
   if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
-  // A message outside its window is not counted (show-window.md §4), as a reader would not see it.
-  if (reads && threadTarget?.window) drizzle.push("and", "lte");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
   if (group.length) drizzle.push("count");
@@ -1164,7 +1170,7 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), threadWindowed: Boolean(reads && threadTarget?.window) })}
+  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
@@ -1172,9 +1178,9 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
@@ -1743,6 +1749,8 @@ ${
 
 /** What a conversation's read marks read of its record's model (conversation.md §2). */
 interface ThreadBlock {
+  model: ModelIR;
+  t: Texts;
   n: ReturnType<typeof names>;
   reads: string;
   threadTarget: ModelIR;
@@ -1761,21 +1769,10 @@ function threadFunctions(c: ThreadBlock): string {
     : author?.type.kind === "relation"
       ? `${author.name}Id`
       : undefined;
-  // What a reader would see of the messages: none in the trash, and none outside its window at
-  // the request's one time (show-window.md §4).
-  const kept = (first: string[]) => {
-    const all = [
-      ...first,
-      ...(threadTarget.trash ? ["isNull(target.deletedAt)"] : []),
-      ...(threadTarget.window
-        ? [
-            "or(isNull(target.windowFrom), lte(target.windowFrom, requestNow()))",
-            "or(isNull(target.windowUntil), gt(target.windowUntil, requestNow()))",
-          ]
-        : []),
-    ];
-    return all.length > 1 ? `and(${all.join(", ")})` : all.join("");
-  };
+  // The messages the viewer may read, as their own model reads them (its read rule, the trash, a
+  // show window): a count or an unread mark tells nothing of the others.
+  const readable = `${threadTarget === c.model ? n.data : names(threadTarget, c.t).data}.readable(viewer)`;
+  const kept = (first: string[]) => `and(${[...first, readable].join(", ")})`;
   return `
   /** Marks the ${inert(n.label.toLowerCase())}'s conversation read for the viewer, now. */
   markRead(viewer: Viewer | null, id: number): void {
@@ -2298,9 +2295,18 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
     return changesOwn ? or(onShow, ${ownCondition(model, n)}) : onShow;
   },
 
-  /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
-  onShow() {
-    const at = requestNow();
+  /**
+   * Whether the viewer may set a new record's show window: only someone who could change it once
+   * made, by the same update rule shown() weighs (show-window.md §4).
+   */
+  setsWindow(viewer: Viewer | null) {
+    const change = readScope(${n.access}.write, viewer);
+    const among = ${n.access}.write.among;
+    return change === "all" || (change === "own" && !!viewer && (!among || among.includes(viewer.role)));
+  },
+
+  /** The records on show at a time, the request's one time unless said: "from" empty or passed, "until" empty or to come. */
+  onShow(at = requestNow()) {
     return and(
       or(isNull(${n.table}.windowFrom), lte(${n.table}.windowFrom, at)),
       or(isNull(${n.table}.windowUntil), gt(${n.table}.windowUntil, at)),
@@ -2314,13 +2320,31 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
    * rule above still applies, so nothing they may not change): read from their own row, never
    * from the request (show-window.md §5).
    */
-  reading(viewer: Viewer | null) {${
-    signedIn
-      ? `
+  reading(viewer: Viewer | null, visitors = false): SQL | undefined {
+    // A public page looked at another time is previewed as its visitors get it: their read,
+    // narrowed further by the person's own and the time per record (show-window.md §6).
+    if (visitors) return and(${self}.previewed(viewer), ${self}.reading(viewer));
+    // A person looking at another time (show-window.md §6) sees at it what they may change, and
+    // the rest at now; a visitor, a key or the app itself who sends a time gets now.
+    const looking = lookingAt();
+    const change = looking && personOf(viewer) ? readScope(${n.access}.write, viewer) : "none";
+    if (looking && change === "all") return ${self}.onShow(looking);
+    const among = ${n.access}.write.among;
+    if (looking && viewer && change === "own" && (!among || among.includes(viewer.role))) {
+      const own = ${ownCondition(model, n)};
+      return or(and(own, ${self}.onShow(looking)), and(sql\`not coalesce(\${own}, 0)\`, ${self}.onShow()));
+    }${
+      signedIn
+        ? `
     if (viewer && !viewer.system && db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id)).get()?.on) return undefined;`
-      : ""
-  }
+        : ""
+    }
     return ${self}.onShow();
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? ${self}.scoped(null) : undefined;
   },
 
   /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
@@ -2615,6 +2639,18 @@ interface CreateBlock extends DataBlock {
   pointers: FieldIR[];
 }
 
+/**
+ * The insert, then its show window checked against the record as made, whoever its owner turned
+ * out to be: only someone who may change it sets one (show-window.md §4). Refused, nothing is kept.
+ */
+function windowChecked(insert: string, c: CreateBlock): string {
+  const end = "return made;";
+  if (!insert.endsWith(end)) throw new Error("An insert ends with its row.");
+  const owner = c.signedIn ? `, ${ownerOf(c.model, c.n, "made")}` : "";
+  return `${insert.slice(0, -end.length)}if ((made.windowFrom || made.windowUntil) && !allows(${c.n.access}.write, viewer${owner})) throw new AccessDenied(viewer !== null);
+        ${end}`;
+}
+
 /** create and createGuarded: a new record, checked and written in one transaction. */
 function createFunctions(c: CreateBlock): string {
   const {
@@ -2654,7 +2690,7 @@ ${
         if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);`
             : ""
         }
-        ${insertAudited}
+        ${model.window ? windowChecked(insertAudited, c) : insertAudited}
       });
     } catch (error) {
       throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
@@ -2882,12 +2918,19 @@ interface ShownRefsBlock {
   refs: ReturnType<typeof references>;
   composedRefs: ReturnType<typeof references>;
   lined: boolean;
+  signedIn: boolean;
 }
 
 /** shownRefs: rows with each reference the viewer may not read set to nothing, then named. */
 function shownRefsFunction(c: ShownRefsBlock): string {
-  const { model, n, ir, t, refs, composedRefs, lined } = c;
+  const { model, n, ir, t, refs, composedRefs, lined, signedIn } = c;
   const self = n.data;
+  // When a record is on show is for those who may change it (show-window.md §4): to anyone
+  // else, a visitor above all, its two times are nothing, wherever its rows go.
+  const windowKept = (rows: string) =>
+    model.window
+      ? `${rows}.map((row) => (("windowFrom" in row || "windowUntil" in row) && !allows(${n.access}.write, viewer${signedIn ? `, ${ownerOf(model, n, "(row as Record<string, string | null>)")}` : ""}) ? { ...row, windowFrom: null, windowUntil: null } : row))`
+      : rows;
   const namedRows = (rows: string) =>
     composedName(model) || composedRefs.length || lined
       ? `${rows}.map((row) => {
@@ -2905,17 +2948,19 @@ function shownRefsFunction(c: ShownRefsBlock): string {
       : rows;
   return `
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
-  shownRefs<R extends Record<string, unknown>>(${refs.length ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
-    return ${namedRows(
-      refs.reduce((rows, f) => {
-        const target = modelNamed(ir, f.type.model);
-        const table = tableRef(target);
-        const readable =
-          target === model
-            ? `${self}.readable(viewer)`
-            : `${names(target, t).data}.readable(viewer)`;
-        return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
-      }, "rows"),
+  shownRefs<R extends Record<string, unknown>>(${refs.length || model.window ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
+    return ${windowKept(
+      namedRows(
+        refs.reduce((rows, f) => {
+          const target = modelNamed(ir, f.type.model);
+          const table = tableRef(target);
+          const readable =
+            target === model
+              ? `${self}.readable(viewer)`
+              : `${names(target, t).data}.readable(viewer)`;
+          return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
+        }, "rows"),
+      ),
     )};
   },
 `;
@@ -3430,7 +3475,6 @@ interface ImportsBlock extends DataBlock {
   formulas: boolean;
   formulaDefaults: string[];
   counted: string[];
-  threadWindowed: boolean;
 }
 
 /**
@@ -3489,14 +3533,14 @@ function importsFunction(c: ImportsBlock): string {
   const { filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists } =
     c;
   const { docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others } = c;
-  const { labelledKinds, sided, formulas, formulaDefaults, counted, threadWindowed } = c;
+  const { labelledKinds, sided, formulas, formulaDefaults, counted } = c;
   return `import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${model.window || windowedLists(model, ir) || threadWindowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${model.window ? 'import { lookingAt, requestNow } from "#/kit/trace.server";\n' : windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called

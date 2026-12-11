@@ -128,7 +128,7 @@ const getArticles = createServerFn()
     // In the handler: the data function is the server's alone.
     const viewer = await currentViewer();
     // One more than a page, to know whether there is another.
-    const rows = await ${n.data}.articleRows(viewer, undefined, true, ${by}${PER_PAGE + 1}, (page - 1) * ${PER_PAGE});
+    const rows = await ${n.data}.articleRows(viewer, ${framed && modelNamed(ctx.ir, page.pattern.model).window ? `${n.data}.previewed(viewer)` : "undefined"}, true, ${by}${PER_PAGE + 1}, (page - 1) * ${PER_PAGE});
     return {
       items: rows.slice(0, ${PER_PAGE}).map(cardOf),
       more: rows.length > ${PER_PAGE},
