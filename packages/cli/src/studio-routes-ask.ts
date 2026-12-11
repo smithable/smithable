@@ -4,6 +4,7 @@ import { applyProposal, proposalOutcome, proposeFor, providersFor, usageLine } f
 import { logTokens } from "./context.js";
 import { projectRevision } from "./project-revision.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
+import { styleQuestion } from "./studio-routes-style.js";
 
 /** Smith's: a question's search phrases, a proposal, and applying it. True when one answered. */
 export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
@@ -24,7 +25,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   if (req.method === "POST" && url.pathname === "/api/ask") {
     // A model proposes; nothing changes until the proposal is applied. The conversation so
     // far and the docs' parts the page found go with the request (A 152), each cut short.
-    const { request, conversation, docs, scope } = await body();
+    const { request, conversation, docs, scope, place } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
     const text = (value: unknown, max: number) =>
       typeof value === "string" ? value.slice(0, max) : undefined;
@@ -64,6 +65,23 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       ? { id, request: String(request), proposal, ...(before ? { base: before.base } : {}) }
       : undefined;
     if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
+    if (proposal.kind === "style") {
+      // Where it applies is asked each time, never guessed (smith-style-rules.md); the answer
+      // places the rule (/api/style/place).
+      const asked = (place ?? {}) as { page?: unknown; section?: unknown };
+      const at = {
+        ...(typeof asked.page === "string" ? { page: asked.page.slice(0, 100) } : {}),
+        ...(typeof asked.section === "string" ? { section: asked.section.slice(0, 100) } : {}),
+      };
+      pending[slot] = { id, request: String(request), proposal, place: at };
+      return json({
+        kind: "question",
+        ...styleQuestion(at),
+        style: true,
+        id,
+        usage: usageLine(proposal.usage),
+      });
+    }
     const { usage, ...rest } = proposal;
     return json({
       ...rest,

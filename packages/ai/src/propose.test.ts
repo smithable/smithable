@@ -471,3 +471,21 @@ test("a question's context leaves out the operations, and keeps the custom code 
   );
   expect(withoutOperations("no list")).toBe("no list");
 });
+
+test("a look no setting gives comes back as a checked style rule; one naming a page goes back for repair (T3060)", async () => {
+  const model = scripted([
+    { kind: "style", rule: '[data-page="home"] [data-kit="card"] { color: #555555 }' },
+    { kind: "style", rule: '[data-kit="card"] { color: red }' },
+    { kind: "style", rule: '[data-kit="card"] { color: #555555 }', note: "Darker card text." },
+  ]);
+  const proposal = await propose("Make the text on the cards darker", [model]);
+  expect(proposal).toMatchObject({
+    kind: "style",
+    rule: '[data-kit="card"] { color: #555555 }',
+    note: "Darker card text.",
+  });
+  expect(model.prompts).toHaveLength(3);
+  expect(model.prompts[1]).toContain("write it for any page");
+  expect(model.prompts[2]).toContain("color: red");
+  expect(model.systems[0]).toContain('"kind":"style"');
+});

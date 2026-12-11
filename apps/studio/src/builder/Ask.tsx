@@ -3,7 +3,7 @@
 // design); Discard, or Refine it in a few more words (ARCHITECTURE §9.4).
 
 import { useEffect, useId, useRef, useState } from "react";
-import { type Assumption, api, type Proposal, type TraceEntry } from "../api";
+import { type Assumption, api, type Proposal, type StyleProposal, type TraceEntry } from "../api";
 import type { GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -82,6 +82,8 @@ export function Ask({
   making = false,
   waiting = [],
   selection,
+  place,
+  onStyle,
   trace,
   ready,
   peopleRunning = false,
@@ -134,6 +136,10 @@ export function Ask({
   aiPrivacy?: string;
   /** The stable spec reference for a part selected in the preview. */
   selection?: string;
+  /** The page and section the preview shows: where a style rule may apply (T3060). */
+  place?: { page?: string; section?: string };
+  /** A style rule placed where the person said: shown over the preview, for Apply or Discard. */
+  onStyle?: (style: StyleProposal, request: string) => void;
   /** A change was made. */
   onDone?: () => void;
   onChangeApplied?: () => void;
@@ -323,6 +329,7 @@ export function Ask({
           ...(selection ? [{ request: "Current preview selection", reply: selection }] : []),
         ],
         docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),
+        ...(place ? { place } : {}),
       });
       last.current = { text, at: Date.now(), question: next.kind === "question" };
       proposalRevision.current = revision;
@@ -573,6 +580,29 @@ export function Ask({
     if (busy || proposal?.kind !== "question" || !last.current) return;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
+    if (proposal.style) {
+      // Where a style rule applies: placed by the host, shown over the preview (T3060).
+      const asked = last.current.text;
+      setBusy(true);
+      void api
+        .stylePlace(proposal.id, answer)
+        .then(
+          (placed) => {
+            setProposal(undefined);
+            setRequest("");
+            if (placed.kind === "style") {
+              say(
+                asked,
+                `${placed.note ? `${placed.note} ` : ""}It is shown in the preview; Apply or Discard it there.`,
+              );
+              onStyle?.(placed, asked);
+            } else say(asked, placed.kind === "none" ? placed.reason : placed.message);
+          },
+          (error: Error) => setOutput(error.message),
+        )
+        .finally(() => setBusy(false));
+      return;
+    }
     const detailed = `${last.current.text} (${answer})`;
     setRequest(detailed);
     void propose(detailed);

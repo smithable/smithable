@@ -73,6 +73,10 @@ const ANSWERS = [
     },
   ],
   [/email .* ships/i, { kind: "none", reason: "Sending email needs custom code." }],
+  [
+    /card text darker/i,
+    { kind: "style", rule: '[data-kit="card"] { color: #555555 }', note: "Darker card text." },
+  ],
 ];
 
 /** The questions step: a dogs site gets the records starter and two questions; the rest none. */

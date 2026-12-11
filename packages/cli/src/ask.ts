@@ -524,6 +524,12 @@ export async function ask(
     case "paused":
       io.err(`${pausedText(proposal.paused)}\n`);
       return 1;
+    case "style":
+      // Where it applies is the person's to say (smith-style-rules.md); the host command writes it.
+      io.out(
+        `${proposal.note ? `${proposal.note}\n` : ""}A style rule, for any page:\n${proposal.rule}\nWrite it with: smithable style add '<rule>' (add [data-page="…"] for one page).\n`,
+      );
+      return 0;
   }
   io.out("Proposed change:\n");
   for (const [i, o] of proposal.operations.entries())

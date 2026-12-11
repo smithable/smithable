@@ -91,6 +91,7 @@ import { opRoute } from "./studio-routes-op.js";
 import { panelRoutes, peopleRoute } from "./studio-routes-panels.js";
 import { projectRoutes } from "./studio-routes-project.js";
 import { reportRoutes } from "./studio-routes-report.js";
+import { styleRoutes } from "./studio-routes-style.js";
 import { redoRoute, undoRoute } from "./studio-routes-undo.js";
 import { versionRoutes } from "./studio-routes-versions.js";
 import { changeTree } from "./tree-files.js";
@@ -1346,6 +1347,7 @@ export async function studio(
         return json({ said });
       }
       if (await askRoutes(ctx, exchange)) return;
+      if (await styleRoutes(ctx, exchange)) return;
       if (await contentRoutes(ctx, exchange)) return;
       if (await redoRoute(ctx, exchange)) return;
       // A workspace that waited for whoever claims it gets their app: once, and only when
