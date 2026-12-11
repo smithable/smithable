@@ -2173,6 +2173,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
         },
       ],
       "name": "Project",
+      "window": true,
     },
     {
       "description": "A visitor's request for an estimate, about a project like one shown.",

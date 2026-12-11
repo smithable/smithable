@@ -425,10 +425,23 @@ export const ${n.ui}: RecordUi<${model.name}Row> = ${uiSource};
 export const ${n.deleteRule}: Rule = ${literal(modelAccess(model, auth).delete)};
 
 
-export const ${n.list} = createServerFn().handler(async () => {
+${
+  model.window
+    ? `/**
+ * The records the viewer may read, for a list page; \`reading\` for a reading page's section, which
+ * shows only what is on show now (show-window.md §5). It only ever takes records away.
+ */
+export const ${n.list} = createServerFn()
+  .validator(z.object({ reading: z.boolean().optional() }).optional())
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer) : undefined), canCreate: allows(${n.access}.create, viewer) };
+  });`
+    : `export const ${n.list} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   return { rows: await ${n.data}.list(viewer), canCreate: allows(${n.access}.create, viewer) };
-});
+});`
+}
 
 export const ${n.get} = createServerFn()
   .validator(z.number().int())
@@ -733,16 +746,7 @@ export function dataModule(
     ...userFields(m).map((f) => `${f.name}: { columns: { id: true, name: true } }`),
   ];
   // A list of a model with a trash counts its live records only (docs/design/trash.md).
-  const liveList = (list: string) => {
-    const f = model.fields.find((x) => x.name === list);
-    const target =
-      f?.type.kind === "relation"
-        ? ir.models.find((m) => m.name === (f.type as { model: string }).model)
-        : undefined;
-    return target?.trash
-      ? `${list}: { where: (t, { isNull }) => isNull(t.deletedAt) }`
-      : `${list}: true`;
-  };
+  const liveList = (list: string) => liveListWith(model, list, ir);
   const listWith = [...withReferences(model), ...aggregatedLists(model).map(liveList)];
   const others = new Set<ModelIR>();
   if (orderPage && orderPage.from !== model.name) others.add(modelNamed(ir, orderPage.from));
@@ -863,6 +867,7 @@ export function dataModule(
     ...(access.read.where && signedIn && access.read.owner ? ["or"] : []),
     ...(paged ? ["avg", "desc", "isNotNull", "max", "min", "sum"] : []),
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
+    ...(model.window ? ["and", "gt", "isNull", "lte", "or"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
   ];
   const capacityCounted = capacity
@@ -1813,7 +1818,7 @@ function articleFunctions(c: ArticlesBlock): string {
   async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      where: and(${self}.readable(viewer), ${model.window ? `${self}.reading(viewer), ` : ""}where),${withClause(listWith, "      ")}
       orderBy: (t, { asc, desc }) => {
         const o = newest ? desc : asc;
         return [${byDate.length ? "...(by ? [o(t[by])] : []), " : ""}o(t.id)];
@@ -2232,10 +2237,48 @@ function readFunctions(c: ReadBlock): string {
       : `scope === "own" && viewer ? ${readOwn} : sql\`false\``;
   return `  /** A condition for the ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
   readable(viewer: Viewer | null) {${
-    model.trash || held.length || model.heldByPayment
+    model.trash || held.length || model.heldByPayment || model.window
       ? `
-${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer));
+${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${model.window ? "    // Outside its window a record is only for those who may change it (docs/design/show-window.md §4).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${model.window ? `${self}.shown(viewer), ` : ""}${self}.scoped(viewer));
   },${
+    model.window
+      ? `
+
+  /**
+   * Records on show at the request's time, and every record the viewer may change (the update
+   * rule, weighed per record: their own where they change only their own). The read scope still
+   * applies to both (docs/design/show-window.md §4).
+   */
+  shown(viewer: Viewer | null) {
+    const change = readScope(${n.access}.write, viewer);
+    if (change === "all") return undefined;
+    const onShow = ${self}.onShow();
+    // Their own only where the update rule lets them change it: its among narrows the owners to some roles, as allows() does.
+    const among = ${n.access}.write.among;
+    const changesOwn = change === "own" && viewer && (!among || among.includes(viewer.role));
+    return changesOwn ? or(onShow, ${ownCondition(model, n)}) : onShow;
+  },
+
+  /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
+  onShow() {
+    const at = requestNow();
+    return and(
+      or(isNull(${n.table}.windowFrom), lte(${n.table}.windowFrom, at)),
+      or(isNull(${n.table}.windowUntil), gt(${n.table}.windowUntil, at)),
+    );
+  },
+
+  /**
+   * The reading pages' read (the public pages, sections, articles, the calendar): what is on show
+   * now, for the people who keep the records too, so a page looks to its owner as to a guest.
+   * \`crewSeesAll\` is each person's own choice on their profile page (show-window.md §5): true
+   * gives the keeping read. Never taken from a request; off until the profile page offers it.
+   */
+  reading(_viewer: Viewer | null, crewSeesAll = false) {
+    return crewSeesAll ? undefined : ${self}.onShow();
+  },`
+      : ""
+  }${
     held.length
       ? `
 
@@ -3320,6 +3363,43 @@ interface ImportsBlock extends DataBlock {
   counted: string[];
 }
 
+/**
+ * A list a formula takes in (a count, a sum), as a relational query's `with` entry: what every
+ * reader of the list would take, so not what is in the trash, and for a windowed model only what is
+ * on show at the request's one time, for the crew too, as on a reading page (show-window.md §4).
+ * The module that uses a windowed one imports requestNow (windowedLists).
+ */
+export function liveListWith(model: ModelIR, list: string, ir: SpecIR): string {
+  const f = model.fields.find((x) => x.name === list);
+  const target =
+    f?.type.kind === "relation"
+      ? ir.models.find((m) => m.name === (f.type as { model: string }).model)
+      : undefined;
+  const kept = [
+    ...(target?.trash ? ["isNull(t.deletedAt)"] : []),
+    ...(target?.window
+      ? [
+          "or(isNull(t.windowFrom), lte(t.windowFrom, at))",
+          "or(isNull(t.windowUntil), gt(t.windowUntil, at))",
+        ]
+      : []),
+  ];
+  if (!kept.length) return `${list}: true`;
+  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]} }`;
+  return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); } }`;
+}
+
+/** Whether a list a formula takes in (a count, a sum) is of a windowed model: its records are weighed by the request's time. */
+export function windowedLists(model: ModelIR, ir: SpecIR): boolean {
+  return aggregatedLists(model).some((list) => {
+    const f = model.fields.find((x) => x.name === list);
+    return (
+      f?.type.kind === "relation" &&
+      !!ir.models.find((m) => m.name === (f.type as { model: string }).model)?.window
+    );
+  });
+}
+
 /** The data module's imports: drizzle's functions, the kit's and the other modules' it calls. */
 function importsFunction(c: ImportsBlock): string {
   const {
@@ -3346,7 +3426,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${model.window || windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called

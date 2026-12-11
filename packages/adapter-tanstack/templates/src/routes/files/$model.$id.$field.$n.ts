@@ -36,6 +36,7 @@ export const Route = createFileRoute("/files/$model/$id/$field/$n")({
           entry.kind,
           Array.isArray(list) ? list[n] : undefined,
           everyone,
+          entry.windowed,
         );
       },
     },

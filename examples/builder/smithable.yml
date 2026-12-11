@@ -18,6 +18,7 @@ models:
 
   Project:
     description: A finished job shown to visitors, with where and when it was done.
+    window: true                     # a project may be shown from a date, and taken down later
     fields:
       title: string!
       service: Service!

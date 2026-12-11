@@ -224,7 +224,7 @@ const getRange = createServerFn()
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();${filtering ? filtering.prelude.map((line) => `\n    ${line}`).join("") : ""}
-    const rows = await ${n.data}.list(viewer, ${filtering ? `and(${[range, ...filtering.conditions].join(", ")})` : range});${lengths}${colorLoad}
+    const rows = await ${n.data}.list(viewer, ${filtering ? `and(${[range, ...(model.window ? [`${n.data}.reading(viewer)`] : []), ...filtering.conditions].join(", ")})` : model.window ? `and(${range}, ${n.data}.reading(viewer))` : range});${lengths}${colorLoad}
     return {
       items: rows.map((row) => ({
         id: row.id,

@@ -27,7 +27,7 @@ export const Route = createFileRoute("/files/$model/$id/$field")({
           JSON.stringify(
             ((await entry.data.get(null, id)) as Record<string, unknown> | null)?.[entry.key],
           ) === JSON.stringify(row?.[entry.key]);
-        return uploadResponse(request, entry.kind, row?.[entry.key], everyone);
+        return uploadResponse(request, entry.kind, row?.[entry.key], everyone, entry.windowed);
       },
     },
   },

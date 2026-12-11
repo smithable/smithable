@@ -551,6 +551,83 @@ ${tests.join("\n\n")}
       break;
     }
   }
+  // A show window (docs/design/show-window.md §4): a record before, inside and after its times.
+  // Whoever may change it reads all three; anyone else who may read it, only the one on show. A
+  // person who changes only their own reads their own at any time and others' only while on show.
+  for (const model of ir.models.filter((m) => m.window)) {
+    const access = modelAccess(model, auth);
+    const data = `${camel(model.name)}Data`;
+    const where = access.read.where
+      ? Object.fromEntries(
+          Object.entries(access.read.where).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+        )
+      : undefined;
+    const fits = where ? `...${JSON.stringify(where)}, ` : "";
+    const cases = roles.flatMap((role) => {
+      const e = expected(access, role);
+      if (!e.readOthers && !e.readOwn) return [];
+      const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
+      const title = role === null ? "a visitor who has not signed in" : role;
+      const others = e.readOthers
+        ? `
+    const before = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowFrom: later });
+    const inside = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowFrom: earlier, windowUntil: later });
+    const after = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowUntil: earlier });
+    expect([await reads(${data}, viewer, before.id), await reads(${data}, viewer, inside.id), await reads(${data}, viewer, after.id)]).toEqual(${JSON.stringify(e.changeOthers ? [true, true, true] : [false, true, false])});
+    // A reading page shows what is on show now, to everyone, the crew too (show-window.md §5).
+    const reading = (await ${data}.list(viewer as never, ${data}.reading(viewer as never))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => reading.includes(id))).toEqual([false, true, false]);`
+        : "";
+      const own =
+        role !== null && e.readOwn
+          ? `
+    const ended = insert${model.name}(viewer.id, { ${fits}windowUntil: earlier });
+    expect(await reads(${data}, viewer, ended.id)).toBe(${e.changeOwn});`
+          : "";
+      return [
+        `  test(${JSON.stringify(`${title}: outside its times only for those who may change it`)}, async () => {
+    const viewer = ${viewer};
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);${others}${own}
+  });`,
+      ];
+    });
+    // A count over a list of the windowed model takes in only what is on show, for a visitor as on
+    // a reading page (show-window.md §4): a parent with one record before, one inside, one after
+    // counts 1.
+    for (const parent of ir.models) {
+      const parentRead = modelAccess(parent, auth).read;
+      if (!parentRead.public || !access.read.public) continue;
+      for (const counted of parent.fields) {
+        const formula = counted.formula as
+          | { kind?: string; name?: string; list?: string }
+          | undefined;
+        const list = parent.fields.find((x) => x.name === formula?.list);
+        const back = model.fields.find(
+          (x) => x.type.kind === "relation" && !x.type.many && x.type.model === parent.name,
+        );
+        if (formula?.kind !== "aggregate" || formula.name !== "COUNT" || !back) continue;
+        if (list?.type.kind !== "relation" || list.type.model !== model.name) continue;
+        const parentFits = Object.entries(parentRead.where ?? {})
+          .map(([k, v]) => `${k}: ${JSON.stringify(Array.isArray(v) ? v[0] : v)}, `)
+          .join("");
+        const owner = signedIn ? "stranger.id" : "null";
+        cases.push(`  test(${JSON.stringify(`${parent.name}'s ${counted.name} counts only the ${list.name} on show, for a visitor`)}, async () => {
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const parent = insert${parent.name}(${owner}, { ${parentFits}});
+    insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowFrom: later });
+    insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowFrom: earlier, windowUntil: later });
+    insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowUntil: earlier });
+    expect((await ${camel(parent.name)}Data.get(null, parent.id))?.${counted.name}).toBe(1);
+  });`);
+      }
+    }
+    if (cases.length)
+      describes.push(`describe(${JSON.stringify(`${model.name}: on show between its times`)}, () => {
+${cases.join("\n")}
+});`);
+  }
   // A standard action: who may run it on others' records and on their own (whoever may edit,
   // narrowed by "allow"), and that it is refused on a record its condition does not fit.
   // A condition on a computed field (LAST of a list, record-rules.md §5) is fitted by related

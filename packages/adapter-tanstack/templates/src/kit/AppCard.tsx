@@ -51,6 +51,7 @@ export interface CardFacts {
       unique: { fields: string[]; scope: "owner" | "app" }[];
       ownedBy?: string;
       trash?: true;
+      window?: true;
       rules?: string[];
     }[];
     pages: { id: string; title: string; kind: string; route: string; model?: string }[];
