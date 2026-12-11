@@ -41998,7 +41998,7 @@ export const projectData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
-    return hideRefs(rows, "service", (ids, c = serviceData.readable(viewer)) => (c ? db.select({ id: schema.services.id }).from(schema.services).where(and(inArray(schema.services.id, ids), c)).all().map((r) => r.id) : ids)).map((row) => ("windowFrom" in row && !allows(projectAccess.write, viewer, (row as Record<string, string | null>).ownerId) ? { ...row, windowFrom: null, windowUntil: null } : row));
+    return hideRefs(rows, "service", (ids, c = serviceData.readable(viewer)) => (c ? db.select({ id: schema.services.id }).from(schema.services).where(and(inArray(schema.services.id, ids), c)).all().map((r) => r.id) : ids)).map((row) => (("windowFrom" in row || "windowUntil" in row) && !allows(projectAccess.write, viewer, (row as Record<string, string | null>).ownerId) ? { ...row, windowFrom: null, windowUntil: null } : row));
   },
 
   /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */
@@ -42196,12 +42196,11 @@ export const projectData = {
       row = db.transaction((tx) => {
         guard?.(tx);
         values = projectData.checkCreate(tx, viewer, values);
-        // Only someone who may change the record sets its window (show-window.md §4).
-        if ((values.windowFrom || values.windowUntil) && !projectData.setsWindow(viewer)) throw new AccessDenied(viewer !== null);
         // A show window ends after it starts (show-window.md §3).
         if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);
         const made = tx.insert(schema.projects).values({ ...values, ownerId: personOf(viewer) }).returning().get();
         audit(tx, viewer, { action: "created", model: "Project", record: made.id });
+        if ((made.windowFrom || made.windowUntil) && !allows(projectAccess.write, viewer, made.ownerId)) throw new AccessDenied(viewer !== null);
         return made;
       });
     } catch (error) {
@@ -46842,7 +46841,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "2c21009a generated",
+  "src/generated/project.server.ts": "d5b35c7e generated",
   "src/generated/project.ts": "f21f564e generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",

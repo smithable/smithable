@@ -2622,6 +2622,18 @@ interface CreateBlock extends DataBlock {
   pointers: FieldIR[];
 }
 
+/**
+ * The insert, then its show window checked against the record as made, whoever its owner turned
+ * out to be: only someone who may change it sets one (show-window.md §4). Refused, nothing is kept.
+ */
+function windowChecked(insert: string, c: CreateBlock): string {
+  const end = "return made;";
+  if (!insert.endsWith(end)) throw new Error("An insert ends with its row.");
+  const owner = c.signedIn ? `, ${ownerOf(c.model, c.n, "made")}` : "";
+  return `${insert.slice(0, -end.length)}if ((made.windowFrom || made.windowUntil) && !allows(${c.n.access}.write, viewer${owner})) throw new AccessDenied(viewer !== null);
+        ${end}`;
+}
+
 /** create and createGuarded: a new record, checked and written in one transaction. */
 function createFunctions(c: CreateBlock): string {
   const {
@@ -2657,13 +2669,11 @@ ${
         values = ${self}.checkCreate(tx, viewer, values);${
           model.window
             ? `
-        // Only someone who may change the record sets its window (show-window.md §4).
-        if ((values.windowFrom || values.windowUntil) && !${self}.setsWindow(viewer)) throw new AccessDenied(viewer !== null);
         // A show window ends after it starts (show-window.md §3).
         if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);`
             : ""
         }
-        ${insertAudited}
+        ${model.window ? windowChecked(insertAudited, c) : insertAudited}
       });
     } catch (error) {
       throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
@@ -2902,7 +2912,7 @@ function shownRefsFunction(c: ShownRefsBlock): string {
   // else, a visitor above all, its two times are nothing, wherever its rows go.
   const windowKept = (rows: string) =>
     model.window
-      ? `${rows}.map((row) => ("windowFrom" in row && !allows(${n.access}.write, viewer${signedIn ? `, ${ownerOf(model, n, "(row as Record<string, string | null>)")}` : ""}) ? { ...row, windowFrom: null, windowUntil: null } : row))`
+      ? `${rows}.map((row) => (("windowFrom" in row || "windowUntil" in row) && !allows(${n.access}.write, viewer${signedIn ? `, ${ownerOf(model, n, "(row as Record<string, string | null>)")}` : ""}) ? { ...row, windowFrom: null, windowUntil: null } : row))`
       : rows;
   const namedRows = (rows: string) =>
     composedName(model) || composedRefs.length || lined

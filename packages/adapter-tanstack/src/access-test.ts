@@ -749,6 +749,8 @@ ${cases.join("\n")}
     insert${child.name}(viewer.id, { ${back.name}Id: parent.id });
     insert${child.name}(stranger.id, { ${back.name}Id: parent.id });
     expect(${camel(model.name)}Data.threadCounts(viewer, [parent.id])[parent.id]?.count).toBe(1);
+    // Nor is it unread for them for a message they may not read.
+    expect((await ${camel(model.name)}Data.list(viewer, ${camel(model.name)}Data.unread(viewer))).map((r) => r.id)).not.toContain(parent.id);
   });
 });`);
     }

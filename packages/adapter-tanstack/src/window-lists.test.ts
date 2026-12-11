@@ -297,10 +297,10 @@ test("only someone who may change a record sets its window, and only they are se
   // The server: a new record's times from anyone else are refused; rows read by anyone else carry none.
   expect(data).toContain("setsWindow(viewer: Viewer | null) {");
   expect(data).toContain(
-    "if ((values.windowFrom || values.windowUntil) && !eventData.setsWindow(viewer)) throw new AccessDenied(viewer !== null);",
+    "if ((made.windowFrom || made.windowUntil) && !allows(eventAccess.write, viewer, made.ownerId)) throw new AccessDenied(viewer !== null);",
   );
   expect(data).toMatch(
-    /"windowFrom" in row && !allows\(eventAccess\.write, viewer, \(row as Record<string, string \| null>\)\.ownerId\)/,
+    /\("windowFrom" in row \|\| "windowUntil" in row\) && !allows\(eventAccess\.write, viewer, \(row as Record<string, string \| null>\)\.ownerId\)/,
   );
   // The forms: the new page asks the server; a visitor's landing form never offers it.
   expect(files.get("src/generated/event.ts")).toContain(
