@@ -547,43 +547,51 @@
    state at once. */
 @supports (animation-timeline: view()) {
   /* The shared entry below the hero: each heading, text block, card, figure and list item comes
-     in tied to its own entry into view, from low, set back and tipped, to flat and solid over
-     about 300px of scroll, reversing with it. Items of one group start 27px apart. */
+     in tied to its own entry into view, from low, set back and tipped, to flat over 300px of
+     scroll (solid by 40% of it), reversing with it. Items of one group start 27px apart. A phone
+     has half of every distance, so an item near a short page's end is whole before the page
+     stops scrolling. */
   [data-kit="landing"] {
     --enter-rise: 6rem;
     --enter-depth: -9rem;
     --enter-tilt: 16deg;
+    --enter-base: 90px;
+    --enter-step: 27px;
+    --enter-span: 300px;
   }
   [data-kit="landing"]
     [data-kit="section"]:not([data-hero])
     :is(h2, h3, p, figure, li, blockquote, dl, [data-kit="card"]):not(
       :is(li, figure, blockquote, dl, [data-kit="card"], [data-field-layer]) *
     ) {
-    --enter-at: 90px;
+    --enter-n: 0;
+    --enter-at: calc(var(--enter-base) + var(--enter-n) * var(--enter-step));
     animation-name: var(--landing-motion);
     animation-fill-mode: both;
     animation-timing-function: linear;
     animation-timeline: view();
-    animation-range: entry var(--enter-at) entry calc(var(--enter-at) + 300px);
+    animation-range: entry var(--enter-at) entry calc(var(--enter-at) + var(--enter-span));
     &:nth-child(2) {
-      --enter-at: 117px;
+      --enter-n: 1;
     }
     &:nth-child(3) {
-      --enter-at: 144px;
+      --enter-n: 2;
     }
     &:nth-child(4) {
-      --enter-at: 171px;
+      --enter-n: 3;
     }
     &:nth-child(n + 5) {
-      --enter-at: 198px;
+      --enter-n: 4;
     }
   }
   /* A rule draws from nothing to its full width over the same range. */
-  [data-kit="landing"] [data-kit="section"]:not([data-hero]) hr {
+  [data-kit="landing"]
+    [data-kit="section"]:not([data-hero])
+    hr:not(:is(li, figure, blockquote, dl, [data-kit="card"]) *) {
     transform-origin: left;
     animation: var(--landing-draw) linear both;
     animation-timeline: view();
-    animation-range: entry 90px entry 390px;
+    animation-range: entry var(--enter-base) entry calc(var(--enter-base) + var(--enter-span));
   }
   /* The hero leaves in depth as the page scrolls off it: its text rises away, its field travels
      a little, and a picture tips back and shrinks to three quarters. Not on a phone. */
@@ -598,7 +606,9 @@
       animation-timeline: view();
       animation-range: exit 0% exit 100%;
     }
-    [data-kit="landing"] [data-hero]:not([data-layout="plain"]) :has(> img) {
+    [data-kit="landing"]
+      [data-hero]:not([data-layout="plain"])
+      :not([data-part="hero-text"], [data-part="hero-text"] *):has(> img) {
       animation: var(--hero-recede) linear both;
       animation-timeline: view();
       animation-range: exit 0% exit 80%;
@@ -610,6 +620,9 @@
     --enter-rise: 3rem;
     --enter-depth: -4rem;
     --enter-tilt: 10deg;
+    --enter-base: 45px;
+    --enter-step: 13.5px;
+    --enter-span: 150px;
   }
 }
 
@@ -630,6 +643,8 @@
   background-image: var(--chapter-fade);
   border-image-source: var(--chapter-fade);
   padding-block: calc(var(--chapter-edge) + 2rem);
+  /* Entering text rises no further than the padding past the fade. */
+  --enter-rise: 2rem;
   @media (max-width: 40rem) {
     --chapter-edge: 6rem;
   }
@@ -638,7 +653,7 @@
   inset-block: var(--chapter-edge);
 }
 /* The dark field's luminous streaks of the primary, still, behind the text. */
-[data-aurora="dark"] [data-field-layer]::after {
+[data-kit="landing"] [data-aurora="dark"] [data-field-layer]::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -668,7 +683,7 @@
     0 1.5rem 6rem -2rem color-mix(in oklab, var(--primary) 35%, transparent);
 }
 /* A button on a field gets a still glint at its upper left. */
-[data-aurora] :is(a, button)[class*="bg-primary"] {
+[data-kit="landing"] [data-aurora] :is(a, button)[class~="bg-primary"] {
   background-image: radial-gradient(120% 140% at 0% 0%, rgb(255 255 255 / 0.28), transparent 60%);
 }
 /* The landing footer: a still fade towards the muted surface with three very soft pools at its
@@ -712,6 +727,9 @@
     opacity: 0;
     transform: perspective(48rem) translate3d(0, var(--enter-rise), var(--enter-depth))
       rotateX(var(--enter-tilt));
+  }
+  40% {
+    opacity: 1;
   }
 }
 @keyframes kit-draw {
