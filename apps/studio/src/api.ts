@@ -730,7 +730,14 @@ export const api = {
     ),
   /** Applies a shown style rule: refused when it is not the one shown or the app moved since. */
   styleApply: (style: StyleProposal, words: string) =>
-    changing(call<Result>("/api/style", { id: style.id, hash: style.hash, words })),
+    changing(
+      call<Result>("/api/style", {
+        id: style.id,
+        hash: style.hash,
+        revision: style.revision,
+        words,
+      }),
+    ),
   /** The applied style rules, in order (smithable style). */
   styles: () => call<{ rules: { id: string; css: string }[]; problem?: string }>("/api/style"),
   styleRemove: (id: string) => changing(call<Result>("/api/style", { remove: id })),

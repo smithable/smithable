@@ -143,16 +143,32 @@ test("apply writes only the rule placed and shown, once, on the revision shown; 
   writeFileSync(join(dir, "notes.txt"), "moved\n");
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "smithable: moved"]);
-  expect((await call("POST", "/api/style", { id: placed.id, hash: placed.hash })).ok).toBe(false);
+  expect(
+    (
+      await call("POST", "/api/style", {
+        id: placed.id,
+        hash: placed.hash,
+        revision: placed.revision,
+      })
+    ).ok,
+  ).toBe(false);
   expect(styles()).toBe("/* mine */\n");
   // Shown again on this revision: applied once, then the same id is no longer the one shown.
   const shown = await ask();
   expect(
-    await call("POST", "/api/style", { id: shown.id, hash: shown.hash, words: "grey card text" }),
+    await call("POST", "/api/style", {
+      id: shown.id,
+      hash: shown.hash,
+      revision: shown.revision,
+      words: "grey card text",
+    }),
   ).toMatchObject({ ok: true });
   expect(ctx.changed).toHaveBeenCalled();
   expect((await call("GET", "/api/style")).rules).toHaveLength(1);
-  expect((await call("POST", "/api/style", { id: shown.id, hash: shown.hash })).ok).toBe(false);
+  expect(
+    (await call("POST", "/api/style", { id: shown.id, hash: shown.hash, revision: shown.revision }))
+      .ok,
+  ).toBe(false);
   expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
   expect(styles()).toBe("/* mine */\n");
   expect((await call("GET", "/api/style")).rules).toEqual([]);
@@ -187,8 +203,27 @@ test("placed again elsewhere, the earlier placement is no longer the one Apply w
     answer: "On this page (home)",
   });
   expect(everywhere.hash).not.toBe(page.hash);
-  expect((await call("POST", "/api/style", { id: asked.id, hash: everywhere.hash })).ok).toBe(
-    false,
-  );
-  expect((await call("POST", "/api/style", { id: asked.id, hash: page.hash })).ok).toBe(true);
+  expect(
+    (
+      await call("POST", "/api/style", {
+        id: asked.id,
+        hash: everywhere.hash,
+        revision: everywhere.revision,
+      })
+    ).ok,
+  ).toBe(false);
+  expect(
+    (await call("POST", "/api/style", { id: asked.id, hash: page.hash, revision: page.revision }))
+      .ok,
+  ).toBe(true);
+});
+
+test("Apply with no placement, or another revision, is refused and removes nothing", async () => {
+  const { call } = studio(project());
+  const asked = await call("POST", "/api/ask", { request: "grey card text", place: {} });
+  expect((await call("POST", "/api/style", { id: asked.id })).ok).toBe(false);
+  const placed = await call("POST", "/api/style/place", { id: asked.id, answer: "Everywhere" });
+  expect(
+    (await call("POST", "/api/style", { id: asked.id, hash: placed.hash, revision: "old" })).ok,
+  ).toBe(false);
 });

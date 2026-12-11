@@ -1883,7 +1883,7 @@ export function App() {
                   />
                   {styleShown && (
                     <StyleBar
-                      key={styleShown.style.hash}
+                      key={`${styleShown.style.hash} ${styleShown.style.revision}`}
                       style={styleShown.style}
                       request={styleShown.request}
                       pages={spec.ir?.pages.map((page) => page.id) ?? []}

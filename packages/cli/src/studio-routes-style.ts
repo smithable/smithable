@@ -92,9 +92,16 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
   if (req.method === "POST" && url.pathname === "/api/style") {
     // Apply: the rule this proposal placed and showed, kept here, on the revision shown, once;
     // Remove: an applied rule by its id. One undo each.
-    const { id, hash, words, remove } = await body();
+    const { id, hash, revision, words, remove } = await body();
     const shown = typeof remove === "string" ? undefined : pending.standard;
-    if (typeof remove !== "string" && (!shown || shown.id !== id || shown.placed?.hash !== hash))
+    // The placement shown: this proposal, this rule set, on this revision.
+    const same =
+      shown !== undefined &&
+      shown.id === id &&
+      shown.placed !== undefined &&
+      shown.placed.hash === hash &&
+      shown.placed.revision === revision;
+    if (typeof remove !== "string" && !same)
       return json({ ok: false, output: "That style rule is no longer the one shown." });
     // Taken before the write: a newer proposal meanwhile is never cleared by this one.
     const placed = shown?.placed;
@@ -106,9 +113,11 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
         ...(typeof words === "string" ? { words } : {}),
       }),
     );
-    if (!result.ok && placed && shown && pending.standard === shown) shown.placed = placed;
+    // Placed again while this wrote: the newer placement is kept, whatever this write did.
+    const untouched = shown !== undefined && pending.standard === shown && !shown.placed;
+    if (!result.ok && placed && untouched) shown.placed = placed;
     if (result.ok) {
-      if (shown && pending.standard === shown) delete pending.standard;
+      if (untouched) delete pending.standard;
       await changed({ description: result.output });
     }
     return json(result);
