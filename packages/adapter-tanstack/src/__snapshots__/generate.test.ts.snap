@@ -126131,6 +126131,9 @@ export const mailThreads = sqliteTable(
     messageId: text().notNull(),
     /** A mail that came in, not one the app sent. */
     received: integer({ mode: "boolean" }).notNull().default(false),
+    /** A received mail's sender, in lower case, kept only when the record knew that sender as the
+     * mail joined (its own address, or an earlier sender kept here): only these count later (T3002). */
+    sender: text(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   },
   (t) => [index("mail_threads_message").on(t.messageId), index("mail_threads_record").on(t.model, t.recordId)],
@@ -132847,26 +132850,33 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
  * layer's refusal passes it on as it is (T2408). */
 class ThreadMoved extends Conflict {}
 
-/** Whether a sender is the record's own address, or one that already wrote in its thread; read
+/** Whether a sender is the record's own address, or a known sender kept in its thread (a reply
+ * admitted only by its Message-ID makes nobody known, T3002); read
  * through q, the reply's own transaction when it is checked inside its insert (T2272). */
 function known(sender: string, record: Record<string, unknown>, thread: number, q: Pick<typeof db, "select"> = db): boolean {
   const s = sender.toLowerCase();
   if (!s) return false;
   if (address(record.customerEmail).toLowerCase() === s) return true;
-  return q
-    .select({ from: schema.messages.fromEmail })
-    .from(schema.messages)
-    .where(eq(schema.messages.supportCaseId, thread))
-    .all()
-    .some((r) => address(r.from).toLowerCase() === s);
+  return (
+    q
+      .select({ id: mailThreads.id })
+      .from(mailThreads)
+      .where(and(eq(mailThreads.model, "SupportCase"), eq(mailThreads.recordId, thread), eq(mailThreads.sender, s)))
+      .get() !== undefined
+  );
 }
 
-/** The mail's own id, kept in its record's thread so an answer to it finds the record. */
+/** The mail's own id, kept in its record's thread so an answer to it finds the record, with its
+ * sender when the record knew that sender (T3002; a mail without an id keeps only that). */
 function keeper(mailId: string) {
-  return (record: number) => {
-    if (!mailId) return;
+  return (record: number, sender = "") => {
+    const from = sender.toLowerCase() || null;
+    if (!mailId) {
+      if (from) db.insert(mailThreads).values({ model: "SupportCase", recordId: record, messageId: "", received: true, sender: from }).run();
+      return;
+    }
     const kept = db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, "SupportCase"), eq(mailThreads.messageId, mailId))).get();
-    if (!kept) db.insert(mailThreads).values({ model: "SupportCase", recordId: record, messageId: mailId, received: true }).run();
+    if (!kept) db.insert(mailThreads).values({ model: "SupportCase", recordId: record, messageId: mailId, received: true, sender: from }).run();
   };
 }
 
@@ -132992,7 +133002,7 @@ export const Route = createFileRoute("/incoming/support")({
                 acted = true;
                 return added;
               });
-              keep(to);
+              keep(to, fromKnown ? address(mail.from) : "");
               return answer(201, { id: made.id, thread: to });
             } catch (error) {
               // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
@@ -133003,7 +133013,7 @@ export const Route = createFileRoute("/incoming/support")({
               }
               if (acted) {
                 console.error("A reply was kept, but what followed it failed:", error);
-                keep(to);
+                keep(to, fromKnown ? address(mail.from) : "");
                 return answer(201, { id: madeId, thread: to });
               }
               discardUploads(files, messageData.uses);
@@ -133990,7 +134000,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ba378d34 kit",
-  "src/db/schema.ts": "2a6f37dd generated",
+  "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
   "src/generated/access.test.ts": "f5a7206f generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
@@ -134132,7 +134142,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "164bfd2b kit",
   "src/routes/files/$model.$id.$field.ts": "c967c395 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/incoming/support.ts": "9ae7c064 generated",
+  "src/routes/incoming/support.ts": "53c92eb4 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
