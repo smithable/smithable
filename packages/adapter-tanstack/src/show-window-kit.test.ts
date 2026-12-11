@@ -9,6 +9,10 @@ const kit = (await import(path)) as {
   windowLine(from: Instant, until: Instant, zone?: string): string;
   windowMark(from: Instant, until: Instant, zone?: string, now?: Date): string | undefined;
   windowBanner(from: Instant, until: Instant, zone?: string, now?: Date): string | undefined;
+  lookable(at: number): boolean;
+  lookAtTime(at: number | undefined): void;
+  lookTime(): number | undefined;
+  LOOK_RANGE: number;
 };
 
 const zone = "Europe/Mariehamn";
@@ -49,4 +53,40 @@ test("a list's mark and the banner: only a record not on show now has one", () =
     "Not on show: visitors stopped seeing this on Monday 7 December, 22:00.",
   );
   expect(kit.windowBanner(null, null, zone, now)).toBeUndefined();
+});
+
+test("a chosen time is one the server takes, and storage a browser refuses keeps now (T3113)", () => {
+  const day = 86_400_000;
+  expect(kit.lookable(Date.now() + day)).toBe(true);
+  expect(kit.lookable(Date.now() - kit.LOOK_RANGE + day)).toBe(true);
+  // Further than the server weighs (it would read now while the bar says the time): none.
+  expect(kit.lookable(Date.now() + kit.LOOK_RANGE + day)).toBe(false);
+  expect(kit.lookable(0)).toBe(false);
+  const kept = new Map<string, string>();
+  const events: string[] = [];
+  const g = globalThis as Record<string, unknown>;
+  g.window = { dispatchEvent: (e: Event) => events.push(e.type) };
+  g.sessionStorage = {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => kept.set(k, v),
+    removeItem: (k: string) => kept.delete(k),
+  };
+  try {
+    kit.lookAtTime(Date.now() + day);
+    expect(kit.lookTime()).toBeGreaterThan(Date.now());
+    kit.lookAtTime(Date.now() + kit.LOOK_RANGE + day);
+    expect(kit.lookTime()).toBeUndefined();
+    const refused = () => {
+      throw new Error("SecurityError");
+    };
+    g.sessionStorage = { getItem: refused, setItem: refused, removeItem: refused };
+    expect(() => kit.lookAtTime(Date.now() + day)).not.toThrow();
+    expect(() => kit.lookAtTime(undefined)).not.toThrow();
+    expect(kit.lookTime()).toBeUndefined();
+    // Told every time, refused storage too: whoever follows the time reads it again.
+    expect(events.length).toBe(4);
+  } finally {
+    delete g.window;
+    delete g.sessionStorage;
+  }
 });

@@ -5,7 +5,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { now } from "./now";
-import { LOOK_HEADER } from "./show-window";
+import { LOOK_HEADER, LOOK_RANGE } from "./show-window";
 
 interface Trace {
   traceId: string;
@@ -46,7 +46,7 @@ export function lookingAt(): Date | undefined {
 /** A tab's chosen time (LOOK_HEADER): milliseconds since 1970, within ten years of now. */
 function lookAt(request: Request, now: number): number | undefined {
   const given = Number(request.headers.get(LOOK_HEADER));
-  return given && Number.isSafeInteger(given) && Math.abs(given - now) < 10 * 366 * 86_400_000
+  return given && Number.isSafeInteger(given) && Math.abs(given - now) < LOOK_RANGE
     ? given
     : undefined;
 }

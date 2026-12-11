@@ -11,7 +11,7 @@ import {
   pascal,
   USER_MODEL,
 } from "@smithable/core";
-import { reserveElement } from "../data.js";
+import { looks, reserveElement } from "../data.js";
 import { nameFunction } from "../names.js";
 import {
   attr,
@@ -59,6 +59,13 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
   const { pattern } = page;
   const model = modelNamed(ir, pattern.model);
   const n = names(model, t);
+  // A public calendar looked at another time is previewed as its visitors get it (show-window.md §6).
+  const previewing = !!visitors && looks(ctx.ir);
+  const shown = model.window
+    ? [`${n.data}.reading(viewer${visitors})`]
+    : previewing
+      ? [`${n.data}.previewed(viewer)`]
+      : [];
   const field = (name: string) => model.fields.find((f) => f.name === name) as FieldIR;
   const starts = field(pattern.starts);
   const dateOnly = starts.type.kind === "scalar" && starts.type.name === "date";
@@ -228,7 +235,7 @@ const getRange = createServerFn()
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();${filtering ? filtering.prelude.map((line) => `\n    ${line}`).join("") : ""}
-    const rows = await ${n.data}.list(viewer, ${filtering ? `and(${[range, ...(model.window ? [`${n.data}.reading(viewer${visitors})`] : []), ...filtering.conditions].join(", ")})` : model.window ? `and(${range}, ${n.data}.reading(viewer${visitors}))` : range});${lengths}${colorLoad}
+    const rows = ${previewing ? `${n.data}.asVisitors(viewer, ` : ""}await ${n.data}.list(viewer, ${filtering || shown.length ? `and(${[range, ...shown, ...(filtering?.conditions ?? [])].join(", ")})` : range})${previewing ? ")" : ""};${lengths}${colorLoad}
     return {
       items: rows.map((row) => ({
         id: row.id,

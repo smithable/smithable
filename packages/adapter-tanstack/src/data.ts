@@ -463,9 +463,21 @@ export const ${n.list} = createServerFn()
   .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : undefined), canCreate: allows(${n.access}.create, viewer) };
+    // Visitors' rows whatever else is asked: visitors alone narrows as reading with it does.
+    const rows = await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : data?.visitors ? ${n.data}.previewed(viewer) : undefined);
+    // A public page looked at another time gets its rows as visitors do (show-window.md §6).
+    return { rows: data?.visitors ? ${n.data}.asVisitors(viewer, rows) : rows, canCreate: allows(${n.access}.create, viewer) };
   });`
-    : `export const ${n.list} = createServerFn().handler(async () => {
+    : looks(ir)
+      ? `/** The records the viewer may read; \`visitors\` for a public page, previewed as visitors get it while a person looks at another time (show-window.md §6). */
+export const ${n.list} = createServerFn()
+  .validator(z.object({ visitors: z.boolean().optional() }).optional())
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    const rows = await ${n.data}.list(viewer, data?.visitors ? ${n.data}.previewed(viewer) : undefined);
+    return { rows: data?.visitors ? ${n.data}.asVisitors(viewer, rows) : rows, canCreate: allows(${n.access}.create, viewer) };
+  });`
+      : `export const ${n.list} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   return { rows: await ${n.data}.list(viewer), canCreate: allows(${n.access}.create, viewer) };
 });`
@@ -1180,7 +1192,7 @@ ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
 ${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
@@ -2340,11 +2352,6 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
         : ""
     }
     return ${self}.onShow();
-  },
-
-  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
-  previewed(viewer: Viewer | null) {
-    return lookingAt() && personOf(viewer) ? ${self}.scoped(null) : undefined;
   },
 
   /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
@@ -3540,7 +3547,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${model.window ? 'import { lookingAt, requestNow } from "#/kit/trace.server";\n' : windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${traceImports(model, ir)}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called
@@ -3892,4 +3899,59 @@ export function ownerRuled(model: ModelIR, signedIn: boolean): boolean {
   return (
     signedIn && (addressOwned(model) || userFields(model).some((f) => f.name === model.ownedBy))
   );
+}
+
+/** Whether anyone may look at the app at another time: it has a model with a show window (show-window.md §6). */
+export const looks = (ir: SpecIR) => ir.models.some((m) => m.window);
+
+/** What a data module takes from the request trace: the time it reads, and the time looked at. */
+function traceImports(model: ModelIR, ir: SpecIR): string {
+  const wanted = [
+    ...(looks(ir) ? ["lookingAt"] : []),
+    ...(model.window || windowedLists(model, ir) ? ["requestNow"] : []),
+  ];
+  return wanted.length ? `import { ${wanted.join(", ")} } from "#/kit/trace.server";\n` : "";
+}
+
+/** What a model's preview functions read of it. */
+interface PreviewBlock {
+  model: ModelIR;
+  n: ReturnType<typeof names>;
+  ownedAuto: boolean;
+  veils: string[];
+}
+
+/**
+ * previewed and asVisitors: a public page looked at another time is drawn as its visitors get it,
+ * narrowed further by the person's own rights (show-window.md §6). Both are nothing at the real clock.
+ */
+function previewFunctions(c: PreviewBlock): string {
+  const { model, n, ownedAuto, veils } = c;
+  const self = n.data;
+  const shaped = [
+    `${self}.shownRefs(null, rows)`,
+    ...(ownedAuto
+      ? ["shown.map((row) => shownTo(null, row as R & { ownerId: string | null }))"]
+      : []),
+    ...(veils.length ? ["veiled(null, shown as (R & { id: number })[])"] : []),
+  ];
+  return `
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? ${model.window ? `${self}.scoped(null)` : `${self}.readable(null)`} : undefined;
+  },
+
+  /** Rows as visitors get them while a person looks at another time: a related record they may not read a dash, what they are not sent left out. */
+  asVisitors<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    if (!lookingAt() || !personOf(viewer)) return rows;
+    ${
+      shaped.length === 1
+        ? `return ${shaped[0]};`
+        : `let shown = ${shaped[0]};\n${shaped
+            .slice(1)
+            .map((s) => `    shown = ${s} as R[];`)
+            .join("\n")}\n    return shown;`
+    }
+  },`;
 }

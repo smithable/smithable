@@ -72,6 +72,11 @@ export function windowBanner(
  * never saved to the app, and sends it with every call in this header.
  */
 export const LOOK_HEADER = "x-look-at";
+/** How far from now a chosen time may be: the server weighs one further away at now. */
+export const LOOK_RANGE = 10 * 366 * 86_400_000;
+/** Whether a time is one the server takes: within LOOK_RANGE of now. */
+export const lookable = (at: number) =>
+  Number.isSafeInteger(at) && at > 0 && Math.abs(at - Date.now()) < LOOK_RANGE;
 const LOOK_KEY = "lookAt";
 
 /** The time this tab looks at, when one was chosen; undefined on the server and at now. */
@@ -79,7 +84,7 @@ export function lookTime(): number | undefined {
   // Storage a browser refuses (a SecurityError) is no time chosen: the call goes on at now.
   try {
     const at = Number(sessionStorage.getItem(LOOK_KEY));
-    return Number.isSafeInteger(at) && at > 0 ? at : undefined;
+    return lookable(at) ? at : undefined;
   } catch {
     return undefined;
   }
@@ -87,8 +92,12 @@ export function lookTime(): number | undefined {
 
 /** Choose a time to look at, or undefined to go back to now; the bar hears of it at once. */
 export function lookAtTime(at: number | undefined): void {
-  if (at === undefined) sessionStorage.removeItem(LOOK_KEY);
-  else sessionStorage.setItem(LOOK_KEY, String(at));
+  // A time the server would not take is no time chosen; storage a browser refuses keeps now
+  // (lookTime reads nothing from it then), and whoever follows the time is told either way.
+  try {
+    if (at === undefined || !lookable(at)) sessionStorage.removeItem(LOOK_KEY);
+    else sessionStorage.setItem(LOOK_KEY, String(at));
+  } catch {}
   window.dispatchEvent(new Event(LOOK_KEY));
 }
 

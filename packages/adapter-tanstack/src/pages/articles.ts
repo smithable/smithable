@@ -5,6 +5,7 @@
 // for links shared elsewhere; a signed-in one the app's shell.
 import { kebab, type PageIR, type PatternOf, pageModel } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
+import { looks } from "../data.js";
 import {
   attr,
   type GenContext,
@@ -128,7 +129,7 @@ const getArticles = createServerFn()
     // In the handler: the data function is the server's alone.
     const viewer = await currentViewer();
     // One more than a page, to know whether there is another.
-    const rows = await ${n.data}.articleRows(viewer, ${framed && modelNamed(ctx.ir, page.pattern.model).window ? `${n.data}.previewed(viewer)` : "undefined"}, true, ${by}${PER_PAGE + 1}, (page - 1) * ${PER_PAGE});
+    const rows = ${framed && looks(ctx.ir) ? `${n.data}.asVisitors(viewer, await ${n.data}.articleRows(viewer, ${n.data}.previewed(viewer)` : `await ${n.data}.articleRows(viewer, undefined`}, true, ${by}${PER_PAGE + 1}, (page - 1) * ${PER_PAGE})${framed && looks(ctx.ir) ? ")" : ""};
     return {
       items: rows.slice(0, ${PER_PAGE}).map(cardOf),
       more: rows.length > ${PER_PAGE},
