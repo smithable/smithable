@@ -761,6 +761,8 @@ pages:
   expect(asked("Only show films between two dates")).toEqual(film);
   expect(asked("show films until a certain time")).toEqual(film);
   expect(asked("Give each film a time to appear and go")).toEqual(film);
+  expect(asked("Only show films between a start date and an end date")).toEqual(film);
+  expect(asked("Give films a time to appear and a time to disappear")).toEqual(film);
   expect(asked("Let dishes have a day")).toEqual([
     { op: "setWindow", args: { model: "Dish", window: true } },
   ]);
@@ -769,6 +771,9 @@ pages:
     "Posts have a time to appear and go already.",
   );
   expect(asked("Show trailers from a date")).toBeUndefined();
-  // Not a window: a field stays a field.
-  expect(asked("Give each order a due date")?.[0]?.op).not.toBe("setWindow");
+  // Not a window: a field stays a field, a list's filter is for a model to read.
+  expect(asked("Give each order a due date")?.[0]?.op).toBe("addField");
+  expect(asked("Let dishes have their own day")?.[0]?.op).not.toBe("setWindow");
+  expect(asked("Let dishes have a window")?.[0]?.op).not.toBe("setWindow");
+  expect(asked("Show orders from a specific day")?.[0]?.op).not.toBe("setWindow");
 });

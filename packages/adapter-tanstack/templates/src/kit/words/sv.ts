@@ -982,7 +982,7 @@ export const w = {
     belongs: (field: string) => `Var och en hör till sin ${field}.`,
     trash: "Borttagna hamnar först i papperskorgen.",
     window:
-      "Var och en kan ha en tid då besökare börjar och slutar se den; utanför den tiden syns den bara för dem som får ändra den.",
+      "Var och en kan ha en starttid och en sluttid för när besökare ser den; utanför den perioden syns den bara för dem som får ändra den.",
     rules: (rules: string) => `Regler, med skaparens ord: ${rules}`,
     pageKinds: {
       crud: "en lista",
