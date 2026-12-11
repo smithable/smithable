@@ -1052,9 +1052,10 @@ export function valuesFor(
   };
   // One reference away, and no further: a choice of the model the reference points to.
   const [first = "", second, further] = by.split(".");
-  const type = second
-    ? typeOf(typeOf(model, first).replace(/[!?]$/, ""), second)
-    : typeOf(model, first);
+  const type =
+    second !== undefined
+      ? typeOf(typeOf(model, first).replace(/[!?]$/, ""), second)
+      : typeOf(model, first);
   const choice = further === undefined && type.includes("|");
   const date = second === undefined && /^date(time)?!?$/.test(type);
   const fits = (view: string) =>

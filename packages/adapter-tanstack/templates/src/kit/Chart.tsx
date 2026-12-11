@@ -16,6 +16,50 @@ const H = 160;
 const PAD = 12;
 /** Room under a line for its periods' names. */
 const LABELS = 18;
+/** Characters narrower than most, in a common sans font at 10px: at most 6 units, or 8. */
+const NARROW = /[a-ln-vx-z .,:;'"!?|()[\]\-_/]/;
+const MIDDLE = /[A-LN-VX-Z0-9#&+=*$]/;
+/** How wide a character of those 10-unit names can be, in the drawing's units: a little more than
+ * a common sans font draws it, so a name measured by it never runs wider than measured. Any other
+ * character (a dash, a symbol, another script's letter) counts as wide; an accented Latin letter
+ * as its letter. */
+const glyph = (c: string) => {
+  const base = c.normalize("NFD")[0] ?? c;
+  return NARROW.test(base) ? 6 : MIDDLE.test(base) ? 8 : 10;
+};
+export const textWidth = (text: string) => [...text].reduce((sum, c) => sum + glyph(c), 0);
+
+/**
+ * The names under a chart's marks, the marks `space` apart: each name in its own room around its
+ * mark, inside the drawing, cut with an ellipsis to fit, so none overlaps the next or is clipped
+ * at an edge. Each stays under its mark, moved only as far as an edge needs. When that room would
+ * leave a name fewer than four characters, only every second (third...) name is shown, with that
+ * much more room. Every full name stays in its mark's title and in the table.
+ */
+export function axisLabels(names: string[], x: (i: number) => number, space: number) {
+  const step = Math.max(1, Math.ceil(textWidth("aaaa") / space));
+  return names.flatMap((name, i) => {
+    if (i % step !== 0) return [];
+    const from = Math.max(x(i) - (space * step) / 2, 0);
+    const to = Math.min(x(i) + (space * step) / 2, W);
+    let text = name;
+    if (textWidth(name) > to - from) {
+      // The letters that fit beside the ellipsis, in one pass; with none, the ellipsis alone, or
+      // no name where even that does not fit.
+      let width = glyph("…");
+      let kept = "";
+      for (const c of name) {
+        if (width + glyph(c) > to - from) break;
+        width += glyph(c);
+        kept += c;
+      }
+      text = kept ? `${kept}…` : glyph("…") <= to - from ? "…" : "";
+    }
+    if (!text) return [];
+    const half = textWidth(text) / 2;
+    return [{ i, at: Math.min(Math.max(x(i), from + half), to - half), text }];
+  });
+}
 
 /** Where a value falls on a span of the drawing, 0 at its start. */
 const scale = (value: number, max: number, span: number) => (max > 0 ? (value / max) * span : 0);
@@ -215,23 +259,21 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
             </circle>
           ),
         )}
-        {/* Each period's name under its own point, at the same x, whatever the card's width. */}
-        {rows.map((r, i) => (
+        {/* Each period's name under its own point, whatever the card's width. */}
+        {axisLabels(
+          rows.map((r) => r.name),
+          x,
+          rows.length > 1 ? (W - 2 * PAD) / (rows.length - 1) : W - 2 * PAD,
+        ).map((l) => (
           <text
-            key={r.key}
+            key={rows[l.i]?.key}
             aria-hidden
-            x={x(i)}
+            x={l.at}
             y={H + LABELS - 4}
-            textAnchor={
-              rows.length > 1 && i === 0
-                ? "start"
-                : rows.length > 1 && i === rows.length - 1
-                  ? "end"
-                  : "middle"
-            }
+            textAnchor="middle"
             className="fill-muted-foreground text-[10px]"
           >
-            {r.name}
+            {l.text}
           </text>
         ))}
       </svg>
@@ -311,16 +353,20 @@ function SplitBars({
           }),
         )}
         <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
-        {bars.map((b, i) => (
+        {axisLabels(
+          bars.map((b) => b.name),
+          (i) => PAD + i * band + band / 2,
+          band,
+        ).map((l) => (
           <text
-            key={b.key}
+            key={bars[l.i]?.key}
             aria-hidden
-            x={PAD + i * band + band / 2}
+            x={l.at}
             y={H + LABELS - 4}
             textAnchor="middle"
             className="fill-muted-foreground text-[10px]"
           >
-            {b.name}
+            {l.text}
           </text>
         ))}
       </svg>
