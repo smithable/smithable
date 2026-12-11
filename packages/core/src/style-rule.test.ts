@@ -9,6 +9,7 @@ import {
   serializeStyleRule,
   styleRuleId,
   styleRuleIds,
+  withoutStyleMarkers,
   withoutStyleRule,
   withStyleRule,
 } from "./style-rule.js";
@@ -279,4 +280,13 @@ describe("the marked block", () => {
       { ok: false },
     );
   });
+});
+
+it("a detached app keeps its rules without Smithable's markers", () => {
+  const added = withStyleRule("/* mine */\r\n", rule('[data-kit="card"] { color: #aa0000 }'));
+  if (!added.ok) throw new Error(added.reason);
+  const plain = withoutStyleMarkers(added.text);
+  expect(plain).toBe('/* mine */\r\n\n[data-kit="card"] {\n  color: #aa0000;\n}\n');
+  expect(plain).not.toContain("smithable");
+  expect(withoutStyleMarkers("/* mine */\n")).toBe("/* mine */\n");
 });

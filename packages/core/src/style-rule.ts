@@ -546,6 +546,17 @@ export function withoutStyleRule(text: string, id: string): StylesEdit {
   return { ok: true, text: text.slice(0, found.from) + text.slice(found.to) };
 }
 
+/** styles.css with Smithable's marker lines taken out and the rules kept, for a detached app. */
+export function withoutStyleMarkers(text: string): string {
+  return text
+    .split("\n")
+    .filter((raw) => {
+      const line = raw.replace(/\r$/, "");
+      return line !== STYLE_BLOCK_START && line !== STYLE_BLOCK_END && !RULE_MARK.test(line);
+    })
+    .join("\n");
+}
+
 /** The ids of the applied rules, in order; a refusal when the markers are broken. */
 export function styleRuleIds(
   text: string,
