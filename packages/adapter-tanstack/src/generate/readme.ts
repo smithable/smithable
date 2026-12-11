@@ -57,7 +57,7 @@ docker build -t ${name} .
 docker run -p 3000:3000 -v ${name}-data:/data ${name}
 \`\`\`
 
-${auth ? signInReadme(ir, auth) : ""}${auth && hasInvitations(ir, auth) ? usersReadme(ir, auth, detached) : ""}${mailReadme(ir, auth)}${limitsReadme(ir, auth)}${stylesReadme()}${licensesReadme()}
+${auth ? signInReadme(ir, auth) : ""}${auth && hasInvitations(ir, auth) ? usersReadme(ir, auth, detached) : ""}${mailReadme(ir, auth)}${limitsReadme(ir, auth)}${stylesReadme(detached)}${licensesReadme()}
 ## Project structure
 
 ${structure}`;
@@ -84,7 +84,11 @@ ${signIn ? "A signed-in person may make 60 changes a minute, a visitor 10 a minu
 }
 
 /** The hooks custom styles may rely on, for the README (docs/design/look.md §2). */
-function stylesReadme(): string {
+function stylesReadme(detached: boolean): string {
+  // A detached project has no Smithable to write rules: the paragraph on them is left out.
+  const written = detached
+    ? ""
+    : "Style rules Smithable writes for you (`smithable style add`) go between the `smithable:style-rules` marker comments, one rule set each, and nothing else in the file is changed. Such a rule may only aim at the attributes above and change looks (colors, backgrounds, borders, radius, shadow, padding, type size, weight and style, opacity), each value within bounds; `smithable style remove <id>` or `smithable undo` takes one out. Keep your own rules outside the markers.\n\n";
   return `## Custom styles
 
 Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and wins over the kit's styles. Rely on these attributes, not on class names or the order of elements; they name what a part is, and a value is removed only in a major version:
@@ -100,7 +104,7 @@ Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and w
 
 For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
 
-`;
+${written}`;
 }
 
 /** How the app sends mail, for the README. */
