@@ -229,10 +229,32 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
     titleField,
     ...(description ? { descriptionField: dataKey(description) } : {}),
     columns: columnsOf(model, shown).map(dataKey),
-    fields: shown.map((field) => ({
-      ...fieldUi(model, field, t, ir, ux),
-      get: code(accessor(field)),
-    })),
+    fields: [
+      ...shown.map((field) => ({
+        ...fieldUi(model, field, t, ir, ux),
+        get: code(accessor(field)),
+      })),
+      // A show window's two times, in the kit's words: the form closes with them (show-window.md §5).
+      ...(model.window
+        ? [
+            {
+              name: "windowFrom",
+              label: new Getter("w.from"),
+              kind: "datetime",
+              required: false,
+              get: code("(row) => row.windowFrom"),
+            },
+            {
+              name: "windowUntil",
+              label: new Getter("w.onShowUntil"),
+              kind: "datetime",
+              required: false,
+              get: code("(row) => row.windowUntil"),
+            },
+          ]
+        : []),
+    ],
+    ...(model.window ? { window: true } : {}),
   };
   // A record as the kit reads it: its columns, and the references and computed values it may
   // carry (a list's rows have them, a record's own list of related records does not).
@@ -1090,6 +1112,8 @@ export function dataModule(
   if (model.fields.some((f) => f.sequence)) drizzle.push("max");
   if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
+  // A message outside its window is not counted (show-window.md §4), as a reader would not see it.
+  if (reads && threadTarget?.window) drizzle.push("and", "lte");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
   if (group.length) drizzle.push("count");
@@ -1140,7 +1164,7 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
+  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), threadWindowed: Boolean(reads && threadTarget?.window) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
@@ -1737,6 +1761,21 @@ function threadFunctions(c: ThreadBlock): string {
     : author?.type.kind === "relation"
       ? `${author.name}Id`
       : undefined;
+  // What a reader would see of the messages: none in the trash, and none outside its window at
+  // the request's one time (show-window.md §4).
+  const kept = (first: string[]) => {
+    const all = [
+      ...first,
+      ...(threadTarget.trash ? ["isNull(target.deletedAt)"] : []),
+      ...(threadTarget.window
+        ? [
+            "or(isNull(target.windowFrom), lte(target.windowFrom, requestNow()))",
+            "or(isNull(target.windowUntil), gt(target.windowUntil, requestNow()))",
+          ]
+        : []),
+    ];
+    return all.length > 1 ? `and(${all.join(", ")})` : all.join("");
+  };
   return `
   /** Marks the ${inert(n.label.toLowerCase())}'s conversation read for the viewer, now. */
   markRead(viewer: Viewer | null, id: number): void {
@@ -1753,7 +1792,7 @@ function threadFunctions(c: ThreadBlock): string {
     if (!ids.length) return counts;
     const target = ${tableRef(threadTarget)};
     const parent = target.${dataKey(threadRef)};
-    const theirs = ${threadTarget.trash ? "and(inArray(parent, ids), isNull(target.deletedAt))" : "inArray(parent, ids)"};
+    const theirs = ${kept(["inArray(parent, ids)"])};
     // Counted in the query, a group per record: its messages, then those after the viewer's mark.
     for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
       if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
@@ -1778,7 +1817,7 @@ function threadFunctions(c: ThreadBlock): string {
       .select({ id: target.${dataKey(threadRef)} })
       .from(target)
       .leftJoin(${reads}, and(eq(${reads}.recordId, target.${dataKey(threadRef)}), eq(${reads}.userId, viewer.id)))
-      .where(and(isNotNull(target.${dataKey(threadRef)}),${threadTarget.trash ? " isNull(target.deletedAt)," : ""}${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
+      .where(and(${kept([`isNotNull(target.${dataKey(threadRef)})`]).replace(/^and\((.*)\)$/, "$1")},${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
     return inArray(${n.table}.id, fresh) as SQL;
   },
 `;
@@ -2271,11 +2310,26 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
   /**
    * The reading pages' read (the public pages, sections, articles, the calendar): what is on show
    * now, for the people who keep the records too, so a page looks to its owner as to a guest.
-   * \`crewSeesAll\` is each person's own choice on their profile page (show-window.md §5): true
-   * gives the keeping read. Never taken from a request; off until the profile page offers it.
+   * A person who chose in their settings to see what is not on show gets the keeping read (the
+   * rule above still applies, so nothing they may not change): read from their own row, never
+   * from the request (show-window.md §5).
    */
-  reading(_viewer: Viewer | null, crewSeesAll = false) {
-    return crewSeesAll ? undefined : ${self}.onShow();
+  reading(viewer: Viewer | null) {${
+    signedIn
+      ? `
+    if (viewer && !viewer.system && db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id)).get()?.on) return undefined;`
+      : ""
+  }
+    return ${self}.onShow();
+  },
+
+  /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
+  standing(states: string) {
+    const at = requestNow();
+    const picked = states.split(",").flatMap((state) =>
+      state === "shown" ? [${self}.onShow()] : state === "coming" ? [gt(${n.table}.windowFrom, at)] : state === "ended" ? [lte(${n.table}.windowUntil, at)] : [],
+    );
+    return picked.length ? or(...picked) : undefined;
   },`
       : ""
   }${
@@ -2593,7 +2647,13 @@ ${
       // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = ${self}.checkCreate(tx, viewer, values);
+        values = ${self}.checkCreate(tx, viewer, values);${
+          model.window
+            ? `
+        // A show window ends after it starts (show-window.md §3).
+        if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);`
+            : ""
+        }
         ${insertAudited}
       });
     } catch (error) {
@@ -2707,7 +2767,16 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
             : ""
         }
         const updated = withOwner(before);
-        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});
+        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});${
+          model.window
+            ? `
+        // A show window ends after it starts, either time changed or kept (show-window.md §3).
+        // An undefined time is left as stored (the update skips it); null clears it.
+        const shownFrom = checked.windowFrom !== undefined ? checked.windowFrom : before.windowFrom;
+        const shownUntil = checked.windowUntil !== undefined ? checked.windowUntil : before.windowUntil;
+        if (shownFrom && shownUntil && shownFrom.getTime() >= shownUntil.getTime()) throw new BadInput(w.windowOrder);`
+            : ""
+        }
         const after = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "${model.name}", record: id, fields: before && changedFields(before, after, Object.keys(updated)${computedKeys.length ? `.filter((k) => !${literal(computedKeys)}.includes(k))` : ""}) });${queue("id", "before", "after")}${tell("what", "after", "before")}
         return after;
@@ -3361,6 +3430,7 @@ interface ImportsBlock extends DataBlock {
   formulas: boolean;
   formulaDefaults: string[];
   counted: string[];
+  threadWindowed: boolean;
 }
 
 /**
@@ -3419,14 +3489,14 @@ function importsFunction(c: ImportsBlock): string {
   const { filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists } =
     c;
   const { docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others } = c;
-  const { labelledKinds, sided, formulas, formulaDefaults, counted } = c;
+  const { labelledKinds, sided, formulas, formulaDefaults, counted, threadWindowed } = c;
   return `import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${model.window || windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${model.window || windowedLists(model, ir) || threadWindowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called

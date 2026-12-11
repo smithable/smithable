@@ -59,6 +59,8 @@ export interface FilterUi {
   relative?: readonly Relative[];
   /** Folded behind "More filters" when the list is first reached (the ux file's shown). */
   folded?: boolean;
+  /** Only for those who keep the records: a show window's filter (show-window.md §5). */
+  keepers?: boolean;
 }
 
 export interface SortUi {
@@ -81,6 +83,7 @@ export function Filters({
   sorts = [],
   sort,
   signedIn = false,
+  keeping = false,
   defaults = {},
   onChange,
 }: {
@@ -90,6 +93,8 @@ export function Filters({
   sort?: string;
   /** Whether the viewer is signed in: only then is there a "Mine". */
   signedIn?: boolean;
+  /** Whether the viewer keeps some of the records: only then is there a show window's filter. */
+  keeping?: boolean;
   /** The page's default filters: clearing one writes "all", so the default stays away. */
   defaults?: Record<string, string>;
   /**
@@ -109,7 +114,9 @@ export function Filters({
   // The ux file's shown: the other filters wait behind "More filters", unless one has a value.
   const [more, setMore] = useState(false);
   const id = useId();
-  const shown = filters.filter((f) => (f.kind !== "mine" && f.kind !== "unread") || signedIn);
+  const shown = filters.filter(
+    (f) => ((f.kind !== "mine" && f.kind !== "unread") || signedIn) && (!f.keepers || keeping),
+  );
   // What is in force: the address, with the page's defaults where it says nothing. The address
   // is written back as it is, so a default stays implicit and a cleared one ("all") stays cleared.
   const effective = withDefaults(values, defaults);

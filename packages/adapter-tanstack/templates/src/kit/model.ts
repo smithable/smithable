@@ -106,6 +106,8 @@ export interface ModelUi {
   sections?: { name: string; title: string; fields: string[] }[];
   /** Short fields two abreast on wide screens. */
   formColumns?: 1 | 2;
+  /** A show window: the form ends with From and Until (docs/design/show-window.md §5). */
+  window?: true;
   /** Adds the computed fields to a record. */
   compute?: (row: Record<string, unknown>) => Record<string, unknown>;
   /** Values suggested for a new record, computed from the values entered so far. */

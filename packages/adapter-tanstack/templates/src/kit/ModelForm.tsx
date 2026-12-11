@@ -23,6 +23,7 @@ import {
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
 import { refusalText } from "./refusal";
+import { WINDOW_FIELDS, windowLine } from "./show-window";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
 import { w } from "./words";
 
@@ -328,10 +329,13 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         {!inline && (
           <Label htmlFor={id} id={`${id}-label`} data-part="label">
             <span
-              {...textMarker(
-                field.text ??
-                  `models.${ui.model}.fields.${field.relation?.key ?? field.name}.label`,
-              )}
+              // A show window's labels are the kit's words, not the maker's: nothing to edit in place.
+              {...(ui.window && WINDOW_FIELDS.includes(field.name)
+                ? {}
+                : textMarker(
+                    field.text ??
+                      `models.${ui.model}.fields.${field.relation?.key ?? field.name}.label`,
+                  ))}
             >
               {field.label}
             </span>
@@ -354,6 +358,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           <fieldset disabled className="contents">
             {input}
           </fieldset>
+        ) : WINDOW_FIELDS.includes(field.name) && ui.window && inputs[field.name] ? (
+          // A show window's time is cleared as a whole (show-window.md §5): empty means no limit.
+          <div className="flex items-center gap-2">
+            {input}
+            <Button type="button" variant="outline" size="sm" onClick={() => change(field, "")}>
+              {w.clear}
+            </Button>
+          </div>
         ) : (
           input
         )}
@@ -390,10 +402,13 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       (f) => (f.kind === "picture" || f.kind === "pictures") && !f.computed,
     );
     const gallery = pictureField && picturesLook ? picturesOf(ui, pictureField, record) : [];
-    const shownGroups = groups(ui).map((group) => ({
-      ...group,
-      fields: gallery.length ? group.fields.filter((f) => f !== pictureField) : group.fields,
-    }));
+    // The show window is for those who keep the record: someone who only reads it is not told.
+    const shownGroups = groups(ui)
+      .filter((group) => !group.window)
+      .map((group) => ({
+        ...group,
+        fields: gallery.length ? group.fields.filter((f) => f !== pictureField) : group.fields,
+      }));
     const big = gallery.length > 0;
     return (
       <Card
@@ -549,6 +564,19 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               <div className={ui.formColumns === 2 ? "grid gap-6 sm:grid-cols-2" : "space-y-6"}>
                 {group.fields.map((field) => renderField(field))}
               </div>
+              {group.window && (
+                <p data-part="window-line" className="text-sm text-muted-foreground">
+                  {windowLine(
+                    ...(WINDOW_FIELDS.map((name) => {
+                      const field = group.fields.find((x) => x.name === name);
+                      return field
+                        ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
+                        : null;
+                    }) as [Date | null, Date | null]),
+                    app.timeZone,
+                  )}
+                </p>
+              )}
             </div>
           ))}
         </fieldset>
@@ -841,7 +869,23 @@ function presented(
 }
 
 /** The form's fields in their groups: the sections given, then the rest under no heading. */
-function groups(ui: ModelUi): { name?: string; title?: string; fields: FieldUi[] }[] {
+function groups(
+  ui: ModelUi,
+): { name?: string; title?: string; fields: FieldUi[]; window?: true }[] {
+  // A show window's From and Until close the form, as their own group (show-window.md §5).
+  if (ui.window) {
+    const shown = ui.fields.filter((f) => WINDOW_FIELDS.includes(f.name));
+    const rest = groups({
+      ...ui,
+      window: undefined,
+      fields: ui.fields.filter((f) => !shown.includes(f)),
+    });
+    return [
+      ...rest.filter((g) => g.fields.length),
+      // Marked as the window's own, so a section the maker named "window" stays theirs.
+      { name: "show-window", title: w.onShow, fields: shown, window: true },
+    ];
+  }
   if (!ui.sections?.length) return [{ fields: ui.fields }];
   const placed = new Set(ui.sections.flatMap((s) => s.fields));
   const byName = new Map(ui.fields.map((f) => [f.name, f]));

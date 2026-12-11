@@ -249,7 +249,15 @@ export const ${n.table}Reads = sqliteTable(
       `export const ${n.table}Relations = relations(${n.table}, ({ ${helpers.join(", ")} }) => ({\n${entries.join("\n")}\n}));`,
     ];
   });
-  const authBlock = hasSignIn(auth) ? [authTables(auth, hasInvitations(ir, auth))] : [];
+  const authBlock = hasSignIn(auth)
+    ? [
+        authTables(
+          auth,
+          hasInvitations(ir, auth),
+          ir.models.some((m) => m.window),
+        ),
+      ]
+    : [];
   for (const used of ["index", "integer", "text"]) imports.add(used);
   if (
     ir.timers.length ||

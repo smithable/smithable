@@ -179,6 +179,8 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
       file.content = dropUnused(file.content, ["personOf", "addressOf", "addressOwner", "fits"]);
   if (content?.languages?.length) translatedApp(files, ctx);
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
+  if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
+    seesAll(files);
   // Two parts writing one generated path would leave whichever came last, and the record of what was
   // written could name the other: a model named like one of the app's own files says so instead.
   const seen = new Set<string>();
@@ -204,6 +206,43 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
  * A person's own time zone and clock (A 220): the save, checked against the runtime's zones and
  * the two clocks, and each page rendered as the person's browser will show it.
  */
+/**
+ * A person's choice to see what is not on show (docs/design/show-window.md §5): read and kept
+ * for the signed-in person alone, on their own row; never a visitor's or a key's.
+ */
+function seesAll(files: { path: string; content: string; zone: string }[]): void {
+  files.push({
+    path: "src/generated/sees-all.ts",
+    content: `${HEADER}import { createServerFn } from "@tanstack/react-start";
+import { eq } from "drizzle-orm";
+import { db } from "#/db";
+import { user } from "#/db/schema";
+import { AccessDenied } from "#/kit/access";
+import { currentViewer } from "#/lib/viewer.server";
+
+/** Whether the signed-in person chose to see what is not on show. */
+export const mySeesAll = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  if (!viewer || viewer.id.startsWith("key:")) return false;
+  return db.select({ on: user.seesAll }).from(user).where(eq(user.id, viewer.id)).get()?.on ?? false;
+});
+
+/** Keeps that choice, the person's own only. */
+export const saveMySeesAll = createServerFn({ method: "POST" })
+  .validator((on: unknown): boolean => {
+    if (typeof on !== "boolean") throw new Error("On or off.");
+    return on;
+  })
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    if (!viewer || viewer.id.startsWith("key:")) throw new AccessDenied(viewer !== null);
+    db.update(user).set({ seesAll: data }).where(eq(user.id, viewer.id)).run();
+  });
+`,
+    zone: "generated",
+  });
+}
+
 function personTime(files: { path: string; content: string; zone: string }[]): void {
   files.push({
     path: "src/generated/my-time.ts",
@@ -852,6 +891,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         // Splitting a record (docs/design/intents.md §4): the button, its form and its undo.
         files: ["src/kit/SplitDialog.tsx"],
         used: ({ ir }) => ir.actions.some((a) => !a.custom && a.split),
+      },
+      {
+        // A person's choice to see what is not on show (docs/design/show-window.md §5).
+        files: ["src/kit/ShowWindow.tsx"],
+        used: ({ ir, auth }) => Boolean(auth && hasSignIn(auth)) && ir.models.some((m) => m.window),
       },
       {
         // The trash (docs/design/trash.md): its page, the notice's Undo, a trashed record's banner.

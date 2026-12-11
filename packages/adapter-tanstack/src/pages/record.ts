@@ -291,6 +291,7 @@ export function detailRoute(
       ? ([["#/kit/Trash", ["rememberTrashed", "TrashedBanner"]]] as [string, string[]][])
       : []),
     ...(model.review ? ([["#/kit/Review", ["ReviewNotice"]]] as [string, string[]][]) : []),
+    ...(model.window ? ([["#/kit/show-window", ["windowBanner"]]] as [string, string[]][]) : []),
   ]);
   // Places on this record (a session's bookings): staff book and cancel here too.
   const reserve =
@@ -866,6 +867,16 @@ function ${component}() {
             await router.invalidate();
           }}
         />
+      )}`
+          : ""
+      }${
+        model.window
+          ? `
+      {/* Outside its window, for those who keep it: what visitors see and when (show-window.md §5). */}
+      {canWrite && windowBanner(row.windowFrom, row.windowUntil, app.timeZone) && (
+        <p role="status" data-part="window-banner" className="mb-6 rounded-md border border-warning bg-warning/10 px-4 py-3 text-sm">
+          {windowBanner(row.windowFrom, row.windowUntil, app.timeZone)}
+        </p>
       )}`
           : ""
       }

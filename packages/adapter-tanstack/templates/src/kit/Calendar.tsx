@@ -45,6 +45,8 @@ export interface CalendarItem {
   hue?: number;
   /** The places left of the places there are. */
   places?: { left: number; of: number };
+  /** Its one badge: not on show now, for a person who chose to see it (show-window.md §5). */
+  badge?: string;
 }
 
 /**
@@ -658,6 +660,14 @@ export function Calendar({
                             style={accent}
                           >
                             <span className="font-medium">{p.title}</span>
+                            {p.badge && (
+                              <span
+                                data-part="window-mark"
+                                className="ml-1 rounded bg-warning px-1 text-warning-foreground"
+                              >
+                                {p.badge}
+                              </span>
+                            )}
                             <span className="sr-only">, {when(p)}</span>
                             {!dateOnly && (
                               // On a coloured block the muted text would not read: the text's own colour.
@@ -692,6 +702,11 @@ export function Calendar({
             <h2 id="calendar-record" className="text-lg font-semibold">
               {shown.title}
             </h2>
+            {shown.badge && (
+              <p data-part="window-mark" className="mt-1 text-sm">
+                {shown.badge}
+              </p>
+            )}
             <p className="mt-2 text-muted-foreground">{when(shown)}</p>
             {details && <div className="mt-4">{details(shown.id)}</div>}
           </>

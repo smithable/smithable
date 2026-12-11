@@ -518,6 +518,21 @@ ${values.join("\n")}
               ([, tone]) => tone !== "neutral",
             ),
           );
+        // Outside its window (only a person who chose to see it is given one), the card's one badge
+        // says so, over a choice's (show-window.md §5; Johan: one badge per record is enough).
+        const mark = model.window
+          ? "windowMark(row.windowFrom, row.windowUntil, app.timeZone)"
+          : undefined;
+        if (mark) imports.add("#/kit/show-window", "windowMark");
+        const choiceBadge = choice
+          ? `${n.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.name)})?.choices?.find((c) => c.value === row.${choice.name})?.label`
+          : undefined;
+        const choiceTone =
+          tones && Object.keys(tones).length
+            ? `(${literal(tones)} as Record<string, "success" | "warning" | "danger">)[row.${choice?.name}]`
+            : undefined;
+        const badge = mark ? `${mark} ?? ${choiceBadge ?? "undefined"}` : choiceBadge;
+        const tone = mark ? `${mark} ? "warning" : ${choiceTone ?? "undefined"}` : choiceTone;
         return [
           `${open("RecordCards")}
           id=${attr(section.name)}${icon ? `\n          icon={${icon}}` : ""}${door ? `\n          door={${literal(door)}}` : ""}
@@ -561,9 +576,9 @@ ${values.join("\n")}
             text: row.${summary.name} ?? undefined,`
                 : ""
             }${
-              choice
+              badge
                 ? `
-            badge: ${n.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.name)})?.choices?.find((c) => c.value === row.${choice.name})?.label,`
+            badge: ${badge},`
                 : ""
             }${
               money
@@ -579,9 +594,9 @@ ${values.join("\n")}
             day: ${dayField.type.kind === "scalar" && dayField.type.name === "datetime" ? `row.${dayField.name} ? wallTime(new Date(row.${dayField.name}), app.timeZone).slice(0, 10) : undefined` : `row.${dayField.name} ? String(row.${dayField.name}).slice(0, 10) : undefined`},`
                 : ""
             }${
-              tones && Object.keys(tones).length
+              tone
                 ? `
-            tone: (${literal(tones)} as Record<string, "success" | "warning" | "danger">)[row.${choice?.name}],`
+            tone: ${tone},`
                 : ""
             }
           }))}

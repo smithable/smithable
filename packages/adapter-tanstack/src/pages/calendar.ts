@@ -77,6 +77,8 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
     .add("#/kit/Calendar", "Calendar", "calendarRange")
     .add("#/kit/words", "w");
   imports.add("#/lib/viewer.server", "currentViewer");
+  // A record not on show now carries one badge, for a person who chose to see it (show-window.md §5).
+  if (model.window) imports.add("#/kit/show-window", "windowMark");
   // Places on a record (a session's bookings): its panel lets people book one.
   const reserve = reserveElement(model, ctx, (m, ...ns) => imports.add(m, ...ns), "id");
 
@@ -230,7 +232,7 @@ const getRange = createServerFn()
         id: row.id,
         start: ${start},
         end: ${itemEnd},
-        title: ${title},${colorItem}${capacityItem}${
+        title: ${title},${colorItem}${capacityItem}${model.window ? "\n        badge: windowMark(row.windowFrom, row.windowUntil, app.timeZone)," : ""}${
           laneRef
             ? `
         lane: row.${dataKey(laneRef)},`

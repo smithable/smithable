@@ -30,6 +30,7 @@ import { displayValue, formatValue, numberText } from "./format";
 import { MoreOnScroll } from "./MoreOnScroll";
 import { type AppUi, editorMarker, type RecordFieldUi, type RecordUi, type Row } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { windowMark } from "./show-window";
 import { w } from "./words";
 
 interface ModelTableProps<R extends Row> {
@@ -308,6 +309,21 @@ export function ModelTable<R extends Row>({
       </Card>
     );
   }
+  // A record not on show now, for those who keep it (show-window.md §5): "From 12 Dec, 18:00",
+  // "Ended 7 Dec". Only they are given such a record; one per record, beside its title.
+  const windowed = (row: R) => {
+    const values = row as unknown as Record<string, Date | string | null | undefined>;
+    const text = ui.window
+      ? windowMark(values.windowFrom, values.windowUntil, app.timeZone)
+      : undefined;
+    return (
+      text && (
+        <Badge variant="warning" data-part="window-mark" className="shrink-0 whitespace-nowrap">
+          {text}
+        </Badge>
+      )
+    );
+  };
   // A record's messages, with a badge for those the viewer has not read.
   const messages = (row: R) => {
     const c = thread?.counts[row.id] ?? { count: 0, unread: 0 };
@@ -595,6 +611,7 @@ export function ModelTable<R extends Row>({
                   {named(row) !== undefined
                     ? open(row, named(row), "break-words text-base font-semibold")
                     : title && open(row, cell(title, row), "break-words text-base font-semibold")}
+                  {windowed(row)}
                   {lines(row)?.subtitle && (
                     <p className="break-words text-sm">{lines(row)?.subtitle}</p>
                   )}
@@ -751,10 +768,11 @@ export function ModelTable<R extends Row>({
                       )}
                     >
                       {field === title ? (
-                        mark ? (
+                        mark || windowed(row) ? (
                           <span className="flex items-center gap-3">
-                            {markOf(row)}
+                            {mark && markOf(row)}
                             {open(row, cell(field, row))}
+                            {windowed(row)}
                           </span>
                         ) : (
                           open(row, cell(field, row))

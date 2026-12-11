@@ -678,12 +678,15 @@ export const invitation = sqliteTable("invitation", {
   expiresAt: integer({ mode: "timestamp_ms" }).notNull(),
 });`;
 
-/** Better Auth's tables, as its CLI would generate them, plus each user's role. */
-export function authTables(auth: AuthIR, invitations = false): string {
-  return `${betterAuthTables(auth)}${invitations ? `\n${INVITATION_TABLE}` : ""}`;
+/**
+ * Better Auth's tables, as its CLI would generate them, plus each user's role; with a show window,
+ * each person's choice to see what is not on show (docs/design/show-window.md §5).
+ */
+export function authTables(auth: AuthIR, invitations = false, windowed = false): string {
+  return `${betterAuthTables(auth, windowed)}${invitations ? `\n${INVITATION_TABLE}` : ""}`;
 }
 
-function betterAuthTables(auth: AuthIR): string {
+function betterAuthTables(auth: AuthIR, windowed: boolean): string {
   return `export const user = sqliteTable("user", {
   id: text().primaryKey(),
   name: text().notNull(),
@@ -692,7 +695,7 @@ function betterAuthTables(auth: AuthIR): string {
   image: text(),
   role: text().notNull().default(${JSON.stringify(auth.defaultRole)}),
   timezone: text(),
-  clock: text(),
+  clock: text(),${windowed ? '\n  seesAll: integer({ mode: "boolean" }).default(false).notNull(),' : ""}
   createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer({ mode: "timestamp_ms" })
     .notNull()
