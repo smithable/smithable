@@ -152,12 +152,13 @@ async function shoot(browser, starter, change) {
     // A window as wide as gives the preview `width` pixels: Studio's panes take what they take.
     const previewWidth = async (width) => {
       let w = 1600;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 8; i++) {
         await page.setViewportSize({ width: w, height: 1800 });
         await page.waitForTimeout(500);
         const got = (await frame.boundingBox())?.width ?? 0;
         if (got >= width && got < width + 4) return;
-        w += Math.round(width - got);
+        // Up, never by 0: a frame at 878.75 would stall a rounded step.
+        w += Math.ceil(width - got);
       }
       throw new Error(`${starter}: no window gives the preview ${width} pixels`);
     };
@@ -232,6 +233,8 @@ async function shoot(browser, starter, change) {
       await page.waitForTimeout(500);
       const fb = await frame.boundingBox();
       if (bottom > fb.height) throw new Error(`${starter}: the form is taller than the preview`);
+      if (fb.width < PREVIEW_WIDTH)
+        throw new Error(`${starter}: the preview is ${fb.width} wide, not ${PREVIEW_WIDTH}`);
       await hideArrows();
       const png = await page.screenshot({
         clip: { x: fb.x, y: fb.y, width: PREVIEW_WIDTH, height: bottom },
