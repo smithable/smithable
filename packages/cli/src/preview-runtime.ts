@@ -343,6 +343,30 @@ if (typeof window !== "undefined" && window.parent !== window) {
       applyScheme();
     }
   });
+  // A style rule Smith proposes (T3060): shown in its own sheet, never written; an empty one takes
+  // it off again, leaving no trace. What its selector matches on this page goes back to Studio,
+  // for the bar's warnings (a selector that reaches more than was meant, or nothing).
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || event.data?.type !== "smithable:style-css") return;
+    if (!trusted(event.origin)) return;
+    if (typeof event.data.css !== "string") return;
+    let sheet = document.getElementById("sm-style-rule");
+    if (!event.data.css) {
+      sheet?.remove();
+      return;
+    }
+    if (!sheet) {
+      sheet = document.createElement("style");
+      sheet.id = "sm-style-rule";
+    }
+    sheet.textContent = event.data.css;
+    document.head.append(sheet);
+    let count = null;
+    try {
+      count = typeof event.data.selector === "string" ? document.querySelectorAll(event.data.selector).length : null;
+    } catch {}
+    post({ type: "style-matched", count, page: document.body.dataset.page ?? null, path: location.pathname });
+  });
   let scheme = "";
   const applyScheme = () => {
     const walk = (rules) => {

@@ -555,3 +555,19 @@ export function styleRuleIds(
     return { ok: false, reason: `src/custom/styles.css line ${block.line}: ${block.reason}` };
   return { ok: true, ids: block?.rules.map((r) => r.id) ?? [] };
 }
+
+/** The applied rules with their text, in order, for Studio's list; a refusal when the markers are broken. */
+export function appliedStyleRules(
+  text: string,
+): { ok: true; rules: { id: string; css: string }[] } | { ok: false; reason: string } {
+  const block = findBlock(text);
+  if (block && !block.ok)
+    return { ok: false, reason: `src/custom/styles.css line ${block.line}: ${block.reason}` };
+  return {
+    ok: true,
+    rules: (block?.rules ?? []).map((r) => ({
+      id: r.id,
+      css: text.slice(text.indexOf("\n", r.from) + 1, r.to).trim(),
+    })),
+  };
+}

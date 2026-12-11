@@ -17,6 +17,7 @@ import {
   type Making as MakingState,
   type PeopleState,
   type Project,
+  type StyleProposal,
   waking,
 } from "./api";
 import { keepNewerBeta } from "./beta-read";
@@ -25,7 +26,7 @@ import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
 import { PhotoLibrary } from "./builder/PhotoLibrary";
-import { whereShows } from "./builder/preview-follow";
+import { pageForPreviewPath, whereShows } from "./builder/preview-follow";
 import { SelectedButton, selectedButton } from "./builder/SelectedButton";
 import {
   SelectedNavigation,
@@ -38,6 +39,7 @@ import {
   SelectedSection,
   selectedSection,
 } from "./builder/SelectedSection";
+import { StyleBar } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
@@ -316,6 +318,8 @@ export function App() {
   const [selecting, setSelecting] = useState(false);
   const [shiftSelect, setShiftSelect] = useState(false);
   const [selectedPart, setSelectedPart] = useState<Selection>();
+  // A style rule Smith proposed, shown in the preview with its bar until Apply or Discard (T3060).
+  const [styleShown, setStyleShown] = useState<{ style: StyleProposal; request: string }>();
   // The section form's own height as drawn (SelectedSection measures it), to place it wholly on the screen.
   const [sectionHeight, setSectionHeight] = useState(260);
   const [selectionHost, setSelectionHost] = useState<HTMLDivElement | null>(null);
@@ -1227,6 +1231,17 @@ export function App() {
         }}
         waiting={project.waiting}
         selection={selectedPart?.concept}
+        place={(() => {
+          // The section selected, else the page the preview shows: where a style rule may apply.
+          const section = /^section:([^.]+)\.([^@][^.]*)$/.exec(selectedPart?.concept ?? "");
+          if (section) return { page: section[1], section: section[2] };
+          const page = spec.ir && pageForPreviewPath(spec.ir, keptPage());
+          return page ? { page } : {};
+        })()}
+        onStyle={(style, request) => {
+          openPreviewWindow();
+          setStyleShown({ style, request });
+        }}
         trace={project.trace}
         onShowChanges={showChanges}
         onFeedback={setFeedback}
@@ -1866,6 +1881,15 @@ export function App() {
                         : undefined
                     }
                   />
+                  {styleShown && (
+                    <StyleBar
+                      key={styleShown.style.hash}
+                      style={styleShown.style}
+                      request={styleShown.request}
+                      pages={spec.ir?.pages.map((page) => page.id) ?? []}
+                      onClose={() => setStyleShown(undefined)}
+                    />
+                  )}
                   {!narrow && !lookAlone && (
                     <PreviewArrows
                       left={{

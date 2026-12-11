@@ -246,6 +246,25 @@ export interface InkWashOffer {
   samples: { before: string; after: string; asDrawn: boolean }[];
 }
 
+/** A style rule placed where the person said, shown in the preview, not yet applied (T3060). */
+export type StyleProposal = {
+  kind: "style";
+  id: string;
+  css: string;
+  /** Its first rule set's selector, for the preview to count what it reaches. */
+  selector: string;
+  hash: string;
+  where:
+    | { kind: "everywhere" }
+    | { kind: "page"; page: string }
+    | { kind: "section"; page: string; section: string };
+  /** The source revision it was placed on: Apply is refused when the app moved since. */
+  revision: string;
+  /** What the host found before Apply: contrast in each mode. */
+  warnings: string[];
+  note?: string;
+};
+
 /** A model's proposal for a request; nothing is applied until it is confirmed. */
 /** `id` names the proposal for applying it: only the one shown can be applied. */
 export type Proposal = { usage: string; id: string } & (
@@ -262,7 +281,8 @@ export type Proposal = { usage: string; id: string } & (
       /** What to know about the plan, e.g. that only administrators open a new page (T760). */
       note?: string;
     }
-  | { kind: "question"; question: string; options: string[] }
+  /** `style`: where a proposed style rule applies, asked each time (T3060); answered by stylePlace. */
+  | { kind: "question"; question: string; options: string[]; style?: true }
   /** A question about the app, answered (docs/design/studio-v2.md §4). */
   | { kind: "answer"; text: string; concepts: string[] }
   | { kind: "none"; reason: string }
@@ -702,6 +722,25 @@ export const api = {
   previewStuck: () => call<{ log: string[]; report?: "offer" }>("/api/preview/stuck", {}),
   previewAnswers: () => call<{ ok: boolean }>("/api/preview/answers"),
   /** Starts the preview's server again; `why` goes to the log. */
+  /** Where a proposed style rule applies: the rule placed there, or why it cannot be (T3060). */
+  stylePlace: (id: string, answer: string) =>
+    call<StyleProposal | { kind: "none"; reason: string } | { kind: "failed"; message: string }>(
+      "/api/style/place",
+      { id, answer },
+    ),
+  /** Applies a shown style rule: refused when it is not the one shown or the app moved since. */
+  styleApply: (style: StyleProposal, words: string) =>
+    changing(
+      call<Result>("/api/style", {
+        css: style.css,
+        hash: style.hash,
+        revision: style.revision,
+        words,
+      }),
+    ),
+  /** The applied style rules, in order (smithable style). */
+  styles: () => call<{ rules: { id: string; css: string }[]; problem?: string }>("/api/style"),
+  styleRemove: (id: string) => changing(call<Result>("/api/style", { remove: id })),
   previewRestart: (why?: string) => call<{ ok: boolean }>("/api/preview/restart", { why }),
   /** A request, with the conversation so far and the docs' parts found for it (A 152). */
   /** Search phrases for a question (T755): none when no model is set up. */
@@ -716,6 +755,8 @@ export const api = {
       conversation?: { request: string; reply: string }[];
       docs?: { title: string; url: string; text: string }[];
       scope?: "reference-help";
+      /** The page and section the preview shows, for a style rule's question (T3060). */
+      place?: { page?: string; section?: string };
     } = {},
   ) => call<Proposal>("/api/ask", { request, ...around }),
   /** Smith's thread lines that left no change, kept by Studio while it runs; one more with `line`. */

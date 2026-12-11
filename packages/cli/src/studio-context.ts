@@ -62,7 +62,14 @@ export interface StudioContext {
   pending: Partial<
     Record<
       "standard" | "referenceHelp",
-      { id: string; request: string; proposal: Proposal; base?: string }
+      {
+        id: string;
+        request: string;
+        proposal: Proposal;
+        base?: string;
+        /** A style rule's: the page and section the preview showed, asked about (T3060). */
+        place?: { page?: string; section?: string };
+      }
     >
   >;
   /** What a proposal will do before Apply, and the revision it was worked out on. */

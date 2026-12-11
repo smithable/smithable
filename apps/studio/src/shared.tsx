@@ -27,6 +27,15 @@ export const keptPage = () => {
 
 type PreviewWidth = "desktop" | "tablet" | "phone";
 const WIDTH_KEY = "smithable:preview-width";
+/** The width the preview shows the app at now, as kept for this browser. */
+export const keptWidth = (): PreviewWidth => {
+  try {
+    const kept = localStorage.getItem(WIDTH_KEY);
+    return kept === "tablet" || kept === "phone" ? kept : "desktop";
+  } catch {
+    return "desktop";
+  }
+};
 /** A tablet's and a phone's width in CSS pixels, as the app's own breakpoints see them. */
 const WIDTHS: Record<Exclude<PreviewWidth, "desktop">, number> = { tablet: 820, phone: 390 };
 const WIDTH_LABELS: Record<PreviewWidth, string> = {

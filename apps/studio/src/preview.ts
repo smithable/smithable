@@ -44,7 +44,9 @@ export type PreviewMessage =
   /** A sideways swipe over the page where nothing scrolls sideways (a phone, A 174): 1 the next window. */
   | { type: "swipe"; direction: 1 | -1 }
   /** The page loaded without its stylesheet (the theme's variables are missing). */
-  | { type: "unstyled" };
+  | { type: "unstyled" }
+  /** What a proposed style rule's selector matches on the page shown (T3060); null: unreadable. */
+  | { type: "style-matched"; count: number | null; page: string | null; path: string };
 
 export type Selection = Extract<PreviewMessage, { type: "select" }>;
 
@@ -89,6 +91,19 @@ export function letGoTriedTheme(takeOff: boolean) {
     previewWindow?.postMessage({ type: "smithable:theme-css", css: "" }, previewTarget());
 }
 
+/**
+ * A style rule Smith proposes (T3060), shown in the preview in its own sheet and sent again to
+ * each page that loads, until Apply or Discard lets it go. Nothing is written.
+ */
+let shownStyle: { css: string; selector: string } | undefined;
+export function showStyleInPreview(style: { css: string; selector: string } | undefined) {
+  shownStyle = style;
+  previewWindow?.postMessage(
+    { type: "smithable:style-css", css: style?.css ?? "", selector: style?.selector },
+    previewTarget(),
+  );
+}
+
 const SHOWN = "smithable:show-ai-badges";
 /**
  * Whether this person shows the AI badges in Studio's preview (picture-kinds.md §3). The preview
@@ -112,6 +127,8 @@ if (typeof window !== "undefined")
     if (e.source !== previewWindow || !isPreviewMessage(e) || e.data.type !== "ready") return;
     if (triedTheme !== undefined)
       previewWindow?.postMessage({ type: "smithable:theme-css", css: triedTheme }, previewTarget());
+    if (shownStyle)
+      previewWindow?.postMessage({ type: "smithable:style-css", ...shownStyle }, previewTarget());
     if (badgesShownHere())
       previewWindow?.postMessage({ type: "smithable:show-badges", on: true }, previewTarget());
   });
