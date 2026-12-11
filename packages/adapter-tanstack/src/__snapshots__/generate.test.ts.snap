@@ -75787,7 +75787,7 @@ export async function runDecline(viewer: Viewer | null, id: number, asked: z.out
   check(declineAccess, viewer, row.ownerId);
   if (!declineFits(row, viewer)) throw new Error("This cannot be done now.");
   const one = { ...plan(viewer, row, asked), seen };
-  return orderData.update(viewer, id, one.values, "decline", ["status"], (tx) => {
+  return orderData.update(viewer, id, one.values, "decline", ["status","reason"], (tx) => {
     guard?.(tx);
     const now = tx.select().from(schema.orders).where(eq(schema.orders.id, id)).get();
     if (now) unchanged(now, seen);
@@ -75870,7 +75870,7 @@ export const declineAskUi: ModelUi = {
   titleField: "id",
   columns: [],
   fields: [
-    ...orderUi.fields.filter((f) => f.name === "reason").map((f) => ({ ...f, text: "models.Order.fields.reason.label" })),
+    ...orderUi.fields.filter((f) => f.name === "reason").map((f) => ({ ...f, locked: undefined, text: "models.Order.fields.reason.label" })),
   ],
   sections: [],
 };
@@ -85060,8 +85060,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/actions/collected.ts": "121a754a generated",
   "src/generated/actions/contacted.server.ts": "2ff48c84 generated",
   "src/generated/actions/contacted.ts": "e33fb2c6 generated",
-  "src/generated/actions/decline.server.ts": "4e1ced12 generated",
-  "src/generated/actions/decline.ts": "1123eb39 generated",
+  "src/generated/actions/decline.server.ts": "a979ab12 generated",
+  "src/generated/actions/decline.ts": "d80f693d generated",
   "src/generated/actions/ready.server.ts": "fe2b3f57 generated",
   "src/generated/actions/ready.ts": "4551fcd6 generated",
   "src/generated/actions/sold-out.server.ts": "fcc7ed3a generated",
@@ -91789,7 +91789,7 @@ export async function runContacted(viewer: Viewer | null, id: number, asked: z.o
   check(contactedAccess, viewer, row.ownerId);
   if (!contactedFits(row, viewer)) throw new Error("This cannot be done now.");
   const one = { ...plan(viewer, row, asked), seen };
-  return enquiryData.update(viewer, id, one.values, "contacted", ["status"], (tx) => {
+  return enquiryData.update(viewer, id, one.values, "contacted", ["status","followUpOn"], (tx) => {
     guard?.(tx);
     const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
     if (now) unchanged(now, seen);
@@ -91871,7 +91871,7 @@ export const contactedAskUi: ModelUi = {
   titleField: "id",
   columns: [],
   fields: [
-    ...enquiryUi.fields.filter((f) => f.name === "followUpOn").map((f) => ({ ...f, byApp: false, text: "models.Enquiry.fields.followUpOn.label" })),
+    ...enquiryUi.fields.filter((f) => f.name === "followUpOn").map((f) => ({ ...f, locked: undefined, byApp: false, text: "models.Enquiry.fields.followUpOn.label" })),
   ],
   sections: [],
 };
@@ -97776,8 +97776,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/db/schema.ts": "2b5141c0 generated",
   "src/db/seed.ts": "ceb2ebe7 generated",
   "src/generated/access.test.ts": "14ac947f generated",
-  "src/generated/actions/contacted.server.ts": "22dbf025 generated",
-  "src/generated/actions/contacted.ts": "42a87cfa generated",
+  "src/generated/actions/contacted.server.ts": "d1b6f4c4 generated",
+  "src/generated/actions/contacted.ts": "a1620500 generated",
   "src/generated/actions/lost.server.ts": "78c2046e generated",
   "src/generated/actions/lost.ts": "130b807e generated",
   "src/generated/actions/quoted.server.ts": "0eed4b77 generated",
@@ -126779,7 +126779,7 @@ export async function runAssignTo(viewer: Viewer | null, id: number, asked: z.ou
   check(assignToAccess, viewer, row.ownerId);
   if (!assignToFits(row, viewer)) throw new Error("This cannot be done now.");
   const one = { ...plan(viewer, row, asked), seen };
-  return supportCaseData.update(viewer, id, one.values, "assignTo", [], (tx) => {
+  return supportCaseData.update(viewer, id, one.values, "assignTo", ["assigneeId"], (tx) => {
     guard?.(tx);
     const now = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
     if (now) unchanged(now, seen);
@@ -126810,7 +126810,7 @@ export async function runAssignToMany(viewer: Viewer | null, ids: number[], aske
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", []);
+      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", ["assigneeId"]);
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "assignTo", model: "SupportCase", record: changed.id, fields: ["assignee"] });
       outgoing(tx, viewer, "SupportCase", "assignTo", changed, before);
@@ -126863,7 +126863,7 @@ export const assignToAskUi: ModelUi = {
   titleField: "id",
   columns: [],
   fields: [
-    ...supportCaseUi.fields.filter((f) => f.name === "assigneeId").map((f) => ({ ...f, text: "models.SupportCase.fields.assignee.label" })),
+    ...supportCaseUi.fields.filter((f) => f.name === "assigneeId").map((f) => ({ ...f, locked: undefined, text: "models.SupportCase.fields.assignee.label" })),
   ],
   sections: [],
 };
@@ -134005,8 +134005,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "f5a7206f generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
-  "src/generated/actions/assign-to.server.ts": "762e441f generated",
-  "src/generated/actions/assign-to.ts": "690a9675 generated",
+  "src/generated/actions/assign-to.server.ts": "af50fb9b generated",
+  "src/generated/actions/assign-to.ts": "695b7f57 generated",
   "src/generated/actions/close.server.ts": "485702b4 generated",
   "src/generated/actions/close.ts": "90266393 generated",
   "src/generated/actions/reopen.server.ts": "5c023484 generated",
