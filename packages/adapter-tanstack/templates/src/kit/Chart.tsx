@@ -19,7 +19,7 @@ const LABELS = 18;
 /** How wide a character of those 10-unit names can be, in the drawing's units: a little more than
  * a common sans font draws it, so a name measured by it never runs wider than measured. */
 const glyph = (c: string) =>
-  /[MWmw@%]/.test(c) || (c.codePointAt(0) ?? 0) >= 0x2e80 ? 10 : /[A-Z0-9#&]/.test(c) ? 7.5 : 6;
+  /[MWmw@%…]/.test(c) || (c.codePointAt(0) ?? 0) >= 0x2e80 ? 10 : /[A-Z0-9#&]/.test(c) ? 7.5 : 6;
 export const textWidth = (text: string) => [...text].reduce((sum, c) => sum + glyph(c), 0);
 
 /**
@@ -35,11 +35,17 @@ export function axisLabels(names: string[], x: (i: number) => number, space: num
     if (i % step !== 0) return [];
     const from = Math.max(x(i) - (space * step) / 2, 0);
     const to = Math.min(x(i) + (space * step) / 2, W);
-    const chars = [...name];
     let text = name;
-    while (textWidth(text) > to - from && chars.length > 1) {
-      chars.pop();
-      text = `${chars.join("")}…`;
+    if (textWidth(name) > to - from) {
+      // The letters that fit beside the ellipsis, in one pass; at least the first.
+      let width = glyph("…");
+      let kept = "";
+      for (const c of name) {
+        if (width + glyph(c) > to - from) break;
+        width += glyph(c);
+        kept += c;
+      }
+      text = `${kept || [...name][0]}…`;
     }
     const half = textWidth(text) / 2;
     return [{ i, at: Math.min(Math.max(x(i), from + half), to - half), text }];

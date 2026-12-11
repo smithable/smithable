@@ -72,6 +72,32 @@ test("a split chart's long names are cut to their bars and never overlap; the wh
   expect(shown.length).toBeGreaterThan(0);
   expect(shown.every((l) => l.text.endsWith("…"))).toBe(true);
   apart(shown);
+  // Measured apart from the kit's estimate, by Arial's advance widths at 10px: each cut name,
+  // its ellipsis included, still fits between its neighbours' centres.
+  const arial: Record<string, number> = {
+    A: 6.67,
+    " ": 2.78,
+    v: 5,
+    e: 5.56,
+    r: 3.33,
+    y: 5,
+    l: 2.22,
+    o: 5.56,
+    n: 5.56,
+    g: 5.56,
+    c: 5,
+    h: 5.56,
+    i: 2.22,
+    a: 5.56,
+    b: 5.56,
+    u: 5.56,
+    m: 8.33,
+    "…": 10,
+  };
+  const drawn = (text: string) => [...text].reduce((sum, c) => sum + (arial[c] ?? 5.56), 0);
+  const gap = (shown[1]?.at ?? W) - (shown[0]?.at ?? 0);
+  for (const l of shown) expect(drawn(l.text)).toBeLessThanOrEqual(gap);
+  expect(kit.textWidth("…")).toBe(10);
   // The whole name: on each bar's hover and in the table.
   const titles = all(chart, "title").map((t) => text(t.props.children));
   expect(titles).toContain("A very long choice label number 12, Small: 12");
