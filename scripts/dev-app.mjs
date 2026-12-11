@@ -137,8 +137,12 @@ export async function pictureContext(browser, options) {
   return context;
 }
 
-/** A viewport as tall as the page, so a whole-page picture's sidebar reaches its foot (T398). */
+/**
+ * A viewport as tall as the page, so a whole-page picture's sidebar (a screen high) reaches its foot
+ * (T398). Only on a page with the app's sidebar: a landing's sections a screen high would grow with it.
+ */
 export async function tallViewport(page) {
+  if (!(await page.locator('[data-kit="app-shell"] > aside').isVisible())) return;
   const { width } = page.viewportSize();
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   await page.setViewportSize({ width, height });
