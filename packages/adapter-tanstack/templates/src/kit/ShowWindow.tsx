@@ -4,7 +4,7 @@
 // It adds nothing the rule does not already give them: the server reads it from their own row.
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { lookAtTime, lookText, lookTime, onLookChange } from "./show-window";
+import { LOOK_RANGE, lookAtTime, lookable, lookText, lookTime, onLookChange } from "./show-window";
 import { shownZone } from "./time-text";
 import { w } from "./words";
 import { instantOf, wallTime } from "./zoned";
@@ -67,6 +67,11 @@ export function LookAtChoice({ zone, done }: { zone?: string; done?: () => void 
   const tz = shownZone(zone);
   const chosen = useLookTime();
   const [wall, setWall] = useState(() => wallTime(new Date(chosen ?? Date.now()), tz).slice(0, 16));
+  // The input follows the time chosen, by a shortcut or Back to now too.
+  useEffect(() => setWall(wallTime(new Date(chosen ?? Date.now()), tz).slice(0, 16)), [chosen, tz]);
+  // Only times the server takes: a day inside its range either way.
+  const edge = (sign: number) =>
+    wallTime(new Date(Date.now() + sign * (LOOK_RANGE - 86_400_000)), tz).slice(0, 16);
   const day = (add: number, hour: number) => {
     const today = new Date(`${wallTime(new Date(), tz).slice(0, 10)}T00:00:00Z`);
     today.setUTCDate(today.getUTCDate() + add);
@@ -91,12 +96,14 @@ export function LookAtChoice({ zone, done }: { zone?: string; done?: () => void 
           aria-label={w.seeAnotherTime}
           className="rounded-md border border-input bg-background px-2 py-1 text-sm"
           value={wall}
+          min={edge(-1)}
+          max={edge(1)}
           onChange={(event) => setWall(event.target.value)}
         />
         <button
           type="button"
           className="rounded-md border px-2 py-1 text-sm"
-          disabled={!wall}
+          disabled={!wall || !lookable(instantOf(wall, tz).getTime())}
           onClick={() => look(wall)}
         >
           {w.lookShow}
@@ -135,7 +142,7 @@ export function LookBar({ zone }: { zone?: string }) {
     <div
       role="status"
       data-part="look-bar"
-      className="mb-4 space-y-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+      className="mb-4 space-y-2 rounded-md border border-border bg-accent px-3 py-2 text-sm text-accent-foreground"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">{w.lookingAt(lookText(at, zone))}</span>

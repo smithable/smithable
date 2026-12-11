@@ -20,7 +20,7 @@ import {
   uniqueScope,
 } from "@smithable/core";
 import { askedKeys } from "./actions.js";
-import { systemKeys } from "./data.js";
+import { looks, systemKeys } from "./data.js";
 import { aggregatedLists } from "./formulas.js";
 import { isTestLength, TEST_MINUTES, testStart } from "./occupies.js";
 import { settingsModel } from "./pages/document.js";
@@ -373,6 +373,17 @@ ${expectedRows}
     }
   });`);
     }
+    // A public page looked at another time is previewed as its visitors get it (show-window.md
+    // §6): a person who reads what visitors may not reads none of it while looking, all at now.
+    const previewer = roles.find((r) => r !== null && expected(access, r).readOthers);
+    if (signedIn && looks(ir) && previewer && !expected(access, null).readOthers)
+      tests.push(`  test("${previewer} previewing a public page at another time reads only what visitors may", async () => {
+    const viewer = signedIn(${JSON.stringify(previewer)});
+    const row = insert${model.name}(stranger.id${fits});
+    expect(${data}.previewed(viewer)).toBeUndefined();
+    const seen = await lookingAt(new Date(Date.now() + 2 * 60 * 60 * 1000), () => ${data}.list(viewer, ${data}.previewed(viewer)));
+    expect(seen.some((r) => r.id === row.id)).toBe(false);
+  });`);
     // A related record's title only for who may read it: through a record the viewer may read,
     // a reference to one they may not is nothing, as reading it directly is refused; and one that
     // stops fitting the public condition later disappears from what refers to it.
@@ -411,6 +422,20 @@ ${expectedRows}
     const hidden = insert${target.name}(stranger.id${tOther !== undefined ? `, { ${tField}: ${JSON.stringify(tOther)} }` : ""});
     const row = insert${model.name}(stranger.id, { ${ref.name}Id: hidden.id${fits ? `, ...${fits.slice(2)}` : ""} });
     expect(await reads(${targetData}, viewer, hidden.id)).toBe(false);${shown("row", "viewer")}
+  });`);
+      // Previewed as visitors get it: the related record they may not read is a dash for the
+      // person looking at another time, who reads it at now (show-window.md §6).
+      const person = roles.find(
+        (r) => r !== null && expected(access, r).readOthers && !hiddenFrom(r),
+      );
+      if (looks(ir) && person && expected(access, null).readOthers && hiddenFrom(null))
+        tests.push(`  test("${person} previewing a public page at another time is shown a dash for the ${ref.name} visitors may not read", async () => {
+    const viewer = signedIn(${JSON.stringify(person)});
+    const hidden = insert${target.name}(stranger.id${tOther !== undefined ? `, { ${tField}: ${JSON.stringify(tOther)} }` : ""});
+    const row = insert${model.name}(stranger.id, { ${ref.name}Id: hidden.id${fits ? `, ...${fits.slice(2)}` : ""} });
+    expect((await ${data}.list(viewer)).find((r) => r.id === row.id)?.${ref.name} ?? null).not.toBeNull();
+    const seen = await lookingAt(new Date(Date.now() + 2 * 60 * 60 * 1000), async () => ${data}.asVisitors(viewer, await ${data}.list(viewer)));
+    expect(seen.find((r) => r.id === row.id)?.${ref.name} ?? null).toBeNull();
   });`);
       if (
         tField !== undefined &&

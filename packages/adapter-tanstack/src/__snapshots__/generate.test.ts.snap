@@ -14467,12 +14467,12 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -22542,11 +22542,11 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/slots.ts": "911e04a7 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -38441,13 +38441,13 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -39306,6 +39306,14 @@ describe("Enquiry", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+
+  test("admin previewing a public page at another time reads only what visitors may", async () => {
+    const viewer = signedIn("admin");
+    const row = insertEnquiry(stranger.id);
+    expect(enquiryData.previewed(viewer)).toBeUndefined();
+    const seen = await lookingAt(new Date(Date.now() + 2 * 60 * 60 * 1000), () => enquiryData.list(viewer, enquiryData.previewed(viewer)));
+    expect(seen.some((r) => r.id === row.id)).toBe(false);
   });
 });
 
@@ -41188,6 +41196,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { lookingAt } from "#/kit/trace.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -41307,6 +41316,19 @@ export const enquiryData = {
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows.map(withEnquiryFormulas);
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? enquiryData.readable(null) : undefined;
+  },
+
+  /** Rows as visitors get them while a person looks at another time: a related record they may not read a dash, what they are not sent left out. */
+  asVisitors<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    if (!lookingAt() || !personOf(viewer)) return rows;
+    let shown = enquiryData.shownRefs(null, rows);
+    shown = shown.map((row) => shownTo(null, row as R & { ownerId: string | null })) as R[];
+    return shown;
   },
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
   async candidateIds(viewer: Viewer | null, accepts: (row: Record<string, unknown>) => boolean = () => true): Promise<number[]> {
@@ -41610,10 +41632,14 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
 export const enquiryDeleteRule: Rule = { public: false, roles: ["admin"], owner: true };
 
 
-export const listEnquiries = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
-  return { rows: await enquiryData.list(viewer), canCreate: allows(enquiryAccess.create, viewer) };
-});
+/** The records the viewer may read; \`visitors\` for a public page, previewed as visitors get it while a person looks at another time (show-window.md §6). */
+export const listEnquiries = createServerFn()
+  .validator(z.object({ visitors: z.boolean().optional() }).optional())
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    const rows = await enquiryData.list(viewer, data?.visitors ? enquiryData.previewed(viewer) : undefined);
+    return { rows: data?.visitors ? enquiryData.asVisitors(viewer, rows) : rows, canCreate: allows(enquiryAccess.create, viewer) };
+  });
 
 export const getEnquiry = createServerFn()
   .validator(z.number().int())
@@ -42163,11 +42189,6 @@ export const projectData = {
     return projectData.onShow();
   },
 
-  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
-  previewed(viewer: Viewer | null) {
-    return lookingAt() && personOf(viewer) ? projectData.scoped(null) : undefined;
-  },
-
   /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
   standing(states: string) {
     const at = requestNow();
@@ -42205,6 +42226,19 @@ export const projectData = {
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? projectData.scoped(null) : undefined;
+  },
+
+  /** Rows as visitors get them while a person looks at another time: a related record they may not read a dash, what they are not sent left out. */
+  asVisitors<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    if (!lookingAt() || !personOf(viewer)) return rows;
+    let shown = projectData.shownRefs(null, rows);
+    shown = shown.map((row) => shownTo(null, row as R & { ownerId: string | null })) as R[];
+    return shown;
   },
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
   async candidateIds(viewer: Viewer | null, accepts: (row: Record<string, unknown>) => boolean = () => true): Promise<number[]> {
@@ -42562,7 +42596,9 @@ export const listProjects = createServerFn()
   .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    return { rows: await projectData.list(viewer, data?.reading ? projectData.reading(viewer, data.visitors) : undefined), canCreate: allows(projectAccess.create, viewer) };
+    const rows = await projectData.list(viewer, data?.reading ? projectData.reading(viewer, data.visitors) : undefined);
+    // A public page looked at another time gets its rows as visitors do (show-window.md §6).
+    return { rows: data?.visitors ? projectData.asVisitors(viewer, rows) : rows, canCreate: allows(projectAccess.create, viewer) };
   });
 
 export const getProject = createServerFn()
@@ -42783,6 +42819,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { lookingAt } from "#/kit/trace.server";
 import { contains } from "#/kit/search";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
@@ -42882,6 +42919,19 @@ export const serviceData = {
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? serviceData.readable(null) : undefined;
+  },
+
+  /** Rows as visitors get them while a person looks at another time: a related record they may not read a dash, what they are not sent left out. */
+  asVisitors<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    if (!lookingAt() || !personOf(viewer)) return rows;
+    let shown = serviceData.shownRefs(null, rows);
+    shown = shown.map((row) => shownTo(null, row as R & { ownerId: string | null })) as R[];
+    return shown;
   },
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
   async candidateIds(viewer: Viewer | null, accepts: (row: Record<string, unknown>) => boolean = () => true): Promise<number[]> {
@@ -43188,10 +43238,14 @@ export const serviceUi: RecordUi<ServiceRow> = {
 export const serviceDeleteRule: Rule = { public: false, roles: ["admin"], owner: true };
 
 
-export const listServices = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
-  return { rows: await serviceData.list(viewer), canCreate: allows(serviceAccess.create, viewer) };
-});
+/** The records the viewer may read; \`visitors\` for a public page, previewed as visitors get it while a person looks at another time (show-window.md §6). */
+export const listServices = createServerFn()
+  .validator(z.object({ visitors: z.boolean().optional() }).optional())
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    const rows = await serviceData.list(viewer, data?.visitors ? serviceData.previewed(viewer) : undefined);
+    return { rows: data?.visitors ? serviceData.asVisitors(viewer, rows) : rows, canCreate: allows(serviceAccess.create, viewer) };
+  });
 
 export const getService = createServerFn()
   .validator(z.number().int())
@@ -45137,7 +45191,7 @@ export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
   loader: async () => {
-    const services = (await listServices()).rows;
+    const services = (await listServices({ data: { visitors: true } })).rows;
     const projects = (await listProjects({ data: { reading: true, visitors: true } })).rows;
     return { "services": services.slice(0, 6), "latest": projects.slice(0, 6) };
   },
@@ -46908,7 +46962,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "0670468a generated",
   "src/db/seed.ts": "263f799f generated",
-  "src/generated/access.test.ts": "b0cd1dd7 generated",
+  "src/generated/access.test.ts": "f8bcb27b generated",
   "src/generated/actions/contacted.server.ts": "a8328751 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
   "src/generated/actions/lost.server.ts": "78c2046e generated",
@@ -46927,23 +46981,23 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
-  "src/generated/enquiry.server.ts": "d0fc5f85 generated",
-  "src/generated/enquiry.ts": "e07f3bf3 generated",
+  "src/generated/enquiry.server.ts": "701381ee generated",
+  "src/generated/enquiry.ts": "508bf81f generated",
   "src/generated/hooks.ts": "5476c7df generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "d3e2e1f0 generated",
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "a2a1e632 generated",
-  "src/generated/project.ts": "42d7bb9c generated",
+  "src/generated/project.server.ts": "897ca3a7 generated",
+  "src/generated/project.ts": "444ab6db generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "73f0d11e generated",
-  "src/generated/service.server.ts": "916c4390 generated",
-  "src/generated/service.ts": "9a7c74b4 generated",
+  "src/generated/service.server.ts": "beeadf07 generated",
+  "src/generated/service.ts": "f33d5daa generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "947c5c8c generated",
   "src/generated/users.server.ts": "e4665064 generated",
@@ -46975,7 +47029,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/ShowWindow.tsx": "1a0f1a9d kit",
+  "src/kit/ShowWindow.tsx": "d66e7c7e kit",
   "src/kit/SignIn.tsx": "21a3d26d kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/Users.tsx": "747e91fd kit",
@@ -47012,9 +47066,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -47041,7 +47095,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "dbd43ef1 generated",
+  "src/routes/index.tsx": "9b0e63e8 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "8ac2988b generated",
   "src/routes/projects/index.tsx": "3743437b generated",
@@ -52711,9 +52765,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -62905,12 +62959,12 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
@@ -73548,13 +73602,13 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -85584,10 +85638,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -91167,12 +91221,12 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -98305,9 +98359,9 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -99483,9 +99537,9 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -103683,12 +103737,12 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
@@ -111251,9 +111305,9 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/time-text.ts": "eb8db028 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
@@ -126157,12 +126211,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
@@ -134604,13 +134658,13 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/refusal.ts": "de3353a0 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/show-window.ts": "d61d5049 kit",
+  "src/kit/show-window.ts": "c1537e8c kit",
   "src/kit/speech.test.ts": "19252a6e kit",
   "src/kit/speech.ts": "3006d2b0 kit",
   "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/tools.ts": "7c01e448 kit",
-  "src/kit/trace.server.ts": "a11fab66 kit",
+  "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "b44c8eab kit",
   "src/kit/visitor.ts": "8a06eea1 kit",

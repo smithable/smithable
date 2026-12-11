@@ -28,6 +28,7 @@ import {
 } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
 import { calculatorModel } from "../calculators.js";
+import { looks } from "../data.js";
 import { nameFunction } from "../names.js";
 import {
   attr,
@@ -184,7 +185,14 @@ export function landingRoute(
     const n = names(modelNamed(ir, name), t);
     imports.add(n.module, n.list);
     // A reading page: what is on show now, for the crew too (show-window.md §5).
-    return `    const ${camel(plural(name))} = (await ${n.list}(${modelNamed(ir, name).window ? (auth.public.pages.includes(page.id) ? "{ data: { reading: true, visitors: true } }" : "{ data: { reading: true } }") : ""})).rows;`;
+    // A public page looked at another time is previewed as its visitors get it (show-window.md §6).
+    const open = looks(ir) && auth.public.pages.includes(page.id);
+    const asked = modelNamed(ir, name).window
+      ? `{ data: { reading: true${open ? ", visitors: true" : ""} } }`
+      : open
+        ? "{ data: { visitors: true } }"
+        : "";
+    return `    const ${camel(plural(name))} = (await ${n.list}(${asked})).rows;`;
   });
   const shown = records.map((s) => {
     const rows = `${camel(plural(s.model as string))}${kept(s.where)}`;

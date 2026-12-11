@@ -45,7 +45,7 @@ test("a count over a windowed list takes only what is on show at the request's t
   expect(service).toContain(
     "projects: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(or(isNull(t.windowFrom), lte(t.windowFrom, at)), or(isNull(t.windowUntil), gt(t.windowUntil, at))); } }",
   );
-  expect(service).toContain('import { requestNow } from "#/kit/trace.server";');
+  expect(service).toContain('import { lookingAt, requestNow } from "#/kit/trace.server";');
   // The generated access tests count a parent with one record before, one inside and one after.
   const tests = [...app(spec)].find(([path]) => path.endsWith("access.test.ts"))?.[1] ?? "";
   expect(tests).toContain(
@@ -340,4 +340,34 @@ test("a list with a window or a conversation, and no filters of its own, has the
     'import { Filters } from "#/kit/Filters";',
   );
   expect(files.has("src/kit/Filters.tsx")).toBe(true);
+});
+
+test("a public page looked at another time is previewed as its visitors get it, ordinary models too (T3116)", () => {
+  const files = app(at("smithable.yml"));
+  const home = files.get("src/routes/index.tsx") ?? "";
+  // The windowed model and the ordinary one on the public landing both ask as visitors.
+  expect(home).toContain("listProjects({ data: { reading: true, visitors: true } })");
+  expect(home).toContain("listServices({ data: { visitors: true } })");
+  const service = files.get("src/generated/service.server.ts") ?? "";
+  const project = files.get("src/generated/project.server.ts") ?? "";
+  // An ordinary model narrows to the visitors' whole read; a windowed one to their read scope,
+  // so the time chosen still weighs its records.
+  expect(service).toContain(
+    "return lookingAt() && personOf(viewer) ? serviceData.readable(null) : undefined;",
+  );
+  expect(project).toContain(
+    "return lookingAt() && personOf(viewer) ? projectData.scoped(null) : undefined;",
+  );
+  // The rows are shaped as for a visitor: a related record they may not read is a dash.
+  expect(project).toContain(
+    "asVisitors<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {",
+  );
+  expect(project).toContain("projectData.shownRefs(null, rows)");
+  expect(files.get("src/generated/service.ts") ?? "").toContain(
+    "return { rows: data?.visitors ? serviceData.asVisitors(viewer, rows) : rows,",
+  );
+  // An app with no window has nothing to look at: no preview.
+  const plain = app(at("smithable.yml").replace(/\n\s*window: true[^\n]*/, ""));
+  expect(plain.get("src/generated/service.server.ts") ?? "").not.toContain("asVisitors");
+  expect(plain.get("src/routes/index.tsx") ?? "").not.toContain("visitors: true");
 });
