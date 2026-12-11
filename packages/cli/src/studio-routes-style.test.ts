@@ -1,11 +1,18 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scopeStyleRule } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { git } from "./git.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { askRoutes } from "./studio-routes-ask.js";
-import { selectorOf, styleQuestion, styleRoutes, styleWhere } from "./studio-routes-style.js";
+import {
+  selectorOf,
+  styleQuestion,
+  styleRoutes,
+  styleWarnings,
+  styleWhere,
+} from "./studio-routes-style.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
 
@@ -226,4 +233,22 @@ test("Apply with no placement, or another revision, is refused and removes nothi
   expect(
     (await call("POST", "/api/style", { id: asked.id, hash: placed.hash, revision: "old" })).ok,
   ).toBe(false);
+});
+
+test("each contrast warning is said once, as a whole sentence", () => {
+  const dir = project();
+  const warn = (rule: string) => {
+    const scoped = scopeStyleRule(rule, { kind: "everywhere" });
+    if (!("rule" in scoped)) throw new Error("refused");
+    return styleWarnings(dir, scoped);
+  };
+  const low = warn('[data-kit="card"] { color: #eeeeee; background-color: #ffffff }');
+  expect(low.length).toBeGreaterThan(0);
+  for (const line of low)
+    expect(line).toMatch(
+      /^Low contrast in (light|dark) mode: \d+\.\d:1, text needs 4\.5:1 to read\.$/,
+    );
+  expect(warn('[data-kit="card"] { color: #777777 }')).toContain(
+    "Contrast in light mode is unknown: the rule sets only one of text and background, the other is inherited.",
+  );
 });
