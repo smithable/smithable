@@ -746,16 +746,7 @@ export function dataModule(
     ...userFields(m).map((f) => `${f.name}: { columns: { id: true, name: true } }`),
   ];
   // A list of a model with a trash counts its live records only (docs/design/trash.md).
-  const liveList = (list: string) => {
-    const f = model.fields.find((x) => x.name === list);
-    const target =
-      f?.type.kind === "relation"
-        ? ir.models.find((m) => m.name === (f.type as { model: string }).model)
-        : undefined;
-    return target?.trash
-      ? `${list}: { where: (t, { isNull }) => isNull(t.deletedAt) }`
-      : `${list}: true`;
-  };
+  const liveList = (list: string) => liveListWith(model, list, ir);
   const listWith = [...withReferences(model), ...aggregatedLists(model).map(liveList)];
   const others = new Set<ModelIR>();
   if (orderPage && orderPage.from !== model.name) others.add(modelNamed(ir, orderPage.from));
@@ -2262,7 +2253,10 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
     const change = readScope(${n.access}.write, viewer);
     if (change === "all") return undefined;
     const onShow = ${self}.onShow();
-    return change === "own" && viewer ? or(onShow, ${ownCondition(model, n)}) : onShow;
+    // Their own only where the update rule lets them change it: its among narrows the owners to some roles, as allows() does.
+    const among = ${n.access}.write.among;
+    const changesOwn = change === "own" && viewer && (!among || among.includes(viewer.role));
+    return changesOwn ? or(onShow, ${ownCondition(model, n)}) : onShow;
   },
 
   /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
@@ -3369,6 +3363,43 @@ interface ImportsBlock extends DataBlock {
   counted: string[];
 }
 
+/**
+ * A list a formula takes in (a count, a sum), as a relational query's `with` entry: what every
+ * reader of the list would take, so not what is in the trash, and for a windowed model only what is
+ * on show at the request's one time, for the crew too, as on a reading page (show-window.md §4).
+ * The module that uses a windowed one imports requestNow (windowedLists).
+ */
+export function liveListWith(model: ModelIR, list: string, ir: SpecIR): string {
+  const f = model.fields.find((x) => x.name === list);
+  const target =
+    f?.type.kind === "relation"
+      ? ir.models.find((m) => m.name === (f.type as { model: string }).model)
+      : undefined;
+  const kept = [
+    ...(target?.trash ? ["isNull(t.deletedAt)"] : []),
+    ...(target?.window
+      ? [
+          "or(isNull(t.windowFrom), lte(t.windowFrom, at))",
+          "or(isNull(t.windowUntil), gt(t.windowUntil, at))",
+        ]
+      : []),
+  ];
+  if (!kept.length) return `${list}: true`;
+  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]} }`;
+  return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); } }`;
+}
+
+/** Whether a list a formula takes in (a count, a sum) is of a windowed model: its records are weighed by the request's time. */
+export function windowedLists(model: ModelIR, ir: SpecIR): boolean {
+  return aggregatedLists(model).some((list) => {
+    const f = model.fields.find((x) => x.name === list);
+    return (
+      f?.type.kind === "relation" &&
+      !!ir.models.find((m) => m.name === (f.type as { model: string }).model)?.window
+    );
+  });
+}
+
 /** The data module's imports: drizzle's functions, the kit's and the other modules' it calls. */
 function importsFunction(c: ImportsBlock): string {
   const {
@@ -3395,7 +3426,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${model.window ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${model.window || windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called

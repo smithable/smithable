@@ -592,6 +592,37 @@ ${tests.join("\n\n")}
   });`,
       ];
     });
+    // A count over a list of the windowed model takes in only what is on show, for a visitor as on
+    // a reading page (show-window.md §4): a parent with one record before, one inside, one after
+    // counts 1.
+    for (const parent of ir.models) {
+      const parentRead = modelAccess(parent, auth).read;
+      if (!parentRead.public || !access.read.public) continue;
+      for (const counted of parent.fields) {
+        const formula = counted.formula as
+          | { kind?: string; name?: string; list?: string }
+          | undefined;
+        const list = parent.fields.find((x) => x.name === formula?.list);
+        const back = model.fields.find(
+          (x) => x.type.kind === "relation" && !x.type.many && x.type.model === parent.name,
+        );
+        if (formula?.kind !== "aggregate" || formula.name !== "COUNT" || !back) continue;
+        if (list?.type.kind !== "relation" || list.type.model !== model.name) continue;
+        const parentFits = Object.entries(parentRead.where ?? {})
+          .map(([k, v]) => `${k}: ${JSON.stringify(Array.isArray(v) ? v[0] : v)}, `)
+          .join("");
+        const owner = signedIn ? "stranger.id" : "null";
+        cases.push(`  test(${JSON.stringify(`${parent.name}'s ${counted.name} counts only the ${list.name} on show, for a visitor`)}, async () => {
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const parent = insert${parent.name}(${owner}, { ${parentFits}});
+    insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowFrom: later });
+    insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowFrom: earlier, windowUntil: later });
+    insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowUntil: earlier });
+    expect((await ${camel(parent.name)}Data.get(null, parent.id))?.${counted.name}).toBe(1);
+  });`);
+      }
+    }
     if (cases.length)
       describes.push(`describe(${JSON.stringify(`${model.name}: on show between its times`)}, () => {
 ${cases.join("\n")}

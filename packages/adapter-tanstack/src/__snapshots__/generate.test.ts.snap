@@ -41999,7 +41999,10 @@ export const projectData = {
     const change = readScope(projectAccess.write, viewer);
     if (change === "all") return undefined;
     const onShow = projectData.onShow();
-    return change === "own" && viewer ? or(onShow, eq(schema.projects.ownerId, viewer.id)) : onShow;
+    // Their own only where the update rule lets them change it: its among narrows the owners to some roles, as allows() does.
+    const among = projectAccess.write.among;
+    const changesOwn = change === "own" && viewer && (!among || among.includes(viewer.role));
+    return changesOwn ? or(onShow, eq(schema.projects.ownerId, viewer.id)) : onShow;
   },
 
   /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
@@ -46685,7 +46688,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "64bed2c8 generated",
+  "src/generated/project.server.ts": "922c834d generated",
   "src/generated/project.ts": "0b8ff48b generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
