@@ -366,8 +366,8 @@ export { compareVersions, SECTIONS, SPEC_VERSION, validateSpec } from "./spec.js
 export { fillText, placeholdersOf } from "./template.js";
 export type { Mode, ThemeIR, TokenName, Tokens } from "./theme.js";
 export {
-  BUILT_IN_THEMES,
   bandLowContrast,
+  builtInThemes,
   checkContrast,
   deriveTokens,
   FIELD_SHARE,

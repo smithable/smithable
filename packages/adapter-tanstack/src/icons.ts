@@ -152,8 +152,13 @@ const base64 = (bytes: Uint8Array) => {
   return btoa(text);
 };
 
+// The last module made: a change that keeps the colours and initials draws nothing again.
+let last: { key: string; text: string } | undefined;
+
 /** The generated module: each icon as base64, and the answer its route gives. */
 export function iconsModule(ground: string, ink: string, initials: string): string {
+  const key = `${ground} ${ink} ${initials}`;
+  if (last?.key === key) return last.text;
   const letters = drawable(initials);
   const icons = Object.fromEntries(
     Object.entries(ICON_SIZES).map(([path, size]) => [
@@ -161,7 +166,7 @@ export function iconsModule(ground: string, ink: string, initials: string): stri
       base64(png(size, tilePixels(size, letters), ground, ink)),
     ]),
   );
-  return `${HEADER}// The app's tile as PNG for a home screen (notifications.md §4), answered by its routes.
+  const text = `${HEADER}// The app's tile as PNG for a home screen (notifications.md §4), answered by its routes.
 const ICONS: Record<string, string> = ${JSON.stringify(icons, null, 2)};
 
 /** The icon at this path, kept a week by the browser. */
@@ -170,6 +175,8 @@ export const iconResponse = (path: string) =>
     headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=604800" },
   });
 `;
+  last = { key, text };
+  return text;
 }
 
 /** The route answering one icon's path. */

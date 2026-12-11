@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { applyOperation, type ProjectFiles } from "./apply.js";
-import { type AuthIR, validateAuth } from "./auth.js";
+import { validateAuth } from "./auth.js";
 import type { CustomActionIR, SpecIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
 

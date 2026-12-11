@@ -1,4 +1,10 @@
-import { humanize, SECTION_LOOKS, sectionTakesPicture, stagePage } from "@smithable/core";
+import {
+  type DashboardItem,
+  humanize,
+  SECTION_LOOKS,
+  sectionTakesPicture,
+  stagePage,
+} from "@smithable/core";
 import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Spec } from "../engine";
@@ -24,6 +30,7 @@ const HERO_LAYOUTS: Record<string, string> = {
 };
 /** The looks a section's form offers, in this order: the ones that change its arrangement. */
 const KEYS: Record<string, string> = {
+  view: "Chart",
   layout: "Layout",
   columns: "Columns",
   image: "Picture side",
@@ -36,6 +43,27 @@ const HEIGHTS: Record<string, string> = {
   auto: "Content's",
   full: "Full window",
 };
+/** A chart's views by what they look like (docs/design/dashboard-and-section-charts.md). */
+const VIEWS: Record<string, string> = {
+  bar: "Bars",
+  line: "Line",
+  pie: "Pie",
+  donut: "Donut",
+  groupedBar: "Bars side by side",
+  stackedBar: "Stacked bars",
+};
+
+/**
+ * The views a chart section can be drawn as, as core reads them: a line over a date, a pie or a
+ * donut over a choice and not of averages, and with a series only its two split views (stacked
+ * not of averages). A series is chosen under What it does; here only how it is drawn.
+ */
+export function chartViews(chart: DashboardItem): string[] {
+  const parts = chart.measure !== "average";
+  if (chart.series) return parts ? ["groupedBar", "stackedBar"] : ["groupedBar"];
+  if (!chart.choice) return ["bar", "line"];
+  return parts ? ["bar", "pie", "donut"] : ["bar"];
+}
 
 /** A landing section picked in the preview ("section:<page>.<section>"), with the looks it takes. */
 export function selectedSection(selection: Selection | undefined, spec: Spec) {
@@ -70,6 +98,11 @@ export function selectedSection(selection: Selection | undefined, spec: Spec) {
   const contact =
     siteHome && contactName ? spec.content?.pages[siteHome.id]?.sections?.[contactName] : undefined;
   const choices = Object.keys(KEYS).flatMap((key) => {
+    if (key === "view") {
+      const chart = section.chart;
+      if (!chart) return [];
+      return [{ key, values: chartViews(chart), current: chart.view ?? "bar" }];
+    }
     const all = looks[key];
     if (!Array.isArray(all)) return [];
     if (key === "mark" && !spec.content?.logo)
@@ -138,6 +171,7 @@ const named = (kind: string, key: string, value: string) =>
       : "Standard footer"
     : undefined) ??
   (key === "height" ? HEIGHTS[value] : undefined) ??
+  (key === "view" ? VIEWS[value] : undefined) ??
   humanize(value);
 
 /** One place as it was when the library opened: which item and what it is called (not its picture,
@@ -271,12 +305,20 @@ export function SelectedSection({
     if (running.current || !mounted.current) return;
     setPending({ key, value });
     return attempt(key, value, (revision) =>
-      api.lookChange(
-        "setSectionLook",
-        { page: section.page, section: section.section, key, value },
-        revision,
-        lookProject,
-      ),
+      key === "view"
+        ? // A chart's view is what the section does (smithable.yml), tried on and undone alike.
+          api.lookChange(
+            "setChart",
+            { page: section.page, chart: section.section, view: value },
+            revision,
+            lookProject,
+          )
+        : api.lookChange(
+            "setSectionLook",
+            { page: section.page, section: section.section, key, value },
+            revision,
+            lookProject,
+          ),
     );
   };
   // A picture replaced, removed or described is tried on like a layout: Cancel puts it back, and

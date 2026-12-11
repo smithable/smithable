@@ -8,14 +8,7 @@ import {
   plural,
   type SpecIR,
 } from "@smithable/core";
-import { whoCan, wordsFor } from "./summary.js";
-
-const VERBS: Record<string, string> = {
-  read: "see",
-  create: "add",
-  write: "change",
-  delete: "delete",
-};
+import { wordsFor } from "./summary.js";
 
 /**
  * A change in the words of the Builder's summary ("Customers: added a website (a web

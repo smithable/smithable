@@ -614,8 +614,16 @@ export interface DashboardItem {
   by?: string;
   /** For a date `by`: the span of each bar; month unless said. */
   period?: ChartPeriod;
-  /** How a chart is drawn: bars unless said, a line over dates, a pie or donut over a choice. */
+  /**
+   * How a chart is drawn: bars unless said, a line over dates, a pie or donut over a choice, or
+   * bars split by `series`, side by side or stacked.
+   */
   view?: Exclude<ChartView, "bar">;
+  /**
+   * groupedBar and stackedBar: a second choice field of the model itself, stored, of five values
+   * at most, that splits each bar (docs/design/dashboard-and-section-charts.md).
+   */
+  series?: string;
   /** For a choice `by`: the choice field, on this model or on the model `reference` points to. */
   choice?: { model: string; field: string; reference?: string };
   limit?: number;
@@ -635,7 +643,7 @@ export const DUE_WITHIN = { amount: 7, unit: "day" } as const;
 export type ChartPeriod = "week" | "month" | "quarter" | "year";
 
 /** How a chart draws its numbers (docs/design/dashboard-and-section-charts.md). */
-export type ChartView = "bar" | "line" | "pie" | "donut";
+export type ChartView = "bar" | "line" | "pie" | "donut" | "groupedBar" | "stackedBar";
 
 /**
  * A custom query: records of a model chosen or ordered by code in src/custom/queries/, e.g.

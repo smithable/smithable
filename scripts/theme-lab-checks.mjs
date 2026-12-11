@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { FONT_ASSETS, themeCss } from "../packages/adapter-tanstack/dist/index.js";
 import {
-  BUILT_IN_THEMES,
+  builtInThemes,
   emptyUx,
   parseTheme,
   TOKEN_NAMES,
@@ -26,7 +26,7 @@ export async function checkThemeLab(page, context) {
   await frame.waitForSelector("body[data-hydrated=true]", { timeout: 90000 * P });
   await checkLookResponsive(page);
   for (const name of ["modern", "corporate", "brass"]) {
-    const theme = BUILT_IN_THEMES.find((t) => t.name === name);
+    const theme = builtInThemes().find((t) => t.name === name);
     if (!theme) continue;
     await select.selectOption(name);
     await page.getByLabel("radius", { exact: true }).fill("19px");

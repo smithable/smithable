@@ -316,15 +316,17 @@ function differing<T>(
   renamed: Map<string, string> = new Map(),
 ): string[] {
   const out = new Set<string>();
+  const byName = new Map<string, T>();
+  for (const a of after) if (!byName.has(name(a))) byName.set(name(a), a);
+  const kept = new Set<string>();
   for (const item of before) {
     const now = renamed.get(name(item)) ?? name(item);
-    const match = after.find((a) => name(a) === now);
+    kept.add(now);
+    const match = byName.get(now);
     if (!match) out.add(name(item));
     else if (now !== name(item) || !same({ ...item, name: now }, match)) out.add(now);
   }
-  for (const item of after)
-    if (![...before.map((b) => renamed.get(name(b)) ?? name(b))].includes(name(item)))
-      out.add(name(item));
+  for (const item of after) if (!kept.has(name(item))) out.add(name(item));
   return [...out].sort();
 }
 

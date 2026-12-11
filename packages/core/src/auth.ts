@@ -14,7 +14,6 @@ import {
 } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import { type Condition, channelsOf, conditionFits, type SpecIR, USER_MODEL } from "./ir.js";
-import { WINDOW_KEY } from "./show-window.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
 export type { Condition } from "./ir.js";

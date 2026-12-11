@@ -54,7 +54,7 @@ test("a view that cannot draw its numbers is refused at the view", () => {
     '"view" goes with "by": a single number or a list is not drawn.',
   ]);
   expect(errors(board("{ count: Sample, by: method, view: area }"))).toEqual([
-    '"view" is bar, line, pie or donut.',
+    '"view" is bar, line, pie, donut, groupedBar or stackedBar.',
   ]);
 });
 

@@ -15,9 +15,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 // The MCP SDK is the CLI's dependency.
@@ -4078,7 +4077,6 @@ try {
     "Behavior adds a kind of record and a field, renames the field and a page and changes the field's type and where it is unique, through their operations",
     async () => {
       await sub("Behavior");
-      const app = page.getByRole("region", { name: "What the app does" });
       await area("models");
       const file = join(dir, "smithable.yml");
       const waitFile = async (text) => {

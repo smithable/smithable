@@ -1,10 +1,10 @@
-// Smithable app kit: a line, pie or donut chart.
+// Smithable app kit: line, pie, donut and split bar charts.
 // Drawn as plain SVG, as the bars are (docs/design/dashboard-and-section-charts.md): no chart library.
 // To change one, copy this file into src/custom/components/ and edit the copy.
 
 import { Card } from "#/components/ui/card";
-import type { Bucket } from "./aggregate";
-import { bucketName, formatNumber } from "./Dashboard";
+import { type Bucket, stack } from "./aggregate";
+import { bucketName, chartTitle, formatNumber } from "./Dashboard";
 import type { AppUi } from "./model";
 import { w } from "./words";
 
@@ -23,7 +23,9 @@ const scale = (value: number, max: number, span: number) => (max > 0 ? (value / 
 /**
  * A line over periods, or the shares of a choice's values as a pie or a donut. Each mark names
  * its number on hover (its title), and the exact numbers are always in a table under it, so the
- * chart reads without a pointer or color.
+ * chart reads without a pointer or color. Grouped or stacked bars split each bar by a series:
+ * each series keeps its color slot from the choice's order, is named in a legend, and has its own
+ * column in the table.
  */
 export function Chart({
   view,
@@ -33,8 +35,11 @@ export function Chart({
   buckets,
   period,
   labels,
+  series,
+  seriesLabels,
+  texts,
 }: {
-  view: "line" | "pie" | "donut";
+  view: "line" | "pie" | "donut" | "groupedBar" | "stackedBar";
   label: string;
   kind: Kind;
   app: AppUi;
@@ -44,7 +49,91 @@ export function Chart({
   period?: "week" | "month" | "quarter" | "year";
   /** A choice's values: each one's label. */
   labels?: Record<string, string>;
+  /** Split bars: the series values some record has, in the choice's order. */
+  series?: string[];
+  /** Split bars: every value of the series' choice, in its order, with its label. */
+  seriesLabels?: Record<string, string>;
+  /** A chart section's: where its texts are kept, so its title is marked as one. */
+  texts?: string;
 }) {
+  const title = (
+    <h2 className="font-semibold" {...chartTitle(texts)}>
+      {label}
+    </h2>
+  );
+  if (view === "groupedBar" || view === "stackedBar") {
+    const order = Object.keys(seriesLabels ?? {});
+    const parts = (series ?? []).map((key) => ({
+      key,
+      name: seriesLabels?.[key] ?? key,
+      // The same value keeps the same color however many others are shown.
+      slot: order.includes(key) ? order.indexOf(key) : 0,
+    }));
+    const bars = buckets.map((b) => ({
+      key: b.key,
+      name: bucketName(b.key, period, labels),
+      parts: b.parts ?? {},
+    }));
+    const shown = (value: number | null) => formatNumber(kind, value, app);
+    return (
+      <Card data-kit="tile" data-chart={view} className="p-card">
+        {title}
+        {bars.length === 0 ||
+        parts.length === 0 ||
+        // An average with no number anywhere has nothing to draw; a real 0 does.
+        bars.every((b) => parts.every((p) => (b.parts[p.key] ?? null) === null)) ? (
+          <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
+        ) : (
+          <>
+            <SplitBars bars={bars} parts={parts} stacked={view === "stackedBar"} shown={shown} />
+            <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {parts.map((p) => (
+                <li key={p.key} className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="size-3 shrink-0 rounded-sm"
+                    style={{ background: color(p.slot) }}
+                  />
+                  {p.name}
+                </li>
+              ))}
+            </ul>
+            <details className="mt-4 text-sm">
+              <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr>
+                      <td />
+                      {parts.map((p) => (
+                        <th key={p.key} scope="col" className="py-1 text-right font-normal">
+                          {p.name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bars.map((b) => (
+                      <tr key={b.key}>
+                        <th scope="row" className="py-1 text-left font-normal">
+                          {b.name}
+                        </th>
+                        {parts.map((p) => (
+                          <td key={p.key} className="py-1 text-right tabular-nums">
+                            {shown(b.parts[p.key] ?? null)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </>
+        )}
+      </Card>
+    );
+  }
   const rows = buckets.map((b) => ({
     key: b.key,
     name: bucketName(b.key, period, labels),
@@ -56,7 +145,7 @@ export function Chart({
   const shares = total > 0 && rows.every((r) => (r.value ?? 0) >= 0);
   return (
     <Card data-kit="tile" data-chart={view} className="p-card">
-      <h2 className="font-semibold">{label}</h2>
+      {title}
       {rows.length === 0 ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
@@ -143,6 +232,95 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
             className="fill-muted-foreground text-[10px]"
           >
             {r.name}
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+type Part = { key: string; name: string; slot: number };
+type SplitBar = { key: string; name: string; parts: Record<string, number | null> };
+
+/**
+ * Bars split by a series: side by side, one bar a value (a 0, or an average with no number,
+ * leaves its place empty), or stacked, the positive parts above zero and the negative ones below, with the
+ * zero line drawn. Each part names its bucket, series and number on hover.
+ */
+function SplitBars({
+  bars,
+  parts,
+  stacked,
+  shown,
+}: {
+  bars: SplitBar[];
+  parts: Part[];
+  stacked: boolean;
+  shown: (v: number | null) => string;
+}) {
+  const order = parts.map((p) => p.key);
+  const pieces = bars.map((b) =>
+    stacked
+      ? stack(b.parts, order)
+      : order.flatMap((key) => {
+          // A 0 or a missing number draws nothing; the table still says which it is.
+          const v = b.parts[key];
+          return v ? [{ key, from: 0, to: v }] : [];
+        }),
+  );
+  const ends = pieces.flat().flatMap((p) => [p.from, p.to]);
+  const low = Math.min(...ends, 0);
+  const high = Math.max(...ends, 0);
+  const y = (v: number) => H - PAD - scale(v - low, high - low, H - 2 * PAD);
+  const band = (W - 2 * PAD) / bars.length;
+  const gap = band * 0.2;
+  const width = stacked ? band - gap : (band - gap) / parts.length;
+  const slotOf = new Map(parts.map((p) => [p.key, p]));
+  return (
+    <div className="mt-6">
+      <svg
+        viewBox={`0 0 ${W} ${H + LABELS}`}
+        className="w-full"
+        role="img"
+        aria-label={bars
+          .map(
+            (b) =>
+              `${b.name}: ${parts.map((p) => `${p.name} ${shown(b.parts[p.key] ?? null)}`).join(", ")}`,
+          )
+          .join("; ")}
+      >
+        {bars.map((b, i) =>
+          (pieces[i] ?? []).map((piece) => {
+            const part = slotOf.get(piece.key);
+            const x = PAD + i * band + gap / 2 + (stacked ? 0 : order.indexOf(piece.key) * width);
+            const top = Math.min(y(piece.from), y(piece.to));
+            return (
+              <rect
+                key={`${b.key}-${piece.key}`}
+                x={x}
+                y={top}
+                width={width}
+                height={Math.abs(y(piece.to) - y(piece.from))}
+                fill={color(part?.slot ?? 0)}
+                className="stroke-background"
+                strokeWidth={stacked ? 1 : 0}
+              >
+                <title>{`${b.name}, ${part?.name ?? piece.key}: ${shown(b.parts[piece.key] ?? null)}`}</title>
+              </rect>
+            );
+          }),
+        )}
+        <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
+        {bars.map((b, i) => (
+          <text
+            key={b.key}
+            aria-hidden
+            x={PAD + i * band + band / 2}
+            y={H + LABELS - 4}
+            textAnchor="middle"
+            className="fill-muted-foreground text-[10px]"
+          >
+            {b.name}
           </text>
         ))}
       </svg>

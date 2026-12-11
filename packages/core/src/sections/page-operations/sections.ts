@@ -2,8 +2,8 @@
 import { validateAuth } from "../../auth.js";
 import { conditionArgs } from "../../condition.js";
 import { sectionTextKeys } from "../../content.js";
-import type { YamlValue } from "../../edit.js";
-import { SECTION_KINDS } from "../../ir.js";
+import type { YamlEditor, YamlValue } from "../../edit.js";
+import { type PageIR, SECTION_KINDS } from "../../ir.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { isOwnSection, LANDING_SECTIONS, partSections } from "../../patterns.js";
 import { checkFieldArg, FIELD_ARG, type FieldArg } from "../model-operations.js";
@@ -209,25 +209,7 @@ export const addSection: Operation<{
       ...(kind ? { [kind]: null } : {}),
       ...(calculator ? { calculator: { fields: calculator as Record<string, YamlValue> } } : {}),
     };
-    const path = sectionsPath(existing);
-    if (spec.has(path) && spec.get(path) != null) spec.add(path, section, options);
-    else if (spec.has(path)) spec.set(path, { [section]: options });
-    else spec.add(["pages", page], path[2] as string, { [section]: options });
-    const other = before ?? after;
-    if (other) {
-      // Placed where it was asked: among the sections as written.
-      const names = Object.keys((spec.get(path) ?? {}) as object);
-      if (!names.includes(other) || other === section)
-        throw new OperationError(
-          `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
-        );
-      spec.move(path, section, before ? { before } : { after: other });
-    } else {
-      // The footer stays the page's last part: a new section goes above it.
-      const footer = existing.sections.find((s) => s.kind === "footer" && !s.own);
-      if (footer && named !== "footer" && spec.has([...path, footer.name]))
-        spec.move(path, section, { before: footer.name });
-    }
+    placeSection(spec, existing, section, options, { before, after, footer: named === "footer" });
 
     if (!form || named !== "contact" || !auth) return [];
     const access = validateAuth({ path: "smithable.auth.yml", text: auth.text }).auth;
@@ -242,6 +224,132 @@ export const addSection: Operation<{
         note: `visitors will see fields with defaults (${fields.join(", ")}). Use setFieldRules ${form} <field> --by app to keep a field out of forms`,
       },
     ];
+  },
+};
+
+/**
+ * Writes a new section into its page's sections: where `before` or `after` says, among the
+ * sections as written, or else last, above the footer, which stays the page's last part.
+ */
+function placeSection(
+  spec: YamlEditor,
+  existing: PageIR,
+  section: string,
+  options: Record<string, YamlValue>,
+  where: { before?: string; after?: string; footer?: boolean },
+): void {
+  const page = existing.id;
+  const path = sectionsPath(existing);
+  if (spec.has(path) && spec.get(path) != null) spec.add(path, section, options);
+  else if (spec.has(path)) spec.set(path, { [section]: options });
+  else spec.add(["pages", page], path[2] as string, { [section]: options });
+  const other = where.before ?? where.after;
+  if (other) {
+    // Placed where it was asked: among the sections as written.
+    const names = Object.keys((spec.get(path) ?? {}) as object);
+    if (!names.includes(other) || other === section)
+      throw new OperationError(
+        `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
+      );
+    spec.move(path, section, where.before ? { before: where.before } : { after: other });
+  } else {
+    const footer = existing.sections.find((s) => s.kind === "footer" && !s.own);
+    if (footer && !where.footer && spec.has([...path, footer.name]))
+      spec.move(path, section, { before: footer.name });
+  }
+}
+
+/** A chart's measure, as a tile and a chart section take it. */
+const CHART_MEASURES = ["count", "sum", "average"] as const;
+
+export const addChartSection: Operation<{
+  page: string;
+  section: string;
+  measure: (typeof CHART_MEASURES)[number];
+  of: string;
+  by: string;
+  period?: string;
+  view?: string;
+  series?: string;
+  where?: Record<string, string | boolean | string[]>;
+  before?: string;
+  after?: string;
+}> = {
+  name: "addChartSection",
+  summary:
+    "Add a chart to a page of sections or a landing page (docs/design/dashboard-and-section-charts.md): a count, sum or average by a date or a choice, drawn as bars unless view says otherwise. Its title goes in smithable.content.yml.",
+  sets: ["landing", "sections"].flatMap((under) => [
+    `smithable.yml:pages.*.${under}.*.chart`,
+    ...[...CHART_MEASURES, "where"].map((k) => `smithable.yml:pages.*.${under}.*.chart.${k}`),
+  ]),
+  schema: {
+    type: "object",
+    required: ["page", "section", "measure", "of", "by"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }, { description: "The page, e.g. report." }),
+      section: { type: "string", description: "The section's name, e.g. intake." },
+      measure: { type: "string", enum: [...CHART_MEASURES] },
+      of: {
+        type: "string",
+        description:
+          'A model to count ("Sample"), or a number field to sum or average ("Sample.volume").',
+      },
+      by: {
+        type: "string",
+        description:
+          "A date field (a bar or point per period), a choice field, or a reference's choice field like customer.segment.",
+      },
+      period: {
+        type: "string",
+        enum: ["week", "month", "quarter", "year"],
+        description: "For a date by: the span of each bar; month unless said.",
+      },
+      view: {
+        type: "string",
+        enum: ["bar", "line", "pie", "donut", "groupedBar", "stackedBar"],
+        description:
+          "How the chart is drawn: bar (unsaid), line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series.",
+      },
+      series: {
+        type: "string",
+        description:
+          "With groupedBar or stackedBar: a choice field of the model itself, five values at most, that splits each bar (none is no series).",
+      },
+      where: {
+        type: "object",
+        description: 'Only records with these values, e.g. { "status": "sent" }.',
+      },
+      before: { type: "string", description: "Place it above this section." },
+      after: { type: "string", description: "Place it below this section." },
+    },
+  },
+  positional: ["page", "section", "measure", "of"],
+  describe: ({ page, section, measure, of, by }) =>
+    `Add chart ${section} (${measure} of ${of} by ${by}) to ${page}`,
+  destructive: () => false,
+  apply(
+    { spec },
+    { page, section, measure, of, by, period, view, series, where, before, after },
+    ir,
+  ) {
+    const existing = ir.pages.find((p) => p.id === page);
+    if (!existing) throw new OperationError(`There is no page named "${page}".`);
+    if (existing.sections.some((s) => s.name === section))
+      throw new OperationError(`The ${page} page already has a section named "${section}".`);
+    if (before && after)
+      throw new OperationError("A section goes above one (before) or below one (after), not both.");
+    const chart = {
+      [measure]: of,
+      by,
+      ...(period ? { period } : {}),
+      ...(view && view !== "bar" ? { view } : {}),
+      ...(series && series !== "none" ? { series } : {}),
+      ...(where && Object.keys(where).length ? { where: conditionArgs(where) } : {}),
+    };
+    // What the chart can draw is the reader's to say: a refused chart leaves nothing written.
+    placeSection(spec, existing, section, { chart }, { before, after });
+    return [];
   },
 };
 

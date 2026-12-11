@@ -86,7 +86,7 @@ export function summarize(
   /** smithable.ux.yml, for the assistant's voice and a record's conversations; plain without it. */
   ux?: Pick<UxIR, "assistant"> & Partial<Pick<UxIR, "pages">>,
 ): SummarySection[] {
-  const { label, pluralLabel, one, many, fieldLabel, choice, modelNamed, words, item } = wordsFor(
+  const { pluralLabel, one, many, fieldLabel, choice, modelNamed, words, item } = wordsFor(
     ir,
     content,
   );

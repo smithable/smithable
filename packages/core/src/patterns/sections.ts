@@ -31,7 +31,7 @@ import { landingOperations, sectionsOperations } from "../sections/page-operatio
 import { didYouMean } from "../suggest.js";
 import { CALCULATOR_SCHEMA, readCalculator } from "./calculator.js";
 import { readComponent } from "./custom.js";
-import { CHART_SCHEMA, readTile } from "./dashboard.js";
+import { CHART_SCHEMA, followTile, readTile } from "./dashboard.js";
 
 /**
  * What each landing section kind may be given: a button (the page it opens), a form (the model
@@ -221,6 +221,14 @@ export function followSections(
   )
     return undefined;
   for (const section of sections) {
+    // A chart follows as a dashboard's tile does, under its section's "chart".
+    if (section.chart) {
+      const at = ["pages", page.id, under, section.name, "chart"];
+      const what = `the ${section.name} section of the ${page.id} page`;
+      const refused = followTile(spec, section.chart, at, effect, what, "section");
+      if (refused) return refused;
+      continue;
+    }
     if (section.model === effect.model && section.starts !== undefined) {
       const path = ["pages", page.id, under, section.name, "starts"];
       if (effect.kind === "rename-field" && section.starts === effect.from && spec.has(path))

@@ -1941,9 +1941,15 @@
                         "bar",
                         "line",
                         "pie",
-                        "donut"
+                        "donut",
+                        "groupedBar",
+                        "stackedBar"
                       ],
-                      "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum)."
+                      "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series."
+                    },
+                    "series": {
+                      "type": "string",
+                      "description": "groupedBar and stackedBar: a choice field of the model, of five values at most, that splits each bar."
                     }
                   },
                   "required": [
@@ -2200,9 +2206,15 @@
                         "bar",
                         "line",
                         "pie",
-                        "donut"
+                        "donut",
+                        "groupedBar",
+                        "stackedBar"
                       ],
-                      "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum)."
+                      "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series."
+                    },
+                    "series": {
+                      "type": "string",
+                      "description": "groupedBar and stackedBar: a choice field of the model, of five values at most, that splits each bar."
                     }
                   },
                   "required": [
@@ -2456,9 +2468,15 @@
                     "bar",
                     "line",
                     "pie",
-                    "donut"
+                    "donut",
+                    "groupedBar",
+                    "stackedBar"
                   ],
-                  "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum)."
+                  "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series."
+                },
+                "series": {
+                  "type": "string",
+                  "description": "groupedBar and stackedBar: a choice field of the model, of five values at most, that splits each bar."
                 },
                 "limit": {
                   "type": "integer",
