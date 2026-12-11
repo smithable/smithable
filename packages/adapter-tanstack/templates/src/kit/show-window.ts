@@ -76,9 +76,13 @@ const LOOK_KEY = "smithable.lookAt";
 
 /** The time this tab looks at, when one was chosen; undefined on the server and at now. */
 export function lookTime(): number | undefined {
-  if (typeof sessionStorage === "undefined") return undefined;
-  const at = Number(sessionStorage.getItem(LOOK_KEY));
-  return Number.isSafeInteger(at) && at > 0 ? at : undefined;
+  // Storage a browser refuses (a SecurityError) is no time chosen: the call goes on at now.
+  try {
+    const at = Number(sessionStorage.getItem(LOOK_KEY));
+    return Number.isSafeInteger(at) && at > 0 ? at : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Choose a time to look at, or undefined to go back to now; the bar hears of it at once. */

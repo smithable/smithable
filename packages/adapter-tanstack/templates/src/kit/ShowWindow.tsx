@@ -125,6 +125,11 @@ export function LookBar({ zone }: { zone?: string }) {
   const router = useRouter();
   const at = useLookTime();
   const [changing, setChanging] = useState(false);
+  // A page loaded fresh (a reload, a link) was drawn on the server at now, which has no tab:
+  // read again once with the tab's time, so the rows and the bar say the same time.
+  useEffect(() => {
+    if (lookTime() !== undefined) router.invalidate();
+  }, []);
   if (at === undefined) return null;
   return (
     <div
