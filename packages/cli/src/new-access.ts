@@ -119,7 +119,8 @@ export function accessChoice(answer: string): AccessChoice | undefined {
  * draft, when it made every record readable by everyone signed in (shared) and the starter did not:
  * - the reader settled that people from outside sign up (neighbours, members, customers): back to
  *   private, said as an assumption, since they would otherwise read each other's records;
- * - the reader settled a team or one person: kept, colleagues see each other's work;
+ * - the reader settled a team or one person: back to private until they choose, the question
+ *   shown where worth asking (T2560); answered shared, colleagues see each other's work;
  * - the reader could not tell: kept, and said as an assumption so it is seen.
  * A starter that is shared itself (a support desk, a CRM) is inherited, not decided: kept.
  */
@@ -193,8 +194,29 @@ export function keptOwn(
       : undefined;
   if (inherited && sharing !== "own") return asked ? { files, assumption: asked } : { files };
   const audience = readDescription(description).audience;
-  if (sharing !== "own" && (audience === "team" || audience === "me"))
+  // A team or one person, unanswered: the draft's shared is no choice of theirs, so back to
+  // private until they choose, the question shown where worth asking, as for a private draft
+  // (T2560). An unattended build never asks, so it never opens records on the draft alone.
+  if (sharing !== "own" && (audience === "team" || audience === "me")) {
+    const closed = applyOperations({ spec, auth: authText }, [
+      { op: "setDefaultAccess", args: { access: "private" } },
+    ]);
+    if (closed.ok && closed.files.auth !== undefined) {
+      const back = { ...files, "smithable.auth.yml": closed.files.auth };
+      return worthAsking(description)
+        ? {
+            files: back,
+            assumption: {
+              part: "signedIn",
+              question,
+              chosen: `${own}, until you choose.`,
+              options: [shared],
+            },
+          }
+        : { files: back };
+    }
     return asked ? { files, assumption: asked } : { files };
+  }
   if (audience === undefined && sharing !== "own")
     return {
       files,
