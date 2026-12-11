@@ -125,34 +125,36 @@ test("the answer places the rule there, with its selector and warnings; an old i
   );
 });
 
-test("apply writes the rule as shown, refuses another or a moved app, and undo takes it out", async () => {
+test("apply writes only the rule placed and shown, once, on the revision shown; undo takes it out", async () => {
   const dir = project();
   const { call, ctx } = studio(dir);
-  const asked = await call("POST", "/api/ask", { request: "grey card text", place: {} });
-  const placed = await call("POST", "/api/style/place", { id: asked.id, answer: "Everywhere" });
-  // Not the rule shown: refused, nothing written.
-  const other = await call("POST", "/api/style", {
-    css: '[data-kit="card"] { color: #000000 }',
-    hash: placed.hash,
-    revision: placed.revision,
-  });
-  expect(other.ok).toBe(false);
-  const applied = await call("POST", "/api/style", {
-    css: placed.css,
-    hash: placed.hash,
-    revision: placed.revision,
-    words: "grey card text",
-  });
-  expect(applied).toMatchObject({ ok: true });
-  expect(ctx.changed).toHaveBeenCalled();
-  const list = await call("GET", "/api/style");
-  expect(list.rules).toHaveLength(1);
-  // The revision shown has moved now: the same rule again is refused.
+  const ask = async () => {
+    const asked = await call("POST", "/api/ask", { request: "grey card text", place: {} });
+    return call("POST", "/api/style/place", { id: asked.id, answer: "Everywhere" });
+  };
+  const styles = () => readFileSync(join(dir, "src", "custom", "styles.css"), "utf8");
+  // The client names the proposal, never the CSS: another id is refused, nothing written.
+  const placed = await ask();
   expect(
-    (await call("POST", "/api/style", { css: placed.css, revision: placed.revision })).ok,
+    (await call("POST", "/api/style", { id: "other", css: "[data-kit] { color: #000 }" })).ok,
   ).toBe(false);
+  expect(styles()).toBe("/* mine */\n");
+  // The app moved since it was shown: refused by the command, nothing written.
+  writeFileSync(join(dir, "notes.txt"), "moved\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: moved"]);
+  expect((await call("POST", "/api/style", { id: placed.id })).ok).toBe(false);
+  expect(styles()).toBe("/* mine */\n");
+  // Shown again on this revision: applied once, then the same id is no longer the one shown.
+  const shown = await ask();
+  expect(await call("POST", "/api/style", { id: shown.id, words: "grey card text" })).toMatchObject(
+    { ok: true },
+  );
+  expect(ctx.changed).toHaveBeenCalled();
+  expect((await call("GET", "/api/style")).rules).toHaveLength(1);
+  expect((await call("POST", "/api/style", { id: shown.id })).ok).toBe(false);
   expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
-  expect(readFileSync(join(dir, "src", "custom", "styles.css"), "utf8")).toBe("/* mine */\n");
+  expect(styles()).toBe("/* mine */\n");
   expect((await call("GET", "/api/style")).rules).toEqual([]);
 });
 

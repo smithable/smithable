@@ -69,6 +69,8 @@ export interface StudioContext {
         base?: string;
         /** A style rule's: the page and section the preview showed, asked about (T3060). */
         place?: { page?: string; section?: string };
+        /** The rule as placed and shown, on the revision shown: the only one Apply writes. */
+        placed?: { css: string; hash: string; revision: string };
       }
     >
   >;

@@ -124,7 +124,12 @@ export function StyleBar({
       </ul>
       {problem && <p role="alert">{problem}</p>}
       <div className="flex gap-2">
-        <Button disabled={busy} onClick={apply}>
+        {/* Only once the preview has answered that it shows the rule: nothing applied unseen. */}
+        <Button
+          disabled={busy || seen.count === undefined}
+          title={seen.count === undefined ? "Waiting for the preview to show it" : undefined}
+          onClick={apply}
+        >
           Apply
         </Button>
         <Button variant="ghost" disabled={busy} onClick={() => onClose()}>

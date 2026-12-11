@@ -75,6 +75,8 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
       return json({ kind: "failed", message: "Say Everywhere, this page or this section." });
     const scoped = scopeStyleRule(current.proposal.rule, where);
     if (!scoped.ok) return json({ kind: "none", reason: `${scoped.part}: ${scoped.reason}.` });
+    const revision = projectRevision(dir);
+    current.placed = { css: scoped.css, hash: scoped.hash, revision };
     return json({
       kind: "style",
       id,
@@ -82,19 +84,23 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
       selector: selectorOf(scoped.css),
       hash: scoped.hash,
       where,
-      revision: projectRevision(dir),
+      revision,
       warnings: styleWarnings(dir, scoped),
       ...(current.proposal.note ? { note: current.proposal.note } : {}),
     });
   }
   if (req.method === "POST" && url.pathname === "/api/style") {
-    // Apply: the rule as shown (its hash) on the revision shown; Remove: by its id. One undo each.
-    const { css, hash, revision, words, remove } = await body();
-    const args = typeof remove === "string" ? ["remove", remove] : ["add", String(css ?? "")];
+    // Apply: the rule this proposal placed and showed, kept here, on the revision shown, once;
+    // Remove: an applied rule by its id. One undo each.
+    const { id, words, remove } = await body();
+    const shown = typeof remove === "string" ? undefined : pending.standard;
+    if (typeof remove !== "string" && (!shown || shown.id !== id || !shown.placed))
+      return json({ ok: false, output: "That style rule is no longer the one shown." });
+    const placed = shown?.placed;
+    const args = placed ? ["add", placed.css] : ["remove", String(remove)];
     const result = await capture((io) =>
       styleRules(dir, io, args, {
-        ...(typeof hash === "string" ? { hash } : {}),
-        ...(typeof revision === "string" ? { revision } : {}),
+        ...(placed ? { hash: placed.hash, revision: placed.revision } : {}),
         ...(typeof words === "string" ? { words } : {}),
       }),
     );
