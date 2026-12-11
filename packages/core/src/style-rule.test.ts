@@ -156,7 +156,7 @@ describe("serializeStyleRule", () => {
   it("refuses a rule changed after it was checked", () => {
     const r = rule('[data-part="title"] { color: #333 }');
     const tampered = (change: (x: StyleRule) => void) => {
-      const copy = structuredClone(r);
+      const copy: StyleRule = JSON.parse(JSON.stringify(r));
       change(copy);
       return () => serializeStyleRule(copy);
     };
