@@ -115,8 +115,9 @@ describe("checkStyleRule", () => {
 
   it("keeps text readable at opacity inside the kit's most faded part", () => {
     const kitMostFaded = 0.5; // opacity-50, the kit's lowest on a visible part
-    expect(STYLE_BOUNDS.opacity.least * kitMostFaded).toBeGreaterThanOrEqual(0.3);
-    expect(refused('[data-part="help"] { opacity: 0.5 }')).toBe("opacity: 0.5");
+    // A page's rule and a part's rule inside it, both at the floor, inside the kit's faded part.
+    expect(STYLE_BOUNDS.opacity.least ** 2 * kitMostFaded).toBeGreaterThanOrEqual(0.3);
+    expect(refused('[data-part="help"] { opacity: 0.7 }')).toBe("opacity: 0.7");
   });
 
   it("leaves most of a phone's width at the most spacing and border", () => {
@@ -179,6 +180,10 @@ describe("serializeStyleRule", () => {
       tampered((x) => {
         x.media = "screen";
       }),
+    ).toThrow();
+    expect(tampered((x) => Object.assign(x, { selector: [] }))).toThrow();
+    expect(
+      tampered((x) => Object.assign(x, { selector: [[{ hook: "section", value: "hero" }]] })),
     ).toThrow();
   });
 

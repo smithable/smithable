@@ -58,8 +58,8 @@ export const STYLE_BOUNDS = {
   shadowBlur: { least: 0, most: 48, unit: "px" },
   shadowSpread: { least: -8, most: 8, unit: "px" },
   lineHeight: { least: 1, most: 2, unit: "" },
-  /** Opacity's floor: inside the kit's most faded part (0.5) the text keeps 0.3. */
-  opacity: { least: 0.6, most: 1, unit: "" },
+  /** Opacity's floor: two rules nested inside the kit's most faded part (0.5) keep 0.3. */
+  opacity: { least: 0.8, most: 1, unit: "" },
 } as const;
 type Bound = { least: number; most: number; unit: string };
 
@@ -401,6 +401,9 @@ export function serializeStyleRule(rule: StyleRule): string {
   const bad =
     (rule.media !== undefined && !STYLE_MEDIA.includes(rule.media)) ||
     !rule.declarations.length ||
+    !rule.selector.length ||
+    rule.selector.length > 4 ||
+    !whereOf(rule.selector).ok ||
     rule.selector.some(
       (c) => !c.length || c.some((h) => !STYLE_HOOKS.includes(h.hook) || !NAME.test(h.value)),
     ) ||
