@@ -127075,7 +127075,7 @@ export async function runClose(viewer: Viewer | null, id: number, asked: z.outpu
   check(closeAccess, viewer, row.ownerId);
   if (!closeFits(row, viewer)) throw new Error("This cannot be done now.");
   const one = { ...plan(viewer, row, asked), seen };
-  return supportCaseData.update(viewer, id, one.values, "close", ["status","assigneeId"], (tx) => {
+  return supportCaseData.update(viewer, id, one.values, "close", ["status"], (tx) => {
     guard?.(tx);
     const now = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
     if (now) unchanged(now, seen);
@@ -127106,7 +127106,7 @@ export async function runCloseMany(viewer: Viewer | null, ids: number[], asked: 
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "close", ["status","assigneeId"]);
+      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "close", ["status"]);
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "close", model: "SupportCase", record: changed.id, fields: ["status","assignee"] });
       outgoing(tx, viewer, "SupportCase", "close", changed, before);
@@ -127159,7 +127159,7 @@ export const closeAskUi: ModelUi = {
   titleField: "id",
   columns: [],
   fields: [
-    ...supportCaseUi.fields.filter((f) => f.name === "assigneeId").map((f) => ({ ...f, locked: undefined, text: "models.SupportCase.fields.assignee.label" })).map((f) => ({ ...f, required: true })),
+    ...supportCaseUi.fields.filter((f) => f.name === "assigneeId").map((f) => ({ ...f, text: "models.SupportCase.fields.assignee.label" })).map((f) => ({ ...f, required: true })),
   ],
   sections: [],
 };
@@ -127371,7 +127371,7 @@ export async function runStartWork(viewer: Viewer | null, id: number, asked: z.o
   check(startWorkAccess, viewer, row.ownerId);
   if (!startWorkFits(row, viewer)) throw new Error("This cannot be done now.");
   const one = { ...plan(viewer, row, asked), seen };
-  return supportCaseData.update(viewer, id, one.values, "startWork", ["status","assigneeId"], (tx) => {
+  return supportCaseData.update(viewer, id, one.values, "startWork", ["status"], (tx) => {
     guard?.(tx);
     const now = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, id)).get();
     if (now) unchanged(now, seen);
@@ -127402,7 +127402,7 @@ export async function runStartWorkMany(viewer: Viewer | null, ids: number[], ask
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "startWork", ["status","assigneeId"]);
+      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "startWork", ["status"]);
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "startWork", model: "SupportCase", record: changed.id, fields: ["status","assignee"] });
       outgoing(tx, viewer, "SupportCase", "startWork", changed, before);
@@ -127455,7 +127455,7 @@ export const startWorkAskUi: ModelUi = {
   titleField: "id",
   columns: [],
   fields: [
-    ...supportCaseUi.fields.filter((f) => f.name === "assigneeId").map((f) => ({ ...f, locked: undefined, text: "models.SupportCase.fields.assignee.label" })).map((f) => ({ ...f, required: true })),
+    ...supportCaseUi.fields.filter((f) => f.name === "assigneeId").map((f) => ({ ...f, text: "models.SupportCase.fields.assignee.label" })).map((f) => ({ ...f, required: true })),
   ],
   sections: [],
 };
@@ -134007,12 +134007,12 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
   "src/generated/actions/assign-to.server.ts": "af50fb9b generated",
   "src/generated/actions/assign-to.ts": "695b7f57 generated",
-  "src/generated/actions/close.server.ts": "07d2346c generated",
-  "src/generated/actions/close.ts": "9d1e0faf generated",
+  "src/generated/actions/close.server.ts": "485702b4 generated",
+  "src/generated/actions/close.ts": "90266393 generated",
   "src/generated/actions/reopen.server.ts": "5c023484 generated",
   "src/generated/actions/reopen.ts": "47cc7a6f generated",
-  "src/generated/actions/start-work.server.ts": "d948b286 generated",
-  "src/generated/actions/start-work.ts": "7ca6914a generated",
+  "src/generated/actions/start-work.server.ts": "b4008c2e generated",
+  "src/generated/actions/start-work.ts": "2fdc7c64 generated",
   "src/generated/activity.server.ts": "958f7815 generated",
   "src/generated/app.ts": "50242584 generated",
   "src/generated/ask.server.ts": "b033dbac generated",
