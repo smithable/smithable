@@ -13,6 +13,16 @@ it where the person's own CSS already lives. The second half is about what Studi
 the person has looked at, since a style rule is only as safe as the pages and screen sizes it
 was seen on.
 
+## What was asked, and where it is met
+
+The product owner's notes hold three asks; each is met in the section named.
+
+| Asked | Met in |
+| --- | --- |
+| A request to Smith for a look the normal controls and theme cannot give becomes a CSS change, shown before it is applied; is the risk of a broken page acceptable? | "The rule" and "Within bounds" limit what a rule can do; "Before it is applied" is the preview |
+| Smith asks each time whether the change applies everywhere or only to the selected page or section; applying is a notification bar that encourages a look through the whole app and shows warnings, such as failed contrast or a screen size not previewed | "Where it applies"; "Before it is applied" |
+| Studio gathers which pages the person has visited and on which screen sizes, and that becomes a feedback list in the app's review (low priority) | "What the person has looked at"; step 3 of the order of work |
+
 ## What stays as it is
 
 - The manifest holds no CSS. `docs/ARCHITECTURE.md` (the landing sections) rules out custom CSS
@@ -30,17 +40,29 @@ was seen on.
 One request gives one rule set: one selector and its declarations.
 
 **Where it applies.** Smith asks each time, before it writes anything: everywhere, or only the
-page or section the person has selected. The answer decides the selector's first part
-(`[data-page="orders"]`, `[data-section="hero"]`, or none). There is no remembered default; a
-rule that reaches further than the person meant is the commonest way a look breaks.
+page or section the person has selected. There is no remembered default; a rule that reaches
+further than the person meant is the commonest way a look breaks. A local rule always starts
+with its page (`[data-page="home"]`), and a section's rule adds the section inside that page
+(`[data-page="home"] [data-section="hero"]`): a section's name alone may be used on another
+page too. When the selected part is not the only one its selector matches on that page, the
+rule is refused as ambiguous and Smith says what else it would reach.
 
 **What it may aim at.** Only the kit's hooks, combined by descendant: a page, a kit component,
 a part, a field, a section. No class names, no element order, no `:has()` reaching outside the
 part, no `*`. A selector that matches nothing in the running preview is refused with the reason.
 
 **What it may change.** Looks only: colour, background (colours and gradients, no images),
-border, radius, shadow, spacing inside a part, type size, weight and style, opacity above a
-floor. Colours are the theme's own variables where one fits, so the rule follows light and dark.
+border, radius, shadow, spacing inside a part, type size, weight and style, opacity. Colours
+are the theme's own variables where one fits, so the rule follows light and dark.
+
+**Within bounds.** A property on the list is not enough: each value is parsed and held to a
+range and to the units the kit itself uses (`rem`, `px` for borders and shadows, unitless line
+height, the theme's colour variables or a plain colour). Type size, spacing, border width,
+radius, shadow spread and opacity each have a least and a most; a value outside is refused,
+never clamped silently. The bounds come with tests on what they are for: text a rule's part
+passes on to what is inside it, opacity on a part inside an already faded one, a control that
+keeps its focus ring, and a phone's width where larger type or spacing would push a part past
+the screen's edge.
 
 **What it may not.** Anything that moves or hides: `display`, `position`, `visibility`,
 `width` and `height`, `overflow`, `z-index`, `transform`, `content`; `@import`, `url(…)` to
@@ -60,9 +82,12 @@ Applying is a notification bar over the preview, not a button in the chat:
 - it says what the rule changes and where (everywhere, or the page or section named);
 - it asks the person to look through the whole app before applying, and lists what they have
   seen with the rule on and what they have not (see the next section);
-- it shows warnings when there are any, each in a line: text whose contrast against its
-  background falls under the floor the theme check uses (`packages/core/src/theme-fit.ts`), in light or in dark; a screen size the rule was
-  not seen on; a page the selector matches that was not opened;
+- it shows warnings when there are any, each in a line: low contrast, where the rule's text
+  and background are both plain colours or theme variables and their pair falls under the
+  floor the theme check uses (`packages/core/src/theme-fit.ts`), in light or in dark; unknown
+  contrast, where it cannot be worked out from the rule (a gradient, a colour with alpha, a
+  background the part only inherits), said as unknown and never as fine; a screen size the
+  rule was not seen on; a page the selector matches that was not opened;
 - it has two actions: apply, and discard.
 
 A warning does not stop the person. They own the look; the bar's work is that they apply it
@@ -71,13 +96,24 @@ knowing what was not checked.
 ## Where it is kept, and undoing it
 
 Applied rules live in `src/custom/styles.css`, between two marker comments, one rule set per
-request with a comment line above it giving the request's words and date. What is outside the
-markers is the person's own and is never read for meaning or changed.
+request. The file's other bytes are the person's own: never read for meaning, never changed,
+not even their line endings. A file where the markers are missing one of the pair, appear
+twice or are nested is refused as it is, with the line, and nothing is written.
 
-Writing it is a host command, as `smithable customize` is (`packages/cli/src/customize.ts`): it
-refuses on uncommitted changes, writes the file and makes a checkpoint, so one request is one
-undo. The engine packages stay free of disk access (rule 8); the allow-list and the selector
-grammar are in core so that the CLI, Studio and Smith check a rule the same way.
+The CSS written is serialised from the parsed, checked rule, never from Smith's text. The
+request's words are not put in the stylesheet: a comment built from someone's sentence could
+close itself and carry CSS. Each rule set has an id in its marker line, and the words, the date
+and where it applies are kept with the checkpoint's description.
+
+Writing it is a host command, as `smithable customize` is (`packages/cli/src/customize.ts`),
+and follows ARCHITECTURE §8 as every change does: it runs under the project's mutation lock,
+refuses on uncommitted changes, and is bound to what was approved, so Apply carries the rule's
+own hash and the source revision the preview showed, and is refused when either has changed
+since. It writes the file and makes one checkpoint, so one request is one undo; a failure
+rolls back to the checkpoint before it. The commit carries the `Smithable-AI` trailer as any
+change a model proposed. The engine packages stay free of disk access (rule 8); the allow-list,
+the bounds and the selector grammar are in core so that the CLI, Studio and Smith check a rule
+the same way.
 
 Studio lists the applied rules under the theme's settings, each with its words, where it
 applies and a remove action (the same command, the other way). After a kit update, a rule whose
