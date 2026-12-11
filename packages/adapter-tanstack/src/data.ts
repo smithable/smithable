@@ -460,10 +460,10 @@ ${
  * shows only what is on show now (show-window.md §5). It only ever takes records away.
  */
 export const ${n.list} = createServerFn()
-  .validator(z.object({ reading: z.boolean().optional() }).optional())
+  .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer) : undefined), canCreate: allows(${n.access}.create, viewer) };
+    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : undefined), canCreate: allows(${n.access}.create, viewer) };
   });`
     : `export const ${n.list} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
@@ -895,7 +895,7 @@ export function dataModule(
     ...(access.read.where && signedIn && access.read.owner ? ["or"] : []),
     ...(paged ? ["avg", "desc", "isNotNull", "max", "min", "sum"] : []),
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
-    ...(model.window ? ["and", "gt", "isNull", "lte", "or"] : []),
+    ...(model.window ? ["and", "gt", "isNull", "lte", "or", "sql"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
   ];
   const capacityCounted = capacity
@@ -2305,9 +2305,8 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
     return change === "all" || (change === "own" && !!viewer && (!among || among.includes(viewer.role)));
   },
 
-  /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
-  onShow() {
-    const at = requestNow();
+  /** The records on show at a time, the request's one time unless said: "from" empty or passed, "until" empty or to come. */
+  onShow(at = requestNow()) {
     return and(
       or(isNull(${n.table}.windowFrom), lte(${n.table}.windowFrom, at)),
       or(isNull(${n.table}.windowUntil), gt(${n.table}.windowUntil, at)),
@@ -2321,13 +2320,31 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
    * rule above still applies, so nothing they may not change): read from their own row, never
    * from the request (show-window.md §5).
    */
-  reading(viewer: Viewer | null) {${
-    signedIn
-      ? `
+  reading(viewer: Viewer | null, visitors = false): SQL | undefined {
+    // A public page looked at another time is previewed as its visitors get it: their read,
+    // narrowed further by the person's own and the time per record (show-window.md §6).
+    if (visitors) return and(${self}.previewed(viewer), ${self}.reading(viewer));
+    // A person looking at another time (show-window.md §6) sees at it what they may change, and
+    // the rest at now; a visitor, a key or the app itself who sends a time gets now.
+    const looking = lookingAt();
+    const change = looking && personOf(viewer) ? readScope(${n.access}.write, viewer) : "none";
+    if (looking && change === "all") return ${self}.onShow(looking);
+    const among = ${n.access}.write.among;
+    if (looking && viewer && change === "own" && (!among || among.includes(viewer.role))) {
+      const own = ${ownCondition(model, n)};
+      return or(and(own, ${self}.onShow(looking)), and(sql\`not coalesce(\${own}, 0)\`, ${self}.onShow()));
+    }${
+      signedIn
+        ? `
     if (viewer && !viewer.system && db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id)).get()?.on) return undefined;`
-      : ""
-  }
+        : ""
+    }
     return ${self}.onShow();
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? ${self}.scoped(null) : undefined;
   },
 
   /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
@@ -3523,7 +3540,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${model.window || windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${model.window ? 'import { lookingAt, requestNow } from "#/kit/trace.server";\n' : windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called

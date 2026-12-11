@@ -5,12 +5,18 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { now } from "./now";
+import { LOOK_HEADER } from "./show-window";
 
 interface Trace {
   traceId: string;
   spanId: string;
   /** The request's one time: every read of what is on show weighs records at it (show-window.md §4). */
   at: number;
+  /**
+   * The time a person chose to look at (show-window.md §6), as their tab sent it: read only for
+   * the records they may change, never for a write; undefined when they look at now.
+   */
+  lookAt?: number;
   /** Who the request is for, once known: a user's id or a key's name. */
   who?: string;
   role?: string;
@@ -29,6 +35,20 @@ const hex = (bytes: number) => randomBytes(bytes).toString("hex");
 export function requestNow(): Date {
   const at = store.getStore()?.at;
   return at === undefined ? now() : new Date(at);
+}
+
+/** The time the request looks at, when its person chose one (see Trace.lookAt). */
+export function lookingAt(): Date | undefined {
+  const at = store.getStore()?.lookAt;
+  return at === undefined ? undefined : new Date(at);
+}
+
+/** A tab's chosen time (LOOK_HEADER): milliseconds since 1970, within ten years of now. */
+function lookAt(request: Request, now: number): number | undefined {
+  const given = Number(request.headers.get(LOOK_HEADER));
+  return given && Number.isSafeInteger(given) && Math.abs(given - now) < 10 * 366 * 86_400_000
+    ? given
+    : undefined;
 }
 
 /** The current request's trace id; undefined outside a request. */
@@ -90,10 +110,12 @@ export async function traced(
   const given = TRACEPARENT.exec(request.headers.get("traceparent") ?? "")?.[1];
   // An all-zero id is invalid in the standard: a new one is made instead.
   const traceId = given && !/^0+$/.test(given) ? given : hex(16);
+  const at = now().getTime();
   const trace: Trace = {
     traceId,
     spanId: hex(8),
-    at: now().getTime(),
+    at,
+    lookAt: lookAt(request, at),
     address,
     browser: request.headers.get("user-agent") ?? undefined,
   };
