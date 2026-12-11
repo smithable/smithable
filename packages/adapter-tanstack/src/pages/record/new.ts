@@ -27,7 +27,7 @@ export function newRoute(
   const order = fieldOrder(page, model, ux, t);
   const component = `New${model.name}Page`;
   const options =
-    hasChoices(model) || (auth && addressOwnedForm(model, auth))
+    hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
       ? optionsFor(model, t, ir, auth)
       : undefined;
   // A model on a calendar: the new form can start at the hour chosen there (?startsAt=…).

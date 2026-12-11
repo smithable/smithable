@@ -39335,6 +39335,16 @@ describe("Project: on show between its times", () => {
     await expect(projectData.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
     await projectData.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });
+  test("a visitor who has not signed in: is not sent the times of a record on show", async () => {
+    const viewer = null;
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const row = (await projectData.list(viewer as never)).find((r) => r.id === inside.id);
+    expect(row && [row.windowFrom, row.windowUntil]).toEqual([null, null]);
+    const got = await projectData.get(viewer as never, inside.id);
+    expect(got && [got.windowFrom, got.windowUntil]).toEqual([null, null]);
+  });
 });
 
 describe("the contacted action", () => {
@@ -41988,7 +41998,7 @@ export const projectData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
-    return hideRefs(rows, "service", (ids, c = serviceData.readable(viewer)) => (c ? db.select({ id: schema.services.id }).from(schema.services).where(and(inArray(schema.services.id, ids), c)).all().map((r) => r.id) : ids));
+    return hideRefs(rows, "service", (ids, c = serviceData.readable(viewer)) => (c ? db.select({ id: schema.services.id }).from(schema.services).where(and(inArray(schema.services.id, ids), c)).all().map((r) => r.id) : ids)).map((row) => (("windowFrom" in row || "windowUntil" in row) && !allows(projectAccess.write, viewer, (row as Record<string, string | null>).ownerId) ? { ...row, windowFrom: null, windowUntil: null } : row));
   },
 
   /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */
@@ -42039,6 +42049,16 @@ export const projectData = {
     const among = projectAccess.write.among;
     const changesOwn = change === "own" && viewer && (!among || among.includes(viewer.role));
     return changesOwn ? or(onShow, eq(schema.projects.ownerId, viewer.id)) : onShow;
+  },
+
+  /**
+   * Whether the viewer may set a new record's show window: only someone who could change it once
+   * made, by the same update rule shown() weighs (show-window.md §4).
+   */
+  setsWindow(viewer: Viewer | null) {
+    const change = readScope(projectAccess.write, viewer);
+    const among = projectAccess.write.among;
+    return change === "all" || (change === "own" && !!viewer && (!among || among.includes(viewer.role)));
   },
 
   /** The records on show at the request's one time: "from" empty or passed, "until" empty or to come. */
@@ -42180,6 +42200,7 @@ export const projectData = {
         if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);
         const made = tx.insert(schema.projects).values({ ...values, ownerId: personOf(viewer) }).returning().get();
         audit(tx, viewer, { action: "created", model: "Project", record: made.id });
+        if ((made.windowFrom || made.windowUntil) && !allows(projectAccess.write, viewer, made.ownerId)) throw new AccessDenied(viewer !== null);
         return made;
       });
     } catch (error) {
@@ -42475,6 +42496,9 @@ export const getProject = createServerFn()
 export const projectOptions = createServerFn().handler(async () =>
   asPerson(async () => projectData.options(await currentViewer())),
 );
+
+/** Whether the viewer's form offers a new project's show window: null leaves it out (show-window.md §4). */
+export const projectWindowOptions = createServerFn().handler(async () => (projectData.setsWindow(await currentViewer()) ? undefined : null));
 
 export const createProject = createServerFn({ method: "POST" })
   .validator(projectSchema)
@@ -45133,6 +45157,7 @@ import { deleteProject, getProject, projectUi, updateProject } from "#/generated
 import { projectSchema } from "#/generated/project.schema";
 import { windowBanner } from "#/kit/show-window";
 import { serviceOptions } from "#/generated/service";
+import { projectWindowOptions } from "#/generated/project";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { BackTo, LastChange, PageHeader } from "#/kit/AppShell";
@@ -45211,7 +45236,7 @@ export const Route = createFileRoute("/projects/$id")({
   loader: async ({ params }) => {
     const found = await getProject({ data: Number(params.id) });
     if (!found) throw notFound();
-    return { ...found, options: { serviceId: await serviceOptions() }, history: await getHistory({ data: Number(params.id) }) };
+    return { ...found, options: { serviceId: await serviceOptions(), ...((await projectWindowOptions()) === null ? { windowFrom: null, windowUntil: null } : {}) }, history: await getHistory({ data: Number(params.id) }) };
   },
   head: ({ loaderData }) => {
     const row = loaderData?.row;
@@ -45454,6 +45479,7 @@ import { pageAccess, pageHead } from "#/generated/pages";
 import { createProject, projectUi } from "#/generated/project";
 import { projectSchema } from "#/generated/project.schema";
 import { serviceOptions } from "#/generated/service";
+import { projectWindowOptions } from "#/generated/project";
 import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
@@ -45464,7 +45490,7 @@ export const Route = createFileRoute("/projects/new")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["projects"], context.viewer, location.href),
   head: () => pageHead("projects", w.newOne("project")),
   validateSearch: (s: Search) => optional({ service: count(s.service) }),
-  loader: async () => ({ options: { serviceId: await serviceOptions() } }),
+  loader: async () => ({ options: { serviceId: await serviceOptions(), ...((await projectWindowOptions()) === null ? { windowFrom: null, windowUntil: null } : {}) } }),
   component: NewProjectPage,
 });
 
@@ -46788,7 +46814,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "0670468a generated",
   "src/db/seed.ts": "263f799f generated",
-  "src/generated/access.test.ts": "8042b0cb generated",
+  "src/generated/access.test.ts": "e69667d1 generated",
   "src/generated/actions/contacted.server.ts": "a8328751 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
   "src/generated/actions/lost.server.ts": "78c2046e generated",
@@ -46815,8 +46841,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "efa960a2 generated",
-  "src/generated/project.ts": "fd3db558 generated",
+  "src/generated/project.server.ts": "d5b35c7e generated",
+  "src/generated/project.ts": "f21f564e generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
@@ -46923,9 +46949,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4970ce1c generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
-  "src/routes/projects/$id.tsx": "b2a04d80 generated",
+  "src/routes/projects/$id.tsx": "8ac2988b generated",
   "src/routes/projects/index.tsx": "3743437b generated",
-  "src/routes/projects/new.tsx": "747fcb9b generated",
+  "src/routes/projects/new.tsx": "b5b607b0 generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
   "src/routes/services/$id.tsx": "e03608a3 generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",

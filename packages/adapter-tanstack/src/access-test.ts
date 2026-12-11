@@ -16,6 +16,7 @@ import {
   type SpecIR,
   type StandardActionIR,
   USER_MODEL,
+  type UxIR,
   uniqueScope,
 } from "@smithable/core";
 import { askedKeys } from "./actions.js";
@@ -31,6 +32,7 @@ import {
   literal,
   ownerKey,
   references,
+  threadLists,
 } from "./shared.js";
 
 const HEADER =
@@ -173,6 +175,8 @@ export function accessTestSource(
   auth: AuthIR,
   /** The models whose mails send a link to their document (record-documents.md §5). */
   sends: string[] = [],
+  /** The ux file: which lists are conversations (conversation.md §1). */
+  ux?: UxIR,
 ): string {
   const signedIn = auth.signIn !== "none";
   // A send stores the document, whose `from` reads the settings record: refused while there is
@@ -621,6 +625,45 @@ ${tests.join("\n\n")}
     await ${data}.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });`);
     }
+    // Only someone who may change a record sets its window: another who may only make one is
+    // refused the times, and makes it without them (show-window.md §4).
+    // A visitor above all, where visitors add these records.
+    const creator = roles.find((role) => {
+      const e = expected(access, role);
+      return e.create && !e.changeOthers && !e.changeOwn && !access.write.public;
+    });
+    if (creator !== undefined) {
+      const made =
+        creator === null
+          ? `${camel(model.name)}Values(null)`
+          : `${camel(model.name)}Values(viewer.id${sendsFiles(model) ? ", viewer.id" : ""})`;
+      cases.push(`  test(${JSON.stringify(`${creator ?? "a visitor who has not signed in"}: may not set the window of one they make`)}, async () => {
+    const viewer = ${creator === null ? "null" : `signedIn(${JSON.stringify(creator)})`};
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    await expect(${data}.create(viewer, { ...${made}, windowFrom: later })).rejects.toThrow(AccessDenied);
+    await expect(${data}.create(viewer, { ...${made}, windowUntil: later })).rejects.toThrow(AccessDenied);
+    await ${data}.create(viewer, ${made});
+  });`);
+    }
+    // When a record on show stops being so reaches only those who may change it: a reader of
+    // others' records, a visitor above all, gets its two times as nothing (show-window.md §4).
+    const reader = roles.find((role) => {
+      const e = expected(access, role);
+      return e.readOthers && !e.changeOthers;
+    });
+    if (reader !== undefined) {
+      const owner = signedIn ? "stranger.id" : "null";
+      cases.push(`  test(${JSON.stringify(`${reader ?? "a visitor who has not signed in"}: is not sent the times of a record on show`)}, async () => {
+    const viewer = ${reader === null ? "null" : `signedIn(${JSON.stringify(reader)})`};
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const inside = insert${model.name}(${owner}, { ${fits}windowFrom: earlier, windowUntil: later });
+    const row = (await ${data}.list(viewer as never)).find((r) => r.id === inside.id);
+    expect(row && [row.windowFrom, row.windowUntil]).toEqual([null, null]);
+    const got = await ${data}.get(viewer as never, inside.id);
+    expect(got && [got.windowFrom, got.windowUntil]).toEqual([null, null]);
+  });`);
+    }
     // An articles page reads through articleRows, as the page does (T2973): a visitor gets only
     // the article on show.
     const articled = ir.pages.filter(
@@ -676,6 +719,41 @@ ${tests.join("\n\n")}
       describes.push(`describe(${JSON.stringify(`${model.name}: on show between its times`)}, () => {
 ${cases.join("\n")}
 });`);
+  }
+  // A conversation's counts take only the messages the viewer may read, as their own model reads
+  // them: someone who reads only their own messages on a record counts theirs, not another's.
+  for (const model of signedIn && ux ? ir.models : []) {
+    for (const name of ux ? threadLists(model, ir, ux) : []) {
+      const list = model.fields.find((f) => f.name === name);
+      const child =
+        list?.type.kind === "relation"
+          ? ir.models.find((m) => m.name === (list.type as { model: string }).model)
+          : undefined;
+      const back = child?.fields.find(
+        (f) => f.type.kind === "relation" && !f.type.many && f.type.model === model.name,
+      );
+      if (!child || !back || !creatorOwned(child)) continue;
+      const parentAccess = modelAccess(model, auth);
+      const childAccess = modelAccess(child, auth);
+      const role = roles.find((r) => {
+        if (r === null) return false;
+        const parent = expected(parentAccess, r);
+        const message = expected(childAccess, r);
+        return parent.readOthers && message.readOwn && !message.readOthers;
+      });
+      if (!role) continue;
+      describes.push(`describe(${JSON.stringify(`${model.name}: its conversation's counts`)}, () => {
+  test(${JSON.stringify(`${role}: counts only the ${name} they may read`)}, async () => {
+    const viewer = signedIn(${JSON.stringify(role)});
+    const parent = insert${model.name}(stranger.id);
+    insert${child.name}(viewer.id, { ${back.name}Id: parent.id });
+    insert${child.name}(stranger.id, { ${back.name}Id: parent.id });
+    expect(${camel(model.name)}Data.threadCounts(viewer, [parent.id])[parent.id]?.count).toBe(1);
+    // Nor is it unread for them for a message they may not read.
+    expect((await ${camel(model.name)}Data.list(viewer, ${camel(model.name)}Data.unread(viewer))).map((r) => r.id)).not.toContain(parent.id);
+  });
+});`);
+    }
   }
   // A standard action: who may run it on others' records and on their own (whoever may edit,
   // narrowed by "allow"), and that it is refused on a record its condition does not fit.

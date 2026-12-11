@@ -621,7 +621,12 @@ ${values.join("\n")}
             <ModelForm
               ui={${n.ui}}
               app={app}
-              schema={${n.schema}}
+              schema={${n.schema}}${
+                // A visitor's form never sets when it is on show (show-window.md §4).
+                model.window
+                  ? "\n              options={{ windowFrom: null, windowUntil: null }}"
+                  : ""
+              }
               stickyActions={false}
               submitLabel=${attr(own.button ?? "Send")}
               onSubmit={async (values) => {

@@ -268,6 +268,7 @@ export function names(model: ModelIR, t: Texts) {
     module: `#/generated/${kebab(model.name)}`,
     options: `${own}Options`,
     ownerOptions: `${own}OwnerOptions`,
+    windowOptions: `${own}WindowOptions`,
     access: `${own}Access`,
     /** The roles that write on our side of a conversation of its records (support-portal-path.md §4). */
     ours: `${own}Ours`,
@@ -731,6 +732,14 @@ export function optionsFor(
       addressOwned(model)
         ? `...((await ${n.ownerOptions}()) === null ? { ${dataKey(owner)}: null } : {})`
         : `${dataKey(owner)}: await ${n.ownerOptions}()`,
+    );
+  }
+  // A show window only for someone who may change the record once made (show-window.md §4).
+  if (model.window) {
+    const n = names(model, t);
+    modules.set(n.module, [...(modules.get(n.module) ?? []), n.windowOptions]);
+    entries.push(
+      `...((await ${n.windowOptions}()) === null ? { windowFrom: null, windowUntil: null } : {})`,
     );
   }
   return {
