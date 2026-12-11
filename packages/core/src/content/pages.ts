@@ -44,6 +44,8 @@ const SECTION_TEXTS: Record<
   hero: { texts: ["eyebrow", "title", "subtitle", "button", "secondButton"], image: true },
   features: { texts: ["eyebrow", "title", "text"], items: ["title", "text", "image"], image: true },
   records: { texts: ["eyebrow", "title", "text"] },
+  // A chart section: its heading (the chart's name) and a line under it.
+  chart: { texts: ["eyebrow", "title", "text"] },
   pricing: {
     texts: ["eyebrow", "title", "text"],
     items: ["name", "price", "period", "text", "features", "button"],

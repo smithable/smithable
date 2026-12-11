@@ -287,6 +287,8 @@ export const w = {
   nextPicture: "Nästa bild",
   no: "Nej",
   noActivityInPeriod: "Ingen aktivitet under perioden.",
+  showValues: "Visa siffrorna",
+  noShares: "Siffrorna är inte delar av en helhet, så de ritas inte.",
   nobodyLeaveEmpty: "Ingen (lämna tomt)",
   noAnswer: "Det vet jag inte. Det här kan jag svara på:",
   noModelToAsk:
