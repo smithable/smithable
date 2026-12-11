@@ -4717,7 +4717,9 @@ async function painterFlow(dir, base) {
 async function kioskScheduleFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
-  let changed = false;
+  let heroChanges = 0;
+  const heroFontSize = (heading) =>
+    heading.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
   const heroPhoto = () =>
     page.waitForFunction(() => {
       const image = document.querySelector("[data-hero] img");
@@ -4751,6 +4753,9 @@ async function kioskScheduleFlow(dir, base) {
       .getByRole("heading", { level: 3 });
     await showAt("2026-11-21T12:55:00.000Z");
     await heroPhoto();
+    const picturedSize = await heroFontSize(
+      page.locator("[data-hero]").getByRole("heading", { name: "Find the truck", exact: true }),
+    );
     await venues.first().waitFor();
     if ((await venues.allTextContents()).join(",") !== "Saturday market,Sunday square")
       throw new Error("confirmed stops are missing or in the wrong order");
@@ -4793,10 +4798,25 @@ async function kioskScheduleFlow(dir, base) {
     await page.getByText("Thanks for your enquiry.").waitFor();
     const fallback = smithable(dir, "op", "setSectionPicture", "where", "hero");
     if (fallback.code !== 0) throw new Error(`remove the schedule hero picture: ${fallback.out}`);
-    changed = true;
+    heroChanges++;
+    const title = "Find the truck at MariehamnHarbourMarketAndSummerFoodTruckSchedule this weekend";
+    const copy = smithable(dir, "op", "setText", title, "pages", "where", "hero", "title");
+    if (copy.code !== 0) throw new Error(`set the schedule hero title: ${copy.out}`);
+    heroChanges++;
     await open(page, `${base}/where`);
     const plain = page.locator('[data-hero][data-layout="plain"]');
-    await plain.getByRole("heading", { name: "Find the truck", exact: true }).waitFor();
+    const heading = plain.getByRole("heading", { name: title, exact: true });
+    await heading.waitFor();
+    if ((await heroFontSize(heading)) <= picturedSize)
+      throw new Error("the image-free hero heading is no larger than the pictured heading");
+    if (
+      await heading.evaluate(
+        (element) =>
+          element.scrollWidth > element.clientWidth ||
+          document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      )
+    )
+      throw new Error("the long image-free hero heading overflows the phone viewport");
     await page.getByRole("link", { name: "Ask about catering", exact: true }).waitFor();
     await clock("2026-11-22T13:00:00.000Z");
     await signInAs(page, base, "staff");
@@ -4832,9 +4852,13 @@ async function kioskScheduleFlow(dir, base) {
     failures.push("kiosk schedule flow");
   } finally {
     await browser.close();
-    if (changed) {
+    while (heroChanges > 0) {
+      heroChanges--;
       const back = smithable(dir, "undo", "--yes");
-      if (back.code !== 0) failures.push(`kiosk schedule put back: ${back.out}`);
+      if (back.code !== 0) {
+        failures.push(`kiosk schedule put back: ${back.out}`);
+        break;
+      }
     }
   }
 }
