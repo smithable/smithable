@@ -460,10 +460,10 @@ ${
  * shows only what is on show now (show-window.md §5). It only ever takes records away.
  */
 export const ${n.list} = createServerFn()
-  .validator(z.object({ reading: z.boolean().optional() }).optional())
+  .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer) : undefined), canCreate: allows(${n.access}.create, viewer) };
+    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : undefined), canCreate: allows(${n.access}.create, viewer) };
   });`
     : `export const ${n.list} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
@@ -2320,7 +2320,10 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
    * rule above still applies, so nothing they may not change): read from their own row, never
    * from the request (show-window.md §5).
    */
-  reading(viewer: Viewer | null) {
+  reading(viewer: Viewer | null, visitors = false): SQL | undefined {
+    // A public page looked at another time is previewed as its visitors get it: their read,
+    // narrowed further by the person's own and the time per record (show-window.md §6).
+    if (visitors) return and(${self}.previewed(viewer), ${self}.reading(viewer));
     // A person looking at another time (show-window.md §6) sees at it what they may change, and
     // the rest at now; a visitor, a key or the app itself who sends a time gets now.
     const looking = lookingAt();
@@ -2337,6 +2340,11 @@ ${model.trash ? "    // What is in the trash is gone to every reader (docs/desig
         : ""
     }
     return ${self}.onShow();
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? ${self}.scoped(null) : undefined;
   },
 
   /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */

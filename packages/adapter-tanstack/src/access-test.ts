@@ -645,6 +645,39 @@ ${tests.join("\n\n")}
     await ${data}.create(viewer, ${made});
   });`);
     }
+    // Looking at another time (show-window.md §6): a record is weighed at the chosen time only
+    // where the viewer may change it; anyone else, a visitor who sends a time above all, gets now.
+    // Before starts later, inside is on show now and ends later, after has ended.
+    for (const role of roles) {
+      const e = expected(access, role);
+      if (!e.readOthers && !e.readOwn) continue;
+      const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
+      const title = role === null ? "a visitor who has not signed in" : role;
+      const owner = signedIn ? "stranger.id" : "null";
+      const others = e.readOthers
+        ? `
+    const before = insert${model.name}(${owner}, { ${fits}windowFrom: later });
+    const inside = insert${model.name}(${owner}, { ${fits}windowFrom: earlier, windowUntil: later });
+    const after = insert${model.name}(${owner}, { ${fits}windowUntil: earlier });
+    const shown = (await lookingAt(friday, () => ${data}.list(viewer as never, ${data}.reading(viewer as never)))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual(${JSON.stringify(e.changeOthers ? [true, false, false] : [false, true, false])});`
+        : "";
+      const own =
+        role !== null && signedIn && e.changeOwn && !e.changeOthers
+          ? `
+    const mine = insert${model.name}(viewer.id, { ${fits}windowFrom: later });
+    const theirs = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
+    const read = (await lookingAt(friday, () => ${data}.list(viewer, ${data}.reading(viewer)))).map((row) => row.id);
+    expect([mine.id, theirs.id].map((id) => read.includes(id))).toEqual([true, false]);`
+          : "";
+      if (!others && !own) continue;
+      cases.push(`  test(${JSON.stringify(`${title}: looking at another time sees at it only what they may change`)}, async () => {
+    const viewer = ${viewer};
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);${others}${own}
+  });`);
+    }
     // When a record on show stops being so reaches only those who may change it: a reader of
     // others' records, a visitor above all, gets its two times as nothing (show-window.md §4).
     const reader = roles.find((role) => {
@@ -1029,7 +1062,23 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${signedIn || audited ? `import { ${[...(signedIn ? ["user"] : []), ...(audited ? ["auditLog"] : [])].sort().join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${signedIn ? ", type Viewer" : ""} } from "#/kit/access";
-${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}
+${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
+  ir.models.some((m) => m.window)
+    ? `
+import { traced } from "#/kit/trace.server";
+
+/** Runs a read inside a request whose tab looks at another time (show-window.md §6). */
+async function lookingAt<T>(at: Date, read: () => Promise<T>): Promise<T> {
+  let out: T | undefined;
+  const request = new Request("http://app.test/", { headers: { "x-look-at": String(at.getTime()) } });
+  await traced(request, undefined, async () => {
+    out = await read();
+    return new Response();
+  });
+  return out as T;
+}`
+    : ""
+}
 
 let counter = 0;
 const next = () => ++counter;

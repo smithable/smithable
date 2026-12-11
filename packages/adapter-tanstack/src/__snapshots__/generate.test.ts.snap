@@ -38973,6 +38973,18 @@ import { runVisited, runVisitedMany } from "./actions/visited.server";
 import { runQuoted, runQuotedMany } from "./actions/quoted.server";
 import { runWon, runWonMany } from "./actions/won.server";
 import { runLost, runLostMany } from "./actions/lost.server";
+import { traced } from "#/kit/trace.server";
+
+/** Runs a read inside a request whose tab looks at another time (show-window.md §6). */
+async function lookingAt<T>(at: Date, read: () => Promise<T>): Promise<T> {
+  let out: T | undefined;
+  const request = new Request("http://app.test/", { headers: { "x-look-at": String(at.getTime()) } });
+  await traced(request, undefined, async () => {
+    out = await read();
+    return new Response();
+  });
+  return out as T;
+}
 
 let counter = 0;
 const next = () => ++counter;
@@ -39334,6 +39346,39 @@ describe("Project: on show between its times", () => {
     // A time sent as undefined is left as stored, so it is weighed as stored (a second reviewer on #1788).
     await expect(projectData.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
     await projectData.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
+  });
+  test("admin: looking at another time sees at it only what they may change", async () => {
+    const viewer = signedIn("admin");
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    const shown = (await lookingAt(friday, () => projectData.list(viewer as never, projectData.reading(viewer as never)))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([true,false,false]);
+  });
+  test("crew: looking at another time sees at it only what they may change", async () => {
+    const viewer = signedIn("crew");
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    const shown = (await lookingAt(friday, () => projectData.list(viewer as never, projectData.reading(viewer as never)))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([true,false,false]);
+  });
+  test("a visitor who has not signed in: looking at another time sees at it only what they may change", async () => {
+    const viewer = null;
+    const earlier = new Date(Date.now() - 60 * 60 * 1000);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const before = insertProject(stranger.id, { windowFrom: later });
+    const inside = insertProject(stranger.id, { windowFrom: earlier, windowUntil: later });
+    const after = insertProject(stranger.id, { windowUntil: earlier });
+    const shown = (await lookingAt(friday, () => projectData.list(viewer as never, projectData.reading(viewer as never)))).map((row) => row.id);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([false,true,false]);
   });
   test("a visitor who has not signed in: is not sent the times of a record on show", async () => {
     const viewer = null;
@@ -42076,7 +42121,10 @@ export const projectData = {
    * rule above still applies, so nothing they may not change): read from their own row, never
    * from the request (show-window.md §5).
    */
-  reading(viewer: Viewer | null) {
+  reading(viewer: Viewer | null, visitors = false): SQL | undefined {
+    // A public page looked at another time is previewed as its visitors get it: their read,
+    // narrowed further by the person's own and the time per record (show-window.md §6).
+    if (visitors) return and(projectData.previewed(viewer), projectData.reading(viewer));
     // A person looking at another time (show-window.md §6) sees at it what they may change, and
     // the rest at now; a visitor, a key or the app itself who sends a time gets now.
     const looking = lookingAt();
@@ -42089,6 +42137,11 @@ export const projectData = {
     }
     if (viewer && !viewer.system && db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id)).get()?.on) return undefined;
     return projectData.onShow();
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? projectData.scoped(null) : undefined;
   },
 
   /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
@@ -42482,10 +42535,10 @@ export const projectDeleteRule: Rule = { public: false, roles: ["admin"], owner:
  * shows only what is on show now (show-window.md §5). It only ever takes records away.
  */
 export const listProjects = createServerFn()
-  .validator(z.object({ reading: z.boolean().optional() }).optional())
+  .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    return { rows: await projectData.list(viewer, data?.reading ? projectData.reading(viewer) : undefined), canCreate: allows(projectAccess.create, viewer) };
+    return { rows: await projectData.list(viewer, data?.reading ? projectData.reading(viewer, data.visitors) : undefined), canCreate: allows(projectAccess.create, viewer) };
   });
 
 export const getProject = createServerFn()
@@ -45061,7 +45114,7 @@ export const Route = createFileRoute("/")({
   head: () => pageHead("home"),
   loader: async () => {
     const services = (await listServices()).rows;
-    const projects = (await listProjects({ data: { reading: true } })).rows;
+    const projects = (await listProjects({ data: { reading: true, visitors: true } })).rows;
     return { "services": services.slice(0, 6), "latest": projects.slice(0, 6) };
   },
   component: HomePage,
@@ -46823,7 +46876,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "0670468a generated",
   "src/db/seed.ts": "263f799f generated",
-  "src/generated/access.test.ts": "e69667d1 generated",
+  "src/generated/access.test.ts": "b0cd1dd7 generated",
   "src/generated/actions/contacted.server.ts": "a8328751 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
   "src/generated/actions/lost.server.ts": "78c2046e generated",
@@ -46850,8 +46903,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "337a3bff generated",
-  "src/generated/project.ts": "f21f564e generated",
+  "src/generated/project.server.ts": "a2a1e632 generated",
+  "src/generated/project.ts": "42d7bb9c generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
@@ -46956,7 +47009,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "4970ce1c generated",
+  "src/routes/index.tsx": "dbd43ef1 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "8ac2988b generated",
   "src/routes/projects/index.tsx": "3743437b generated",

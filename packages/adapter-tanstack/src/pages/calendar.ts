@@ -53,6 +53,8 @@ function recordPageId(model: string, ir: GenContext["ir"]): string | undefined {
 }
 
 export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
+  // A public calendar looked at another time is previewed as visitors get it (show-window.md §6).
+  const visitors = ctx.auth.public.pages.includes(page.id) ? ", true" : "";
   const { ir, t } = ctx;
   const { pattern } = page;
   const model = modelNamed(ir, pattern.model);
@@ -226,7 +228,7 @@ const getRange = createServerFn()
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();${filtering ? filtering.prelude.map((line) => `\n    ${line}`).join("") : ""}
-    const rows = await ${n.data}.list(viewer, ${filtering ? `and(${[range, ...(model.window ? [`${n.data}.reading(viewer)`] : []), ...filtering.conditions].join(", ")})` : model.window ? `and(${range}, ${n.data}.reading(viewer))` : range});${lengths}${colorLoad}
+    const rows = await ${n.data}.list(viewer, ${filtering ? `and(${[range, ...(model.window ? [`${n.data}.reading(viewer${visitors})`] : []), ...filtering.conditions].join(", ")})` : model.window ? `and(${range}, ${n.data}.reading(viewer${visitors}))` : range});${lengths}${colorLoad}
     return {
       items: rows.map((row) => ({
         id: row.id,
