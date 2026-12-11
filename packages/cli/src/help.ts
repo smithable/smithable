@@ -427,6 +427,16 @@ export const COMMANDS: Command[] = [
     options: ["dir"],
   },
   {
+    name: "style",
+    usage: "style add '<rule>' | style remove <id>",
+    text: [
+      "Write a checked style rule into the marked block of src/custom/styles.css, or take one",
+      "out: the kit's hooks only, looks only, each value within its bounds; one undo each",
+      "(--hash and --revision refuse a rule or an app changed since it was previewed)",
+    ],
+    options: ["hash", "revision", "words", "ai", "dir"],
+  },
+  {
     name: "context",
     usage: 'context "<req>"',
     text: [

@@ -6,7 +6,7 @@ different days. We also need a way to preview the changes, and we need this is i
 parts of an app, not in studio. I recommend that resources can 'enable' this which adds something
 like 'from' and 'until' which can be unset as well, and when set it will only render depending on
 the current time. When previewing one can choose which date and time to use." Nothing is built.
-Merging this note is the go-ahead for step 1; the two open choices in §9 are Johan's.
+Merging this note is the go-ahead for step 1; the two choices in §9 are made.
 
 ## 1. What people get
 
@@ -120,14 +120,23 @@ Consequences, each following from "as a trashed record" for those who may not ch
 - **The record's page** outside its window carries a banner for them: "Not on show: visitors see
   this from Friday 12 December 18:00."
 - **Reading pages** (the public pages, sections that list records, the articles and menu patterns,
-  the calendar) show the crew what visitors see now, so the front page never looks different to its
-  owner than to a guest. The mark and the banner are how the crew find what is waiting; the look
-  ahead is how they see it in place.
+  the calendar) show the crew what visitors see now, unless the person has chosen otherwise. A
+  person who may change records of a windowed model has one switch in **their own settings** (the
+  dialog under their name, beside their time zone and notifications; generated apps have no
+  profile page), "Show me what is not on show", off at first and kept per person on their own row.
+  With it on, the reading pages also show that person the records they may change that are
+  waiting or ended, each with one **badge** ("From 12 Dec 18:00", "Ended 7 Dec") on whatever
+  the record is drawn as there: its row, its card, its block. One per record is enough, so its
+  pictures carry none of their own. The badge is drawn by the page from the record's two times,
+  never into a file, so nobody else gets it. The look ahead (§6) is still how they see a coming day as it will be.
 
 So there are two reads, and each page uses one. The **keeping read** (the crud page, the data page,
 the record's own page, pickers in the crew's forms) is the rule of §4 as written. The **reading-page
 read** is stricter: the ordinary read scope and on show at T for every record, the crew's too, where
-T is now unless the person is looking at another time (§6).
+T is now unless the person is looking at another time (§6). For a person whose switch is on, the
+reading-page read is the keeping read: the choice only ever adds records the rule of §4 already
+gives that person, so it is no new right, and it is read on the server from the person's own row,
+never from the request.
 
 ## 6. Looking at another time
 
@@ -174,14 +183,14 @@ T is now unless the person is looking at another time (§6).
 - **Looking back**: the look at another time shows today's records at that time, not what the data
   was then. Changes in Studio and the activity log answer that.
 
-## 9. Open choices (Johan's)
+## 9. Choices made (Johan, 2026-12-10)
 
-1. **The word in the spec.** `window: true` is short and says "between two times"; `showing: true`
-   and `onShow: true` read more plainly. The app's own words ("On show", "From", "Until") live in
-   the content file either way.
-2. **What the crew see on reading pages.** Proposed above: what visitors see now, with the look
-   ahead for the rest. The other way (the crew always see everything everywhere, marked) is simpler
-   to build and makes the public pages look different to their owner than to a guest.
+1. **The word in the spec** is `window: true`. The app's own words ("On show", "From", "Until")
+   live in the content file. Step 3 ships them as the kit's own words in the app's language
+   (English and Swedish, like the trash's); the content-file words a maker can change follow as
+   T3088.
+2. **What the crew see on reading pages** is each person's own choice, in their own settings, and
+   what is not on show carries one badge per record, on its row, card or block (§5).
 
 ## 10. Delivery and acceptance
 
@@ -200,7 +209,11 @@ T is now unless the person is looking at another time (§6).
    changes generated apps' access rules and migrations, so it is reviewed before merge and runs the
    local gate.
 3. **The generated app, keeping:** the form's group, the list's mark and filter, the banner, the
-   time zone. Tests: set, clear, each line of words, the filter.
+   time zone, the choice in the person's settings and the badge on reading pages. Tests: set, clear,
+   each line of words, the filter; with the choice off a person who may change films sees the
+   front page as a visitor does; with it on they see a waiting and an ended film there, each with
+   one badge on its card or row, and still not a record they may not change; a
+   visitor and a reader never get the choice or a badge.
 4. **Looking at another time:** the control, the bar, the time honoured only for records the person
    may change, never for a visitor, never for a write. Tests: a visitor sending the time gets now;
    a person who may change films but not offers sees films at Friday and offers at now; within one

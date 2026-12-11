@@ -16,7 +16,8 @@ import {
   titleField,
   USER_MODEL,
 } from "@smithable/core";
-import { checksLoaded, hasLocks, textBounds } from "./data.js";
+import { hasSignIn } from "./auth.js";
+import { checksLoaded, hasLocks, ownerRuled, textBounds } from "./data.js";
 import { formulaCompiler, formulasName } from "./formulas.js";
 import { afterCustom, OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import {
@@ -543,7 +544,7 @@ export const ${a.askUi}: ModelUi = {
   titleField: "id",
   columns: [],
   fields: [
-${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? "" : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
+${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? (x.model === action.on && action.set.some((v) => [v.field, dataKey(modelNamed(ir, action.on).fields.find((f) => f.name === v.field) as FieldIR)].includes(x.field)) ? "locked: undefined, " : "") : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
   ],
   sections: ${literal(
     [...new Set(asked.filter((x) => x.key !== x.field).map((x) => x.model))].map((m) => ({
@@ -692,11 +693,12 @@ export function standardActionServer(
     toldAbout(ir, m)
       ? `\n      outgoing(tx, viewer, ${JSON.stringify(m)}, ${what}, ${record}${before && `, ${before}`});`
       : "";
-  // The columns the action may change although locked: the fields its set gives a value, never
-  // one it asks the person for (docs/design/actions.md, Access).
+  // The columns the action may change although locked: the fields its set names, given a value
+  // or asked for (docs/design/actions.md, Access); never a field its change makes required. Its
+  // when and access still decide who runs it on which record; nothing else in the request is freed.
   const frees = action.set
-    .filter((v) => !("asked" in v))
-    .map((v) => dataKey(model.fields.find((f) => f.name === v.field) as FieldIR));
+    .map((v) => v.field)
+    .map((name) => dataKey(model.fields.find((f) => f.name === name) as FieldIR));
   // A record an action adds gets its numbers counting up as a create does (orders.md §4).
   const numbered = (m: ModelIR, table: string, values: string, source?: string) =>
     sequenceEntries(m, auth, table, ownerExpr(m, names(m, t), values, source))
@@ -709,14 +711,14 @@ export function standardActionServer(
     .join("");
   // The record as it was, its change checked as update() checks one (A 153), the action's own
   // set freeing what it may change although locked; access is the action's, checked before.
-  // An address owner the action sets or asks for: a chooser's value as written, anyone else keeps
-  // the record's own (ownership never passes to the runner; support-portal-path.md §2).
-  const carriesOwner = addressOwned(model) && action.set.some((v) => v.field === model.ownedBy);
+  // Whose the record is after the change: the model's own rule, as its update applies it (T819):
+  // ownership never passes to a runner who may not choose it, in bulk or with adds too.
+  const owned = ownerRuled(model, hasSignIn(auth));
   const writes = (p: string) => `{
       const before = tx.select().from(${n.table}).where(eq(${n.table}.id, ${p}.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, ${p}.seen);
-      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${carriesOwner ? `{ ...${p}.values, ...(${p}.values.${model.ownedBy} === undefined ? {} : { ${model.ownedBy}: ${n.data}.chooses(viewer) ? ${n.data}.ownerFor(viewer, ${p}.values.${model.ownedBy}) : before.${model.ownedBy} }) }` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""});
+      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before)` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""});
       const changed = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, ${p}.id)).returning().get();
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: changed.id, fields: ${setFields} });${tell(model.name, JSON.stringify(action.name), "changed", "before")}
       const inserted = [

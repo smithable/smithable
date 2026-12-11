@@ -6,6 +6,7 @@ import {
   type ContentImage,
   camel,
   cardLine,
+  type DashboardItem,
   filmFiles,
   humanize,
   isPictures,
@@ -43,6 +44,7 @@ import {
   type Texts,
   titleField,
 } from "../shared.js";
+import { chartParts, tileKind, whereRows } from "./charts.js";
 import { LUCIDE, workspaceEntries } from "./root.js";
 
 /** A hero film's player: its file, or a stored film's renditions, and its own origin. */
@@ -181,7 +183,8 @@ export function landingRoute(
   ].map((name) => {
     const n = names(modelNamed(ir, name), t);
     imports.add(n.module, n.list);
-    return `    const ${camel(plural(name))} = (await ${n.list}()).rows;`;
+    // A reading page: what is on show now, for the crew too (show-window.md §5).
+    return `    const ${camel(plural(name))} = (await ${n.list}(${modelNamed(ir, name).window ? (auth.public.pages.includes(page.id) ? "{ data: { reading: true, visitors: true } }" : "{ data: { reading: true } }") : ""})).rows;`;
   });
   const shown = records.map((s) => {
     const rows = `${camel(plural(s.model as string))}${kept(s.where)}`;
@@ -213,7 +216,63 @@ export function landingRoute(
     shown.push(
       `${JSON.stringify(`${hero.name}Stage`)}: [...${camel(plural(stagedModel))}].sort(${listOrder(ir, ux, staged.id, stagedModel)}).slice(0, 6)`,
     );
-  const loaded = records.length > 0 || facts.length > 0 || Boolean(staged);
+  // Charts (dashboard-and-section-charts.md §2): worked out on the server over the rows the
+  // viewer may read, so the page gets only their numbers; a model they may not read, no chart.
+  const charted = framed === "parts" ? [] : sections.filter((s) => s.chart);
+  const chartCode = new Map<string, string>();
+  let chartsFn = "";
+  if (charted.length) {
+    const fn = `get${pascal(page.id)}Charts`;
+    imports
+      .add("@tanstack/react-start", "createServerFn")
+      .add("#/lib/viewer.server", "currentViewer")
+      .add("#/kit/access", "AccessDenied")
+      .add("#/generated/app", "app");
+    const models = [...new Set(charted.map((s) => (s.chart as DashboardItem).model))];
+    const rowsOf = (model: string) => `${camel(plural(model))}Charted`;
+    const values = charted.map((s) => {
+      const item = s.chart as DashboardItem;
+      const label = t.section(page.id, s.name).title ?? humanize(s.name);
+      const chart = chartParts(
+        item,
+        whereRows(rowsOf(item.model), item.where),
+        ir,
+        t,
+        imports,
+        imports,
+        {
+          label,
+          kind: tileKind(item, ir),
+          texts: `pages.${page.id}.${s.name}`,
+        },
+      );
+      chartCode.set(s.name, chart.code(`data.charts[${JSON.stringify(s.name)}]`));
+      return `    ${JSON.stringify(s.name)}: ${rowsOf(item.model)} === null ? null : ${chart.value},`;
+    });
+    chartsFn = `
+const ${fn} = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  const denied = (error: unknown) => {
+    if (error instanceof AccessDenied) return null;
+    throw error;
+  };
+${models
+  .map((name) => {
+    const n = names(modelNamed(ir, name), t);
+    imports.add(`#/generated/${kebab(name)}.server`, n.data);
+    return `  const ${rowsOf(name)} = await ${n.data}.list(viewer).catch(denied);`;
+  })
+  .join("\n")}
+  return {
+${values.join("\n")}
+  };
+});
+`;
+    lists.push(`    const charts = await ${fn}();`);
+    // Under a key of their own, so no chart's name meets another section's rows.
+    shown.push("charts");
+  }
+  const loaded = records.length > 0 || facts.length > 0 || Boolean(staged) || charted.length > 0;
   const loader = loaded
     ? `  loader: async () => {\n${lists.join("\n")}\n    return { ${shown.join(", ")} };\n  },\n`
     : "";
@@ -459,6 +518,21 @@ export function landingRoute(
               ([, tone]) => tone !== "neutral",
             ),
           );
+        // Outside its window (only a person who chose to see it is given one), the card's one badge
+        // says so, over a choice's (show-window.md §5; Johan: one badge per record is enough).
+        const mark = model.window
+          ? "windowMark(row.windowFrom, row.windowUntil, app.timeZone)"
+          : undefined;
+        if (mark) imports.add("#/kit/show-window", "windowMark");
+        const choiceBadge = choice
+          ? `${n.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.name)})?.choices?.find((c) => c.value === row.${choice.name})?.label`
+          : undefined;
+        const choiceTone =
+          tones && Object.keys(tones).length
+            ? `(${literal(tones)} as Record<string, "success" | "warning" | "danger">)[row.${choice?.name}]`
+            : undefined;
+        const badge = mark ? `${mark} ?? ${choiceBadge ?? "undefined"}` : choiceBadge;
+        const tone = mark ? `${mark} ? "warning" : ${choiceTone ?? "undefined"}` : choiceTone;
         return [
           `${open("RecordCards")}
           id=${attr(section.name)}${icon ? `\n          icon={${icon}}` : ""}${door ? `\n          door={${literal(door)}}` : ""}
@@ -502,9 +576,9 @@ export function landingRoute(
             text: row.${summary.name} ?? undefined,`
                 : ""
             }${
-              choice
+              badge
                 ? `
-            badge: ${n.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.name)})?.choices?.find((c) => c.value === row.${choice.name})?.label,`
+            badge: ${badge},`
                 : ""
             }${
               money
@@ -520,9 +594,9 @@ export function landingRoute(
             day: ${dayField.type.kind === "scalar" && dayField.type.name === "datetime" ? `row.${dayField.name} ? wallTime(new Date(row.${dayField.name}), app.timeZone).slice(0, 10) : undefined` : `row.${dayField.name} ? String(row.${dayField.name}).slice(0, 10) : undefined`},`
                 : ""
             }${
-              tones && Object.keys(tones).length
+              tone
                 ? `
-            tone: (${literal(tones)} as Record<string, "success" | "warning" | "danger">)[row.${choice?.name}],`
+            tone: ${tone},`
                 : ""
             }
           }))}
@@ -547,7 +621,12 @@ export function landingRoute(
             <ModelForm
               ui={${n.ui}}
               app={app}
-              schema={${n.schema}}
+              schema={${n.schema}}${
+                // A visitor's form never sets when it is on show (show-window.md §4).
+                model.window
+                  ? "\n              options={{ windowFrom: null, windowUntil: null }}"
+                  : ""
+              }
               stickyActions={false}
               submitLabel=${attr(own.button ?? "Send")}
               onSubmit={async (values) => {
@@ -616,6 +695,20 @@ export function landingRoute(
       // The footer is the layout's, wherever the section is listed.
       case "footer":
         return [];
+      case "chart": {
+        const code = chartCode.get(section.name);
+        if (!code) return [];
+        imports.add("#/kit/Landing", "Section").add("#/generated/app", "app");
+        return [
+          `{data.charts[${JSON.stringify(section.name)}] && (
+        ${open("Section")}
+          id=${attr(section.name)}${own.text ? `\n          text=${attr(own.text)}` : ""}
+        >
+          ${code}
+        </Section>
+        )}`,
+        ];
+      }
       case "calculator": {
         if (!section.calculator) return [];
         const model = calculatorModel(`${page.id}.${section.name}`, section.calculator);
@@ -743,7 +836,7 @@ ${
   const headed = !framed && !sections.some((s) => s.kind === "hero");
   if (headed) imports.add("#/kit/AppShell", "PageHeader").add("#/generated/pages", "pageUi");
   if (!framed)
-    return `${HEADER}${imports.render()}
+    return `${HEADER}${imports.render()}${chartsFn}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${loader}  component: ${component},
 });
@@ -799,7 +892,7 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
     : "";
   const width = ux.pages[page.id]?.width;
   const widthProp = width ? ` width="${width}"` : "";
-  return `${HEADER}${imports.render()}
+  return `${HEADER}${imports.render()}${chartsFn}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${loader}  component: ${component},
 });

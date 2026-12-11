@@ -9,6 +9,7 @@ import {
   importOffer,
   kebab,
   type ModelIR,
+  modelAccess,
   type PageIR,
   pageIcon,
   pascal,
@@ -73,6 +74,21 @@ const AUTOMATIC: Record<string, { key: string; label: string }> = {
  * control for the kit's Filters, and the choices a reference filter offers. References to
  * people who sign in (owner) are not filters yet: listing them would show every user's name.
  */
+/**
+ * Whether the viewer keeps some of a model's records, as the update rule says (show-window.md §5):
+ * display only, for the window's filter; the server decides what each person is given.
+ */
+export function keeping(model: ModelIR, auth?: AuthIR): string {
+  const write = auth && hasSignIn(auth) ? modelAccess(model, auth).write : undefined;
+  if (!write) return "false";
+  const roles = write.among ? write.roles.filter((r) => write.among?.includes(r)) : write.roles;
+  if (write.owner)
+    return write.among
+      ? `viewer != null && ${JSON.stringify(write.among)}.includes(viewer.role)`
+      : "viewer != null";
+  return `viewer != null && ${JSON.stringify(roles)}.includes(viewer.role)`;
+}
+
 export function filterCode(
   page: PageIR,
   model: ModelIR,
@@ -137,6 +153,20 @@ export function filterCode(
   if (unread) {
     conditions.push(`data.f?.unread === "1" ? ${n.data}.unread(viewer) : undefined`);
     controls.push({ name: "unread", label: "Unread", kind: "unread" });
+  }
+  // Where records stand in their show window, for those who keep them (show-window.md §5): a
+  // visitor is only given what is on show, so the filter is not theirs.
+  if (model.window) {
+    conditions.push(`data.f?.window ? ${n.data}.standing(data.f.window) : undefined`);
+    controls.push({
+      name: "window",
+      label: code("w.onShow"),
+      kind: "chips",
+      keepers: true,
+      options: code(
+        '[{ value: "shown", label: w.onShowNow }, { value: "coming", label: w.onShowComing }, { value: "ended", label: w.onShowEnded }]',
+      ),
+    });
   }
   for (const name of page.filters ?? []) {
     if (name === "owner" && ownOnly) continue;
@@ -407,6 +437,7 @@ const ${v} = createServerFn()
     ) as Record<string, string>,
     names: [
       ...(unread ? ["unread"] : []),
+      ...(model.window ? ["window"] : []),
       ...(page.filters ?? []).filter((name) => !(ownOnly && name === "owner")),
     ],
     columns: (page.sortable ?? []).map((name) => {
@@ -416,6 +447,7 @@ const ${v} = createServerFn()
     }),
     mine,
     unread,
+    windowed: Boolean(model.window),
     favorites,
     defaults: page.defaultFilter,
     imports: {
@@ -458,7 +490,13 @@ export function searchCode(
   const n = names(model, t);
   // Filters and sorting live beside the search, in the address too (not inside a data page).
   const filtering =
-    !within && (page.filters?.length || page.sortable?.length || favorites || ownOnly || unread)
+    !within &&
+    (page.filters?.length ||
+      page.sortable?.length ||
+      favorites ||
+      ownOnly ||
+      unread ||
+      model.window)
       ? filterCode(page, model, t, ir, favorites, ownOnly, unread, shown, pick, look)
       : undefined;
   const fields = (page.search ?? []).map(
@@ -631,7 +669,12 @@ export function listParts(
       : undefined;
   const filtered =
     !within &&
-    (page.filters?.length || page.sortable?.length || favorites || ownOnly || threadField);
+    (page.filters?.length ||
+      page.sortable?.length ||
+      favorites ||
+      ownOnly ||
+      threadField ||
+      model.window);
   // The ux file's order, in the query: a page of a longer list is the right fifty, not fifty
   // sorted (a computed field is not a column, so it stays sorted in the page only).
   const sorted = within ? undefined : ux.pages[page.id]?.sort;
@@ -949,7 +992,7 @@ ${
   filtering && (filtering.controls.length || filtering.sorts.length)
     ? `      <Filters
         filters={${literal(filtering.controls)}}
-        values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}` : ""}
+        values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}` : ""}
         onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
 `

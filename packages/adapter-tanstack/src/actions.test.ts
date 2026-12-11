@@ -119,10 +119,10 @@ test("an action and a copy refuse a record changed since they read it: the check
   expect(copy).toContain('import { eq } from "drizzle-orm";');
 });
 
-test("the fields freed from their locks are the set's columns, never an asked one", () => {
+test("the fields freed from their locks are the set's columns, an asked one too (T2938)", () => {
   const assign = generate("assign", "{ on: Task, set: { status: done, title: } }");
   const server = assign("src/generated/actions/assign.server.ts");
-  expect(server).toContain('"assign", ["status"], (tx) => {');
+  expect(server).toContain('"assign", ["status","title"], (tx) => {');
 });
 
 test("an action sets what a form cannot: a field the app fills", () => {
@@ -327,4 +327,123 @@ test("a record page holds Save and Delete while its row is still being fetched (
   )("src/routes/tasks/$id.tsx");
   expect(page).toContain("m.routeId === Route.id && Boolean(m.isFetching)");
   expect(page).toContain("hold={fetching}");
+});
+
+// A field an action asks for is free of the record's lock in that action (T2938): its dialog
+// offers it and its write takes it; a locked field it does not name stays locked.
+test("a locked field an action asks for is offered in its dialog and freed in its write, no other", () => {
+  const postpone = generate(
+    "postpone",
+    "{ on: Task, when: { status: done }, set: { dueOn: } }",
+    emptyContent(),
+    "status: open | done\n      dueOn: { type: date, locked: { status: done } }\n      note: { type: text, locked: { status: done } }",
+  );
+  const server = postpone("src/generated/actions/postpone.server.ts");
+  expect(server).toContain('"postpone", ["dueOn"]');
+  expect(server).not.toContain('"note"]');
+  const dialog = postpone("src/generated/actions/postpone.ts");
+  expect(dialog).toMatch(/f\.name === "dueOn"\)\.map\(\(f\) => \(\{ \.\.\.f, locked: undefined, /);
+  // The record's own write keeps the lock on what the action frees nothing for.
+  expect(postpone("src/generated/task.server.ts")).toContain('!frees.includes("note")');
+});
+
+const app = (spec: string) => {
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  return (path: string) => files.find((f) => f.path === path)?.content ?? "";
+};
+
+test("an action's bulk run and its adds keep the record's owner as an update does: it never passes to the runner (T819)", () => {
+  const files = app(`smithable: 0.1
+app: { name: Tasks }
+models:
+  Task:
+    ownedBy: member
+    fields:
+      title: string!
+      member: User
+      status: open | done
+actions:
+  close: { on: Task, set: { status: done } }
+pages:
+  tasks: { crud: Task, actions: [close] }
+`);
+  const data = files("src/generated/task.server.ts");
+  expect(data).toContain("ownedAfter<V extends Partial<");
+  expect(data).toContain("taskData.ownedAfter(viewer, given, current)");
+  expect(files("src/generated/actions/close.server.ts")).toContain(
+    "taskData.checkUpdate(tx, viewer, p.id, taskData.ownedAfter(viewer, p.values, before)",
+  );
+});
+
+test("a split moves each record through that record's own change checks, and its undo too", () => {
+  const files = app(`smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    trash: true
+    fields:
+      customer: string!
+      lines: Line[]
+  Line:
+    fields:
+      item: string!
+      order: Order
+actions:
+  splitOrder: { split: Order, move: lines, copy: [customer] }
+pages:
+  orders: { crud: Order, actions: [splitOrder] }
+`);
+  const server = files("src/generated/actions/split-order.server.ts");
+  expect(server.match(/lineData\.checkUpdate\(tx, viewer, c\.id, \{ orderId: /g)).toHaveLength(2);
+  expect(server).not.toMatch(/\.set\(\{ orderId: /);
+});
+
+test("a split loads each record first when a check of it reads a formula", () => {
+  const files = app(`smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    trash: true
+    fields:
+      customer: string!
+      lines: Line[]
+  Line:
+    fields:
+      quantity: int!
+      price: money!
+      big: { type: bool, formula: quantity > 10 }
+      item: { type: string!, locked: { big: true } }
+      order: Order
+actions:
+  splitOrder: { split: Order, move: lines, copy: [customer] }
+pages:
+  orders: { crud: Order, actions: [splitOrder] }
+`);
+  const server = files("src/generated/actions/split-order.server.ts");
+  expect(
+    server.match(/await lineData\.get\(viewer, c\); if \(!row\) throw new AccessDenied/g),
+  ).toHaveLength(2);
+  expect(server.match(/c, loaded\.get\(c\.id\)[,)]/g)).toHaveLength(2);
+  expect(server).not.toContain("c as Record<string, unknown>");
+});
+
+test("a locked field an action asks for only because its change makes it required stays locked (T2938)", () => {
+  const close = generate(
+    "close",
+    "{ on: Task, when: { status: open }, set: { status: done } }",
+    emptyContent(),
+    "status: open | done\n      note: { type: text, required: { status: done }, locked: { status: open } }",
+  );
+  const server = close("src/generated/actions/close.server.ts");
+  expect(server).toContain('"close", ["status"]');
+  expect(close("src/generated/actions/close.ts")).toContain('f.name === "note"');
+  expect(close("src/generated/actions/close.ts")).not.toContain("locked: undefined");
 });

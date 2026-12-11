@@ -26,6 +26,9 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- An image-free landing hero has a larger heading that follows the app's theme and wraps long titles on phones (fix `image-free-hero-heading`).
+
+- Generated apps with a conversation: its message counts and unread marks take only the messages the viewer may read, as the messages' own model reads them (`fixes/thread-counts-read-rule.yml`).
 - Generated apps with push: turning notifications on asks the browser in the tap itself, as Safari wants, and an iPhone or iPad browser is told to add the app to the home screen first (`fixes/push-iphone.yml`).
 - On a public record page, a related list's Add button shows only to whoever may open the form it leads to; a visitor goes to a public order page into that model instead, when there is one, and `smithable validate` warns when visitors may add a model that no public page lets them add (`fixes/visitor-add-closed.yml`).
 - `validate` counts a choice a visitor picks as the app's (`public-create-stage`) also where a timer reads it that runs an action setting a field, or that an outgoing entry goes out on: the visitor's pick would start it.

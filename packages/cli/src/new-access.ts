@@ -17,7 +17,7 @@ import {
   validateUx,
 } from "@smithable/core";
 import { noSignIn } from "@smithable/index";
-import { STARTERS } from "./starters.gen.js";
+import { OFFERED_STARTERS, STARTERS } from "./starters.gen.js";
 
 /** What a starter lets anyone use without signing in: the kinds of record and the pages. */
 function publicOf(name: string): {
@@ -469,7 +469,7 @@ export function starterFor(description: string, picked: string): { name: string;
   if (reading.visitors === "read" || (reading.read && reading.kind === picked))
     return { name: picked, ...noteOf(picked, description) };
   const closed = Object.fromEntries(
-    Object.entries(STARTERS).filter(([name]) => !publicRecords(name).length),
+    Object.entries(OFFERED_STARTERS).filter(([name]) => !publicRecords(name).length),
   ) as Record<string, Record<string, string>>;
   const other = closestStarter(description, closed);
   const score = (name: string) =>

@@ -15,9 +15,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 // The MCP SDK is the CLI's dependency.
@@ -2169,6 +2168,47 @@ try {
     },
   );
   await step(
+    "a look no setting gives: where is asked each time, the bar shows it, Discard leaves no trace, Apply and undo (T3060)",
+    async () => {
+      const styles = join(dir, "src", "custom", "styles.css");
+      const read = () => (existsSync(styles) ? readFileSync(styles, "utf8") : "");
+      const before = read();
+      const sheet = page.frameLocator('iframe[title="App preview"]').locator("#sm-style-rule");
+      const ask = async () => {
+        await page.getByLabel("Describe a change").fill("Make the card text darker");
+        await page.getByRole("button", { name: "Send", exact: true }).click();
+        const proposal = page.getByRole("region", { name: "Proposal" });
+        await proposal.getByText("Where should this look apply?").waitFor({ timeout: 30000 * P });
+        await proposal.getByRole("button", { name: "Everywhere", exact: true }).click();
+        const bar = page.getByTestId("style-bar");
+        await bar.getByText("Darker card text.", { exact: false }).waitFor({ timeout: 30000 * P });
+        await bar
+          .getByRole("list", { name: "Warnings" })
+          .getByText(/^Shown at: /)
+          .waitFor();
+        await sheet.waitFor({ state: "attached", timeout: 30000 * P });
+        return bar;
+      };
+      const first = await ask();
+      await first.getByRole("button", { name: "Discard", exact: true }).click();
+      await first.waitFor({ state: "detached" });
+      await sheet.waitFor({ state: "detached", timeout: 30000 * P });
+      if (read() !== before) throw new Error("Discard wrote styles.css");
+      // Asked again: the question comes each time, never remembered.
+      const second = await ask();
+      await second.getByRole("button", { name: "Apply", exact: true }).click();
+      await second.waitFor({ state: "detached", timeout: 60000 * P });
+      if (!read().includes("color: #555555;")) throw new Error("Apply did not write the rule");
+      const undone = await fetch(`${base}/api/undo`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-smithable": "1" },
+        body: "{}",
+      });
+      if (!undone.ok) throw new Error(`undo answered ${undone.status}`);
+      if (read() !== before) throw new Error("undo left the rule in styles.css");
+    },
+  );
+  await step(
     "describe a change: one that loses no data is made at once, and traced with its model",
     async () => {
       await page
@@ -4078,7 +4118,6 @@ try {
     "Behavior adds a kind of record and a field, renames the field and a page and changes the field's type and where it is unique, through their operations",
     async () => {
       await sub("Behavior");
-      const app = page.getByRole("region", { name: "What the app does" });
       await area("models");
       const file = join(dir, "smithable.yml");
       const waitFile = async (text) => {

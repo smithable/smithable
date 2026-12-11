@@ -209,8 +209,7 @@ test("a request's body is refused past its limit, before it is read in full", as
 
 test("the dev server's last word about a replaced app's modules is not the new app's log", async () => {
   const { oldAppEcho } = await import("./studio.js");
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const dir = tempDir("echo-");
   mkdirSync(join(dir, "src", "generated"), { recursive: true });

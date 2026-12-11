@@ -51,6 +51,7 @@ export interface CardFacts {
       unique: { fields: string[]; scope: "owner" | "app" }[];
       ownedBy?: string;
       trash?: true;
+      window?: true;
       rules?: string[];
     }[];
     pages: { id: string; title: string; kind: string; route: string; model?: string }[];
@@ -186,6 +187,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
       ...m.unique.map((u) => `${c.uniqueTogether(list(u.fields), u.scope)}.`),
       m.ownedBy ? c.belongs(lower(m.ownedBy)) : "",
       m.trash ? c.trash : "",
+      m.window ? c.window : "",
       rules(m.rules).trim(),
     ]
       .filter(Boolean)

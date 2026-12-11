@@ -1,14 +1,10 @@
 import {
   type AuthIR,
-  appInitials,
   emptyContent,
   emptyUx,
-  formatsOf,
-  hexOf,
   isUpload,
   kebab,
   partSections,
-  resolveLook,
   type SpecIR,
   storesFiles,
   translationMap,
@@ -32,7 +28,6 @@ import {
   hasInvitations,
   hasSignIn,
   SIGN_IN_KIT,
-  signInReadme,
   signInRoute,
   userChoicesModule,
   usersModule,
@@ -45,7 +40,7 @@ import { doorModule, doorRoutes, peopleModule, samplePeople } from "./dev-door.j
 import { examplesTest } from "./examples.js";
 import { formulasModuleSource, formulasTestSource, hasFormulas } from "./formulas.js";
 import { hooksModule, hooksStub } from "./hooks.js";
-import { ICON_SIZES, iconRoute, iconsModule } from "./icons.js";
+import { ICON_SIZES, iconRoute } from "./icons.js";
 import { importFunctions, importModels, importModule } from "./import-module.js";
 import { incomingRoute, incomingStub } from "./incoming.js";
 import { hasKeys, keysModule, keysTestSource } from "./keys.js";
@@ -68,7 +63,7 @@ import { activityModule, hasInspector } from "./pages/data.js";
 import { documentReader, viewRoute } from "./pages/document.js";
 import { PAGE_GENERATORS, pageRoutes } from "./pages/index.js";
 import { siteModule } from "./pages/landing.js";
-import { privacyFacts, privacyFingerprint } from "./pages/legal.js";
+import "./pages/legal.js";
 import { indexRoute, pagesModule, robotsRoute, rootRoute, sitemapRoute } from "./pages/root.js";
 import {
   payLinkRoute,
@@ -86,7 +81,6 @@ import {
   type GeneratedFile,
   type GenerateOptions,
   HEADER,
-  literal,
   names,
   type SectionGenerator,
   standardActions,
@@ -96,12 +90,25 @@ import {
 } from "./shared.js";
 import { smokeTests } from "./smoke.js";
 import { splitActionModule, splitActionServer } from "./split.js";
-import { STACK_INSTALL_INPUTS, STACK_PROFILE } from "./stack.js";
-import { STACK_PINS_HASH } from "./stack-pins.js";
+import "./stack.js";
+import "./stack-pins.js";
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
 import { timersModule, timersTestModule } from "./timers.js";
-import { rolesModule, usersReadme, usersServerModule, usersTestSource } from "./users.js";
+import { rolesModule, usersServerModule, usersTestSource } from "./users.js";
+
+export { favicon } from "./generate/app-files.js";
+export { privacyReviews } from "./generate/privacy.js";
+export { readme } from "./generate/readme.js";
+export { starterSources } from "./generate/starters.js";
+
+// The parts load after the modules above, which load in the order they always have: the adapter's
+// modules import one another, and a part loaded first would reach them in another order.
+import { appIcons, appModule, favicon, packageJson, smithableLock } from "./generate/app-files.js";
+import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
+import { FORMATS_FILE, formatsFile, WORDS_DIR, WORDS_FILE, wordsFiles } from "./generate/kit.js";
+import { readme } from "./generate/readme.js";
+import { CUSTOM_STYLES } from "./generate/starters.js";
 
 const SCAFFOLD = new Set([
   "pnpm-workspace.yaml",
@@ -111,64 +118,7 @@ const SCAFFOLD = new Set([
   ".mcp.json",
 ]);
 
-/** The kit's words, one file per language (docs/design/language.md). */
-const WORDS_DIR = "src/kit/words/";
-const WORDS_FILE = "src/kit/words.ts";
-
-const WORDS_IMPORT = 'import { w } from "#/kit/words";\n';
-/**
- * A generated file imports the words where it says one; a module whose fields have no message
- * to give (no required text, no email) would import them unused, which the app's type check
- * refuses.
- */
-function wordsIfUsed(content: string): string {
-  if (!content.includes(WORDS_IMPORT)) return content;
-  return /\bw\./.test(content.replace(WORDS_IMPORT, ""))
-    ? content
-    : content.replace(WORDS_IMPORT, "");
-}
-
-/**
- * Each privacy page's review (legal-page.md §6.4): the fingerprint of its facts now, the review
- * the content file records, and whether that review is of these facts. For validate, Studio and
- * the hosted service's publish card.
- */
-export function privacyReviews(
-  spec: SpecIR,
-  options: GenerateOptions,
-): {
-  page: string;
-  facts: string;
-  reviewed?: { facts: string; on: string };
-  state: "reviewed" | "changed" | "never";
-  /** What the page describes now, as the files give it: what is compared with the reviewed. */
-  described: Record<string, unknown>;
-}[] {
-  const ctx: GenContext = {
-    ir: spec,
-    t: texts(options.content ?? emptyContent()),
-    auth: options.auth,
-    ux: options.ux ?? emptyUx(),
-    options,
-  };
-  return spec.pages.flatMap((page) => {
-    if (page.pattern.kind !== "legal") return [];
-    const legal = page as Parameters<typeof privacyFingerprint>[0];
-    const facts = privacyFingerprint(legal, ctx);
-    const described = JSON.parse(JSON.stringify(privacyFacts(legal, ctx))) as Record<
-      string,
-      unknown
-    >;
-    const reviewed = ctx.t.privacy(page.id).reviewed;
-    const state = !reviewed ? "never" : reviewed.facts === facts ? "reviewed" : "changed";
-    return [{ page: page.id, facts, ...(reviewed ? { reviewed } : {}), state, described }];
-  });
-}
-
 /** Generates a complete TanStack Start app from the IR. Pure and deterministic. */
-/** The app's name as a package, an image and a volume are named: letters, digits and hyphens. */
-const appSlug = (ir: SpecIR) => kebab(ir.app.name.replace(/[^A-Za-z0-9 -]/g, "")) || "app";
-
 export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFile[] {
   // Push and texts go to people who sign in (notifications.md §4, §5): without sign-in an entry
   // keeps its other channels, and one that only pushed or texted is left out.
@@ -229,6 +179,8 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
       file.content = dropUnused(file.content, ["personOf", "addressOf", "addressOwner", "fits"]);
   if (content?.languages?.length) translatedApp(files, ctx);
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
+  if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
+    seesAll(files);
   // Two parts writing one generated path would leave whichever came last, and the record of what was
   // written could name the other: a model named like one of the app's own files says so instead.
   const seen = new Set<string>();
@@ -250,39 +202,47 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-const PAGES_IMPORT = /^import \{ ([^}]*) \} from "#\/generated\/pages";$/m;
-
-/** A file that reads a page's words (`pageUi`, `pageHead`) imports them from src/generated/pages.ts. */
-function pagesImported(content: string): string {
-  const used = ["pageUi", "pageHead"].filter((name) => new RegExp(`\\b${name}\\b`).test(content));
-  if (!used.length || content.includes("export const pageUi")) return content;
-  const line = content.match(PAGES_IMPORT);
-  if (!line)
-    return content.replace(
-      /^import /m,
-      `import { ${used.join(", ")} } from "#/generated/pages";\nimport `,
-    );
-  const names = (line[1] as string).split(", ");
-  const all = [...names, ...used.filter((name) => !names.includes(name))];
-  return content.replace(PAGES_IMPORT, `import { ${all.join(", ")} } from "#/generated/pages";`);
-}
-
-/** Whether a file's imports from the kit's words name tx (one import a line, as generated). */
-const importsTx = (content: string) =>
-  content.split("\n").some(
-    (line) =>
-      line.startsWith("import {") &&
-      line.endsWith('} from "#/kit/words";') &&
-      line
-        .slice(8, line.indexOf("}"))
-        .split(",")
-        .some((name) => name.trim() === "tx"),
-  );
-
 /**
  * A person's own time zone and clock (A 220): the save, checked against the runtime's zones and
  * the two clocks, and each page rendered as the person's browser will show it.
  */
+/**
+ * A person's choice to see what is not on show (docs/design/show-window.md §5): read and kept
+ * for the signed-in person alone, on their own row; never a visitor's or a key's.
+ */
+function seesAll(files: { path: string; content: string; zone: string }[]): void {
+  files.push({
+    path: "src/generated/sees-all.ts",
+    content: `${HEADER}import { createServerFn } from "@tanstack/react-start";
+import { eq } from "drizzle-orm";
+import { db } from "#/db";
+import { user } from "#/db/schema";
+import { AccessDenied } from "#/kit/access";
+import { currentViewer } from "#/lib/viewer.server";
+
+/** Whether the signed-in person chose to see what is not on show. */
+export const mySeesAll = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  if (!viewer || viewer.id.startsWith("key:")) return false;
+  return db.select({ on: user.seesAll }).from(user).where(eq(user.id, viewer.id)).get()?.on ?? false;
+});
+
+/** Keeps that choice, the person's own only. */
+export const saveMySeesAll = createServerFn({ method: "POST" })
+  .validator((on: unknown): boolean => {
+    if (typeof on !== "boolean") throw new Error("On or off.");
+    return on;
+  })
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    if (!viewer || viewer.id.startsWith("key:")) throw new AccessDenied(viewer !== null);
+    db.update(user).set({ seesAll: data }).where(eq(user.id, viewer.id)).run();
+  });
+`,
+    zone: "generated",
+  });
+}
+
 function personTime(files: { path: string; content: string; zone: string }[]): void {
   files.push({
     path: "src/generated/my-time.ts",
@@ -526,56 +486,6 @@ const language = createMiddleware().server(({ request, next }) =>
   ]);
 }
 
-const FORMATS_FILE = "src/kit/formats.ts";
-
-/** src/kit/formats.ts with the app's own date order, first day and numbers (formats.md §4). */
-function formatsFile(ir: SpecIR, language = "en"): string {
-  const { date, week, numbers } = formatsOf(ir.app, language);
-  return (TEMPLATES[FORMATS_FILE] as string).replace(
-    '} = { date: "day-month", week: "monday", numbers: "point" };',
-    `} = { date: "${date.value}", week: "${week.value}", numbers: "${numbers.value}" };`,
-  );
-}
-
-/**
- * The kit's words in the app's languages (docs/design/languages.md §4), the first the app's
- * own: a file per language, and src/kit/words.ts choosing among them at run time.
- */
-function wordsFiles(
-  languages: string[],
-  texts: Record<string, Record<string, string>> = {},
-): GeneratedFile[] {
-  const [main = "en"] = languages;
-  const files = languages.map((language): GeneratedFile => {
-    const words = TEMPLATES[`${WORDS_DIR}${language}.ts`];
-    if (!words) throw new Error(`The kit has no words for the language "${language}".`);
-    // Another language's file is checked against English (`satisfies Words`); without English
-    // beside it in the app, it stands on its own.
-    const own = languages.includes("en")
-      ? words
-      : words
-          .replace(/^import type \{ Words \} from "\.\/en";\n\n?/m, "")
-          .replace(/\} satisfies Words;\n$/, "};\n");
-    return { path: `${WORDS_DIR}${language}.ts`, content: own, zone: "kit" };
-  });
-  const chooser = (TEMPLATES[WORDS_FILE] as string)
-    .replace(
-      'import { w as en } from "./words/en";',
-      languages.map((l) => `import { w as ${l} } from "./words/${l}";`).join("\n"),
-    )
-    .replace("export type Words = typeof en;", `export type Words = typeof ${main};`)
-    .replace(
-      "const BY: Record<string, Words> = { en };",
-      `const BY: Record<string, Words> = { ${languages.join(", ")} };`,
-    )
-    .replace('const MAIN = "en";', `const MAIN = ${JSON.stringify(main)};`)
-    .replace(
-      "const TEXTS: Record<string, Record<string, string>> = {};",
-      `const TEXTS: Record<string, Record<string, string>> = ${JSON.stringify(texts, null, 2)};`,
-    );
-  return [...files, { path: WORDS_FILE, content: chooser, zone: "kit" }];
-}
-
 /** Whether a model has a Markdown field (an action's input is a plain text box). */
 const hasMarkdown = (ir: SpecIR) => ir.models.some((m) => m.fields.some(isMarkdown));
 const hasUploads = (ir: SpecIR) => ir.models.some((m) => m.fields.some(isUpload));
@@ -593,7 +503,7 @@ function uploadsModule(ir: SpecIR, t: Texts): string {
       .filter(isUpload)
       .map(
         (f) =>
-          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))} },`,
+          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))}${model.window ? ", windowed: true" : ""} },`,
       );
     return `  ${JSON.stringify(kebab(model.name))}: {\n${fields.join("\n")}\n  },`;
   });
@@ -607,214 +517,13 @@ export interface UploadField {
   access: ModelAccess;
   /** The field's key in a record. */
   key: string;
+  /** Its record may be on show only between two times (show-window.md §4): never kept by a cache. */
+  windowed?: boolean;
 }
 
 export const UPLOADS: Record<string, Record<string, UploadField>> = {
 ${entries.join("\n")}
 };
-`;
-}
-
-function packageJson(ir: SpecIR, packages: Record<string, string> = {}): string {
-  const pkg = {
-    name: appSlug(ir),
-    private: true,
-    type: "module",
-    packageManager: STACK_INSTALL_INPUTS.packageManager,
-    imports: { "#/*": "./src/*" },
-    scripts: {
-      dev: "vite dev --port 3000",
-      build: "vite build",
-      start: "node server.mjs",
-      typecheck: "tsc",
-      test: "vitest run",
-      "test:smoke": "playwright test",
-      routes: "tsr generate",
-      "db:generate": "drizzle-kit generate",
-      "db:seed": "tsx src/db/seed.ts",
-      "db:studio": "drizzle-kit studio",
-    },
-    // The same for every app of a stack profile, whatever the app uses (sign-in, a Markdown
-    // field, its theme's font): a change to the app then never changes what must be installed,
-    // so nothing has to be fetched for it (a hosted workspace has no way to). What an app does
-    // not import is not in its build. Only the owner's own packages (setPackage) differ.
-    dependencies: Object.fromEntries(
-      Object.entries({
-        ...STACK_INSTALL_INPUTS.dependencies,
-        ...STACK_INSTALL_INPUTS.fonts,
-        ...STACK_INSTALL_INPUTS.markdown,
-        ...packages,
-      }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    ),
-    devDependencies: STACK_INSTALL_INPUTS.devDependencies,
-  };
-  return `${JSON.stringify(pkg, null, 2)}\n`;
-}
-
-function smithableLock(ir: SpecIR, options: GenerateOptions): string {
-  const lock = {
-    smithable: options.smithableVersion,
-    ...(options.kitRevision ? { kitRevision: options.kitRevision } : {}),
-    spec: ir.specVersion,
-    adapter: "tanstack",
-    stackProfile: STACK_PROFILE.id,
-    stackPinsHash: STACK_PINS_HASH,
-  };
-  return `${JSON.stringify(lock, null, 2)}\n`;
-}
-
-function appModule(ir: SpecIR): string {
-  const app = {
-    name: ir.app.name,
-    currency: ir.app.currency ?? "EUR",
-    ...(ir.app.timezone ? { timeZone: ir.app.timezone } : {}),
-  };
-  return `${HEADER}import type { AppUi } from "#/kit/model";
-
-export const app: AppUi = ${literal(app)};
-`;
-}
-
-/**
- * The app's tile (app-logo.md §0): its one or two initials on the theme's light-mode primary, a
- * fifth of the side round at the corners. One palette for both modes: a favicon cannot follow the
- * mode a visitor picks inside the app. Its letters take their direction from themselves, so two
- * right-to-left initials stand in their own order; a name with no letter gives the tile alone.
- */
-export function favicon(
-  ir: SpecIR,
-  options: Pick<GenerateOptions, "ux" | "themes" | "content">,
-): string {
-  const { light } = resolveLook(options.ux ?? emptyUx(), options.themes).tokens;
-  const letters = appInitials(ir.app.name, options.content?.initials).replace(
-    /[&<>]/g,
-    (c) => `&#${c.charCodeAt(0)};`,
-  );
-  const two = [...letters.matchAll(/[\p{L}\p{N}]\p{M}*/gu)].length > 1;
-  const text = letters
-    ? `\n  <text x="16" y="${two ? 21 : 22}" text-anchor="middle" style="unicode-bidi:plaintext" font-family="system-ui, sans-serif" font-size="${two ? 14 : 18}" font-weight="700" fill="${hexOf(light["primary-foreground"])}">${letters}</text>`
-    : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6.4" fill="${hexOf(light.primary)}"/>${text}
-</svg>
-`;
-}
-
-/** The tile as PNGs for a home screen, in the favicon's colours and initials. */
-function appIcons(ir: SpecIR, options: Pick<GenerateOptions, "ux" | "themes" | "content">): string {
-  const { light } = resolveLook(options.ux ?? emptyUx(), options.themes).tokens;
-  return iconsModule(
-    hexOf(light.primary),
-    hexOf(light["primary-foreground"]),
-    appInitials(ir.app.name, options.content?.initials),
-  );
-}
-
-// ── README ───────────────────────────────────────────────────────────────────
-
-/**
- * The app's README. After \`smithable detach\` the project is an ordinary one, and its README
- * says nothing about Smithable.
- */
-export function readme(ir: SpecIR, detached = false, auth?: AuthIR): string {
-  // A command line the reader copies: letters, digits and hyphens only, as the package name is.
-  const name = appSlug(ir);
-  const origin = detached
-    ? "A [TanStack Start](https://tanstack.com/start) app with [Drizzle](https://orm.drizzle.team) and SQLite."
-    : "A [TanStack Start](https://tanstack.com/start) app with [Drizzle](https://orm.drizzle.team) and SQLite, generated by Smithable from `smithable.yml`.";
-  const structure = detached
-    ? `| Path | What it is |
-|---|---|
-| \`src/db/schema.ts\` | The database tables (Drizzle). After changing it, run \`pnpm db:generate\` for a migration |
-| \`src/routes/\` | Pages and endpoints (TanStack Router file routes). \`pnpm routes\` updates the route tree |
-| \`src/generated/\` | Per-model code: what forms and tables show, validation, server functions, formulas |
-| \`src/kit/\`, \`src/components/ui/\` | Generic table, form, layout and UI components |
-| \`src/custom/\` | Custom actions, queries and pages, and \`hooks.ts\`: what happens after records change, and once a day |
-| \`drizzle/\` | Database migrations, applied when the app starts |
-`
-    : `| Path | Owner | What it is |
-|---|---|---|
-| \`smithable.yml\` | You | What the app does. Smithable regenerates the code from it |
-| \`src/generated/\`, \`src/db/schema.ts\`, \`src/db/seed.ts\`, generated routes | Smithable | Regenerated on every change. Files start with a "Generated by Smithable" comment |
-| \`src/kit/\`, \`src/components/ui/\` | Smithable | Generic, readable building blocks, updated with Smithable. Copy one into \`src/custom/\` to change it |
-| \`src/custom/\` | You | Your own code: actions, queries, custom pages, and \`hooks.ts\` (what happens after records change, and once a day). Smithable never overwrites it |
-| \`AGENTS.md\` | Smithable | How AI coding agents should work on the app: through Smithable's MCP tools |
-| \`drizzle/\` | History | Database migrations. Never rewritten once created |
-
-The app has no dependency on Smithable: it builds and runs with the ordinary tools above.
-`;
-  return `# ${ir.app.name}
-${ir.app.description ? `\n${ir.app.description}\n` : ""}
-${origin}
-
-## Run it
-
-\`\`\`sh
-pnpm install
-pnpm db:seed    # optional: sample data
-pnpm dev        # http://localhost:3000
-pnpm test       # tests
-\`\`\`
-
-Build and run a container (data is kept in the \`/data\` volume):
-
-\`\`\`sh
-docker build -t ${name} .
-docker run -p 3000:3000 -v ${name}-data:/data ${name}
-\`\`\`
-
-${auth ? signInReadme(ir, auth) : ""}${auth && hasInvitations(ir, auth) ? usersReadme(ir, auth, detached) : ""}${mailReadme(ir, auth)}${limitsReadme(ir, auth)}${stylesReadme()}${licensesReadme()}
-## Project structure
-
-${structure}`;
-}
-
-/** What the app owner may do with the app, and the notices it carries, for the README. */
-function licensesReadme(): string {
-  return `## Licenses
-
-The app's code is yours: the app kit (\`src/kit/\`) comes under the Zero-Clause BSD license, which asks nothing of you, and the generated code carries no license of its own. The components in \`src/components/ui/\` are shadcn/ui's (MIT); their notice is in \`LICENSES/shadcn-ui.txt\` and travels with the container image. Libraries from npm keep their own licenses in \`node_modules/\`.
-
-`;
-}
-
-/** How often one may write, for the README. */
-function limitsReadme(ir: SpecIR, auth?: AuthIR): string {
-  if (!ir.models.length) return "";
-  const signIn = auth && hasSignIn(auth);
-  return `## Limits
-
-${signIn ? "A signed-in person may make 60 changes a minute, a visitor 10 a minute per address" : "A visitor may make 10 changes a minute per address"}${signIn && hasInvitations(ir, auth) ? ", and an administrator may send 20 invitations an hour" : ""}; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process${signIn ? "; sign-in attempts are limited by Better Auth itself (3 per 10 seconds)" : ""}. Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
-
-`;
-}
-
-/** The hooks custom styles may rely on, for the README (docs/design/look.md §2). */
-function stylesReadme(): string {
-  return `## Custom styles
-
-Your own CSS goes in \`src/custom/styles.css\`, which is never overwritten and wins over the kit's styles. Rely on these attributes, not on class names or the order of elements; they name what a part is, and a value is removed only in a major version:
-
-| Attribute | On | Values |
-|---|---|---|
-| \`data-page\` | \`<body>\` | the page's name in the spec, e.g. \`customers\`, \`home\` |
-| \`data-kit\` | a kit component's root | \`app-shell\`, \`nav\`, \`model-table\`, \`model-form\`, \`field\`, \`search-box\`, \`dashboard\`, \`tile\`, \`calendar\`, \`reserve\`, \`landing\`, \`section\`, \`users\`, \`sign-in\`, \`onboarding\` |
-| \`data-part\` | inside a component | \`header\`, \`title\`, \`actions\`, \`row\`, \`cell\`, \`label\`, \`input\`, \`help\`, \`error\`, \`empty\`, \`footer\` |
-| \`data-field\` | a field's wrapper, input and table cells | the field's name |
-| \`data-section\` | a landing section | its name, e.g. \`hero\` |
-| \`data-tone\` | a badge | \`neutral\`, \`success\`, \`warning\`, \`danger\` |
-
-For example \`[data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }\`. The theme's colors are CSS variables (\`var(--primary)\`, see \`src/theme.css\`), and Tailwind's \`@apply\` works in the file too.
-
-`;
-}
-
-/** How the app sends mail, for the README. */
-function mailReadme(ir: SpecIR, auth?: AuthIR): string {
-  return `## Mail
-
-Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.${auth && pushEntries(ir, auth).length ? "\n\nBrowser push (`to: push`) needs no settings: the app makes a key pair at its first start and keeps it with its data, so a backup keeps everyone's subscriptions. To give your own, set `PUSH_VAPID_PUBLIC_KEY` and `PUSH_VAPID_PRIVATE_KEY` (and `PUSH_VAPID_SUBJECT`, the contact the push services may write to; `MAIL_FROM` otherwise). A new pair ends every subscription: people turn notifications on again under their name." : ""}${auth && smsEntries(ir, auth).length ? "\n\nTexts (`to: sms`) go through your SMS provider: `SMS_PROVIDER` (`46elks`), `SMS_KEY`, `SMS_SECRET` and `SMS_FROM` (the sender name or number). `SMS_MAX_PER_DAY` caps the texts a day (50 unless set), and each number gets at most ten a day. Each text costs you at your provider. Without settings nothing is sent: texts are written to `data/sms/outbox`, as mails are. A text the provider may have taken (no answer) is not sent again by itself; Send again on the activity page is a person's choice." : ""}${ir.payments.length ? "\n\nPayments are made on the payment provider's own page (`payments: { provider: … }` in `smithable.context.yml`). Its keys are settings, never in a file of the project: `PAYMENTS_SECRET_KEY`, `PAYMENTS_WEBHOOK_SECRET` (where the provider signs its calls with a secret of its own) and `PAYMENTS_PUBLIC_KEY` (where it has one). The provider calls the app at `/incoming/payments-<provider>`, and sends the payer back to the app's own address (`BETTER_AUTH_URL`). With Stripe, add that address as a webhook endpoint with the events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `refund.updated`, `refund.failed` and `charge.dispute.created`, and set its signing secret (`whsec_…`) as `PAYMENTS_WEBHOOK_SECRET`. With Mollie, nothing is to set there: each payment names the address itself, which must be reachable on the internet (https). `PAYMENTS_HOLD_MINUTES` (30 unless set) is how long a place paid to be made waits for its payment. In development the fake provider stands in, with a page of the app's own and no money; outside development it runs only with `PAYMENTS_FAKE=on` (a preview, where it also stands in for Stripe or Mollie while their keys are not set), never in a release that takes real payments." : ""}
-
 `;
 }
 
@@ -837,22 +546,8 @@ const generated = (path: string, content: string): GeneratedFile => ({
   content,
   zone: "generated",
 });
+
 /** Created once; its code belongs to the project from then on. */
-/** src/custom/styles.css as it starts: a comment and nothing that changes the app. */
-/** The files the project gets once, as Smithable writes them: fixed text, the same in every app. */
-export const starterSources = (): Record<string, string> => ({
-  "src/custom/styles.css": CUSTOM_STYLES,
-  "src/custom/hooks.ts": hooksStub(),
-});
-const CUSTOM_STYLES = `/* Your own styles for this app. This file is never overwritten.
-   Style the kit's parts through their data-* hooks (listed in the README) and the theme's
-   variables, for example:
-
-   [data-kit="model-form"] [data-part="actions"] { justify-content: flex-start; }
-   [data-page="home"] [data-section="hero"] { min-height: 70vh; }
-*/
-`;
-
 const custom = (path: string, content: string): GeneratedFile => ({
   path,
   content,
@@ -1069,14 +764,19 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         files: ["src/kit/Filters.tsx", "src/kit/filter.ts"],
         // and the Saved view's tabs (§2.3); a dashboard's period (reports.md §2.4) and a list mail's
         // dates (`when`) take their range from it too.
-        used: ({ ir, auth }) =>
+        // A list of a windowed model filters by where its records stand (show-window.md §5), and a
+        // list whose records hold a conversation by what is unread (conversation.md).
+        used: ({ ir, auth, ux }) =>
           ir.pages.some(
             (p) =>
               p.filters?.length ||
               p.sortable?.length ||
               (hasSignIn(auth) && p.favorites) ||
               p.period,
-          ) || ir.outgoing.some((o) => o.list?.when),
+          ) ||
+          ir.outgoing.some((o) => o.list?.when) ||
+          ir.models.some((m) => m.window) ||
+          Object.values(ux.pages).some((p) => Object.values(p.lists ?? {}).includes("thread")),
       },
       {
         // Numbers counting up (orders.md §4): the counter a record's number is taken from.
@@ -1198,6 +898,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         used: ({ ir }) => ir.actions.some((a) => !a.custom && a.split),
       },
       {
+        // A person's choice to see what is not on show (docs/design/show-window.md §5).
+        files: ["src/kit/ShowWindow.tsx"],
+        used: ({ ir, auth }) => Boolean(auth && hasSignIn(auth)) && ir.models.some((m) => m.window),
+      },
+      {
         // The trash (docs/design/trash.md): its page, the notice's Undo, a trashed record's banner.
         files: ["src/kit/Trash.tsx"],
         used: ({ ir }) => ir.models.some((m) => m.trash),
@@ -1291,6 +996,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
                 ir,
                 auth,
                 viewEntries(ir, options.content).map((o) => o.when.model),
+                options.ux,
               ),
             ),
             // The hook points: after a record changes, and daily (see hooks.ts).
@@ -1457,29 +1163,46 @@ const SECTION_GENERATORS: SectionGenerator[] = [
   {
     key: "pages",
     // A page pattern's kit files, only when a page uses the pattern.
-    kit: Object.entries(PAGE_GENERATORS).flatMap(([kind, g]) =>
-      g.kit
-        ? [
-            {
-              files: g.kit,
-              used: ({ ir, auth, ux }) =>
-                // The site's frame (LandingLayout) is the landing kit's: a public blog or
-                // catalog uses it without a landing page.
-                (kind === "landing" && hasSite(ir, auth, ux)) ||
-                // Parts beside a kind's own page are the landing's sections.
-                (kind === "landing" && ir.pages.some((p) => partSections(p).length > 0)) ||
-                // The owner's notice on a record (ReviewNotice) is the review kit's too.
-                (kind === "review" && hasSignIn(auth) && ir.models.some((m) => m.review)) ||
-                ir.pages.some(
-                  (p) =>
-                    p.pattern.kind === kind ||
-                    // A section of any page may be a calculator too.
-                    (kind === "calculator" && p.sections.some((s) => s.calculator)),
-                ),
-            },
-          ]
-        : [],
-    ),
+    kit: [
+      // A chart in a section of any page draws as a dashboard's does.
+      {
+        files: ["src/kit/Dashboard.tsx", "src/kit/aggregate.ts"],
+        used: ({ ir }: GenContext) => ir.pages.some((p) => p.sections.some((s) => s.chart)),
+      },
+      // Lines, pies and donuts: only in an app that draws one.
+      {
+        files: ["src/kit/Chart.tsx"],
+        used: ({ ir }: GenContext) =>
+          ir.pages.some(
+            (p) =>
+              p.sections.some((s) => s.chart?.view) ||
+              (p.pattern.kind === "dashboard" && p.pattern.items.some((i) => i.view)),
+          ),
+      },
+      ...Object.entries(PAGE_GENERATORS).flatMap(([kind, g]) =>
+        g.kit
+          ? [
+              {
+                files: g.kit,
+                used: ({ ir, auth, ux }: GenContext) =>
+                  // The site's frame (LandingLayout) is the landing kit's: a public blog or
+                  // catalog uses it without a landing page.
+                  (kind === "landing" && hasSite(ir, auth, ux)) ||
+                  // Parts beside a kind's own page are the landing's sections.
+                  (kind === "landing" && ir.pages.some((p) => partSections(p).length > 0)) ||
+                  // The owner's notice on a record (ReviewNotice) is the review kit's too.
+                  (kind === "review" && hasSignIn(auth) && ir.models.some((m) => m.review)) ||
+                  ir.pages.some(
+                    (p) =>
+                      p.pattern.kind === kind ||
+                      // A section of any page may be a calculator too.
+                      (kind === "calculator" && p.sections.some((s) => s.calculator)),
+                  ),
+              },
+            ]
+          : [],
+      ),
+    ],
     files: (ctx) =>
       ctx.ir.pages.flatMap((page) => {
         const dir = page.route === "/" ? "src/routes" : `src/routes${page.route}`;

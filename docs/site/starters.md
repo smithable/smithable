@@ -222,6 +222,11 @@ See it live: coming soon.
 
 ## Product
 
+*A product's public pages: what it does, and one worked sample.*
+
+![The landing page of the product starter, Foldmark: the release-planning promise, three steps and the sample's sheets](starters/product-1.webp)
+![The sample plan a visitor opens: the scope, the handoff and the release note for offline guides](starters/product-2.webp)
+
 Foldmark explains a release-planning tool through one public sample. Open **Sample plan** to follow the scope, handoff and release note for offline guides. Both pages work without signing in.
 
 ```sh

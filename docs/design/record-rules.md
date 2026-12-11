@@ -56,7 +56,9 @@ models:
   read-only in the form (shown as the fixed reference is shown when adding from a list) and a
   change to it is refused by the server ("Priority cannot be changed on a closed case"). An
   action's `set` may still change it: `reopenCase` sets the status, which is how a closed case
-  comes back. **`locked: true`**: set when the record is made, never changed after.
+  comes back. A field the action asks for (`set: { dueOn: }`) is free too, in that action only:
+  its dialog offers it and its write takes it, checked as the field's type and rules are on any
+  write (Fable, 2026-12-10, T2938). **`locked: true`**: set when the record is made, never changed after.
 - The lock reads the record as it is before the change, so an edit that both closes a case
   and changes its priority is refused; the action that closes it is the way. A `required`
   condition reads the record as it would be after the change (on a create, the new record), so

@@ -3,12 +3,12 @@ import {
   BADGES_HIDDEN,
   framedLocally,
   guardUpgrades,
-  holdFullReloads,
   type Middleware,
   picturesSandboxed,
   previewConfig,
   RUNTIME,
   smithableEditor,
+  styleStamp,
   tokenDigest,
   tokenGuard,
   type UpgradeServer,
@@ -1143,4 +1143,102 @@ test("a picture from the preview runs nothing and is read only as its type", () 
     expect(headers(url)["X-Content-Type-Options"]).toBe("nosniff");
   }
   expect(headers("/")).toEqual({});
+});
+
+test("asked for the look generation after a save the watcher has not seen, the preview drops its stale CSS first (T3026)", async () => {
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const app = mkdtempSync(join(tmpdir(), "smithable-look-generation-"));
+  mkdirSync(join(app, "src"));
+  const css = join(app, "src/styles.css");
+  writeFileSync(css, ":root { --primary: red; }\n");
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(app);
+  try {
+    const editor = smithableEditor({
+      look: {
+        project: "run-1",
+        parentOrigins: ["http://localhost:8400"],
+        previewOrigin: "http://localhost:8401",
+      },
+    }) as unknown as {
+      configureServer(server: unknown): void;
+      transform(code: string, id: string): string | undefined;
+    };
+    const invalidated: unknown[] = [];
+    const plain: ((req: unknown, res: unknown, next: () => void) => void)[] = [];
+    editor.configureServer({
+      watcher: { on: () => undefined },
+      middlewares: {
+        use: (path: unknown) => {
+          if (typeof path === "function") plain.push(path as never);
+        },
+      },
+      environments: {
+        client: {
+          moduleGraph: {
+            getModulesByFile: (file: string) => (file === css ? new Set(["styles"]) : undefined),
+            invalidateModule: (module: unknown) => void invalidated.push(module),
+          },
+        },
+      },
+    });
+    const generation = () => {
+      let passed = 0;
+      const res = { setHeader: () => undefined };
+      for (const handler of plain)
+        handler({ url: "/__smithable/look/generation", headers: {} }, res, () => {
+          passed++;
+        });
+      return passed === plain.length;
+    };
+    const stamp = () =>
+      /--sm-look-generation: "([^"]+)"/.exec(editor.transform("", `${css}`) ?? "")?.[1];
+    // Nothing compiled yet: nothing to drop.
+    expect(generation()).toBe(true);
+    expect(invalidated).toEqual([]);
+    const first = stamp();
+    expect(generation()).toBe(true);
+    expect(invalidated).toEqual([]);
+    // The Lab saved a theme; the watcher has not told the server yet.
+    writeFileSync(css, ":root { --primary: blue; }\n");
+    expect(generation()).toBe(true);
+    expect(invalidated).toEqual(["styles"]);
+    // Compiled again, the CSS carries the new generation, and nothing more is dropped.
+    expect(stamp()).not.toBe(first);
+    expect(generation()).toBe(true);
+    expect(invalidated).toEqual(["styles"]);
+  } finally {
+    cwd.mockRestore();
+    rmSync(app, { recursive: true, force: true });
+  }
+});
+
+test("overlapping loads of the styles stamp none current, in whichever order they finish (T3026)", () => {
+  const open = ["boot:old", "boot:new"];
+  expect(styleStamp(open, () => "boot:now")).toBe("overlap");
+  expect(styleStamp(open, () => "boot:now")).toBe("overlap");
+  expect(styleStamp([], () => "boot:now")).toBe("boot:now");
+});
+
+test("a proposed style rule is shown in its own sheet, says what it reaches, and leaves no trace on discard (T3060)", () => {
+  const { send, head, posted } = page();
+  const before = head.length;
+  send({
+    type: "smithable:style-css",
+    css: '[data-kit="card"] {\n  border-radius: 1rem;\n}\n',
+    selector: '[data-kit="card"]',
+  });
+  const sheet = head.find((e) => e.id === "sm-style-rule");
+  expect(sheet?.textContent).toContain("border-radius: 1rem");
+  // The theme's sheet is not touched: a tried theme and a proposed rule are apart.
+  expect(head.find((e) => e.id === "sm-theme")).toBeUndefined();
+  expect(posted.at(-1)).toMatchObject({ type: "style-matched", count: 0, path: "/" });
+  // Discard: the sheet is gone, the head as it was.
+  send({ type: "smithable:style-css", css: "" });
+  expect(head.find((e) => e.id === "sm-style-rule")).toBeUndefined();
+  expect(head.length).toBe(before);
+  // Only Studio may show one.
+  send({ type: "smithable:style-css", css: "a{}", selector: "a" }, "https://evil.example");
+  expect(head.find((e) => e.id === "sm-style-rule")).toBeUndefined();
 });

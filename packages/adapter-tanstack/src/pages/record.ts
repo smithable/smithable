@@ -2,7 +2,6 @@
 
 import {
   type AuthIR,
-  camel,
   type FieldIR,
   fieldsUsed,
   humanize,
@@ -15,8 +14,6 @@ import {
   pascal,
   recordSummary,
   type SpecIR,
-  type StandardActionIR,
-  threadBindings,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
@@ -25,7 +22,7 @@ import { hasSignIn } from "../auth.js";
 import { cancelNames, isMessageModel, reserveElement, savedToggle, trashNames } from "../data.js";
 import { hasKeys } from "../keys.js";
 import { nameFunction } from "../names.js";
-import { payToCreate } from "../payments.js";
+import "../payments.js";
 import {
   addable,
   addressOwnedForm,
@@ -55,7 +52,6 @@ import {
   optionsFor,
   ownerKey,
   ownerOf,
-  parentRefs,
   quotedText,
   references,
   splitActions,
@@ -64,11 +60,19 @@ import {
   templateText,
   threadLists,
   titleField,
-  trashedLists,
   type Within,
 } from "../shared.js";
 import { splitList } from "../split.js";
-import { calendarStart } from "./calendar.js";
+import "./calendar.js";
+
+export { actionButton } from "./record/action-button.js";
+export { newRoute } from "./record/new.js";
+export { allTrashRoute, trashRoute } from "./record/trash.js";
+
+// The parts load after the modules above, which load in the order they always have: the adapter's
+// modules import one another, and a part loaded first would reach them in another order.
+import { actionButton } from "./record/action-button.js";
+import { threadOf } from "./record/thread.js";
 
 /**
  * A settings page edits the viewer's one record of a model (their own when the model's
@@ -87,7 +91,7 @@ export function recordPageRoute(
   const component = `${pascal(page.id)}Page`;
   const fn = `get${pascal(page.id)}`;
   const options =
-    hasChoices(model) || (auth && addressOwnedForm(model, auth))
+    hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
       ? optionsFor(model, t, ir, auth)
       : undefined;
   const start = appStart(ir)?.route ?? "/";
@@ -246,157 +250,6 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
 `;
 }
 
-export function newRoute(
-  page: PageIR,
-  model: ModelIR,
-  t: Texts,
-  ir: SpecIR,
-  ux: UxIR,
-  auth?: AuthIR,
-): string {
-  const n = names(model, t);
-  const order = fieldOrder(page, model, ux, t);
-  const component = `New${model.name}Page`;
-  const options =
-    hasChoices(model) || (auth && addressOwnedForm(model, auth))
-      ? optionsFor(model, t, ir, auth)
-      : undefined;
-  // A model on a calendar: the new form can start at the hour chosen there (?startsAt=…).
-  const start = calendarStart(model, ir);
-  const timed = start?.type.kind === "scalar" && start.type.name === "datetime";
-  // Opened from a record's related list ("Add line" on an invoice): the reference to that record
-  // is filled in and fixed (?invoice=12), and the form goes back to it.
-  const parents = parentRefs(model, ir);
-  const searched = [
-    ...(start ? [`${start.name}: text(s.${start.name}, 40)`] : []),
-    ...parents.map(({ field }) => `${field.name}: count(s.${field.name})`),
-  ];
-  const presets = [
-    ...(start
-      ? [
-          `...(search.${start.name} ? { ${start.name}: ${timed ? `instantOf(search.${start.name}, app.timeZone)` : `search.${start.name}`} } : {})`,
-        ]
-      : []),
-    ...parents.map(
-      ({ field }) => `...(search.${field.name} ? { ${dataKey(field)}: search.${field.name} } : {})`,
-    ),
-  ];
-  const preset = presets.length ? `\n        preset={{ ${presets.join(", ")} }}` : "";
-  const fixed = parents.length
-    ? `\n        fixed={[${parents.map(({ field }) => `...(search.${field.name} ? [${JSON.stringify(dataKey(field))}] : [])`).join(", ")}]}`
-    : "";
-  const back = parents.reduceRight(
-    (otherwise, { field, route }) =>
-      `search.${field.name} ? navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(search.${field.name}) } }) : ${otherwise}`,
-    `navigate({ to: ${JSON.stringify(page.route)} })`,
-  );
-  // An article's address, when left empty, is made from its title (docs/design/articles.md).
-  const articles = ir.pages.find(
-    (p) => p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address,
-  )?.pattern as { address: string; title: string } | undefined;
-  const sent = articles
-    ? `{ ...values, ${articles.address}: values.${articles.address} || addressFrom(values.${articles.title}) }`
-    : "values";
-  const create = payToCreate(ir, model)
-    ? // Paid to be created (payments.md §4.1): on to the provider's page.
-      `const made = await ${n.create}({ data: ${sent} });
-          if (made.pay) return window.location.assign(made.pay);`
-    : `await ${n.create}({ data: ${sent} });`;
-  return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { app } from "#/generated/app";
-import { pageAccess } from "#/generated/pages";
-import { ${n.create}, ${n.ui} } from "${n.module}";
-import { ${n.schema} } from "${n.module}.schema";
-${options ? `${options.imports.join("\n")}\n` : ""}import { guardPage } from "#/kit/page-guard";
-import { PageHeader } from "#/kit/AppShell";
-import { ModelForm } from "#/kit/ModelForm";
-import { w } from "#/kit/words";
-${timed ? 'import { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(start ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
-export const Route = createFileRoute(${JSON.stringify(join(page.route, "new"))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
-${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `  loader: async () => ({ options: ${options.expr} }),\n` : ""}  component: ${component},
-});
-
-function ${component}() {
-${options ? "  const { options } = Route.useLoaderData();\n" : ""}${searched.length ? "  const search = Route.useSearch();\n" : ""}  const navigate = useNavigate();
-  const back = () => ${back};
-  return (
-    <>
-      <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
-      <ModelForm
-        ui={${n.ui}}
-        app={app}
-        schema={${n.schema}}${order}${preset}${fixed}
-${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}
-        onSubmit={async (values) => {
-          ${create}
-          await back();
-        }}
-        onCancel={back}
-      />
-    </>
-  );
-}
-${
-  articles
-    ? `
-/** An address from a title: lowercase letters, digits and dashes ("Hello, World!" → hello-world). */
-function addressFrom(title: unknown): string {
-  return String(title ?? "")
-    .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 80);
-}
-`
-    : ""
-}`;
-}
-
-/**
- * What a thread reads from the related model, by rule (conversation.md §2): the first long text
- * is the message, the first person (else email) the writer, the first two-valued choice the side
- * (its first value ours), files and pictures the attachments, other choices badges. `replies`:
- * whether the reply box can fill every required field (defaults, the app, the reference back).
- */
-function threadOf(target: ModelIR, owner: ModelIR) {
-  // What the model's `thread` says, the rest by rule (core's threadBindings).
-  const { body: text, author: writer, side, files, badges } = threadBindings(target);
-  if (!text) return undefined;
-  const replies = target.fields.every(
-    (f) =>
-      f === text ||
-      !f.required ||
-      f.formula ||
-      f.default !== undefined ||
-      f.defaultMe ||
-      f.defaultFormula ||
-      (f.type.kind === "relation" && f.type.model === owner.name && !f.type.many) ||
-      files.includes(f),
-  );
-  return {
-    text: dataKey(text),
-    ...(writer ? { writer: dataKey(writer) } : {}),
-    ...(side
-      ? {
-          side: {
-            field: side.field.name,
-            ours: side.ours,
-            theirs:
-              side.field.type.kind === "choice"
-                ? side.field.type.values.find((v) => v !== side.ours)
-                : undefined,
-          },
-        }
-      : {}),
-    files: files.map(dataKey),
-    badges: badges.map(dataKey),
-    replies,
-  };
-}
-
 export function detailRoute(
   page: PageIR,
   model: ModelIR,
@@ -419,7 +272,7 @@ export function detailRoute(
       ? `\`${templateText(n.label)} #\${row.id}\``
       : `${longTitle(model) ? `titleOf(row.${title})` : `row.${title}`} || \`${templateText(n.label)} #\${row.id}\``;
   const options =
-    hasChoices(model) || (auth && addressOwnedForm(model, auth))
+    hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
       ? optionsFor(model, t, ir, auth)
       : undefined;
   // The trash (docs/design/trash.md): Move to trash, and a trashed record read-only with Restore.
@@ -438,6 +291,7 @@ export function detailRoute(
       ? ([["#/kit/Trash", ["rememberTrashed", "TrashedBanner"]]] as [string, string[]][])
       : []),
     ...(model.review ? ([["#/kit/Review", ["ReviewNotice"]]] as [string, string[]][]) : []),
+    ...(model.window ? ([["#/kit/show-window", ["windowBanner"]]] as [string, string[]][]) : []),
   ]);
   // Places on this record (a session's bookings): staff book and cancel here too.
   const reserve =
@@ -1015,6 +869,16 @@ function ${component}() {
         />
       )}`
           : ""
+      }${
+        model.window
+          ? `
+      {/* Outside its window, for those who keep it: what visitors see and when (show-window.md §5). */}
+      {canWrite && windowBanner(row.windowFrom, row.windowUntil, app.timeZone) && (
+        <p role="status" data-part="window-banner" className="mb-6 rounded-md border border-warning bg-warning/10 px-4 py-3 text-sm">
+          {windowBanner(row.windowFrom, row.windowUntil, app.timeZone)}
+        </p>
+      )}`
+          : ""
       }
 ${sections
   .filter((_, i) => leading.has(i))
@@ -1202,7 +1066,7 @@ ${asks ? "    const { id: _id, ...fields } = data;\n" : ""}    const sender = vi
           <ModelForm
             ui={keptUi}
             app={app}
-            schema={keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}}${linkKey ? `\n            options={{ ${linkKey}: null }}` : ""}
+            schema={keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}}${linkKey || keep?.window ? `\n            options={{ ${[...(linkKey ? [`${linkKey}: null`] : []), ...(keep?.window ? ["windowFrom: null", "windowUntil: null"] : [])].join(", ")} }}` : ""}
             preset={viewer ? { name: viewer.name, email: viewer.email } : undefined}
             stickyActions={false}
             submitLabel={button}
@@ -1230,143 +1094,4 @@ function keepAsks(keep: ModelIR, link: string | undefined): boolean {
       !(f.type.kind === "relation" && f.type.many) &&
       !["name", "email", "message"].includes(f.name),
   );
-}
-
-/** A standard action's button on a record: it acts at once, or asks first in a dialog. */
-export function actionButton(
-  action: StandardActionIR,
-  row: string,
-  route: string,
-  t: Texts,
-  ir: SpecIR,
-): string {
-  const asks = askedFields(action).length > 0;
-  // A copy opens the new record, to be looked over; a change shows this one as it is now.
-  const after = action.copy
-    ? `await navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(copy) } });`
-    : "await router.invalidate();";
-  const help = t.actionHelp(action);
-  const question = t.actionConfirm(action);
-  return `<ActionButton
-                label=${attr(t.action(action))}${help ? `\n                help=${attr(help)}` : ""}
-                concept="action:${action.name}"${
-                  asks
-                    ? `
-                ask={{ ui: ${action.name}AskUi, schema: ${action.name}Asks, initial: ${row}, app${askOptions(action, ir, t) ? `, loadOptions: ${actionNames(action).askOptions}` : ""} }}`
-                    : ""
-                }${
-                  action.confirm
-                    ? `
-                confirm={{ ${question ? `text: ${JSON.stringify(question)}, ` : ""}load: () => ${actionNames(action).questionFn}({ data: ${row}.id }) }}`
-                    : ""
-                }
-                onRun={async (${asks ? "values" : ""}) => {
-                  ${action.copy ? "const copy = " : ""}await ${action.name}({ data: ${asks ? `{ id: ${row}.id, values: values as never }` : `${row}.id`} });
-                  ${after}
-                }}
-              />`;
-}
-
-/**
- * The Team page's Trash (docs/design/admin.md): every model's trash on one page, each under its
- * name, with Restore and Delete for good, so an administrator needs no list's own Trash page.
- */
-export function allTrashRoute(team: PageIR, ir: SpecIR, t: Texts): string {
-  const lists = trashedLists(ir).map(({ model, page }) => ({
-    model,
-    page,
-    n: names(model, t),
-    fns: trashNames(model),
-  }));
-  return `${HEADER}import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { app } from "#/generated/app";
-import { pageAccess } from "#/generated/pages";
-${lists.map(({ n, fns }) => `import { ${[fns.erase, fns.restore, fns.list, n.ui].sort().join(", ")} } from "${n.module}";`).join("\n")}
-import { guardPage } from "#/kit/page-guard";
-import { PageHeader } from "#/kit/AppShell";
-import { TrashTable } from "#/kit/Trash";
-import { w } from "#/kit/words";
-
-export const Route = createFileRoute(${JSON.stringify(join(team.route, "trash"))})({
-${guard(`pageAccess[${JSON.stringify(team.id)}]`)}  loader: async () => {
-    const [${lists.map(({ model }) => camel(model.name)).join(", ")}] = await Promise.all([${lists.map(({ fns }) => `${fns.list}()`).join(", ")}]);
-    return { ${lists.map(({ model }) => `${camel(model.name)}: ${camel(model.name)}.rows`).join(", ")} };
-  },
-  component: TrashPage,
-});
-
-function TrashPage() {
-  const rows = Route.useLoaderData();
-  const navigate = useNavigate();
-  const router = useRouter();
-  const empty = Object.values(rows).every((list) => list.length === 0);
-  return (
-    <>
-      <PageHeader title={w.trashView} subtitle={w.trashLead} />
-      {empty && <p className="text-muted-foreground">{w.trashEmpty}</p>}
-${lists
-  .map(
-    ({ model, page, n, fns }) => `      {rows.${camel(model.name)}.length > 0 && (
-        <section data-model=${JSON.stringify(model.name)} className="space-y-3 pb-8">
-          <h2 className="text-lg font-semibold">{${n.ui}.pluralLabel}</h2>
-          <TrashTable
-            ui={${n.ui}}
-            app={app}
-            rows={rows.${camel(model.name)}}
-            restore={(ids) => ${fns.restore}({ data: ids })}
-            erase={(ids) => ${fns.erase}({ data: ids })}
-            onDone={() => router.invalidate()}
-            onOpen={(row) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(row.id) } })}
-          />
-        </section>
-      )}`,
-  )
-  .join("\n")}
-    </>
-  );
-}
-`;
-}
-
-/**
- * A list's Trash page (docs/design/trash.md): what the viewer may delete that is in the trash,
- * with Restore, Delete for good and Empty trash.
- */
-export function trashRoute(page: PageIR, model: ModelIR, t: Texts): string {
-  const n = names(model, t);
-  const fns = trashNames(model);
-  return `${HEADER}import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { app } from "#/generated/app";
-import { pageAccess } from "#/generated/pages";
-import { ${[fns.erase, fns.restore, fns.list, n.ui].sort().join(", ")} } from "${n.module}";
-import { guardPage } from "#/kit/page-guard";
-import { PageHeader } from "#/kit/AppShell";
-import { TrashTable } from "#/kit/Trash";
-import { w } from "#/kit/words";
-
-export const Route = createFileRoute(${JSON.stringify(join(page.route, "trash"))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  loader: () => ${fns.list}(),
-  component: ${model.name}TrashPage,
-});
-
-function ${model.name}TrashPage() {
-  const { rows } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const router = useRouter();
-  return (
-    <>
-      <PageHeader title={w.trashOf(${n.ui}.pluralLabel)} subtitle={w.trashLead} />
-      <TrashTable
-        ui={${n.ui}}
-        app={app}
-        rows={rows}
-        restore={(ids) => ${fns.restore}({ data: ids })}
-        erase={(ids) => ${fns.erase}({ data: ids })}
-        onDone={() => router.invalidate()}
-        onOpen={(row) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(row.id) } })}
-      />
-    </>
-  );
-}
-`;
 }

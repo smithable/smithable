@@ -2862,8 +2862,57 @@ async function mailThreadFlow(dir, base) {
       throw new Error(`a stranger's tag: ${stranger.status} ${JSON.stringify(strangers)}`);
     if (replies().length !== 3)
       throw new Error(`the replies after a stranger's tag: ${replies().length}`);
+    // A stranger's answer by a Message-ID it was passed joins, but does not make it known: its
+    // tag alone after that is still a new message (T3002).
+    const passed = await post({
+      from: "eve@example.org",
+      subject: "Re: Tuesday evenings",
+      text: "Answering a mail I was forwarded.",
+      messageId: "<eve-1@example.org>",
+      inReplyTo: ackId,
+      references: [],
+      autoSubmitted: "",
+    });
+    if ((await passed.json()).thread !== id) throw new Error("a passed-on Message-ID did not join");
+    const later = await post({
+      from: "eve@example.org",
+      subject: `Re: ${/\[[^\]]*#\d+\]$/.exec(header(ack, "Subject"))?.[0]}`,
+      text: "Now by the tag.",
+      messageId: "",
+      inReplyTo: "",
+      references: [],
+      autoSubmitted: "",
+    });
+    const laters = await later.json();
+    if (later.status !== 201 || laters.thread !== undefined)
+      throw new Error(`a joined stranger's tag: ${later.status} ${JSON.stringify(laters)}`);
+    const senders = query(
+      dir,
+      `select distinct sender from mail_threads where record_id = ${Number(id)} and sender is not null`,
+    ).map((r) => r.sender);
+    if (senders.join() !== "ada@example.org")
+      throw new Error(`known senders: ${JSON.stringify(senders)}`);
+    // A known sender's mails without a Message-ID keep the sender once, not a row each (T3030).
+    const blanks = () =>
+      query(
+        dir,
+        `select count(*) as n from mail_threads where record_id = ${Number(id)} and message_id = '' and sender = 'ada@example.org'`,
+      )[0].n;
+    for (const text of ["Once more by the tag.", "And again."]) {
+      const again = await post({
+        from: "ada@example.org",
+        subject: `Re: ${/\[[^\]]*#\d+\]$/.exec(header(ack, "Subject"))?.[0]}`,
+        text,
+        messageId: "",
+        inReplyTo: "",
+        references: [],
+        autoSubmitted: "",
+      });
+      if ((await again.json()).thread !== id) throw new Error("a known sender's tag did not join");
+    }
+    if (blanks() > 1) throw new Error(`a known sender's rows without a Message-ID: ${blanks()}`);
     console.log(
-      "  ✓ mail threads: the acknowledgement carries the tag and the thread's headers and is kept; an answer by its headers, and one by the tag from its own address, become replies on the message; an auto-reply joins and tells nobody; a stranger's tag starts a new one",
+      "  ✓ mail threads: the acknowledgement carries the tag and the thread's headers and is kept; an answer by its headers, and one by the tag from its own address, become replies on the message; an auto-reply joins and tells nobody; a stranger's tag starts a new one, and so does it after its answer by a passed-on Message-ID; a known sender without a Message-ID is kept once",
     );
   } catch (error) {
     console.log(`  ✗ mail threads: ${error.message.split("\n")[0]}`);
@@ -4019,6 +4068,25 @@ async function productionFormFlow(dir, port) {
   }
 }
 
+/** A production build with no mail settings: a code nobody could be sent is never made (T2964). */
+async function codeWithoutMailFlow(dir, port) {
+  const codes = () => query(dir, "select count(*) as n from verification")[0].n;
+  const before = codes();
+  // Held mail: no SMTP setting from the surroundings can make it reach anyone.
+  const stop = await serve(dir, port, "production", { MAIL_MODE: "outbox" });
+  try {
+    const sent = await fetch(`http://localhost:${port}/api/auth/email-otp/send-verification-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
+      body: JSON.stringify({ email: "nobody@example.com", type: "sign-in" }),
+    });
+    if (!sent.ok) throw new Error(`asking for a code gave ${sent.status}`);
+    if (codes() !== before) throw new Error("a code was stored that no mail could carry");
+  } finally {
+    stop();
+  }
+}
+
 /** A page the role may not open, in the production build: the refusal, answered 403 (A 214). */
 async function productionRefusalFlow(dir, port) {
   const stop = await serve(dir, port, "production", { DEMO_SIGN_IN: "1" });
@@ -4649,7 +4717,9 @@ async function painterFlow(dir, base) {
 async function kioskScheduleFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
-  let changed = false;
+  let heroChanges = 0;
+  const heroFontSize = (heading) =>
+    heading.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
   const heroPhoto = () =>
     page.waitForFunction(() => {
       const image = document.querySelector("[data-hero] img");
@@ -4683,6 +4753,9 @@ async function kioskScheduleFlow(dir, base) {
       .getByRole("heading", { level: 3 });
     await showAt("2026-11-21T12:55:00.000Z");
     await heroPhoto();
+    const picturedSize = await heroFontSize(
+      page.locator("[data-hero]").getByRole("heading", { name: "Find the truck", exact: true }),
+    );
     await venues.first().waitFor();
     if ((await venues.allTextContents()).join(",") !== "Saturday market,Sunday square")
       throw new Error("confirmed stops are missing or in the wrong order");
@@ -4725,10 +4798,31 @@ async function kioskScheduleFlow(dir, base) {
     await page.getByText("Thanks for your enquiry.").waitFor();
     const fallback = smithable(dir, "op", "setSectionPicture", "where", "hero");
     if (fallback.code !== 0) throw new Error(`remove the schedule hero picture: ${fallback.out}`);
-    changed = true;
+    heroChanges++;
+    const title = "Find the truck at MariehamnHarbourMarketAndSummerFoodTruckSchedule this weekend";
+    const copy = smithable(dir, "op", "setText", title, "pages", "where", "hero", "title");
+    if (copy.code !== 0) throw new Error(`set the schedule hero title: ${copy.out}`);
+    heroChanges++;
     await open(page, `${base}/where`);
     const plain = page.locator('[data-hero][data-layout="plain"]');
-    await plain.getByRole("heading", { name: "Find the truck", exact: true }).waitFor();
+    const heading = plain.getByRole("heading", { name: title, exact: true });
+    await heading.waitFor();
+    if ((await heroFontSize(heading)) <= picturedSize)
+      throw new Error("the image-free hero heading is no larger than the pictured heading");
+    if (
+      await heading.evaluate((element) => {
+        // Clipped by a parent, the heading's own box could fit while it runs off the screen.
+        const box = element.getBoundingClientRect();
+        return (
+          window.innerWidth !== 390 ||
+          box.left < 0 ||
+          box.right > window.innerWidth ||
+          element.scrollWidth > element.clientWidth ||
+          document.documentElement.scrollWidth > document.documentElement.clientWidth
+        );
+      })
+    )
+      throw new Error("the long image-free hero heading overflows the phone viewport");
     await page.getByRole("link", { name: "Ask about catering", exact: true }).waitFor();
     await clock("2026-11-22T13:00:00.000Z");
     await signInAs(page, base, "staff");
@@ -4764,9 +4858,13 @@ async function kioskScheduleFlow(dir, base) {
     failures.push("kiosk schedule flow");
   } finally {
     await browser.close();
-    if (changed) {
+    while (heroChanges > 0) {
+      heroChanges--;
       const back = smithable(dir, "undo", "--yes");
-      if (back.code !== 0) failures.push(`kiosk schedule put back: ${back.out}`);
+      if (back.code !== 0) {
+        failures.push(`kiosk schedule put back: ${back.out}`);
+        break;
+      }
     }
   }
 }
@@ -9951,6 +10049,11 @@ for (const [index, example] of examples.entries()) {
       await asyncStep(
         "in the production build an administrator opens a new customer from its address and gets the form, with whom to give it to",
         () => productionFormFlow(dir, port + APP_PORT.demoFlows),
+      );
+    if (example === "crm")
+      await asyncStep(
+        "a production build without mail settings answers a request for a sign-in code as any other and stores no code",
+        () => codeWithoutMailFlow(dir, port + APP_PORT.demoFlows),
       );
     if (example === "booking")
       await asyncStep(

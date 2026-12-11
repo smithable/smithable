@@ -363,11 +363,13 @@ export { sha256Hex } from "./sha256.js";
 export { WINDOW_KEY, windowWords } from "./show-window.js";
 export type { SpecFile, ValidateOptions, ValidateResult } from "./spec.js";
 export { compareVersions, SECTIONS, SPEC_VERSION, validateSpec } from "./spec.js";
+export * from "./style-rule.js";
+export * from "./style-scope.js";
 export { fillText, placeholdersOf } from "./template.js";
 export type { Mode, ThemeIR, TokenName, Tokens } from "./theme.js";
 export {
-  BUILT_IN_THEMES,
   bandLowContrast,
+  builtInThemes,
   checkContrast,
   deriveTokens,
   FIELD_SHARE,

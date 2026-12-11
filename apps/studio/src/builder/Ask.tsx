@@ -2,27 +2,51 @@
 // first, in the summary's words, and waits for Apply (Johan, 2026-10-11: one click more is the
 // design); Discard, or Refine it in a few more words (ARCHITECTURE §9.4).
 
-import type { Diagnostic } from "@smithable/core";
-import type { Part, SummarySection } from "@smithable/index";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
-import { type Assumption, api, type Proposal, type TraceEntry } from "../api";
-import { ChatNotice } from "../chat/Chat";
+import { useEffect, useId, useRef, useState } from "react";
+import { type Assumption, api, type Proposal, type StyleProposal, type TraceEntry } from "../api";
 import type { GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
 import { SpeechControls } from "../speech/SpeechControls";
 import { type Speech, useSpeech } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
-import { Button, cx, Input } from "../ui";
-import { useVerified, Verified } from "../Verified";
+import { Button, cx } from "../ui";
+import { AiNotice } from "./AiNotice";
+import { feedbackRequest, followUp, peopleCommand } from "./ask-rules";
+import { type Beta, BetaLines, InviteChip, useMinutesLeft } from "./Beta";
 import { CHIP, CHIP_MAIN, MINE, SMITHS } from "./chat-style";
-import { CustomCode, customFile } from "./custom-code";
 import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
 import { useHistoryFlow } from "./HistoryFlow";
+import {
+  AssumptionLine,
+  answerFirst,
+  answerOf,
+  Greeting,
+  greetingText,
+  PartDots,
+  Presentation,
+  type Showing,
+} from "./Presentation";
+import { ProposalView, pausedWords, type ShowMe, type Words } from "./ProposalView";
+import { type Ready, ReadyAnswer, ReadyChips } from "./Ready";
 import { type Mood, SmithFace } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
+import { type Said, Thread, threadLines } from "./Thread";
 import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
+
+export { feedbackRequest, followUp, peopleCommand } from "./ask-rules";
+export type { Beta } from "./Beta";
+export {
+  answerFirst,
+  answerOf,
+  greetingText,
+  type Showing,
+  usePresentation,
+} from "./Presentation";
+export { ProposalView, pausedWords, type ShowMe, type Words } from "./ProposalView";
+export { PublishState, type Ready } from "./Ready";
+export { threadLines } from "./Thread";
 
 /**
  * Smith's box and thread (docs/design/studio-v3.md §2). While the app is being made (`making`), a request is kept for later instead (`waiting`, in Studio's
@@ -30,15 +54,6 @@ import { ASK_SMITH, HANDED } from "./Wizard";
  */
 /** Where the words box keeps a request not yet sent. */
 const DRAFT = "smithable:ask-draft";
-/**
- * A line of the thread the change log does not hold: what was asked, and what came of it.
- * Studio's server keeps them while it runs (A 152), so every tab and a reload show the same.
- */
-interface Said {
-  at: string;
-  request: string;
-  reply: string;
-}
 
 export type AudioActivity = Pick<
   Speech,
@@ -67,6 +82,8 @@ export function Ask({
   making = false,
   waiting = [],
   selection,
+  place,
+  onStyle,
   trace,
   ready,
   peopleRunning = false,
@@ -119,6 +136,10 @@ export function Ask({
   aiPrivacy?: string;
   /** The stable spec reference for a part selected in the preview. */
   selection?: string;
+  /** The page and section the preview shows: where a style rule may apply (T3060). */
+  place?: { page?: string; section?: string };
+  /** A style rule placed where the person said: shown over the preview, for Apply or Discard. */
+  onStyle?: (style: StyleProposal, request: string) => void;
   /** A change was made. */
   onDone?: () => void;
   onChangeApplied?: () => void;
@@ -308,6 +329,7 @@ export function Ask({
           ...(selection ? [{ request: "Current preview selection", reply: selection }] : []),
         ],
         docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),
+        ...(place ? { place } : {}),
       });
       last.current = { text, at: Date.now(), question: next.kind === "question" };
       proposalRevision.current = revision;
@@ -558,6 +580,29 @@ export function Ask({
     if (busy || proposal?.kind !== "question" || !last.current) return;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
+    if (proposal.style) {
+      // Where a style rule applies: placed by the host, shown over the preview (T3060).
+      const asked = last.current.text;
+      setBusy(true);
+      void api
+        .stylePlace(proposal.id, answer)
+        .then(
+          (placed) => {
+            setProposal(undefined);
+            setRequest("");
+            if (placed.kind === "style") {
+              say(
+                asked,
+                `${placed.note ? `${placed.note} ` : ""}It is shown in the preview; Apply or Discard it there.`,
+              );
+              onStyle?.(placed, asked);
+            } else say(asked, placed.kind === "none" ? placed.reason : placed.message);
+          },
+          (error: Error) => setOutput(error.message),
+        )
+        .finally(() => setBusy(false));
+      return;
+    }
     const detailed = `${last.current.text} (${answer})`;
     setRequest(detailed);
     void propose(detailed);
@@ -969,976 +1014,4 @@ export function Ask({
       )}
     </div>
   );
-}
-
-/**
- * The thread: the change log read as a conversation, oldest first, with what this tab's session
- * asked that left no change. Nothing new is stored but those lines.
- */
-function Thread({
-  trace,
-  said,
-  words,
-  showMe,
-  upTo,
-  since,
-}: {
-  trace: TraceEntry[];
-  said: Said[];
-  words?: Words;
-  showMe?: ShowMe;
-  /** Only the lines up to this time, or after it. */
-  upTo?: string;
-  since?: string;
-}) {
-  const lines = threadLines(trace, said, words).filter(
-    (l) => (!upTo || l.at <= upTo) && (!since || l.at > since),
-  );
-  // What the newest change verified, under Smith's line for it (change-verified.md §5.2).
-  const newest = trace[0] && !trace[0].isUndo && !trace[0].undone ? trace[0].id : "";
-  const [verified, setVerified] = useVerified(newest ? [newest] : []);
-  // Where the newest change shows: opened in the preview only when asked (T1682).
-  const showNewest = newest ? showMe?.(trace[0]?.operation) : undefined;
-  // Nothing yet: the greeting opens the conversation.
-  if (!lines.length) return null;
-  return (
-    <ol aria-label="Thread" className="space-y-3">
-      {lines.map((line) => (
-        // A change's own id: two lines alike in the same second must not share a key, or the
-        // verified line is drawn under the wrong one.
-        <li key={`${"id" in line ? line.id : ""}|${line.at}|${line.reply}`} className="space-y-1">
-          {line.request && <p className={MINE}>{line.request}</p>}
-          <p className={SMITHS}>{line.reply}</p>
-          {"id" in line && line.id === newest && showNewest && (
-            <div className="mr-auto px-3">
-              <Button variant="ghost" onClick={showNewest}>
-                Show me
-              </Button>
-            </div>
-          )}
-          {"id" in line && line.id === newest && verified[newest] && (
-            <div className="mr-auto max-w-[85%] px-3">
-              <Verified
-                verification={verified[newest]}
-                newest
-                onTested={(v) => setVerified(newest, v)}
-              />
-            </div>
-          )}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/**
- * The thread's lines, oldest first: the change log's latest with what left no change. Only what
- * was asked of Smith is answered here; a change made with Studio's own controls (a panel, the
- * template editor, Look) and its undo stay in the history alone (T2367).
- */
-export function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
-  const asked = new Set(trace.flatMap((t) => (t.request && t.number ? [t.number] : [])));
-  return [
-    ...trace
-      .filter((t) => (t.isUndo ? t.undoes !== undefined && asked.has(t.undoes) : !!t.request))
-      .slice(0, 30)
-      .map((t) => {
-        const plain = t.operation && words?.(t.operation.op, t.operation.args);
-        const what = plain ?? t.description;
-        return {
-          id: t.id,
-          at: t.at,
-          request: t.request,
-          reply: t.isUndo
-            ? what.startsWith("Undid: ")
-              ? what
-              : `Undid: ${what}`
-            : t.undone
-              ? `${what} (undone)`
-              : `Done: ${what}`,
-        };
-      }),
-    ...said,
-  ].sort((a, b) => a.at.localeCompare(b.at));
-}
-
-/** What Smith answers by himself (studio-v3.md §2), from the app and its checks. */
-export interface Ready {
-  sections: SummarySection[];
-  /** The presentation's parts (smith-first.md §3), from the app by rule. */
-  parts?: Part[];
-  /** The app's name, for the greeting. */
-  appName?: string;
-  /** The validator's notes: advice with its fix. */
-  notes: Diagnostic[];
-  /** Hosted: where the app is published and shared. */
-  home?: string;
-  /** The service's state, said at publishing (legal-1.0 U4), with its Acceptable Use Policy. */
-  data?: "test" | "live";
-  aup?: string;
-
-  /** Applies a note's fix through the operation path, as any change. */
-  apply: (op: string, args: Record<string, unknown>) => void;
-}
-
-/**
- * What a line says to the sample users, when it is that: let them run, or stop them. A bare
- * "stop" is theirs only while they run; otherwise it is said to Smith.
- */
-export function peopleCommand(
-  text: string,
-  running = false,
-): "run" | "everything" | "pause" | undefined {
-  const said = text
-    .toLowerCase()
-    .replace(/^(please|ok|okay|now)[, ]+/, "")
-    .replace(/[\s.!]+$/, "")
-    .replace(/,? please$/, "");
-  const who = "(them|the sample users|the people|sample users|people)";
-  if (
-    new RegExp(
-      `^(let ${who} (run|go|loose)|(start|run) ${who}|show (me )?${who} (using|in use)( it| the app)?)$`,
-    ).test(said)
-  )
-    return "run";
-  // Trying everything (sample-users.md §3a): every move's variants, for faults.
-  if (/^(try|test) everything$/.test(said) || new RegExp(`^let ${who} try everything$`).test(said))
-    return "everything";
-  if (new RegExp(`^(stop|pause) ${who}$`).test(said)) return "pause";
-  if (running && /^(stop|pause)$/.test(said)) return "pause";
-  return undefined;
-}
-
-/**
- * The words that lean on the last request go with it (studio-v3.md §2): a short line ("yes",
- * "the second one") or one that begins with a word that needs what came before, within a
- * minute of it, or within five when Smith had asked a question. A longer line that does not
- * lean stands alone, even after a question. By pattern, no model.
- */
-export function followUp(
-  text: string,
-  last: { text: string; at: number; question: boolean } | undefined,
-): string {
-  if (!last) return text;
-  const short = text.split(/\s+/).length <= 3;
-  const leaning =
-    /^(yes|no|ok|also|and|but|it|that|this|them|those|the (first|second|third|last|other)( one)?)\b/i.test(
-      text,
-    );
-  const age = Date.now() - last.at;
-  const recent = age < 60_000 || (last.question && age < 5 * 60_000);
-  return (short || leaning) && recent ? `${last.text} (${text})` : text;
-}
-
-/** Smith's greeting, by rule, as an assistant opens a chat; no model is asked (Johan, 2026-10-23). */
-/** Smith's first words, which he says aloud too where sound is on (smith-speech.md §2). */
-export function greetingText(appName: string | undefined, presenting: boolean, sound: boolean) {
-  return [
-    presenting
-      ? "Hi! I'm Smith. I build this app with you; here is what it is, part by part."
-      : `Hi! How can I help you with your ${appName ? `${appName} ` : ""}app?`,
-    ...(sound
-      ? ["You hear me as I write: the speaker button turns my voice off and on, and Esc stops me."]
-      : []),
-  ];
-}
-
-function Greeting({
-  ready,
-  presenting,
-  sound,
-}: {
-  ready: Ready;
-  presenting: boolean;
-  sound: boolean;
-}) {
-  return (
-    <div className={cx(SMITHS, "space-y-1")}>
-      {greetingText(ready.appName, presenting, sound).map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-    </div>
-  );
-}
-
-/**
- * Smith's presentation of the app (smith-first.md §3): the parts said so far, each one message,
- * with its questions after it. On the overlay (§12.1) the current part has Next, and the last
- * Show me the app once the preview runs; in the thread, Next and Skip.
- */
-function Presentation({
-  parts,
-  going,
-  last,
-  overlay,
-  runsAt,
-  previewRuns,
-  onNext,
-  onSkip,
-  onShow,
-  questions,
-  settled,
-  onKeep,
-  onAnswer,
-}: {
-  parts: Part[];
-  going: boolean;
-  /** The last part is said. */
-  last: boolean;
-  overlay: boolean;
-  /** How many parts were said when the preview started to run: its line comes after them. */
-  runsAt: number | undefined;
-  previewRuns: boolean;
-  onNext: () => void;
-  onSkip: () => void;
-  onShow?: () => void;
-  /** The draft's assumptions at a part, asked after it. */
-  questions: (part: string) => Assumption[];
-  /** The questions answered, with the answer. */
-  settled: Map<string, string>;
-  onKeep: (a: Assumption) => void;
-  onAnswer: (a: Assumption, option: string) => void;
-}) {
-  const runs = (
-    <li className={SMITHS} data-part="runs">
-      Your app runs behind me.
-    </li>
-  );
-  return (
-    <ol
-      aria-label="What the app is"
-      aria-live={overlay ? "polite" : undefined}
-      className="space-y-3"
-    >
-      {parts.map((p, i) => {
-        const current = going && i === parts.length - 1;
-        const open = questions(p.part).some((a) => !settled.has(a.question));
-        return (
-          <Fragment key={p.part}>
-            {runsAt === i && runs}
-            <li className="space-y-3">
-              <div data-part={p.part} className={cx(SMITHS, "space-y-2")}>
-                <p>{p.text}</p>
-                {current && !overlay && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {!open && (
-                      <button type="button" onClick={onNext} className={CHIP_MAIN}>
-                        Next
-                      </button>
-                    )}
-                    <button type="button" onClick={onSkip} className={CHIP}>
-                      Skip
-                    </button>
-                  </div>
-                )}
-                {current && overlay && i < parts.length - 1 && !open && (
-                  <div className="flex flex-wrap gap-1.5">
-                    <button type="button" onClick={onNext} className={CHIP_MAIN}>
-                      Next
-                    </button>
-                  </div>
-                )}
-              </div>
-              {questions(p.part).map((a) => (
-                <AssumptionLine
-                  key={a.question}
-                  a={a}
-                  answered={settled.get(a.question)}
-                  onKeep={onKeep}
-                  onAnswer={onAnswer}
-                />
-              ))}
-            </li>
-          </Fragment>
-        );
-      })}
-      {runsAt !== undefined && runsAt >= parts.length && runs}
-      {overlay && going && last && (
-        // The last part said: the way out, once there is an app to show.
-        <li className={cx(SMITHS, "space-y-2")} data-part="last">
-          {previewRuns ? (
-            <button type="button" onClick={onShow} className={CHIP_MAIN}>
-              Show me the app
-            </button>
-          ) : (
-            <p>A moment, the app is still being made.</p>
-          )}
-        </li>
-      )}
-      {!going && (
-        <li className={SMITHS} data-part="end">
-          That is your app. Tell me what to change, or ask me anything about how it works.
-        </li>
-      )}
-    </ol>
-  );
-}
-
-/** Where the presentation is, as dots under the thread ("3 of 5"), filling as the parts come. */
-function PartDots({ at, count }: { at: number; count: number }) {
-  return (
-    <p className="flex items-center justify-center gap-1.5">
-      <span className="sr-only">
-        Part {at} of {count}
-      </span>
-      {Array.from({ length: count }, (_, i) => (
-        <span
-          // biome-ignore lint/suspicious/noArrayIndexKey: the dots are positions
-          key={i}
-          aria-hidden="true"
-          className={cx(
-            "size-1.5 rounded-full transition-colors",
-            i < at ? "bg-accent" : "bg-line-strong",
-          )}
-        />
-      ))}
-    </p>
-  );
-}
-
-/**
- * One of the draft's assumptions, asked (smith-first.md §4): the question, what the draft went
- * with, the other answers as chips, and Keep it. An answer is a change proposed as any other;
- * once answered the other options fold away and the answer stays as a tag (§12.2).
- */
-function AssumptionLine({
-  a,
-  answered,
-  onKeep,
-  onAnswer,
-}: {
-  a: Assumption;
-  answered?: string;
-  onKeep: (a: Assumption) => void;
-  onAnswer: (a: Assumption, option: string) => void;
-}) {
-  if (answered !== undefined)
-    return (
-      <div data-assumption={a.part} data-answered className={cx(SMITHS, "space-y-1.5")}>
-        <p>{a.question}</p>
-        <span className="inline-block rounded-full bg-accent-soft px-2.5 py-0.5 text-xs text-accent">
-          {answered}
-        </span>
-      </div>
-    );
-  return (
-    <div data-assumption={a.part} className={cx(SMITHS, "space-y-2")}>
-      <p>{a.question}</p>
-      <p className="text-muted">
-        I went with: <strong className="font-medium text-fg">{a.chosen}</strong>
-      </p>
-      <div className="grid gap-2">
-        <button
-          type="button"
-          onClick={() => onKeep(a)}
-          className={cx(CHIP_MAIN, "w-full px-4 py-3 text-left whitespace-normal")}
-        >
-          Keep it
-        </button>
-        {a.options
-          .filter((o) => o !== a.chosen)
-          .map((o) => (
-            <button
-              key={o}
-              type="button"
-              onClick={() => onAnswer(a, o)}
-              className={cx(CHIP, "w-full px-4 py-3 text-left whitespace-normal")}
-            >
-              {o}
-            </button>
-          ))}
-      </div>
-    </div>
-  );
-}
-
-/** The option words answer, the draft's own for "keep it"; none when they answer nothing. */
-export function answerOf(a: Assumption, text: string): string | undefined {
-  const plain = (words: string) =>
-    words
-      .trim()
-      .toLowerCase()
-      .replace(/[.!?]+$/, "");
-  const said = plain(text);
-  if (said === "keep it") return a.chosen;
-  return [a.chosen, ...a.options].find((o) => plain(o) === said);
-}
-
-/** Smith's word when what was said answers nothing: the answer first, and the question again. */
-export const answerFirst = (question: string) => `Please answer my question first. ${question}`;
-
-/** Smith's presentation as Studio holds it (usePresentation). */
-export interface Showing {
-  parts: Part[];
-  /** How many parts are said. */
-  said: number;
-  /** Whether it is going on: the next part comes by itself after a moment to read. */
-  going: boolean;
-  /** The draft's questions answered, with the answer (Keep it is the draft's own). */
-  settled: Map<string, string>;
-  /** Those nobody answered, once the presentation is over: the ready prompts offer them. */
-  leftOpen: Assumption[];
-  /** How many parts were said when the preview started to run during the overlay. */
-  runsAt?: number;
-  /** When it started: the thread's lines from then on come after it. */
-  startedAt?: string;
-  start: () => void;
-  next: () => void;
-  stop: () => void;
-  settle: (a: Assumption, answer: string) => void;
-  /** The preview started to run: Smith says so with the next part. */
-  markRuns: () => void;
-}
-
-/**
- * The presentation's state, held by Studio so the thread can move between the overlay, the
- * floating panel and the window without losing it (smith-first.md §12.3). A part follows after a
- * moment. A part with a question waits until it is answered (Keep it is an answer): Johan's
- * words of 2026-12-06 replaced the earlier rule that left it optional (T2467). On the overlay the
- * last part waits for the person's word (`hold`), elsewhere the presentation ends after it.
- */
-export function usePresentation(parts: Part[], assumptions: Assumption[], hold: boolean): Showing {
-  const [said, setSaid] = useState(0);
-  const [going, setGoing] = useState(false);
-  const [settled, setSettled] = useState<Map<string, string>>(() => new Map());
-  const [runsAt, setRunsAt] = useState<number>();
-  const [startedAt, setStartedAt] = useState<string>();
-  const next = () => {
-    if (said < parts.length) setSaid(said + 1);
-    else setGoing(false);
-  };
-  const part = parts[said - 1]?.part;
-  const open = assumptions.some((a) => a.part === part && !settled.has(a.question));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each part once
-  useEffect(() => {
-    if (!going || open || (hold && said >= parts.length)) return;
-    const later = setTimeout(next, 4000);
-    return () => clearTimeout(later);
-  }, [going, said, hold, open]);
-  return {
-    parts,
-    said,
-    going,
-    settled,
-    leftOpen: going ? [] : assumptions.filter((a) => !settled.has(a.question)),
-    ...(runsAt === undefined ? {} : { runsAt }),
-    ...(startedAt ? { startedAt } : {}),
-    start: () => {
-      setStartedAt(new Date().toISOString());
-      setSaid(1);
-      setGoing(true);
-      setRunsAt(undefined);
-    },
-    next,
-    stop: () => setGoing(false),
-    settle: (a, answer) => setSettled((m) => new Map(m).set(a.question, answer)),
-    markRuns: () => setRunsAt((r) => r ?? said),
-  };
-}
-
-/** The hosted beta's facts (smith-first.md §8). */
-export interface Beta {
-  until?: string;
-  invite?: string;
-  guide?: string;
-}
-
-/** Whole minutes until `until`, counted again every half minute; none without it. */
-function useMinutesLeft(until: string | undefined): number | undefined {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!until) return;
-    // Counted from now, not from when the panel opened: the beta file may come later.
-    setNow(Date.now());
-    const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(tick);
-  }, [until]);
-  if (!until || Number.isNaN(Date.parse(until))) return undefined;
-  return Math.max(0, Math.ceil((Date.parse(until) - now) / 60_000));
-}
-
-/** "Ask for an invite": the invite page, the email filled in by the service where it knows it. */
-function InviteChip({ href }: { href: string }) {
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className={CHIP_MAIN}>
-      Ask for an invite
-    </a>
-  );
-}
-
-/**
- * The beta in Smith's words: what it is and the tester guide; in a sandbox how long it lasts and
- * how to keep the app, again at fifteen minutes left, and at its end.
- */
-function BetaLines({ beta, left }: { beta: Beta; left: number | undefined }) {
-  const guide = beta.guide && (
-    <a href={beta.guide} target="_blank" rel="noreferrer" className="text-accent underline">
-      the tester guide
-    </a>
-  );
-  return (
-    <>
-      <div className={cx(SMITHS, "space-y-2")} data-beta="intro">
-        <p>
-          Smithable is in a private beta.{" "}
-          {guide ? <>Everything a tester needs is in {guide}.</> : null}
-          {beta.until && left !== undefined
-            ? ` This is a sandbox, open until ${new Date(beta.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ask for an invite to keep what you make.`
-            : ""}
-        </p>
-        {left !== undefined && beta.invite && <InviteChip href={beta.invite} />}
-      </div>
-      {left !== undefined && left <= 15 && left > 0 && (
-        <p className={SMITHS} data-beta="soon">
-          {left} minutes of the sandbox are left. Copy your description now if you want to keep it,
-          and ask for an invite to keep your apps.
-        </p>
-      )}
-      {left === 0 && (
-        <p className={SMITHS} data-beta="ended">
-          The sandbox has ended and is being removed. Copy your description if you want it; ask for
-          an invite to keep your apps.
-        </p>
-      )}
-    </>
-  );
-}
-
-/** The ready prompts, under the box: resting while words are in it, and saying so. */
-function ReadyChips({
-  open,
-  setOpen,
-  disabled,
-  resting = false,
-  onPick,
-  leftOpen = [],
-  onReask,
-  history = [],
-  onSay,
-  onFeedback,
-}: {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  /** The chip that opens Leave feedback (A 242). */
-  onFeedback?: () => void;
-  /** The history's chips when a line is still in place (ask-flows.md §8), said as if typed. */
-  history?: string[];
-  onSay?: (text: string) => void;
-  disabled: boolean;
-  /** Off for the words in the box, which the person is told. */
-  resting?: boolean;
-  /** The draft's assumptions nobody answered: offered again ("You left open: …"). */
-  leftOpen?: Assumption[];
-  onReask?: (a: Assumption) => void;
-  onPick: (prompt: "next" | "publish" | "add") => void;
-}) {
-  const chips: ["next" | "publish" | "add", string][] = [
-    ["next", "What should I do next?"],
-    ["add", "Help me add…"],
-    ["publish", "How do I publish?"],
-  ];
-  return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-xs font-medium text-muted">Suggested topics</summary>
-      <fieldset
-        aria-label="Ready prompts"
-        disabled={disabled}
-        className="mt-1.5 flex flex-wrap gap-1.5"
-      >
-        <legend className="sr-only">Ready prompts</legend>
-        {chips.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => onPick(id)}
-            className={cx(CHIP, "disabled:pointer-events-none disabled:opacity-50")}
-          >
-            {label}
-          </button>
-        ))}
-        {history.map((text) => (
-          <button
-            key={text}
-            type="button"
-            onClick={() => onSay?.(text)}
-            className={cx(CHIP, "disabled:pointer-events-none disabled:opacity-50")}
-          >
-            {text}
-          </button>
-        ))}
-        {onFeedback && (
-          <button type="button" onClick={onFeedback} className={CHIP}>
-            Leave feedback
-          </button>
-        )}
-        {leftOpen.map((a) => (
-          <button
-            key={a.question}
-            type="button"
-            onClick={() => onReask?.(a)}
-            className={cx(CHIP, "disabled:pointer-events-none disabled:opacity-50")}
-          >
-            You left open: {a.question}
-          </button>
-        ))}
-        {resting && (
-          <p className="w-full text-xs text-quiet">Send or clear the box to use these.</p>
-        )}
-      </fieldset>
-    </details>
-  );
-}
-
-/** The answer to the ready prompt picked, Smith's by rule, shown until another request. */
-function ReadyAnswer({ shown, ready }: { shown: "next" | "publish"; ready: Ready }) {
-  return (
-    <>
-      {shown === "next" && (
-        <section aria-label="What to do next" className={cx(SMITHS, "space-y-1")}>
-          {ready.notes.length === 0 ? (
-            <p>Nothing stands out: the app's checks have no advice. Try it in the preview.</p>
-          ) : (
-            ready.notes.slice(0, 5).map((n) => (
-              <p key={`${n.line}:${n.message}`} className="flex items-baseline gap-2">
-                <span className="flex-1">{n.message}</span>
-                {n.fix && (
-                  <Button
-                    variant="ghost"
-                    className="h-6 shrink-0"
-                    onClick={() => n.fix && ready.apply(n.fix.op, n.fix.args)}
-                  >
-                    Apply
-                  </Button>
-                )}
-              </p>
-            ))
-          )}
-        </section>
-      )}
-      {shown === "publish" && (
-        <section aria-label="How to publish" className={SMITHS}>
-          {ready.home ? (
-            <p>
-              On smithable.ai it is one step:{" "}
-              <a href={ready.home} className="text-accent underline">
-                Publish and share
-              </a>{" "}
-              gives the app its address, with sign-in and backups.
-            </p>
-          ) : null}
-          {ready.home && ready.data && <PublishState data={ready.data} aup={ready.aup} />}
-          {ready.home ? null : (
-            <p>
-              On your own machine an app is published as a container:{" "}
-              <a
-                href="https://docs.smithable.ai/self-host.html"
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent underline"
-              >
-                Self-hosting
-              </a>{" "}
-              says how, with its Release checks.
-            </p>
-          )}
-        </section>
-      )}
-    </>
-  );
-}
-
-/**
- * That Smith is AI, at the first interaction and on (legal-1.0 U6, the AI Act's Article 50):
- * answers may be wrong, and that what you ask with the app's files may be sent to an AI service;
- * which one and where under "Which AI?". With no model configured Smith answers by rule, and says
- * nothing leaves Studio.
- */
-function AiNotice({
-  to,
-  eu,
-  privacy,
-}: {
-  to: string[];
-  eu: boolean;
-  privacy?: string | undefined;
-}) {
-  if (!to.length)
-    return (
-      <p data-part="ai-notice" className="rounded-md bg-subtle px-3 py-2 text-xs text-muted">
-        No AI model is in use here: Smith answers by rule, and nothing you type leaves Studio.
-      </p>
-    );
-  // The shared chat's notice (chat/Chat.tsx): the first sentence, the whole of it under "?".
-  return (
-    <ChatNotice
-      text={`AI assistant — answers may be wrong. What you ask, with the app's files and this conversation, may be sent to an AI service${eu ? " and processed in the EU" : ""}. Do not include prohibited sensitive information.`}
-      label="Which AI?"
-      close="Close"
-    >
-      <p>{`Sent to ${to.join(" or ")}.`}</p>
-      <p>What is sent: your question, this conversation, and the app's files the answer needs.</p>
-      {privacy && (
-        <p>
-          <a href={privacy} target="_blank" rel="noreferrer" className="text-accent underline">
-            Privacy
-          </a>
-        </p>
-      )}
-    </ChatNotice>
-  );
-}
-
-/**
- * The service's state at publishing, as it is (legal-1.0 U4): test hosting only while the service
- * refuses real data, or live within the Acceptable Use Policy.
- */
-export function PublishState({ data, aup }: { data: "test" | "live"; aup?: string | undefined }) {
-  const policy = aup ? (
-    <a href={aup} target="_blank" rel="noreferrer" className="text-accent underline">
-      Acceptable Use Policy
-    </a>
-  ) : (
-    "Acceptable Use Policy"
-  );
-  return data === "test" ? (
-    <p data-part="publish-state" data-state="test">
-      Test hosting only. Use fictional data. Do not collect real bookings, customer records or
-      mailbox messages. Public demo visitors may still generate technical logs, which are covered by
-      the stated privacy arrangements.
-    </p>
-  ) : (
-    <p data-part="publish-state" data-state="live">
-      Visitors will be able to use the public pages and forms. Real data is permitted within the{" "}
-      {policy}. Review access rules, your app's privacy notice and any AI features before
-      publishing. This plan has no contractual uptime SLA. Keep an export of important data.
-    </p>
-  );
-}
-
-/** Words an operation the Builder's way, where it can. */
-export type Words = (
-  op: string,
-  args: Record<string, unknown>,
-  proposed?: boolean,
-) => string | undefined;
-export type ShowMe = (operation: TraceEntry["operation"]) => (() => void) | undefined;
-
-export function ProposalView({
-  proposal,
-  words,
-  busy,
-  onApply,
-  onCancel,
-  onOption,
-  onRefine,
-}: {
-  proposal: Proposal;
-  words?: Words;
-  busy: boolean;
-  onApply: () => void;
-  onCancel: () => void;
-  onOption?: (option: string) => void;
-  /** The proposal asked again with a few more words, as the model's question does. */
-  onRefine?: (more: string) => void;
-}) {
-  const [more, setMore] = useState("");
-  const custom =
-    proposal.kind === "change" ? proposal.operations.flatMap((o) => customFile(o.op, o.args)) : [];
-  const all = proposal.kind === "change" ? (proposal.verification?.consequences ?? []) : [];
-  const codes = all.filter((c) => c.about === "custom-code");
-  const code = codes.length > 0;
-  const consequences = [
-    ...all.filter((c) => c.about !== "custom-code"),
-    ...(code
-      ? [
-          {
-            about: "custom-code",
-            says: "Code written for this app uses what changes; check it still works afterwards.",
-            // The strictest undo of the grouped entries, so "cannot be undone" is never lost.
-            undo: codes.some((c) => c.undo === "none") ? "none" : codes[0]?.undo,
-          },
-        ]
-      : []),
-  ];
-  return (
-    <section
-      aria-label="Proposal"
-      aria-live="polite"
-      className="relative space-y-3 rounded-md border border-line p-3"
-    >
-      {proposal.kind === "question" && (
-        <button
-          type="button"
-          aria-label="Cancel this change"
-          disabled={busy}
-          onClick={onCancel}
-          className="absolute top-2 right-2 rounded p-1 text-quiet hover:bg-subtle focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          <span aria-hidden="true">×</span>
-        </button>
-      )}
-      <p data-receipt className="text-xs text-quiet">
-        {usageReceipt(
-          proposal.usage,
-          proposal.kind === "change"
-            ? "proposed"
-            : proposal.kind === "answer"
-              ? "answered"
-              : "nothing",
-        )}
-      </p>
-      {proposal.kind === "change" && (
-        <>
-          <h3 className="text-sm font-semibold">Proposed change</h3>
-          {proposal.note && (
-            <p data-proposal-note className="text-sm text-muted">
-              {proposal.note}
-            </p>
-          )}
-          <ol
-            data-proposed
-            className="list-decimal space-y-1 rounded-md bg-accent/5 py-2 pr-3 pl-8 text-sm ring-1 ring-accent/15"
-          >
-            {proposal.operations.map((o) => (
-              <li key={o.description}>
-                {words?.(o.op, o.args, true) ?? o.description}
-                {o.destructive && <span className="text-red-700"> (loses data)</span>}
-              </li>
-            ))}
-          </ol>
-          {custom.length > 0 && <CustomCode files={custom} />}
-          {consequences.length > 0 && (
-            // What else it touches (change-verified.md §5.2), above Apply, in the owner's words:
-            // the app's own code is one line, never its file names.
-            <section
-              aria-label="What else it touches"
-              className="space-y-1 rounded-md bg-subtle px-3 py-2 text-sm"
-            >
-              <h4 className="font-medium">What else it touches</h4>
-              <ul className="list-disc space-y-0.5 pl-5">
-                {consequences.map((c) => (
-                  <li key={`${c.about}:${c.says}`}>
-                    {c.says}
-                    {c.undo === "none" && <span className="text-red-700"> (cannot be undone)</span>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={onApply} disabled={busy}>
-              Apply
-            </Button>
-            <Button variant="ghost" onClick={onCancel} disabled={busy}>
-              Discard
-            </Button>
-          </div>
-          {onRefine && (
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (more.trim()) onRefine(more.trim());
-              }}
-            >
-              <Input
-                aria-label="Refine the proposal"
-                placeholder="Add to or correct this change"
-                value={more}
-                onChange={(e) => setMore(e.target.value)}
-                className="flex-1"
-              />
-              <Button type="submit" variant="ghost" disabled={busy || !more.trim()}>
-                Refine
-              </Button>
-            </form>
-          )}
-        </>
-      )}
-      {proposal.kind === "question" && (
-        <>
-          <p className="pr-6 text-sm">{proposal.question}</p>
-          <div className="grid gap-2">
-            {proposal.options.map((option) => (
-              <Button
-                key={option}
-                variant="ghost"
-                className="h-auto min-h-12 w-full justify-start border border-line px-4 py-3 text-left whitespace-normal"
-                disabled={busy || !onOption}
-                onClick={() => onOption?.(option)}
-              >
-                {option}
-              </Button>
-            ))}
-          </div>
-        </>
-      )}
-      {proposal.kind === "answer" && (
-        <p className="text-sm" role="status">
-          {proposal.text}
-        </p>
-      )}
-      {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
-      {proposal.kind === "failed" && <p className="text-sm text-red-700">{proposal.message}</p>}
-      {proposal.kind === "paused" && (
-        <p className="text-sm" role="status" data-paused={proposal.paused.reason}>
-          {pausedWords({ ...proposal.paused, invite: undefined })}
-          {proposal.paused.invite && (
-            <>
-              {" "}
-              <a
-                href={proposal.paused.invite}
-                target="_blank"
-                rel="noreferrer"
-                className="underline"
-              >
-                Invite someone
-              </a>
-            </>
-          )}
-        </p>
-      )}
-    </section>
-  );
-}
-
-/**
- * Free building paused (T746), said in Smith's place, not as an error: what happened, when it
- * continues in the person's own time, and that changes made by rule still work.
- */
-export function pausedWords(paused: {
-  reason: "day" | "month" | "shared";
-  until: string;
-  invite?: string;
-}): string {
-  // The date in full: a month's pause may lift weeks away.
-  const until = new Date(paused.until).toLocaleString([], {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const why =
-    paused.reason === "shared"
-      ? "Free building with a model is paused for everyone for a while"
-      : `You have used this ${paused.reason}'s free building with a model`;
-  return `${why}. It continues ${until}. Changes I can make by rule, without a model, still work: try a plain one, like adding a field.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
-}
-
-/**
- * A request to leave feedback, read by rule (A 242): the words to start the panel with (empty for
- * "I want to leave feedback"), or undefined when it is not one.
- */
-export function feedbackRequest(text: string): string | undefined {
-  // "palaute:" is feedback in Finnish (T731); Swedish says feedback too.
-  const words = /^(?:feedback|palaute)\s*:\s*([\s\S]+)$/i.exec(text);
-  if (words) return (words[1] ?? "").trim();
-  if (
-    /^(?:i(?:'d| would)? (?:want|like) to |can i |let me |i want to |please )?(?:leave|give|send) (?:you |some |my )?feedback[.!?]*$/i.test(
-      text,
-    )
-  )
-    return "";
-  return undefined;
 }

@@ -1,0 +1,344 @@
+// The landing pattern's operations (../page-operations.ts): a landing page added, its sections'
+// records, pictures and lists, its shortcuts and its hero's buttons, with the operations on a
+// page's sections.
+import { conditionArgs, conditionText } from "../../condition.js";
+import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
+import { isOwnSection, partSections } from "../../patterns.js";
+import { NAME_PATTERN, nameRule } from "../names.js";
+import {
+  addChartSection,
+  addSection,
+  changeSectionKind,
+  moveSection,
+  removeSection,
+} from "./sections.js";
+import { sectionsPath } from "./shared.js";
+
+const addLandingPage: Operation<{ page: string; route?: string; public?: boolean }> = {
+  name: "addLandingPage",
+  summary:
+    "Add a landing page for visitors, starting with a hero and a footer (add more with addSection). It opens without sign-in unless public is false.",
+  sets: [
+    "smithable.yml:pages.*",
+    "smithable.yml:pages.*.route",
+    "smithable.yml:pages.*.landing",
+    "smithable.yml:pages.*.landing.*.hero",
+    "smithable.yml:pages.*.landing.*.footer",
+  ],
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: { type: "string", description: "Page name, e.g. home." },
+      route: { type: "string", description: "Defaults to / when free, else / plus the page name." },
+      public: { type: "boolean", description: "Open without sign-in (the default)." },
+    },
+  },
+  positional: ["page", "route"],
+  describe: ({ page }) => `Add landing page ${page}`,
+  destructive: () => false,
+  apply({ spec, auth }, { page, route, public: open = true }, ir) {
+    if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
+    if (ir.pages.some((p) => p.id === page))
+      throw new OperationError(`Page "${page}" already exists.`);
+    const path = route ?? (ir.pages.some((p) => p.route === "/") ? `/${page}` : "/");
+    spec.add(["pages"], page, { route: path, landing: { hero: {}, footer: {} } });
+    // A landing page is for visitors: listed as public, so it opens without an account.
+    if (open && auth) {
+      const pages = auth.get(["public", "pages"]);
+      if (Array.isArray(pages)) auth.set(["public", "pages"], [...(pages as string[]), page]);
+      else auth.add(["public"], "pages", [page]);
+    }
+    return [];
+  },
+};
+
+const setSectionWhere: Operation<{
+  page: string;
+  section: string;
+  where?: Record<string, string | boolean | string[]>;
+}> = {
+  name: "setSectionWhere",
+  sets: ["smithable.yml:pages.*.landing.*.where", "smithable.yml:pages.*.sections.*.where"],
+  summary:
+    "Show only some of a records section's records: those with these values (none shows every record).",
+  schema: {
+    type: "object",
+    required: ["page", "section"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      section: refTo({ ref: "section", page: "page", label: "Section" }),
+      where: {
+        type: "object",
+        description:
+          'Field values a record must have, e.g. { "status": "investigating | identified" } or { "featured": "true" }; none shows every record.',
+      },
+    },
+  },
+  positional: ["page", "section", "...where"],
+  describe: ({ page, section, where }) =>
+    Object.keys(where ?? {}).length
+      ? `Show in the ${section} section of ${page} only records where ${conditionText(conditionArgs(where ?? {}))}`
+      : `Show every record in the ${section} section of ${page}`,
+  destructive: () => false,
+  apply({ spec }, { page, section, where }, ir) {
+    const existing = ir.pages.find((p) => p.id === page);
+    const found = existing ? partSections(existing).find((s) => s.name === section) : undefined;
+    if (!existing || !found)
+      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!found.model)
+      throw new OperationError(`The ${section} section shows no records, so it has no "where".`);
+    const at = [...sectionsPath(existing), section];
+    const path = [...at, "where"];
+    const conditions = conditionArgs(where ?? {});
+    spec.put(path, Object.keys(conditions).length ? conditions : undefined);
+    return [];
+  },
+};
+
+/**
+ * A gallery or media-and-text section whose pictures present the owner's own work (finished jobs,
+ * a project), or no longer: the publish review lists such pictures when an image model made them
+ * (docs/design/picture-kinds.md §6). Said in the spec, never guessed from a section's name.
+ */
+const setSectionPictures: Operation<{ page: string; section: string; pictures?: "work" }> = {
+  name: "setSectionPictures",
+  sets: ["smithable.yml:pages.*.landing.*.pictures", "smithable.yml:pages.*.sections.*.pictures"],
+  summary:
+    "Say that a gallery's or media-and-text section's pictures present the owner's own work (pictures work), so the publish review asks about generated ones; none takes it off.",
+  schema: {
+    type: "object",
+    required: ["page", "section"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      section: refTo({ ref: "section", page: "page", label: "Section" }),
+      pictures: {
+        enum: ["work"],
+        description: "work: the pictures present the owner's own work; none takes it off.",
+      },
+    },
+  },
+  positional: ["page", "section", "pictures"],
+  describe: ({ page, section, pictures }) =>
+    pictures
+      ? `Mark the pictures of the ${section} section of ${page} as the owner's own work`
+      : `Stop marking the pictures of the ${section} section of ${page} as the owner's own work`,
+  destructive: () => false,
+  apply({ spec }, { page, section, pictures }, ir) {
+    const existing = ir.pages.find((p) => p.id === page);
+    const found = existing ? partSections(existing).find((s) => s.name === section) : undefined;
+    if (!existing || !found)
+      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (found.kind !== "gallery" && found.kind !== "mediaText")
+      throw new OperationError(
+        `Only a gallery or mediaText section's pictures can be the owner's work; ${section} is a ${found.kind} section.`,
+      );
+    const at = [...sectionsPath(existing), section];
+    const path = [...at, "pictures"];
+    if (!pictures) {
+      if (!spec.has(path))
+        throw new OperationError(`The ${section} section's pictures are not marked as work.`);
+      spec.remove(path);
+    } else if (spec.has(path)) spec.set(path, pictures);
+    else if (spec.get(at) == null) spec.set(at, { pictures });
+    else spec.add(at, "pictures", pictures);
+    return [];
+  },
+};
+
+const setShortcuts: Operation<{ page: string; pages?: string[] }> = {
+  name: "setShortcuts",
+  summary:
+    "Give a landing page's hero up to four shortcuts to other pages, shown as round icons (no pages removes them).",
+  sets: ["smithable.yml:pages.*.landing.*.shortcuts", "smithable.yml:pages.*.sections.*.shortcuts"],
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Landing page" }, { description: "e.g. home." }),
+      pages: refTo(
+        { ref: "page", label: "Shortcuts to" },
+        { description: "Up to four pages; their titles and icons are the shortcuts'." },
+        true,
+      ),
+    },
+  },
+  positional: ["page", "...pages"],
+  describe: ({ page, pages }) =>
+    pages?.length
+      ? `Give the ${page} hero shortcuts to ${pages.join(", ")}`
+      : `Remove the shortcuts from the ${page} hero`,
+  destructive: () => false,
+  apply({ spec }, { page, pages = [] }, ir) {
+    const existing = ir.pages.find((p) => p.id === page);
+    const hero = existing?.sections.find((s) => s.kind === "hero");
+    if (!existing || !hero) throw new OperationError(`The ${page} page has no hero.`);
+    if (pages.length > 4) throw new OperationError("A hero has at most four shortcuts.");
+    const at = [...sectionsPath(existing), hero.name];
+    const path = [...at, "shortcuts"];
+    if (pages.length === 0) {
+      if (spec.has(path)) spec.remove(path);
+    } else if (spec.has(path)) spec.set(path, pages);
+    else if (spec.get(at) == null) spec.set(at, { shortcuts: pages });
+    else spec.add(at, "shortcuts", pages);
+    return [];
+  },
+};
+
+/**
+ * A hero's buttons: the first (the page it opens; without one, the first section's button or the
+ * app's first page, as "Get started") and a second, an outline button beside it (none unless
+ * given). "none" takes one away; a button not named stays as it is.
+ */
+const setHeroButtons: Operation<{ page: string; button?: string; secondButton?: string }> = {
+  name: "setHeroButtons",
+  summary:
+    'Choose the pages a landing page\'s hero buttons open: its button and a second one beside it, an outline button ("none" takes one away). Their words are setText … button / secondButton.',
+  sets: [
+    "smithable.yml:pages.*.landing.*.button",
+    "smithable.yml:pages.*.landing.*.secondButton",
+    "smithable.yml:pages.*.sections.*.button",
+    "smithable.yml:pages.*.sections.*.secondButton",
+  ],
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Landing page" }, { description: "e.g. home." }),
+      button: {
+        type: "string",
+        description:
+          "The page the first button opens, or none (then the first section's button's page, else the app's first page).",
+      },
+      secondButton: {
+        type: "string",
+        description:
+          "The page the second button opens, or none (no second button, the default). Its words default to the page's title.",
+      },
+    },
+  },
+  positional: ["page", "button", "secondButton"],
+  describe: ({ page, button, secondButton }) =>
+    [
+      button &&
+        (button === "none"
+          ? `the ${page} hero's button opens its default page`
+          : `the ${page} hero's button opens ${button}`),
+      secondButton &&
+        (secondButton === "none"
+          ? `the ${page} hero has no second button`
+          : `the ${page} hero's second button opens ${secondButton}`),
+    ]
+      .filter(Boolean)
+      .join("; ")
+      .replace(/^t/, "T") || `Leave the ${page} hero's buttons as they are`,
+  destructive: () => false,
+  apply({ spec }, { page, button, secondButton }, ir) {
+    const existing = ir.pages.find((p) => p.id === page);
+    const hero = existing?.sections.find((s) => s.kind === "hero");
+    if (!existing || !hero) throw new OperationError(`The ${page} page has no hero.`);
+    if (!button && !secondButton)
+      throw new OperationError("Name a page for the button or the second button, or none.");
+    const at = [...sectionsPath(existing), hero.name];
+    for (const [key, target] of [
+      ["button", button],
+      ["secondButton", secondButton],
+    ] as const) {
+      if (!target) continue;
+      const path = [...at, key];
+      if (target === "none") {
+        if (spec.has(path)) spec.removeAndPrune(path, at.length);
+        continue;
+      }
+      if (!ir.pages.some((p) => p.id === target))
+        throw new OperationError(`There is no page named "${target}".`);
+      if (spec.has(path)) spec.set(path, target);
+      else if (spec.get(at) == null) spec.set(at, { [key]: target });
+      else spec.add(at, key, target);
+    }
+    return [];
+  },
+};
+
+const setSectionList: Operation<{
+  page: string;
+  section: string;
+  search?: boolean;
+  filters?: string[];
+  limit?: number;
+}> = {
+  name: "setSectionList",
+  summary:
+    "Change a records section's door to its model's list: a search box (search), chips of its fields (filters, as a crud page's; none removes them) and how many records it shows (limit; 0 removes it).",
+  sets: [
+    "smithable.yml:pages.*.landing.*.search",
+    "smithable.yml:pages.*.landing.*.filters",
+    "smithable.yml:pages.*.landing.*.filters.*",
+    "smithable.yml:pages.*.landing.*.limit",
+    "smithable.yml:pages.*.sections.*.search",
+    "smithable.yml:pages.*.sections.*.filters",
+    "smithable.yml:pages.*.sections.*.filters.*",
+    "smithable.yml:pages.*.sections.*.limit",
+  ],
+  schema: {
+    type: "object",
+    required: ["page", "section"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      section: refTo({ ref: "section", page: "page", label: "Section" }),
+      search: { type: "boolean", description: "true shows a search box; false removes it." },
+      filters: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          'Fields of the section\'s model whose chips it shows; [] or ["none"] removes them.',
+      },
+      limit: {
+        type: "integer",
+        minimum: 0,
+        description: "How many records it shows; 0 removes the limit.",
+      },
+    },
+  },
+  positional: ["page", "section"],
+  describe: ({ page, section }) => `Change the ${section} section's list on ${page}`,
+  destructive: () => false,
+  apply({ spec }, { page, section, search, filters, limit }, ir) {
+    const existing = ir.pages.find((p) => p.id === page);
+    const found = existing?.sections.find((s) => s.name === section);
+    if (!existing || !found)
+      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (found.kind !== "records" || isOwnSection(found))
+      throw new OperationError(`The ${section} section shows no model's records of its own.`);
+    if (search === undefined && filters === undefined && limit === undefined)
+      throw new OperationError("Say what to change: --search, --filters or --limit.");
+    const at = [...sectionsPath(existing), section];
+    if (search !== undefined) spec.put([...at, "search"], search || undefined);
+    if (filters !== undefined) {
+      const kept = filters.filter((f) => f !== "none");
+      spec.put([...at, "filters"], kept.length ? kept : undefined);
+    }
+    if (limit !== undefined) spec.put([...at, "limit"], limit || undefined);
+    return [];
+  },
+};
+
+export const landingOperations: AnyOperation[] = [
+  addLandingPage,
+  addSection,
+  addChartSection,
+  removeSection,
+  moveSection,
+  setSectionWhere,
+  setSectionPictures,
+  setShortcuts,
+  setHeroButtons,
+  setSectionList,
+  changeSectionKind,
+];

@@ -11,11 +11,9 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   realpathSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
@@ -23,7 +21,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { git, gitRead } from "./git.js";
 import { tool } from "./io.js";
-import { childOptions } from "./secrets.js";
+import { childOptions, treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 
 /** Uploads are copied for the old version only up to this size in all; above it, none. */
@@ -349,7 +347,7 @@ if (typeof window !== "undefined") {
 /** The old version open now, as recorded, if any. */
 export function openVersion(dir: string): OldVersion | undefined {
   try {
-    return JSON.parse(readFileSync(recordPath(dir), "utf8")) as OldVersion;
+    return JSON.parse(treeText(recordPath(dir))) as OldVersion;
   } catch {
     return undefined;
   }

@@ -1,4 +1,4 @@
-import { isScalar, type ParsedNode } from "yaml";
+import type { ParsedNode } from "yaml";
 import {
   conditionArgs,
   conditionText,

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { contrast, hexOf, hexToRgb, rgbToOklch } from "./color.js";
 import { validateSpec } from "./spec.js";
 import {
-  BUILT_IN_THEMES,
+  builtInThemes,
   checkContrast,
   deriveTokens,
   FONTS,
@@ -39,7 +39,7 @@ dark:
 const parse = (text: string) => parseTheme({ path: "themes/forest.yml", text });
 
 test("the built-in themes read in both modes, with the selected gallery first", () => {
-  const names = BUILT_IN_THEMES.map((t) => t.name);
+  const names = builtInThemes().map((t) => t.name);
   expect(names).toEqual([...THEME_PRESETS]);
   expect(names).toHaveLength(74);
   expect(new Set(names).size).toBe(74);
@@ -84,7 +84,7 @@ test("the built-in themes read in both modes, with the selected gallery first", 
     "softbox",
     "helpdesk",
   ]);
-  for (const theme of BUILT_IN_THEMES) {
+  for (const theme of builtInThemes()) {
     expect(theme.source).toBe("built-in");
     expect(FONTS, theme.name).toContain(theme.font);
     expect(checkContrast(theme.light), `${theme.name} light`).toEqual([]);
@@ -257,7 +257,7 @@ test("for the theme lab, text that may not read is a warning: the theme is made 
 test("a ratio just under the one needed is rounded down, never shown as reaching it", () => {
   // #767676 on white is 4.54:1; #777777 on white is 4.48:1, which toFixed(1) would print as 4.5.
   const tokens = {
-    ...BUILT_IN_THEMES[0]?.light,
+    ...builtInThemes()[0]?.light,
     foreground: "#777777",
     background: "#ffffff",
   } as Tokens;
@@ -268,7 +268,7 @@ test("a ratio just under the one needed is rounded down, never shown as reaching
 
 test("the other mode made from one mode keeps the hues, turns the lightness over, and reads", () => {
   // Every built-in theme, both ways: the made mode passes the floor a theme file is checked by.
-  for (const t of BUILT_IN_THEMES) {
+  for (const t of builtInThemes()) {
     expect(hardToRead(oppositeMode(t.light, "light"), "dark"), `${t.name} dark`).toEqual([]);
     expect(hardToRead(oppositeMode(t.dark, "dark"), "light"), `${t.name} light`).toEqual([]);
   }
@@ -304,14 +304,14 @@ test("the other mode made from one mode keeps the hues, turns the lightness over
 
 test("a derived surface keeps the paper's cast: cream towards a green ink stays cream, not lilac", () => {
   // The barbers' theme (brass): its muted band came out lilac when hue and chroma were mixed apart.
-  const brass = BUILT_IN_THEMES.find((t) => t.name === "brass");
+  const brass = builtInThemes().find((t) => t.name === "brass");
   if (!brass) throw new Error("brass");
   const hue = (hex: string) => rgbToOklch(hexToRgb(hex))[2];
   const near = (x: number, y: number) => Math.min(Math.abs(x - y), 360 - Math.abs(x - y)) < 25;
   for (const token of ["muted", "secondary", "border"] as const)
     expect(near(hue(brass.light[token]), hue(brass.light.background)), token).toBe(true);
   // Every built-in still reads in both modes with the new mix.
-  for (const t of BUILT_IN_THEMES) {
+  for (const t of builtInThemes()) {
     expect(hardToRead(t.light, "light"), t.name).toEqual([]);
     expect(hardToRead(t.dark, "dark"), t.name).toEqual([]);
   }

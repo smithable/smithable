@@ -2,7 +2,7 @@
 // in Studio (Smith, the No code view, the line in smithable.yml) and the record's form before
 // and after it. Takes the changes from scripts/hero-shots.json; writes
 // docs/site/brand/hero/<starter>/{prompt,nocode,code,before,after}.webp and deck.json, with a copy
-// in --copy for review. The sentences are read by the wording rules, so no model runs and the
+// in --copy for review when it is given. The sentences are read by the wording rules, so no model runs and the
 // pictures are the same on every run; a sentence they do not read stops the script.
 // Run after `pnpm build`: `node scripts/hero-shots.mjs [starter…] [--copy <dir>]`. Not part of `check`.
 
@@ -13,13 +13,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { cli, newApp, repo } from "./dev-app.mjs";
-import {
-  codeModeOn,
-  openFormEntry,
-  openPreviewAddress,
-  openSettings,
-  openSmith,
-} from "./studio-form-checks.mjs";
+import { codeModeOn, openFormEntry, openPreviewAddress, openSmith } from "./studio-form-checks.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -28,7 +22,7 @@ walkGuard();
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    copy: { type: "string", default: "/mnt/c/Users/johan/Pictures/claude/hero" },
+    copy: { type: "string" },
     port: { type: "string", default: process.env.HERO_SHOTS_PORT ?? "8404" },
   },
 });
@@ -47,6 +41,8 @@ const deck = (() => {
 
 /** The three cards' common size at 2×, so they read as a deck: 560×420. */
 const CARD = { width: 1120, height: 840 };
+// The result pictures: the preview this wide (1758 pixels at 2×), as the start page shows them (T3023).
+const PREVIEW_WIDTH = 879;
 
 /** The browser's own WebP encoder, as starter-shots.mjs does it. With `frame`, the picture is
  * fitted whole into that size, centred on white, Studio's own background. */
@@ -114,7 +110,7 @@ async function shoot(browser, starter, change) {
   const save = async (name, png, frame) => {
     const file = join(files, `${name}.webp`);
     writeFileSync(file, await webp(browser, png, frame));
-    copyFileSync(file, join(opts.copy, `${starter}-${name}.webp`));
+    if (opts.copy) copyFileSync(file, join(opts.copy, `${starter}-${name}.webp`));
     console.log(file);
   };
   const dir = newApp(starter, `hero-${starter}`);
@@ -153,10 +149,25 @@ async function shoot(browser, starter, change) {
       const b = Math.max(...boxes.map((b) => b.y + b.height)) + pad;
       return page.screenshot({ clip: { x, y, width: r - x, height: b - y } });
     };
+    // A window as wide as gives the preview `width` pixels: Studio's panes take what they take.
+    const previewWidth = async (width) => {
+      let w = 1600;
+      for (let i = 0; i < 8; i++) {
+        await page.setViewportSize({ width: w, height: 1800 });
+        await page.waitForTimeout(500);
+        const got = (await frame.boundingBox())?.width ?? 0;
+        if (got >= width && got < width + 4) return;
+        // Up, never by 0: a frame at 878.75 would stall a rounded step.
+        w += Math.ceil(width - got);
+      }
+      throw new Error(`${starter}: no window gives the preview ${width} pixels`);
+    };
     // The record's form, whole and from the page's top, in a preview wide enough to show it as the
-    // app does: before and after line up, and after is taller by what the change added.
+    // app does: before and after line up, and after is taller by what the change added. The start
+    // page shows it about 580 pixels wide, so the preview is PREVIEW_WIDTH wide whatever Studio's
+    // panes take beside it: wider only adds weight and makes the form's text smaller (T3023).
     const result = async (changed) => {
-      await page.setViewportSize({ width: 1600, height: 1800 });
+      await previewWidth(PREVIEW_WIDTH);
       await page
         .locator('section[aria-busy="true"]', {
           has: page.getByRole("heading", { name: "Preview" }),
@@ -222,9 +233,11 @@ async function shoot(browser, starter, change) {
       await page.waitForTimeout(500);
       const fb = await frame.boundingBox();
       if (bottom > fb.height) throw new Error(`${starter}: the form is taller than the preview`);
+      if (fb.width < PREVIEW_WIDTH)
+        throw new Error(`${starter}: the preview is ${fb.width} wide, not ${PREVIEW_WIDTH}`);
       await hideArrows();
       const png = await page.screenshot({
-        clip: { x: fb.x, y: fb.y, width: fb.width, height: bottom },
+        clip: { x: fb.x, y: fb.y, width: PREVIEW_WIDTH, height: bottom },
         animations: "disabled",
       });
       await page.setViewportSize({ width: 1280, height: 800 });
@@ -331,8 +344,10 @@ async function shoot(browser, starter, change) {
     await save("after", await result(true));
 
     // Edit without code: the new field in No code's Data list, with its type.
+    // Studio opened anew is a new browser: Code mode (kept per person) is off, and with it the
+    // No code and Code tabs. On, as before the code picture.
     await page.setViewportSize({ width: 1280, height: 1100 });
-    await openSettings(page);
+    await codeModeOn(page);
     await page.getByRole("tab", { name: "No code", exact: true }).click();
     const data = page
       .getByRole("region", { name: "What the app does" })
@@ -373,7 +388,7 @@ async function shoot(browser, starter, change) {
   if (change.values) deck[starter].form.Values = change.values;
 }
 
-mkdirSync(opts.copy, { recursive: true });
+if (opts.copy) mkdirSync(opts.copy, { recursive: true });
 const browser = await chromium.launch();
 try {
   for (const starter of starters) {

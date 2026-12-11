@@ -164,6 +164,13 @@ ${columns.join("\n")}
     .notNull()
     .$defaultFn(() => new Date())
     .$onUpdate(() => new Date()),${trash}${
+      model.window
+        ? `
+  /** On show from, and until (docs/design/show-window.md §3): empty is no limit; outside them only those who may change it read it. */
+  windowFrom: integer({ mode: "timestamp_ms" }),
+  windowUntil: integer({ mode: "timestamp_ms" }),`
+        : ""
+    }${
       model.heldByPayment
         ? `
   /** Held for its payment since (payments.md §3.2): shown nowhere, counted where counting protects. */
@@ -242,7 +249,15 @@ export const ${n.table}Reads = sqliteTable(
       `export const ${n.table}Relations = relations(${n.table}, ({ ${helpers.join(", ")} }) => ({\n${entries.join("\n")}\n}));`,
     ];
   });
-  const authBlock = hasSignIn(auth) ? [authTables(auth, hasInvitations(ir, auth))] : [];
+  const authBlock = hasSignIn(auth)
+    ? [
+        authTables(
+          auth,
+          hasInvitations(ir, auth),
+          ir.models.some((m) => m.window),
+        ),
+      ]
+    : [];
   for (const used of ["index", "integer", "text"]) imports.add(used);
   if (
     ir.timers.length ||

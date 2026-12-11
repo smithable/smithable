@@ -7,9 +7,7 @@ import {
   type Condition,
   defaultColumns,
   emptyUx,
-  FILES_MAX,
   type FieldIR,
-  fieldsUsed,
   type GroupEdge,
   humanize,
   isFile,
@@ -22,13 +20,9 @@ import {
   type ModelIR,
   modelAccess,
   type PatternOf,
-  PICTURES_MAX,
   pageModel,
-  pascal,
-  plural,
   reviewRoles,
   type SpecIR,
-  snake,
   storesFiles,
   storesPictures,
   threadBindings,
@@ -65,7 +59,6 @@ import {
   Getter,
   HEADER,
   hasFavorites,
-  type importList,
   inert,
   inlineLists,
   keyOf,
@@ -95,6 +88,31 @@ import {
   userFields,
 } from "./shared.js";
 
+export { fieldUi, isMarkdown, refinement, TEXT_MAX, textBounds } from "./data/fields.js";
+export { checksLoaded, hasLocks, systemKeys } from "./data/record-rules.js";
+export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/server-names.js";
+export { trashModule } from "./data/trash-module.js";
+
+// The parts load after the modules above, which load in the order they always have: the adapter's
+// modules import one another, and a part loaded first would reach them in another order.
+import { rootInTrashFunction, TRASH_CONSTANTS, usedByFunction } from "./data/delete-together.js";
+import { fieldUi, isMarkdown, refinement } from "./data/fields.js";
+import { firstPart, fits, namedThrough, withClause, wordFits } from "./data/helpers.js";
+import { systemKeys, withoutSystem } from "./data/record-rules.js";
+import {
+  cancelNames,
+  reserveNames,
+  savedToggle,
+  timesName,
+  trashNames,
+} from "./data/server-names.js";
+import {
+  defaultOrder,
+  formulaDefaultsFunction,
+  missingReferenceFunction,
+  usesFunction,
+} from "./data/write-values.js";
+
 // ── Models: UI description, validation and server functions ─────────────────
 
 /**
@@ -105,12 +123,6 @@ import {
 function columnsOf(model: ModelIR, shown: FieldIR[]): FieldIR[] {
   const names = defaultColumns(model);
   return names.map((name) => shown.find((f) => f.name === name)).filter((f): f is FieldIR => !!f);
-}
-
-/** The trash's server functions of a model: its list, restore and removal for good. */
-export function trashNames(model: ModelIR) {
-  const many = pascal(plural(model.name));
-  return { list: `trashed${many}`, restore: `restore${many}`, erase: `erase${many}` };
 }
 
 /** The most records a trash view shows; the oldest are removed after thirty days anyway. */
@@ -197,7 +209,6 @@ function needsRecordOptions(ir: SpecIR, model: ModelIR): boolean {
 
 export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, ux: UxIR): string {
   const n = names(model, t);
-  const stored = storedFields(model);
   const shown = shownFields(model);
   const formulas = hasFormulas(model);
   const titleField = shownTitleKey(ir, model.name);
@@ -218,10 +229,32 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
     titleField,
     ...(description ? { descriptionField: dataKey(description) } : {}),
     columns: columnsOf(model, shown).map(dataKey),
-    fields: shown.map((field) => ({
-      ...fieldUi(model, field, t, ir, ux),
-      get: code(accessor(field)),
-    })),
+    fields: [
+      ...shown.map((field) => ({
+        ...fieldUi(model, field, t, ir, ux),
+        get: code(accessor(field)),
+      })),
+      // A show window's two times, in the kit's words: the form closes with them (show-window.md §5).
+      ...(model.window
+        ? [
+            {
+              name: "windowFrom",
+              label: new Getter("w.from"),
+              kind: "datetime",
+              required: false,
+              get: code("(row) => row.windowFrom"),
+            },
+            {
+              name: "windowUntil",
+              label: new Getter("w.onShowUntil"),
+              kind: "datetime",
+              required: false,
+              get: code("(row) => row.windowUntil"),
+            },
+          ]
+        : []),
+    ],
+    ...(model.window ? { window: true } : {}),
   };
   // A record as the kit reads it: its columns, and the references and computed values it may
   // carry (a list's rows have them, a record's own list of related records does not).
@@ -269,23 +302,7 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
       ? { compute: code(withFormulasName(model)), defaults: code(defaultsName(model)) }
       : {}),
   });
-  // Records visitors add, without an account (e.g. a contact form's messages).
-  const visitors = modelAccess(model, auth).create.public;
-  const refinements = stored.flatMap((f) => {
-    const r = refinement(f, visitors, kebab(model.name));
-    return r ? [`  ${f.name}: ${r},`] : [];
-  });
-  const schema = refinements.length
-    ? `createInsertSchema(${n.table}, {\n${refinements.join("\n")}\n})`
-    : `createInsertSchema(${n.table})`;
-  const omitted = [
-    "id",
-    ...(!creatorOwned(model) || !hasSignIn(auth) ? [] : ["ownerId"]),
-    "createdAt",
-    "updatedAt",
-  ];
   const referenced = needsRecordOptions(ir, model);
-  const owner = ownerKey(model);
   const options = referenced
     ? `
 /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}. */
@@ -318,6 +335,12 @@ export const ${n.ownerOptions} = createServerFn().handler(async () => {
 });
 `
       : "";
+  const windowOptions = model.window
+    ? `
+/** Whether the viewer's form offers a new ${inert(n.label.toLowerCase())}'s show window: null leaves it out (show-window.md §4). */
+export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data}.setsWindow(await currentViewer()) ? undefined : null));
+`
+    : "";
   // A capacity: the reservation block's server functions (docs/design/booking.md): a
   // record's places, and taking one in a step. Canceling is the delete above.
   const capacity = hasSignIn(auth) ? model.capacity : undefined;
@@ -430,10 +453,23 @@ export const ${n.ui}: RecordUi<${model.name}Row> = ${uiSource};
 export const ${n.deleteRule}: Rule = ${literal(modelAccess(model, auth).delete)};
 
 
-export const ${n.list} = createServerFn().handler(async () => {
+${
+  model.window
+    ? `/**
+ * The records the viewer may read, for a list page; \`reading\` for a reading page's section, which
+ * shows only what is on show now (show-window.md §5). It only ever takes records away.
+ */
+export const ${n.list} = createServerFn()
+  .validator(z.object({ reading: z.boolean().optional(), visitors: z.boolean().optional() }).optional())
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    return { rows: await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : undefined), canCreate: allows(${n.access}.create, viewer) };
+  });`
+    : `export const ${n.list} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   return { rows: await ${n.data}.list(viewer), canCreate: allows(${n.access}.create, viewer) };
-});
+});`
+}
 
 export const ${n.get} = createServerFn()
   .validator(z.number().int())
@@ -473,7 +509,7 @@ export const ${n.get} = createServerFn()
       }
     };
   });
-${options}${ownerOptions}
+${options}${ownerOptions}${windowOptions}
 export const ${n.create} = createServerFn({ method: "POST" })
   .validator(${n.schema})
   .handler(async ({ data }) => ${
@@ -532,21 +568,6 @@ export const ${savedToggle(model)} = createServerFn({ method: "POST" })
 }${reservation}`;
 }
 
-/** The server function behind a model's hearts (marketplace.md §2.3). */
-export function savedToggle(model: ModelIR): string {
-  return `toggleSaved${model.name}`;
-}
-
-/** The record page's Cancel for a model that occupies someone's time (appointments.md §4). */
-export const cancelNames = (model: ModelIR) => ({
-  state: `${model.name.charAt(0).toLowerCase()}${model.name.slice(1)}CancelState`,
-  cancel: `cancelOwn${model.name}`,
-});
-
-/** The server function that answers the picker of a model that occupies someone's time. */
-const timesName = (model: ModelIR) =>
-  `${model.name.charAt(0).toLowerCase()}${model.name.slice(1)}Times`;
-
 /** The model a reference of `model` points to. */
 function relationTarget(model: ModelIR, field: string, ir: SpecIR): ModelIR | undefined {
   const f = model.fields.find((x) => x.name === field);
@@ -580,12 +601,6 @@ export function reserveElement(
   return `<Reserve id={${id}} load={${r.places}} book={${r.book}} cancel={${bn.remove}}${t.reserve(booked)} texts="models.${booked.name}.reserve" timeZone={app.timeZone} />`;
 }
 
-/** The reservation block's server functions for a model with a capacity, e.g. bookingPlaces. */
-export function reserveNames(model: ModelIR) {
-  const base = model.name.charAt(0).toLowerCase() + model.name.slice(1);
-  return { places: `${base}Places`, book: `reserve${model.name}` };
-}
-
 /**
  * The model's data functions: every read and write goes through the access rules, for the
  * given viewer. Server-only; custom code uses these too.
@@ -614,53 +629,6 @@ function localized<U extends { label: string; pluralLabel: string; fields: objec
     }),
   } as unknown as U;
 }
-
-/**
- * Fields with a formula default, each after the defaulted fields its formula reads, so a default
- * computed from another (dueOn from issuedOn) is filled after it. Defaults may read each other
- * (startOn from endOn and endOn from startOn, so either given fills the other): when nothing is
- * ready, the first field on such a cycle in the spec's order goes next, alone, and the sorting
- * resumes, so a field reading into the cycle still comes after the fields it reads (T1383).
- */
-function defaultOrder(fields: FieldIR[]): FieldIR[] {
-  const reads = (f: FieldIR) =>
-    fieldsUsed(f.defaultFormula as NonNullable<FieldIR["defaultFormula"]>).filter(
-      (name) => name !== f.name,
-    );
-  const placed: FieldIR[] = [];
-  let left = [...fields];
-  const leftNamed = (name: string) => left.find((o) => o.name === name);
-  // Whether following the reads among the fields left comes back to start.
-  const onCycle = (start: FieldIR) => {
-    const seen = new Set<string>();
-    const walk = (f: FieldIR): boolean =>
-      reads(f).some((name) => {
-        if (name === start.name) return true;
-        const next = leftNamed(name);
-        if (!next || seen.has(name)) return false;
-        seen.add(name);
-        return walk(next);
-      });
-    return walk(start);
-  };
-  while (left.length) {
-    const ready = left.filter((f) => reads(f).every((name) => !leftNamed(name)));
-    // Nothing ready means every field left waits on another left, so one is on a cycle.
-    const next = ready.length ? ready : [left.find(onCycle) as FieldIR];
-    placed.push(...next);
-    left = left.filter((f) => !next.includes(f));
-  }
-  return placed;
-}
-
-/** One `where` entry as SQL: equality, or `inArray` for a list of choice values. */
-const fits = (table: string, [k, v]: [string, string | boolean | string[]]) =>
-  Array.isArray(v)
-    ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
-    : `eq(${table}.${k}, ${JSON.stringify(v)})`;
-
-const withClause = (entries: string[], indent: string) =>
-  entries.length ? `\n${indent}with: { ${entries.join(", ")} },` : "";
 
 export function dataModule(
   model: ModelIR,
@@ -806,16 +774,7 @@ export function dataModule(
     ...userFields(m).map((f) => `${f.name}: { columns: { id: true, name: true } }`),
   ];
   // A list of a model with a trash counts its live records only (docs/design/trash.md).
-  const liveList = (list: string) => {
-    const f = model.fields.find((x) => x.name === list);
-    const target =
-      f?.type.kind === "relation"
-        ? ir.models.find((m) => m.name === (f.type as { model: string }).model)
-        : undefined;
-    return target?.trash
-      ? `${list}: { where: (t, { isNull }) => isNull(t.deletedAt) }`
-      : `${list}: true`;
-  };
+  const liveList = (list: string) => liveListWith(model, list, ir);
   const listWith = [...withReferences(model), ...aggregatedLists(model).map(liveList)];
   const others = new Set<ModelIR>();
   if (orderPage && orderPage.from !== model.name) others.add(modelNamed(ir, orderPage.from));
@@ -897,11 +856,6 @@ export function dataModule(
       per?.type.kind === "relation" && per.type.model === model.name && typeof c.max === "string"
     );
   });
-  const listed = [
-    ...Object.values(access.read.where ?? {}),
-    ...Object.values(capacity?.where ?? {}),
-    ...holds.flatMap((m) => Object.values(m.capacity?.where ?? {})),
-  ].some(Array.isArray);
   // A reviewed field that is required holds the whole record until its file is approved; the
   // reviewers are admin and the roles granted review (docs/design/file-review.md).
   const held = (model.review ?? []).filter((f) => model.fields.find((x) => x.name === f)?.required);
@@ -941,6 +895,7 @@ export function dataModule(
     ...(access.read.where && signedIn && access.read.owner ? ["or"] : []),
     ...(paged ? ["avg", "desc", "isNotNull", "max", "min", "sum"] : []),
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
+    ...(model.window ? ["and", "gt", "isNull", "lte", "or", "sql"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
   ];
   const capacityCounted = capacity
@@ -996,8 +951,8 @@ export function dataModule(
   const ownerValue = creatorOwned(model) ? "personOf(viewer)" : `ownerFor(viewer, values.${owner})`;
   const counted = sequenceEntries(model, auth, n.table, ownerValue);
   // A field's rules on the record (record-rules.md §2–3): a lock on a change made in a form, the
-  // API or Ask (an action's set may change a locked field it names, which is how a case is
-  // reopened; `frees` lists them), and
+  // API or Ask (an action's set may change a locked field it names or asks for, which is how a
+  // case is reopened; `frees` lists them), and
   // a value required while the record fits a condition, on any change.
   const label = (f: FieldIR) => JSON.stringify(t.field(model, f).label ?? humanize(f.name));
   // The reference a record belongs through is locked once the record exists: a message is never
@@ -1089,6 +1044,8 @@ export function dataModule(
   const threadRef =
     threadTarget && references(threadTarget).find((f) => f.type.model === model.name);
   const reads = threadTarget && threadRef ? `${n.table}Reads` : undefined;
+  // A conversation's counts take in only the messages the viewer may read: their model's own read.
+  if (reads && threadTarget && threadTarget !== model) others.add(threadTarget);
   // The trash (docs/design/trash.md): a delete moves the record there.
   const trashing = Boolean(model.trash);
   // What points to a record with a required reference cannot exist without it: it goes to the
@@ -1221,9 +1178,9 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
@@ -1260,12 +1217,6 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
 ${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}};
 `;
 }
-
-/** TRASH_DAYS and DAY, for a model with a trash: they read nothing of the model. */
-const TRASH_CONSTANTS = `/** How long a record stays in the trash, and the most a trash view shows. */
-const TRASH_DAYS = 30;
-const DAY = 24 * 60 * 60 * 1000;
-`;
 
 /** hideRefs, for a model with references: it reads nothing of the model. */
 const HIDE_REFS = `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
@@ -1798,6 +1749,8 @@ ${
 
 /** What a conversation's read marks read of its record's model (conversation.md §2). */
 interface ThreadBlock {
+  model: ModelIR;
+  t: Texts;
   n: ReturnType<typeof names>;
   reads: string;
   threadTarget: ModelIR;
@@ -1816,6 +1769,10 @@ function threadFunctions(c: ThreadBlock): string {
     : author?.type.kind === "relation"
       ? `${author.name}Id`
       : undefined;
+  // The messages the viewer may read, as their own model reads them (its read rule, the trash, a
+  // show window): a count or an unread mark tells nothing of the others.
+  const readable = `${threadTarget === c.model ? n.data : names(threadTarget, c.t).data}.readable(viewer)`;
+  const kept = (first: string[]) => `and(${[...first, readable].join(", ")})`;
   return `
   /** Marks the ${inert(n.label.toLowerCase())}'s conversation read for the viewer, now. */
   markRead(viewer: Viewer | null, id: number): void {
@@ -1832,7 +1789,7 @@ function threadFunctions(c: ThreadBlock): string {
     if (!ids.length) return counts;
     const target = ${tableRef(threadTarget)};
     const parent = target.${dataKey(threadRef)};
-    const theirs = ${threadTarget.trash ? "and(inArray(parent, ids), isNull(target.deletedAt))" : "inArray(parent, ids)"};
+    const theirs = ${kept(["inArray(parent, ids)"])};
     // Counted in the query, a group per record: its messages, then those after the viewer's mark.
     for (const r of db.select({ parent, n: count() }).from(target).where(theirs).groupBy(parent).all())
       if (r.parent !== null) counts[r.parent] = { count: r.n, unread: 0 };
@@ -1857,7 +1814,7 @@ function threadFunctions(c: ThreadBlock): string {
       .select({ id: target.${dataKey(threadRef)} })
       .from(target)
       .leftJoin(${reads}, and(eq(${reads}.recordId, target.${dataKey(threadRef)}), eq(${reads}.userId, viewer.id)))
-      .where(and(isNotNull(target.${dataKey(threadRef)}),${threadTarget.trash ? " isNull(target.deletedAt)," : ""}${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
+      .where(and(${kept([`isNotNull(target.${dataKey(threadRef)})`]).replace(/^and\((.*)\)$/, "$1")},${writer ? ` or(isNull(target.${writer}), ne(target.${writer}, viewer.id)),` : ""} gt(target.createdAt, sql\`coalesce(\${${reads}.readAt}, 0)\`)));
     return inArray(${n.table}.id, fresh) as SQL;
   },
 `;
@@ -1897,7 +1854,7 @@ function articleFunctions(c: ArticlesBlock): string {
   async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
-      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      where: and(${self}.readable(viewer), ${model.window ? `${self}.reading(viewer), ` : ""}where),${withClause(listWith, "      ")}
       orderBy: (t, { asc, desc }) => {
         const o = newest ? desc : asc;
         return [${byDate.length ? "...(by ? [o(t[by])] : []), " : ""}o(t.id)];
@@ -2316,10 +2273,90 @@ function readFunctions(c: ReadBlock): string {
       : `scope === "own" && viewer ? ${readOwn} : sql\`false\``;
   return `  /** A condition for the ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
   readable(viewer: Viewer | null) {${
-    model.trash || held.length || model.heldByPayment
+    model.trash || held.length || model.heldByPayment || model.window
       ? `
-${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer));
+${model.trash ? "    // What is in the trash is gone to every reader (docs/design/trash.md).\n" : ""}${model.window ? "    // Outside its window a record is only for those who may change it (docs/design/show-window.md §4).\n" : ""}${held.length ? "    // A record waiting for its required file to be approved is its owner's and the reviewers' only (docs/design/file-review.md).\n" : ""}${model.heldByPayment ? "    // A record held for its payment is not there yet for anyone (payments.md §3.2).\n" : ""}    return and(${model.trash ? `isNull(${n.table}.deletedAt), ` : ""}${model.heldByPayment ? `isNull(${n.table}.payHeldAt), ` : ""}${held.length ? `${self}.unheld(viewer), ` : ""}${model.window ? `${self}.shown(viewer), ` : ""}${self}.scoped(viewer));
   },${
+    model.window
+      ? `
+
+  /**
+   * Records on show at the request's time, and every record the viewer may change (the update
+   * rule, weighed per record: their own where they change only their own). The read scope still
+   * applies to both (docs/design/show-window.md §4).
+   */
+  shown(viewer: Viewer | null) {
+    const change = readScope(${n.access}.write, viewer);
+    if (change === "all") return undefined;
+    const onShow = ${self}.onShow();
+    // Their own only where the update rule lets them change it: its among narrows the owners to some roles, as allows() does.
+    const among = ${n.access}.write.among;
+    const changesOwn = change === "own" && viewer && (!among || among.includes(viewer.role));
+    return changesOwn ? or(onShow, ${ownCondition(model, n)}) : onShow;
+  },
+
+  /**
+   * Whether the viewer may set a new record's show window: only someone who could change it once
+   * made, by the same update rule shown() weighs (show-window.md §4).
+   */
+  setsWindow(viewer: Viewer | null) {
+    const change = readScope(${n.access}.write, viewer);
+    const among = ${n.access}.write.among;
+    return change === "all" || (change === "own" && !!viewer && (!among || among.includes(viewer.role)));
+  },
+
+  /** The records on show at a time, the request's one time unless said: "from" empty or passed, "until" empty or to come. */
+  onShow(at = requestNow()) {
+    return and(
+      or(isNull(${n.table}.windowFrom), lte(${n.table}.windowFrom, at)),
+      or(isNull(${n.table}.windowUntil), gt(${n.table}.windowUntil, at)),
+    );
+  },
+
+  /**
+   * The reading pages' read (the public pages, sections, articles, the calendar): what is on show
+   * now, for the people who keep the records too, so a page looks to its owner as to a guest.
+   * A person who chose in their settings to see what is not on show gets the keeping read (the
+   * rule above still applies, so nothing they may not change): read from their own row, never
+   * from the request (show-window.md §5).
+   */
+  reading(viewer: Viewer | null, visitors = false): SQL | undefined {
+    // A public page looked at another time is previewed as its visitors get it: their read,
+    // narrowed further by the person's own and the time per record (show-window.md §6).
+    if (visitors) return and(${self}.previewed(viewer), ${self}.reading(viewer));
+    // A person looking at another time (show-window.md §6) sees at it what they may change, and
+    // the rest at now; a visitor, a key or the app itself who sends a time gets now.
+    const looking = lookingAt();
+    const change = looking && personOf(viewer) ? readScope(${n.access}.write, viewer) : "none";
+    if (looking && change === "all") return ${self}.onShow(looking);
+    const among = ${n.access}.write.among;
+    if (looking && viewer && change === "own" && (!among || among.includes(viewer.role))) {
+      const own = ${ownCondition(model, n)};
+      return or(and(own, ${self}.onShow(looking)), and(sql\`not coalesce(\${own}, 0)\`, ${self}.onShow()));
+    }${
+      signedIn
+        ? `
+    if (viewer && !viewer.system && db.select({ on: schema.user.seesAll }).from(schema.user).where(eq(schema.user.id, viewer.id)).get()?.on) return undefined;`
+        : ""
+    }
+    return ${self}.onShow();
+  },
+
+  /** While a person looks at another time, what visitors may read; else nothing more (show-window.md §6). */
+  previewed(viewer: Viewer | null) {
+    return lookingAt() && personOf(viewer) ? ${self}.scoped(null) : undefined;
+  },
+
+  /** A list's filter by where records stand now: on show, coming, ended (show-window.md §5). */
+  standing(states: string) {
+    const at = requestNow();
+    const picked = states.split(",").flatMap((state) =>
+      state === "shown" ? [${self}.onShow()] : state === "coming" ? [gt(${n.table}.windowFrom, at)] : state === "ended" ? [lte(${n.table}.windowUntil, at)] : [],
+    );
+    return picked.length ? or(...picked) : undefined;
+  },`
+      : ""
+  }${
     held.length
       ? `
 
@@ -2404,83 +2441,6 @@ function pageFunction(c: PageBlock): string {
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
   },
-`;
-}
-
-/** What the facts of a refused or shared delete read of the model (docs/design/delete-together.md). */
-interface UsedByBlock {
-  model: ModelIR;
-  n: ReturnType<typeof names>;
-  ir: SpecIR;
-  group: GroupEdge[];
-  members: ModelIR[];
-  loose: ModelIR[];
-  together: boolean;
-  trashing: boolean;
-  uiOf: (m: ModelIR) => string;
-  anyOf: (conditions: string[]) => string;
-}
-
-/** usedBy: what points to a record, counted, for a delete to refuse or take along. */
-function usedByFunction(c: UsedByBlock): string {
-  const { model, n, ir, group, members, loose, together, trashing, uiOf, anyOf } = c;
-  const missing = () =>
-    [...(trashing ? [] : [model]), ...members.filter((m) => !m.trash)].map(
-      (m) => `${uiOf(m)}.label`,
-    );
-  // Only live records count: a condition to add for a model with a trash.
-  const liveIn = (m: ModelIR) => (m.trash ? `, isNull(${tableRef(m)}.deletedAt)` : "");
-  const labelled = (m: ModelIR) =>
-    `model: ${JSON.stringify(m.name)}, label: ${uiOf(m)}.label, plural: ${uiOf(m)}.pluralLabel`;
-  // How many live records of a member point to the root: directly, or through their parent
-  // (one join); deeper members are only named.
-  const countIn = (m: ModelIR) => {
-    const te = tableRef(m);
-    const depth = Math.min(...group.filter((e) => e.model === m.name).map((e) => e.depth));
-    const direct = group.filter((e) => e.model === m.name && e.depth === depth);
-    if (depth === 1)
-      return `tx.select({ n: count() }).from(${te}).where(and(${anyOf(direct.map((e) => `eq(${te}.${e.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0`;
-    if (depth > 2) return "null";
-    const parent = modelNamed(ir, (direct[0] as (typeof group)[number]).from);
-    const tp = tableRef(parent);
-    const via = direct.filter((e) => e.from === parent.name);
-    const up = group.filter((e) => e.model === parent.name && e.depth === 1);
-    return `tx.select({ n: count() }).from(${te}).innerJoin(${tp}, ${anyOf(via.map((e) => `eq(${te}.${e.via}Id, ${tp}.id)`))}).where(and(${anyOf(up.map((e) => `eq(${tp}.${e.via}Id, id)`))}${liveIn(parent)}${liveIn(m)})).get()?.n ?? 0`;
-  };
-  return `
-/**
- * What points to a ${inert(n.label.toLowerCase())} (docs/design/delete-together.md): the records that would go with it
- * to the trash, by model, and those that would show no ${inert(n.label.toLowerCase())}; nothing when nothing does.
- */
-function usedBy(tx: Tx, id: number, title: string) {
-  const pointing: { model: string; from: string; label: string; plural: string; depth: number; count: number | null }[] = [
-${members
-  .map((m) => {
-    const first = group.find((e) => e.model === m.name) as (typeof group)[number];
-    return `    { ${labelled(m)}, from: ${JSON.stringify(first.from)}, depth: ${first.depth}, count: ${countIn(m)} },`;
-  })
-  .join("\n")}
-  ];
-  // A deeper member is named when its parent has records ("and what belongs to them").
-  const with_: typeof pointing = [];
-  for (const e of pointing)
-    if (e.count === null ? with_.some((p) => p.model === e.from) : e.count > 0) with_.push(e);
-  if (!with_.length) return undefined;
-  const loose = [${
-    loose.length
-      ? `
-${loose
-  .map((m) => {
-    const te = tableRef(m);
-    const vias = looseReferrers(ir, model.name).filter((r) => r.model === m.name);
-    return `    { ${labelled(m)}, count: tx.select({ n: count() }).from(${te}).where(and(${anyOf(vias.map((r) => `eq(${te}.${r.via}Id, id)`))}${liveIn(m)})).get()?.n ?? 0 },`;
-  })
-  .join("\n")}
-  ].filter((e) => e.count > 0)`
-      : "] as { model: string; label: string; plural: string; count: number }[]"
-  };
-  return { id, title, ${labelled(model).replace(/, plural: .*$/, "")}, with: with_, loose, together: ${together}, missing: [${missing().join(", ")}] };
-}
 `;
 }
 
@@ -2667,37 +2627,6 @@ ${
   return `${member(false)}${read ? member(true) : ""}`;
 }
 
-/** What rootInTrash reads: the roots whose group the model is in (docs/design/delete-together.md). */
-interface RootsBlock {
-  roots: ModelIR[];
-  t: Texts;
-}
-
-/** rootInTrash: the record one went to the trash with, while it is still there. */
-function rootInTrashFunction(c: RootsBlock): string {
-  const { roots, t } = c;
-  return `
-/** The record one went to the trash with, while it is still there: its label and title, by the mark ("Customer:12"). */
-function rootInTrash(tag: string): string | undefined {
-  const [model, id] = tag.split(":");
-  switch (model) {
-${roots
-  .map((r) => {
-    const tr = tableRef(r);
-    const rt = titleField(r);
-    return `    case "${r.name}": {
-      const root = db.select({ deletedAt: ${tr}.deletedAt${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(eq(${tr}.id, Number(id))).get();
-      return root?.deletedAt ? \`${templateText(names(r, t).label)}:\${${rt === "id" ? "`#${id}`" : "String(root.title ?? id)"}}\` : undefined;
-    }`;
-  })
-  .join("\n")}
-    default:
-      return undefined;
-  }
-}
-`;
-}
-
 /** What a model's create reads of it. */
 interface CreateBlock extends DataBlock {
   access: ReturnType<typeof modelAccess>;
@@ -2708,6 +2637,18 @@ interface CreateBlock extends DataBlock {
   payEntry: ReturnType<typeof payToCreate>;
   insertAudited: string;
   pointers: FieldIR[];
+}
+
+/**
+ * The insert, then its show window checked against the record as made, whoever its owner turned
+ * out to be: only someone who may change it sets one (show-window.md §4). Refused, nothing is kept.
+ */
+function windowChecked(insert: string, c: CreateBlock): string {
+  const end = "return made;";
+  if (!insert.endsWith(end)) throw new Error("An insert ends with its row.");
+  const owner = c.signedIn ? `, ${ownerOf(c.model, c.n, "made")}` : "";
+  return `${insert.slice(0, -end.length)}if ((made.windowFrom || made.windowUntil) && !allows(${c.n.access}.write, viewer${owner})) throw new AccessDenied(viewer !== null);
+        ${end}`;
 }
 
 /** create and createGuarded: a new record, checked and written in one transaction. */
@@ -2742,8 +2683,14 @@ ${
       // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = ${self}.checkCreate(tx, viewer, values);
-        ${insertAudited}
+        values = ${self}.checkCreate(tx, viewer, values);${
+          model.window
+            ? `
+        // A show window ends after it starts (show-window.md §3).
+        if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);`
+            : ""
+        }
+        ${model.window ? windowChecked(insertAudited, c) : insertAudited}
       });
     } catch (error) {
       throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
@@ -2800,7 +2747,24 @@ function updateFunction(c: UpdateBlock): string {
   const self = n.data;
   // Worked out, never entered: not a change of their own in the audit log.
   const computedKeys = model.fields.filter((f) => f.formula).map((f) => f.name);
-  return `
+  // Whose a record is after a change: the one rule for a form, an action and its bulk run (T819).
+  const owned = ownerRuled(model, signedIn);
+  return `${
+    owned
+      ? `
+  /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
+  ownedAfter<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, given: V, current: typeof ${n.table}.$inferSelect): V {
+    return ${
+      addressOwned(model)
+        ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
+          `{ ...given, ${owner}: given.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, given.${owner}) }`
+        : // A writer (a role that changes everyone's, or the app) names it, or leaves it as it is;
+          // anyone else, by a form or an action, keeps the record's own: it never passes to them (T819).
+          `(!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...given, ${owner}: ${ownerRequired ? `ownerFor(viewer, given.${owner} ?? current.${owner})` : `given.${owner} === undefined ? current.${owner} : given.${owner}`} } : { ...given, ${owner}: current.${owner} }`
+    };
+  },`
+      : ""
+  }
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
@@ -2817,16 +2781,7 @@ function updateFunction(c: UpdateBlock): string {
     if (what === "changed") check(${n.access}.write, viewer, ${rowOwner});
 ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (${(addressOwned(model) || ownerField) && signedIn ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${
-      addressOwned(model) && signedIn
-        ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
-          `({ ...given, ${owner}: given.${owner} === undefined || !chooses(viewer) ? current.${owner} : ownerFor(viewer, given.${owner}) })`
-        : ownerField && signedIn
-          ? // A writer (a role that changes everyone's, or the app) names it, or leaves it as it is;
-            // anyone else, by a form or an action, keeps the record's own: it never passes to them (T819).
-            `((!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? { ...given, ${owner}: ${ownerRequired ? `ownerFor(viewer, given.${owner} ?? current.${owner})` : `given.${owner} === undefined ? current.${owner} : given.${owner}`} } : { ...given, ${owner}: current.${owner} })`
-          : "given"
-    };
+    const withOwner = (${owned ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${owned ? `${self}.ownedAfter(viewer, given, current)` : "given"};
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -2848,7 +2803,16 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
             : ""
         }
         const updated = withOwner(before);
-        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});
+        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});${
+          model.window
+            ? `
+        // A show window ends after it starts, either time changed or kept (show-window.md §3).
+        // An undefined time is left as stored (the update skips it); null clears it.
+        const shownFrom = checked.windowFrom !== undefined ? checked.windowFrom : before.windowFrom;
+        const shownUntil = checked.windowUntil !== undefined ? checked.windowUntil : before.windowUntil;
+        if (shownFrom && shownUntil && shownFrom.getTime() >= shownUntil.getTime()) throw new BadInput(w.windowOrder);`
+            : ""
+        }
         const after = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "${model.name}", record: id, fields: before && changedFields(before, after, Object.keys(updated)${computedKeys.length ? `.filter((k) => !${literal(computedKeys)}.includes(k))` : ""}) });${queue("id", "before", "after")}${tell("what", "after", "before")}
         return after;
@@ -2954,12 +2918,19 @@ interface ShownRefsBlock {
   refs: ReturnType<typeof references>;
   composedRefs: ReturnType<typeof references>;
   lined: boolean;
+  signedIn: boolean;
 }
 
 /** shownRefs: rows with each reference the viewer may not read set to nothing, then named. */
 function shownRefsFunction(c: ShownRefsBlock): string {
-  const { model, n, ir, t, refs, composedRefs, lined } = c;
+  const { model, n, ir, t, refs, composedRefs, lined, signedIn } = c;
   const self = n.data;
+  // When a record is on show is for those who may change it (show-window.md §4): to anyone
+  // else, a visitor above all, its two times are nothing, wherever its rows go.
+  const windowKept = (rows: string) =>
+    model.window
+      ? `${rows}.map((row) => (("windowFrom" in row || "windowUntil" in row) && !allows(${n.access}.write, viewer${signedIn ? `, ${ownerOf(model, n, "(row as Record<string, string | null>)")}` : ""}) ? { ...row, windowFrom: null, windowUntil: null } : row))`
+      : rows;
   const namedRows = (rows: string) =>
     composedName(model) || composedRefs.length || lined
       ? `${rows}.map((row) => {
@@ -2977,17 +2948,19 @@ function shownRefsFunction(c: ShownRefsBlock): string {
       : rows;
   return `
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
-  shownRefs<R extends Record<string, unknown>>(${refs.length ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
-    return ${namedRows(
-      refs.reduce((rows, f) => {
-        const target = modelNamed(ir, f.type.model);
-        const table = tableRef(target);
-        const readable =
-          target === model
-            ? `${self}.readable(viewer)`
-            : `${names(target, t).data}.readable(viewer)`;
-        return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
-      }, "rows"),
+  shownRefs<R extends Record<string, unknown>>(${refs.length || model.window ? "viewer" : "_viewer"}: Viewer | null, rows: R[]): R[] {
+    return ${windowKept(
+      namedRows(
+        refs.reduce((rows, f) => {
+          const target = modelNamed(ir, f.type.model);
+          const table = tableRef(target);
+          const readable =
+            target === model
+              ? `${self}.readable(viewer)`
+              : `${names(target, t).data}.readable(viewer)`;
+          return `hideRefs(${rows}, "${f.name}", (ids, c = ${readable}) => (c ? db.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, ids), c)).all().map((r) => r.id) : ids))`;
+        }, "rows"),
+      ),
     )};
   },
 `;
@@ -3208,32 +3181,6 @@ ${
 }`;
 }
 
-/** What missingReference reads of the model: its references and their labels. */
-interface MissingReferenceBlock {
-  ir: SpecIR;
-  pointers: FieldIR[];
-  label: (f: FieldIR) => string;
-}
-
-/** missingReference: the reference of a refused add or change that names no record, by its label. */
-function missingReferenceFunction(c: MissingReferenceBlock): string {
-  const { ir, pointers, label } = c;
-  return `
-/** The reference of an add or a change that names no record, by its label, once the database refused one. */
-function missingReference(values: Record<string, unknown>): string | undefined {
-${pointers
-  .map((f) => {
-    const target = f.type.kind === "relation" ? f.type.model : "";
-    const table = target === USER_MODEL ? "schema.user" : tableRef(modelNamed(ir, target));
-    const key = dataKey(f);
-    return `  if (values.${key} != null && !db.select({ id: ${table}.id }).from(${table}).where(eq(${table}.id, values.${key} as never)).get()) return ${label(f)};`;
-  })
-  .join("\n")}
-  return undefined;
-}
-`;
-}
-
 /** What a settings page's one record reads of the model. */
 interface FirstBlock {
   n: ReturnType<typeof names>;
@@ -3259,28 +3206,6 @@ function firstFunctions(c: FirstBlock): string {
     ${asListed("rows", "return ", "[0] ?? null")}
   },`;
   return `${member(false)}${read ? member(true) : ""}`;
-}
-
-/** What withFormulaDefaults reads of the model: a line per field with a formula default. */
-interface FormulaDefaultsBlock {
-  formulaDefaults: string[];
-}
-
-/** withFormulaDefaults: each formula default the values leave out, filled in on the server. */
-function formulaDefaultsFunction(c: FormulaDefaultsBlock): string {
-  const { formulaDefaults } = c;
-  return `
-/**
- * A formula default (\`default: TODAY()\`) for a field the values leave out: a form fills it in before
- * it is sent, but a visitor's form that does not ask it, a field the app fills, an action that adds
- * a record and custom code leave it to the server. A value given, null too, is kept.
- */
-function withFormulaDefaults<T extends Record<string, unknown>>(given: T): T {
-  const values: Record<string, unknown> = { ...given };
-${formulaDefaults.join("\n")}
-  return values as T;
-}
-`;
 }
 
 /** What a block that reads only the model's names reads (ownerOf, count, shownTo). */
@@ -3552,6 +3477,43 @@ interface ImportsBlock extends DataBlock {
   counted: string[];
 }
 
+/**
+ * A list a formula takes in (a count, a sum), as a relational query's `with` entry: what every
+ * reader of the list would take, so not what is in the trash, and for a windowed model only what is
+ * on show at the request's one time, for the crew too, as on a reading page (show-window.md §4).
+ * The module that uses a windowed one imports requestNow (windowedLists).
+ */
+export function liveListWith(model: ModelIR, list: string, ir: SpecIR): string {
+  const f = model.fields.find((x) => x.name === list);
+  const target =
+    f?.type.kind === "relation"
+      ? ir.models.find((m) => m.name === (f.type as { model: string }).model)
+      : undefined;
+  const kept = [
+    ...(target?.trash ? ["isNull(t.deletedAt)"] : []),
+    ...(target?.window
+      ? [
+          "or(isNull(t.windowFrom), lte(t.windowFrom, at))",
+          "or(isNull(t.windowUntil), gt(t.windowUntil, at))",
+        ]
+      : []),
+  ];
+  if (!kept.length) return `${list}: true`;
+  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]} }`;
+  return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); } }`;
+}
+
+/** Whether a list a formula takes in (a count, a sum) is of a windowed model: its records are weighed by the request's time. */
+export function windowedLists(model: ModelIR, ir: SpecIR): boolean {
+  return aggregatedLists(model).some((list) => {
+    const f = model.fields.find((x) => x.name === list);
+    return (
+      f?.type.kind === "relation" &&
+      !!ir.models.find((m) => m.name === (f.type as { model: string }).model)?.window
+    );
+  });
+}
+
 /** The data module's imports: drizzle's functions, the kit's and the other modules' it calls. */
 function importsFunction(c: ImportsBlock): string {
   const {
@@ -3578,7 +3540,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${model.window ? 'import { lookingAt, requestNow } from "#/kit/trace.server";\n' : windowedLists(model, ir) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called
@@ -3634,17 +3596,6 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
   return { ...row, ownerId: null };
 }
 `;
-}
-
-/** What uses reads of the model: whether a record still shows a file. */
-interface UsesBlock {
-  stillShown: (k: string, file: string) => string;
-}
-
-/** uses, for a model with pictures or documents: whether a stored file is on any record. */
-function usesFunction(c: UsesBlock): string {
-  const { stillShown } = c;
-  return `\n  /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */\n  uses(file: string): boolean {\n    return ${stillShown("", "file")};\n  },\n`;
 }
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
@@ -3902,254 +3853,11 @@ ${dropPictures(
   }`;
 }
 
-/**
- * The trash's daily emptying, once for the app (docs/design/trash.md): what has been in a trash
- * for thirty days goes for good, the models that point to others first, so a record that goes
- * is pointed to by nothing (docs/design/delete-together.md).
- */
-export function trashModule(ir: SpecIR, t: Texts): string {
-  // How far a model's required references reach: Customer 0, Order 1, OrderLine 2.
-  const reach = (name: string, path: string[]): number =>
-    Math.max(
-      0,
-      ...references(modelNamed(ir, name))
-        .filter((f) => f.required && !path.includes(f.type.model))
-        .map((f) => 1 + reach(f.type.model, [...path, f.type.model])),
-    );
-  const models = ir.models
-    .filter((m) => m.trash)
-    .map((m, i) => ({ m, i, reach: reach(m.name, [m.name]) }))
-    .sort((a, b) => b.reach - a.reach || a.i - b.i)
-    .map(({ m }) => m);
-  return `${HEADER}// The trash's daily emptying (docs/design/trash.md): what has been in a trash for thirty days goes
-// for good, the models that point to others first (docs/design/delete-together.md).
-import { log } from "#/kit/log.server";
-${models.map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`).join("\n")}
-
-/** Empties every trash of what is thirty days old; how many records went. */
-export function purgeTrash(now = Date.now()): number {
-  let gone = 0;
-  for (const [model, data] of [${models.map((m) => `["${m.name}", ${names(m, t).data}]`).join(", ")}] as const) {
-    try {
-      gone += data.purge(now);
-    } catch (error) {
-      log.error("The trash could not be emptied", { model, error });
-    }
-  }
-  return gone;
-}
-
-// Once a day, a minute after the server starts and then every day, in production.
-if (import.meta.env.SSR && import.meta.env.PROD) {
-  setTimeout(purgeTrash, 60_000).unref();
-  setInterval(purgeTrash, 24 * 60 * 60 * 1000).unref();
-}
-`;
-}
-
-/** A search word's condition: any of the conditions, none at all finding nothing. */
-function wordFits(own: string[], through: string[]): string {
-  const all = [...own, ...through];
-  if (!all.length) return "() => sql`false`";
-  return `(word) => ${all.length === 1 ? all[0] : `or(${all.join(", ")})`}`;
-}
-
-/** Whether a model's name or the lines under it read a reference: it is then loaded, even back to a parent. */
-function namedThrough(ir: SpecIR, ux: UxIR, model: ModelIR, ref: string): boolean {
-  return [...(model.nameParts ?? []), ...linesParts(ir, ux, model)].some(
-    (p) => (p.through ?? p.field) === ref,
-  );
-}
-
-/** A composed name's first part, for ordering by it: its value, or a reference's name. */
-function firstPart(model: ModelIR, ir: SpecIR): string {
-  const part = model.nameParts?.[0];
-  if (!part) return "row.id";
-  const f = model.fields.find((x) => x.name === (part.through ?? part.field));
-  // A record in the trash names nothing, so it sorts as an empty part (docs/design/trash.md).
-  const live = (ref: string) =>
-    f?.type.kind === "relation" && f.type.model !== USER_MODEL && modelNamed(ir, f.type.model).trash
-      ? `${ref} && !${ref}.deletedAt`
-      : ref;
-  if (part.through)
-    return `${live(`row.${part.through}`)} ? (row.${part.through}.${part.field} ?? null) : null`;
-  if (f?.type.kind !== "relation") return `row.${part.field} ?? null`;
-  if (f.type.model === USER_MODEL) return `row.${part.field}?.name ?? null`;
-  const target = modelNamed(ir, f.type.model);
-  return composedName(target)
-    ? `${live(`row.${part.field}`)} ? ${nameFunction(target)}(row.${part.field}) : null`
-    : `${live(`row.${part.field}`)} ? (row.${part.field}.${titleField(target)} ?? null) : null`;
-}
-
-/** A field written as Markdown. */
-export const isMarkdown = (f: FieldIR) => f.type.kind === "scalar" && f.type.name === "markdown";
-
-export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux: UxIR) {
-  const tones = ux.tones[`${model.name}.${field.name}`] ?? {};
-  const isUser = field.type.kind === "relation" && field.type.model === USER_MODEL;
-  const kind = isUser ? "user" : field.type.kind === "scalar" ? field.type.name : field.type.kind;
-  const own = t.field(model, field);
-  return {
-    name: dataKey(field),
-    label: own.label ?? humanize(field.name),
-    kind,
-    required: field.required,
-    ...(field.formula ? { computed: true } : {}),
-    // Its rules on the record (record-rules.md §1–3); a condition names choice and yes/no fields,
-    // whose keys in a row are their names.
-    ...(field.byApp ? { byApp: true } : {}),
-    ...(field.locked ? { locked: field.locked } : {}),
-    ...(field.requiredWhen ? { requiredWhen: field.requiredWhen } : {}),
-    ...(own.help ? { help: own.help } : {}),
-    ...(field.type.kind === "choice"
-      ? {
-          choices: field.type.values.map((value) => ({
-            value,
-            label: own.values?.[value] ?? humanize(value),
-            ...(tones[value] && tones[value] !== "neutral" ? { tone: tones[value] } : {}),
-          })),
-        }
-      : {}),
-    ...(field.type.kind === "relation"
-      ? { relation: { key: field.name, titleField: shownTitleKey(ir, field.type.model) } }
-      : {}),
-    ...(field.default !== undefined
-      ? { default: kind === "money" ? Math.round(Number(field.default) * 100) : field.default }
-      : {}),
-    ...(field.min !== undefined && kind !== "string" && kind !== "text" ? { min: field.min } : {}),
-    ...(field.max !== undefined && kind !== "string" && kind !== "text" ? { max: field.max } : {}),
-    ...(kind === "markdown" ? { input: code("MarkdownEditor"), view: code("MarkdownText") } : {}),
-    // The start of a record that takes someone's time is chosen among their free times.
-    ...(model.occupies?.starts === field.name
-      ? {
-          input: code(
-            `bindSlots(${timesName(model)}, ${literal({ resource: occupying(model, ir)?.resourceKey, length: occupying(model, ir)?.lengthKey })})`,
-          ),
-        }
-      : {}),
-    ...(kind === "picture"
-      ? {
-          input: code(
-            `bindPicture(${JSON.stringify(kebab(model.name))}, ${JSON.stringify(field.name)})`,
-          ),
-        }
-      : {}),
-    ...(kind === "pictures"
-      ? {
-          input: code(
-            `bindPictures(${JSON.stringify(kebab(model.name))}, ${JSON.stringify(field.name)}, ${field.max ?? PICTURES_MAX})`,
-          ),
-        }
-      : {}),
-    ...(kind === "file"
-      ? {
-          input: code(
-            `bindFile(${JSON.stringify(kebab(model.name))}, ${JSON.stringify(field.name)})`,
-          ),
-        }
-      : {}),
-    ...(kind === "files"
-      ? {
-          input: code(
-            `bindFiles(${JSON.stringify(kebab(model.name))}, ${JSON.stringify(field.name)}, ${FILES_MAX})`,
-          ),
-        }
-      : {}),
-  };
-}
-
 /** Records a computed field is added up over in one call, at most (computedRows in a data module). */
 export const COMPUTED_ROWS = 10_000;
 
 /** Records visitors may add to a model before it takes no more (see create in a data module). */
 export const VISITOR_ROWS = 10_000;
-
-/**
- * Longest texts by default, unless the spec gives a `max`: a line, and a longer text; shorter
- * where visitors write it (a contact form's message).
- */
-export const TEXT_MAX = { string: 200, text: 10_000, markdown: 50_000, publicText: 2_000 };
-
-/** A text's length rules: required (not only spaces), `min` and `max` characters. */
-/** Whether a field of the model is locked, so its change checks take what changes it (A 153). */
-export function hasLocks(model: ModelIR): boolean {
-  // The reference a record belongs through is locked too (support-portal-path.md §2).
-  return model.fields.some((f) => f.locked) || model.ownerKind === "through";
-}
-
-/**
- * Whether the model's rules name a computed field (record-rules.md §5), so its change checks read
- * the record as the page loads it, its formulas worked out (A 153).
- */
-export function checksLoaded(model: ModelIR): boolean {
-  const formulaNames = new Set(model.fields.filter((f) => f.formula).map((f) => f.name));
-  return model.fields.some((f) =>
-    [f.locked === true ? undefined : f.locked, f.requiredWhen].some(
-      (c) => c && Object.keys(c).some((k) => formulaNames.has(k)),
-    ),
-  );
-}
-
-export function textBounds(field: FieldIR, visitors = false): string {
-  const long = (max: number) => (visitors ? TEXT_MAX.publicText : max);
-  const max =
-    field.max ??
-    (field.type.kind === "scalar" && field.type.name === "text"
-      ? long(TEXT_MAX.text)
-      : field.type.kind === "scalar" && field.type.name === "markdown"
-        ? long(TEXT_MAX.markdown)
-        : TEXT_MAX.string);
-  const min = field.min ?? (field.required ? 1 : 0);
-  return `${field.required ? ".trim()" : ""}${min > 0 ? `.min(${min}, ${min === 1 ? "w.required" : `w.atLeastCharacters(${min})`})` : ""}.max(${max}, w.atMostCharacters(${max}))`;
-}
-
-/**
- * Zod refinements that go beyond the column types: formats, required text, bounds. A picture or
- * document is one stored in this model's own folder (`folder`, as src/kit/uploads.ts names it),
- * never a path the browser made up or another model's file.
- */
-export function refinement(field: FieldIR, visitors = false, folder = ""): string | undefined {
-  const optional = field.required ? "" : ".nullish()";
-  const stored = (ext: string) => `z.string().regex(/^${folder}\\/[a-f0-9]{24}\\.${ext}$/)`;
-  if (field.type.kind !== "scalar") return undefined;
-  const bounds = (scale: number) =>
-    `${field.min !== undefined ? `.min(${field.min * scale})` : ""}${field.max !== undefined ? `.max(${field.max * scale})` : ""}`;
-  switch (field.type.name) {
-    case "email":
-      return `z.email(w.enterValidEmail)${optional}`;
-    case "url":
-      // A web address only: never javascript:, data: or a scheme of an app (T819).
-      return `z.url({ protocol: /^https?$/, error: w.enterValidUrl })${optional}`;
-    case "phone":
-      return `(s) => s.regex(/^\\+?[0-9 ()-]{5,20}$/, w.enterValidPhone)`;
-    case "date":
-      return `(s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate)`;
-    case "string":
-    case "text":
-    case "markdown":
-      return `(s) => s${textBounds(field, visitors)}`;
-    case "int":
-    case "decimal":
-      return bounds(1) ? `(s) => s${bounds(1)}` : undefined;
-    case "money":
-      return bounds(100) ? `(s) => s${bounds(100)}` : undefined;
-    case "picture":
-      // What src/kit/uploads.ts returned, plus the description a person wrote.
-      return `z.object({ file: ${stored("webp")}, alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: ${stored("webp")}, width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })${optional}`;
-    case "pictures":
-      // Several of them, at most the field's maximum.
-      return `z.array(z.object({ file: ${stored("webp")}, alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: ${stored("webp")}, width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(${field.max ?? PICTURES_MAX})${optional}`;
-    case "file":
-      // What src/kit/uploads.ts returned for a document. Its type is shown, never served: the
-      // file is sent with the type of its extension (fileHeaders).
-      return `z.object({ file: ${stored("[a-z0-9]{2,4}")}, name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })${optional}`;
-    case "files":
-      return `z.array(z.object({ file: ${stored("[a-z0-9]{2,4}")}, name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(${FILES_MAX})${optional}`;
-    default:
-      return undefined;
-  }
-}
-
 /**
  * The roles that write on our side of a conversation of the model's records (support-portal-path.md
  * §4): granted read or write on everyone's records, and administrators.
@@ -4179,22 +3887,9 @@ export function isMessageModel(model: ModelIR, ir: SpecIR, ux: UxIR): boolean {
   );
 }
 
-/**
- * What the app keeps about a record itself, never given by a form, the API or an action: when and
- * by whom it went to the trash and with what, and its payment hold. Writing them is the trash's
- * and the payment's own work, straight to the table.
- */
-export function systemKeys(model: ModelIR): string[] {
-  return [
-    ...(model.trash ? ["deletedAt", "deletedBy", "deletedWith"] : []),
-    ...(model.heldByPayment ? ["payHeldAt"] : []),
-  ];
-}
-
-/** The given values without what the app keeps itself, whatever the schema they came through. */
-function withoutSystem(model: ModelIR, given: string): string {
-  const keys = systemKeys(model);
-  return keys.length
-    ? `(Object.fromEntries(Object.entries(${given}).filter(([key]) => !${JSON.stringify(keys)}.includes(key))) as typeof ${given})`
-    : given;
+/** Whether a change may move a record of the model to another owner, so its data module has ownedAfter (T819). */
+export function ownerRuled(model: ModelIR, signedIn: boolean): boolean {
+  return (
+    signedIn && (addressOwned(model) || userFields(model).some((f) => f.name === model.ownedBy))
+  );
 }

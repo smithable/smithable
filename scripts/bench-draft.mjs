@@ -16,7 +16,7 @@ import {
   openAICompatible,
 } from "../packages/ai/dist/index.js";
 import { anthropic } from "../packages/cli/dist/anthropic.js";
-import { STARTERS } from "../packages/cli/dist/starters.gen.js";
+import { OFFERED_STARTERS as STARTERS } from "../packages/cli/dist/starters.gen.js";
 import { validateSpec } from "../packages/core/dist/index.js";
 
 const repo = new URL("..", import.meta.url).pathname;

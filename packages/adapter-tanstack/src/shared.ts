@@ -247,29 +247,32 @@ export function inert(text: string): string {
 // Names derived from a model, used consistently across files.
 export function names(model: ModelIR, t: Texts) {
   const pluralName = plural(model.name);
+  const own = camel(model.name);
+  const { table, sqlTable } = tableNames(model);
   return {
-    ...tableNames(model),
     /** The table as generated code refers to it; `tableKey` is its name, e.g. for db.query. */
-    table: tableRef(model),
-    tableKey: tableNames(model).table,
-    ui: `${camel(model.name)}Ui`,
-    schema: `${camel(model.name)}Schema`,
+    table: `schema.${table}`,
+    sqlTable,
+    tableKey: table,
+    ui: `${own}Ui`,
+    schema: `${own}Schema`,
     /** The record's settable values: what a form sends plus what the app fills (an action's set). */
-    settable: `${camel(model.name)}Settable`,
+    settable: `${own}Settable`,
     list: `list${pascal(pluralName)}`,
     get: `get${model.name}`,
     create: `create${model.name}`,
     update: `update${model.name}`,
     remove: `delete${model.name}`,
     removeMany: `delete${pascal(pluralName)}`,
-    deleteRule: `${camel(model.name)}DeleteRule`,
+    deleteRule: `${own}DeleteRule`,
     module: `#/generated/${kebab(model.name)}`,
-    options: `${camel(model.name)}Options`,
-    ownerOptions: `${camel(model.name)}OwnerOptions`,
-    access: `${camel(model.name)}Access`,
+    options: `${own}Options`,
+    ownerOptions: `${own}OwnerOptions`,
+    windowOptions: `${own}WindowOptions`,
+    access: `${own}Access`,
     /** The roles that write on our side of a conversation of its records (support-portal-path.md §4). */
-    ours: `${camel(model.name)}Ours`,
-    data: `${camel(model.name)}Data`,
+    ours: `${own}Ours`,
+    data: `${own}Data`,
     values: `${model.name}Values`,
     settableValues: `${model.name}Settable`,
     label: t.modelLabel(model),
@@ -338,10 +341,13 @@ export function ownerExpr(model: ModelIR, n: Names, values: string, from?: strin
  */
 export function dropUnused(text: string, names: string[]): string {
   let out = text;
-  // Names are counted in code only: a comment naming one keeps no import.
-  const code = () => out.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  // Names are counted in code only: a comment naming one keeps no import. Dropping one name's
+  // import leaves the others' counts as they were, so the code is read once, and only if needed.
+  let code: string | undefined;
   for (const name of names) {
-    if ((code().match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0) !== 1) continue;
+    if (!out.includes(name)) continue;
+    code ??= text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    if ((code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0) !== 1) continue;
     out = out
       .replace(
         new RegExp(`^(import \\{[^}]*?)${name}, ([^}]*\\} from .*)$`, "m"),
@@ -728,6 +734,14 @@ export function optionsFor(
         : `${dataKey(owner)}: await ${n.ownerOptions}()`,
     );
   }
+  // A show window only for someone who may change the record once made (show-window.md §4).
+  if (model.window) {
+    const n = names(model, t);
+    modules.set(n.module, [...(modules.get(n.module) ?? []), n.windowOptions]);
+    entries.push(
+      `...((await ${n.windowOptions}()) === null ? { windowFrom: null, windowUntil: null } : {})`,
+    );
+  }
   return {
     imports: [...modules].map(([module, fns]) => `import { ${fns.join(", ")} } from "${module}";`),
     expr: `{ ${entries.join(", ")} }`,
@@ -757,27 +771,54 @@ export class Getter {
   constructor(readonly text: string) {}
 }
 
+const key = (k: string) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k));
+
+/**
+ * A value's one-line form, or undefined when it or a part of it does not fit one line of 80:
+ * found without the multi-line forms, so deep data costs no more than its size.
+ */
+function inline(value: unknown): string | undefined {
+  if (value instanceof Code) return value.text.includes("\n") ? undefined : value.text;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const parts: string[] = [];
+  if (Array.isArray(value)) {
+    for (const v of value) {
+      const one = inline(v);
+      // An undefined item is written as nothing, as join writes it.
+      if (one === undefined && typeof v === "object") return undefined;
+      parts.push(one ?? "");
+    }
+  } else {
+    for (const [k, v] of Object.entries(value)) {
+      if (v === undefined) continue;
+      if (v instanceof Getter) parts.push(`get ${key(k)}() { return ${v.text}; }`);
+      else {
+        const one = inline(v);
+        if (one === undefined && typeof v === "object") return undefined;
+        parts.push(`${key(k)}: ${one}`);
+      }
+    }
+  }
+  const out = Array.isArray(value) ? `[${parts.join(", ")}]` : `{ ${parts.join(", ")} }`;
+  return out.length <= 80 && !out.includes("\n") ? out : undefined;
+}
+
 export function literal(value: unknown, indent = ""): string {
   if (value instanceof Code) return value.text;
-  if (Array.isArray(value)) {
-    const inline = `[${value.map((v) => literal(v)).join(", ")}]`;
-    if (inline.length <= 80 && !inline.includes("\n")) return inline;
-    const inner = `${indent}  `;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const one = inline(value);
+  if (one !== undefined) return one;
+  const inner = `${indent}  `;
+  if (Array.isArray(value))
     return `[\n${value.map((v) => `${inner}${literal(v, inner)},`).join("\n")}\n${indent}]`;
-  }
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value).filter(([, v]) => v !== undefined);
-    const key = (k: string) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k));
-    const entry = (k: string, v: unknown, inner = "") =>
-      v instanceof Getter
-        ? `get ${key(k)}() { return ${v.text}; }`
-        : `${key(k)}: ${literal(v, inner)}`;
-    const inline = `{ ${entries.map(([k, v]) => entry(k, v)).join(", ")} }`;
-    if (inline.length <= 80 && !inline.includes("\n")) return inline;
-    const inner = `${indent}  `;
-    return `{\n${entries.map(([k, v]) => `${inner}${entry(k, v, inner)},`).join("\n")}\n${indent}}`;
-  }
-  return JSON.stringify(value);
+  const entry = ([k, v]: [string, unknown]) =>
+    v instanceof Getter
+      ? `get ${key(k)}() { return ${v.text}; }`
+      : `${key(k)}: ${literal(v, inner)}`;
+  return `{\n${Object.entries(value)
+    .filter(([, v]) => v !== undefined)
+    .map((e) => `${inner}${entry(e)},`)
+    .join("\n")}\n${indent}}`;
 }
 
 /** Whether a model's records can be marked as favorites (a crud page says so; marks need sign-in). */
