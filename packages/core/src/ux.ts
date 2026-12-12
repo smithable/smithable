@@ -483,12 +483,9 @@ export function validateUx(
     const pair = headerPair({ ...result.header, look });
     if (pair)
       ctx.error(
-        (doc.getIn(
-          ["pages", id, "header", result.header?.position === "scrolling" ? "position" : "compact"],
-          true,
-        ) as ParsedNode) ?? headerNode,
+        (doc.getIn(["pages", id, "header", pair.key], true) as ParsedNode) ?? headerNode,
         "invalid-value",
-        `The app's header look ${look} does not go with ${pair}, on page "${id}".`,
+        `The app's header look ${look} does not go with ${pair.text}, on page "${id}".`,
         `Give ${id}'s header its own look (setSectionLook ${id} header look none), or change the app's (setAppLook header <look>).`,
       );
     else result.header = { ...result.header, look };
@@ -1314,6 +1311,8 @@ export function validateUx(
         }
         if (spec.pattern.kind === "landing")
           inheritLooks(page.key, spec, result, pageField, headerNode);
+        // A mixed page's sections say their own looks only: still, cards where none are drawn go.
+        else if (result.looks) dropUndrawnCards(spec, result);
         // Over the hero: a hero whose picture runs across the width, for the header to stand on.
         if (result.header?.over === "hero") {
           const hero =

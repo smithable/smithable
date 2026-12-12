@@ -38,11 +38,19 @@ export function stagePage(ir: SpecIR, named?: string): PageIR | undefined {
  * under it, and a scrolling header has nothing under it; a floating bar is already the card a
  * compact one draws in to.
  */
-export function headerPair(look: HeaderLook): string | undefined {
+export function headerPair(
+  look: HeaderLook,
+): { key: "position" | "compact"; text: string } | undefined {
   return look.look === "translucent" && look.position === "scrolling"
-    ? "position: scrolling, which leaves nothing under it to show through"
+    ? {
+        key: "position",
+        text: "position: scrolling, which leaves nothing under it to show through",
+      }
     : look.look === "floating-glass" && look.compact === "scroll"
-      ? "compact: scroll, since a floating bar is already the card it draws in to"
+      ? {
+          key: "compact",
+          text: "compact: scroll, since a floating bar is already the card it draws in to",
+        }
       : undefined;
 }
 
@@ -72,7 +80,11 @@ export function readHeaderLook(
   }
   const pair = headerPair(look);
   if (pair) {
-    ctx.error(material, "invalid-value", `"look: ${look.look}" of ${at} does not go with ${pair}.`);
+    ctx.error(
+      material,
+      "invalid-value",
+      `"look: ${look.look}" of ${at} does not go with ${pair.text}.`,
+    );
     delete look.look;
   }
   return look;

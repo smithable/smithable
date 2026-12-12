@@ -118,3 +118,34 @@ test("setAppLook writes the app's looks and takes them away with default", () =>
   const wrong = applyOperation({ spec }, "setAppLook", { slot: "cards", look: "rays-soft" });
   expect(wrong.ok).toBe(false);
 });
+
+test("the app's floating header is refused at the page's compact, also beside a scrolling position", () => {
+  const r = read(
+    "header: { look: floating-glass }\npages:\n  home:\n    header: { position: scrolling, compact: scroll }\n",
+  );
+  expect(errors(r).map((d) => [d.message.split(",")[0], d.column])).toEqual([
+    // Column 45: the value of compact, not of position (25).
+    ["The app's header look floating-glass does not go with compact: scroll", 45],
+  ]);
+});
+
+test("a mixed page's records as a list draw no cards: their cards are left out there too", () => {
+  const mixed = validateSpec({
+    path: "smithable.yml",
+    text: spec.replace(
+      "  items: { crud: Item }\n",
+      "  items:\n    crud: Item\n    sections:\n      more: { records: Item }\n",
+    ),
+  }).ir;
+  if (!mixed) throw new Error("no ir");
+  const r = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  items:\n    sections: { more: { layout: list, cards: glass-clear } }\n",
+    },
+    mixed,
+  );
+  expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  expect(r.ux?.pages.items?.looks?.more?.layout).toBe("list");
+  expect(r.ux?.pages.items?.looks?.more?.cards).toBeUndefined();
+});
