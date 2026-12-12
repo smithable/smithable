@@ -622,6 +622,13 @@
                         "none",
                         "hero"
                       ]
+                    },
+                    "look": {
+                      "enum": [
+                        "none",
+                        "translucent",
+                        "floating-glass"
+                      ]
                     }
                   }
                 }
@@ -876,6 +883,13 @@
                     "rays-soft",
                     "rays-bold"
                   ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
+                  ]
                 }
               }
             },
@@ -905,6 +919,13 @@
                     "muted",
                     "inverse",
                     "primary"
+                  ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
                   ]
                 }
               }
@@ -945,6 +966,13 @@
                     "inverse",
                     "primary"
                   ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
+                  ]
                 }
               }
             },
@@ -973,6 +1001,13 @@
                     "inverse",
                     "primary"
                   ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
+                  ]
                 }
               }
             },
@@ -993,6 +1028,13 @@
                     "muted",
                     "inverse",
                     "primary"
+                  ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
                   ]
                 }
               }
@@ -1128,6 +1170,13 @@
                     "muted",
                     "inverse",
                     "primary"
+                  ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
                   ]
                 }
               }

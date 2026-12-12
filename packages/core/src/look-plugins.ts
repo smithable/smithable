@@ -7,21 +7,32 @@ export const LOOK_SLOTS = ["field", "cards", "header", "backdrop"] as const;
 export type LookSlot = (typeof LOOK_SLOTS)[number];
 
 /**
- * A look's envelope: the most of the theme's primary it mixes into the surface behind text, at
- * its strongest point and every moment of its motion. `light` on the page's own surface (a plain
- * hero, a call to action), `dark` on an inverse band's. Core checks the text there at that share.
+ * A field look's envelope: the most of the theme's primary it mixes into the surface behind text,
+ * at its strongest point and every moment of its motion. `light` on the page's own surface (a
+ * plain hero, a call to action), `dark` on an inverse band's. Core checks the text there at that share.
  */
 export interface LookEnvelope {
   light: number;
   dark: number;
 }
 
+/**
+ * A glass look's envelope (cards, header): the least opacity of its tint over what is behind it.
+ * Core checks its text on the tint at that opacity over the worst that can be behind.
+ */
+export interface SurfaceEnvelope {
+  opacity: number;
+}
+
 export interface LookPlugin {
   /** The plugin's name; the adapter keys its files by it. */
   name: string;
   slot: LookSlot;
-  /** Its named looks, the words a ux file or a theme's defaults say. */
-  looks: Record<string, { envelope: LookEnvelope }>;
+  /**
+   * Its named looks, the words a ux file or a theme's defaults say: a field's envelope is light
+   * and dark, a glass slot's a least opacity.
+   */
+  looks: Record<string, { envelope: LookEnvelope | SurfaceEnvelope }>;
   /** What it shows with reduced motion, and in the first paint and the screenshots. */
   still: string;
 }
@@ -47,12 +58,34 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
     },
     still: "the rays at rest, fanned straight down from their source",
   },
+  {
+    // A card of tinted glass: what is behind shows through, blurred, under a hairline edge and a
+    // layered shadow in the card's tint. Frosted is the theme's glass; clear tints less.
+    name: "glass",
+    slot: "cards",
+    looks: {
+      "glass-frosted": { envelope: { opacity: 0.65 } },
+      "glass-clear": { envelope: { opacity: 0.5 } },
+    },
+    still: "the same: glass does not move",
+  },
+  {
+    // The header's bar of glass: across the top with the page showing through it (translucent),
+    // or a rounded bar inset from the edges (floating-glass). Anything can scroll under it.
+    name: "bar",
+    slot: "header",
+    looks: {
+      translucent: { envelope: { opacity: 0.85 } },
+      "floating-glass": { envelope: { opacity: 0.85 } },
+    },
+    still: "the same: the bar does not move",
+  },
 ];
 
 /** A named look and the plugin it comes from, by its name. */
 export function lookNamed(
   name: string,
-): { plugin: LookPlugin; envelope: LookEnvelope } | undefined {
+): { plugin: LookPlugin; envelope: LookEnvelope | SurfaceEnvelope } | undefined {
   for (const plugin of LOOK_PLUGINS) {
     const look = Object.hasOwn(plugin.looks, name) ? plugin.looks[name] : undefined;
     if (look) return { plugin, envelope: look.envelope };
@@ -65,5 +98,21 @@ export function slotLooks(slot: LookSlot): string[] {
   return LOOK_PLUGINS.filter((p) => p.slot === slot).flatMap((p) => Object.keys(p.looks));
 }
 
+/** A field look's envelope, by its name (none for a look of another slot). */
+export function fieldEnvelope(name: string): LookEnvelope | undefined {
+  const envelope = lookNamed(name)?.envelope;
+  return envelope && "light" in envelope ? envelope : undefined;
+}
+
+/** A glass look's least opacity, by its name (none for a field look). */
+export function glassOpacity(name: string): number | undefined {
+  const envelope = lookNamed(name)?.envelope;
+  return envelope && "opacity" in envelope ? envelope.opacity : undefined;
+}
+
 /** A section's field: none, or a field look by name. */
 export const FIELD_LOOKS = ["none", ...slotLooks("field")] as const;
+/** A section's or a page's cards: none (the theme's own card, opaque), or a cards look by name. */
+export const CARDS_LOOKS = ["none", ...slotLooks("cards")] as const;
+/** A landing page's header's material: none (its own surface), or a header look by name. */
+export const HEADER_MATERIALS = ["none", ...slotLooks("header")] as const;

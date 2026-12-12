@@ -3,10 +3,12 @@
 import type { ParsedNode } from "yaml";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
-import { lookNamed } from "../look-plugins.js";
+import { fieldEnvelope, glassOpacity } from "../look-plugins.js";
 import type { Band } from "../section-looks.js";
 import {
   bandLowContrast,
+  barLowContrast,
+  cardsLowContrast,
   fieldLowContrast,
   type ThemeIR,
   themeNamed,
@@ -60,7 +62,7 @@ export function checkFields(
   themes: readonly ThemeIR[] | undefined,
 ): void {
   for (const f of fields) {
-    const envelope = lookNamed(f.look)?.envelope;
+    const envelope = fieldEnvelope(f.look);
     if (!envelope) continue;
     for (const mode of ["light", "dark"] as const) {
       const tokens = pageTokens(ux, f.page, mode, themes);
@@ -103,6 +105,54 @@ export function checkBands(
           `On the ${b.band} band of ${b.section} (page "${b.page}"), in ${mode} mode, ${low.every((l) => l.text === "primary") ? "its eyebrows and links" : "the text"} may be hard to read.`,
           `Choose another band (setSectionLook ${b.page} ${b.section} band muted|inverse|primary|none), or a theme whose colours read on that surface.`,
         );
+    }
+  }
+}
+
+/**
+ * Glass that its text would not read on, at the look's least opacity (look-plugins.ts) over the
+ * worst that can be behind it, in the page's theme with the brand: a section's glass cards on the
+ * band they stand in, a header's glass bar over black and white (anything scrolls under it).
+ * Refused, naming the place and the pair. A glass theme's own cards are checked with the theme.
+ */
+export function checkGlass(
+  ctx: ParseContext,
+  ux: UxIR,
+  themes: readonly ThemeIR[] | undefined,
+  /** Where it is written: a section's cards, or the header's look (no section). */
+  nodeOf: (page: string, section?: string) => ParsedNode | null,
+): void {
+  for (const [page, p] of Object.entries(ux.pages)) {
+    const places: { section?: string; look: string; band?: Band }[] = [
+      ...(p.header?.look ? [{ look: p.header.look }] : []),
+      ...Object.entries(p.looks ?? {}).flatMap(([section, look]) =>
+        look.cards ? [{ section, look: look.cards, band: look.band }] : [],
+      ),
+    ];
+    for (const place of places) {
+      const opacity = glassOpacity(place.look);
+      if (opacity === undefined) continue;
+      for (const mode of ["light", "dark"] as const) {
+        const tokens = pageTokens(ux, page, mode, themes);
+        if (!tokens) break;
+        const low =
+          place.section === undefined
+            ? barLowContrast(tokens, opacity)
+            : cardsLowContrast(tokens, place.band ?? "none", opacity);
+        if (!low.length) continue;
+        const band = place.band && place.band !== "none" ? ` on the ${place.band} band` : "";
+        ctx.error(
+          nodeOf(page, place.section),
+          "glass-contrast",
+          place.section === undefined
+            ? `On the header of page "${page}", in ${mode} mode, its text would be hard to read on the ${place.look} bar over a dark or light page under it.`
+            : `On ${place.section} (page "${page}"), in ${mode} mode, the ${low.some((l) => l.text === "muted-foreground") ? "muted text" : "text"} on its ${place.look} cards would be hard to read${band}.`,
+          place.section === undefined
+            ? `Choose another look or none (setSectionLook ${page} header look none), or a theme or brand colour that reads on it.`
+            : `Choose a more frosted look or none (setSectionLook ${page} ${place.section} cards none), or a theme or brand colour that reads on it.`,
+        );
+        break;
+      }
     }
   }
 }

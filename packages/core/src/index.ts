@@ -228,13 +228,18 @@ export {
 export type { UxDefaultFact, UxInherited } from "./look-defaults.js";
 export * from "./look-impact.js";
 export {
+  CARDS_LOOKS,
   FIELD_LOOKS,
+  fieldEnvelope,
+  glassOpacity,
+  HEADER_MATERIALS,
   LOOK_PLUGINS,
   LOOK_SLOTS,
   type LookEnvelope,
   type LookPlugin,
   type LookSlot,
   lookNamed,
+  type SurfaceEnvelope,
   slotLooks,
 } from "./look-plugins.js";
 export * from "./look-protocol.js";

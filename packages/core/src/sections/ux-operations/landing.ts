@@ -1,7 +1,7 @@
 // The ux file's landing page operations (../ux-operations.ts): a page's frame, a landing page's
 // width and its sections' looks.
 
-import { FIELD_LOOKS } from "../../look-plugins.js";
+import { CARDS_LOOKS, FIELD_LOOKS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { HEADER_LOOKS, SECTION_LOOKS } from "../../ux.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
@@ -84,7 +84,7 @@ export const setSectionLook: Operation<{
 }> = {
   name: "setSectionLook",
   summary:
-    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, any section but the hero and footer band none|muted|inverse|primary; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold (section "page": a field for every section of the page that takes one); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page ("default" removes it).',
+    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, any section but the hero and footer band none|muted|inverse|primary; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
   sets: [
     "smithable.ux.yml:pages.*.sections.*.rhythm",
     "smithable.ux.yml:pages.*.sections.*.fit",
@@ -105,10 +105,13 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.by",
     "smithable.ux.yml:pages.*.sections.*.line",
     "smithable.ux.yml:pages.*.sections.*.highlight",
+    "smithable.ux.yml:pages.*.sections.*.cards",
     "smithable.ux.yml:pages.*.field",
+    "smithable.ux.yml:pages.*.cards",
     "smithable.ux.yml:pages.*.header.position",
     "smithable.ux.yml:pages.*.header.over",
     "smithable.ux.yml:pages.*.header.compact",
+    "smithable.ux.yml:pages.*.header.look",
   ],
   schema: {
     type: "object",
@@ -119,12 +122,12 @@ export const setSectionLook: Operation<{
       section: {
         type: "string",
         description:
-          "The section's name, e.g. hero; \"header\" for the page's header; \"page\" for the page's field, its sections' default.",
+          "The section's name, e.g. hero; \"header\" for the page's header; \"page\" for the page's field or cards, its sections' default.",
       },
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, mark, eyebrow and facts; a hero, mediaText or callToAction field); position, over or compact for the header.",
+          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: {
         type: "string",
@@ -135,10 +138,10 @@ export const setSectionLook: Operation<{
   },
   positional: ["page", "section", "key", "value"],
   describe: ({ page, section, key, value }) =>
-    section === "page" && key === "field"
+    section === "page" && (key === "field" || key === "cards")
       ? value === "default" || value === "inherit"
-        ? `Leave the sections of ${page} without a field of the page's`
-        : `Give the sections of ${page} the ${value} field`
+        ? `Leave the sections of ${page} without ${key === "field" ? "a field" : "cards"} of the page's`
+        : `Give the sections of ${page} the ${value} ${key === "field" ? "field" : "cards"}`
       : section === "header"
         ? value === "default"
           ? `Show the header of ${page} with its own ${key}`
@@ -169,16 +172,20 @@ export const setSectionLook: Operation<{
       );
       return [];
     }
-    // The page's field, for every section of it that takes one (look-plugins.md §5).
+    // The page's field or cards, for every section of it that takes them (look-plugins.md §5).
     if (section === "page" && !found.sections.some((s) => s.name === section && !s.own)) {
       if (found.pattern.kind !== "landing")
         throw new OperationError(`A field is for a landing page's sections; ${page} is not one.`);
-      if (key !== "field")
-        throw new OperationError(`A page takes "field" here, the default of its sections.`);
-      if (value !== "default" && value !== "inherit" && !FIELD_LOOKS.includes(value))
-        throw new OperationError(`"field" of a page is one of ${FIELD_LOOKS.join(", ")}.`);
+      const values: readonly string[] | undefined =
+        key === "field" ? FIELD_LOOKS : key === "cards" ? CARDS_LOOKS : undefined;
+      if (!values)
+        throw new OperationError(
+          `A page takes "field" or "cards" here, the default of its sections.`,
+        );
+      if (value !== "default" && value !== "inherit" && !values.includes(value))
+        throw new OperationError(`"${key}" of a page is one of ${values.join(", ")}.`);
       editors.ux.put(
-        ["pages", page, "field"],
+        ["pages", page, key],
         value === "default" || value === "inherit" ? undefined : value,
         { prune: 0 },
       );

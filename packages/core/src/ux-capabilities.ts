@@ -1,5 +1,7 @@
 // Bounded presentation capabilities shared by operation schemas and contextual editors.
 // Keep this module free of registry/parser imports: themes may consult it during initialization.
+import { HEADER_MATERIALS } from "./look-plugins.js";
+
 export const NAVIGATIONS = ["sidebar", "topbar", "topbar-centered"] as const;
 export const CHROMES = ["light", "dark"] as const;
 export const ACTIVES = ["filled", "subtle", "underline"] as const;
@@ -9,6 +11,9 @@ export const HEADER_LOOKS: Record<string, readonly string[]> = {
   over: ["none", "hero"],
   // Scroll: past the first screen's top the bar draws in to a smaller card, in the same space.
   compact: ["none", "scroll"],
+  // Its material (look-plugins.ts): its own surface (none), or a bar of glass the page shows
+  // through, across the top (translucent) or inset from the edges, rounded (floating-glass).
+  look: HEADER_MATERIALS,
 };
 
 export interface UxCapability {
@@ -126,6 +131,21 @@ export const UX_CAPABILITIES = {
     rawPath: ["header", "compact"],
     structural: true,
     themeDefault: false,
+  },
+  headerLook: {
+    label: "Header material",
+    operation: "setSectionLook",
+    argument: "value",
+    fixed: { section: "header", key: "look" },
+    scope: "page",
+    kinds: ["landing"],
+    values: HEADER_LOOKS.look ?? [],
+    reset: "inherit",
+    fallback: "none",
+    path: ["header", "look"],
+    rawPath: ["header", "look"],
+    structural: true,
+    themeDefault: true,
   },
   mark: {
     label: "Record marks",

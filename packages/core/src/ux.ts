@@ -14,7 +14,7 @@ import { finishUxDefaults, prepareUxDefaults, type UxInherited } from "./look-de
 import { capitalize } from "./naming.js";
 import { pageModel } from "./patterns.js";
 import "./section-looks.js";
-import { FIELD_LOOKS } from "./look-plugins.js";
+import { CARDS_LOOKS, FIELD_LOOKS } from "./look-plugins.js";
 import type { Band } from "./section-looks.js";
 import "./sections/name-parts.js";
 import { didYouMean } from "./suggest.js";
@@ -51,7 +51,7 @@ export { THEME_PRESETS, type ThemePreset } from "./ux/theme.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
-import { type BandAt, checkBands, checkFields, type FieldAt } from "./ux/contrast.js";
+import { type BandAt, checkBands, checkFields, checkGlass, type FieldAt } from "./ux/contrast.js";
 import {
   CONTROLS,
   type Control,
@@ -62,7 +62,12 @@ import {
 } from "./ux/fields.js";
 import { ICONS, type Icon } from "./ux/icons.js";
 import { readRecord, readSections } from "./ux/record.js";
-import { inheritPageField, readHeaderLook, readSectionLooks } from "./ux/sections.js";
+import {
+  inheritPageCards,
+  inheritPageField,
+  readHeaderLook,
+  readSectionLooks,
+} from "./ux/sections.js";
 import { readTheme } from "./ux/theme.js";
 
 /**
@@ -214,6 +219,9 @@ export interface PageUx {
   /** A landing page's field for its sections that take one (docs/design/look-plugins.md §5): a
    * field look by name, or none; a section's own wins, and it masks the theme's. */
   field?: string;
+  /** A landing page's cards for its sections that draw cards: a cards look by name, or none (the
+   * theme's card, opaque); a section's own wins. */
+  cards?: string;
   /** The form's groups, each with a heading; fields in none follow at the end. */
   sections?: { name: string; fields: string[] }[];
   /** Short fields two abreast on wide screens. */
@@ -255,6 +263,8 @@ export interface SectionLook {
   /** A field behind the text, a field look by name (look-plugins.ts) or none: a plain hero, an
    * inverse mediaText, a call to action. */
   field?: string;
+  /** Its cards, a cards look by name (look-plugins.ts) or none: the theme's card, opaque. */
+  cards?: string;
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
   /** A cover or photo hero's wash over its picture: the brand's, or a dark scrim (look-gap §4). */
@@ -294,6 +304,8 @@ export interface HeaderLook {
   over?: "hero" | "none";
   /** scroll: the bar draws in to a smaller card once the page has scrolled; none, it stays. */
   compact?: "none" | "scroll";
+  /** Its material, a header look by name (look-plugins.ts), or none: its own surface. */
+  look?: string;
 }
 
 /**
@@ -562,6 +574,7 @@ export function validateUx(
             "calendar",
             "width",
             "field",
+            "cards",
           ],
           later: ["detail"],
         })) {
@@ -582,6 +595,25 @@ export function validateUx(
             else if (field !== undefined) {
               result.field = field;
               pageField = part.value;
+            }
+            continue;
+          }
+          if (part.key === "cards") {
+            const cards = readString(ctx, part.value, `"cards" of ${where}`);
+            if (spec.pattern.kind !== "landing")
+              ctx.error(
+                part.keyNode,
+                "invalid-key",
+                `Cards are for a landing page's sections; ${page.key} is not one.`,
+              );
+            else if (cards !== undefined && !(CARDS_LOOKS as readonly string[]).includes(cards))
+              ctx.error(
+                part.value,
+                "invalid-value",
+                `"cards" of ${where} is one of ${CARDS_LOOKS.join(", ")}.`,
+              );
+            else if (cards !== undefined) {
+              result.cards = cards;
             }
             continue;
           }
@@ -1205,6 +1237,7 @@ export function validateUx(
         }
         if (result.field !== undefined)
           inheritPageField(ctx, page.key, spec, result, pageField, fieldLooks);
+        if (result.cards !== undefined) inheritPageCards(ctx, page.key, spec, result);
         // Over the hero: a hero whose picture runs across the width, for the header to stand on.
         if (result.header?.over === "hero") {
           const hero =
@@ -1269,5 +1302,15 @@ export function validateUx(
   }
   checkBands(ctx, ux, bands, themes);
   checkFields(ctx, ux, fieldLooks, themes);
+  // Glass where it is written: a section's own, else its page's (inherited, the page's line).
+  checkGlass(ctx, ux, themes, (page, section) =>
+    section === undefined
+      ? ((doc.getIn(["pages", page, "header", "look"], true) as ParsedNode) ??
+        (doc.getIn(["pages", page, "header"], true) as ParsedNode) ??
+        null)
+      : ((doc.getIn(["pages", page, "sections", section, "cards"], true) as ParsedNode) ??
+        (doc.getIn(["pages", page, "cards"], true) as ParsedNode) ??
+        null),
+  );
   return done();
 }
