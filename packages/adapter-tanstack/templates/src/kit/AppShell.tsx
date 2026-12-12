@@ -9,6 +9,7 @@ import { Input, Label } from "#/components/ui/input";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
+import { nameLetters } from "./app-name";
 import { ConsentSettings } from "./Consent";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
@@ -91,7 +92,10 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
           {...navigationMarker()}
           className="hidden border-r bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-[calc(100dvh-var(--ask-lane,0px))] lg:w-56 lg:shrink-0 lg:flex-col"
         >
-          <p className="px-6 pt-7 pb-6 text-2xl font-bold [overflow-wrap:anywhere]">
+          <p
+            data-part="app-name"
+            className="px-6 pt-7 pb-6 text-2xl font-bold [overflow-wrap:anywhere]"
+          >
             <AppName {...shell} wrap />
           </p>
           <Navigation {...shell} />
@@ -144,7 +148,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         className={`m-0 h-dvh max-h-none w-72 max-w-[85vw] flex-col rounded-r-xl bg-sidebar text-sidebar-foreground backdrop:bg-black/50 open:flex ${top ? "" : "lg:hidden"}`}
       >
         <div className="flex min-h-18 shrink-0 items-center justify-between gap-2 pr-2 pl-5">
-          <p className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">
+          <p data-part="app-name" className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} wrap onNavigate={() => drawer.current?.close()} />
           </p>
           <button
@@ -260,11 +264,15 @@ function AppName({
       />
       {/* In the sidebar a long name wraps; on a phone's one line it is cut, and named in full on hover. */}
       <span className={wrap ? "min-w-0" : "min-w-0 truncate"} title={wrap ? undefined : appName}>
-        <span data-part="wordmark">{appName}</span>
+        <span data-part="wordmark" style={wrap ? nameLetters(appName, true) : undefined}>
+          {appName}
+        </span>
       </span>
     </span>
   ) : (
-    <span data-part="wordmark">{appName}</span>
+    <span data-part="wordmark" style={wrap ? nameLetters(appName, false) : undefined}>
+      {appName}
+    </span>
   );
   if (!start) return name;
   return (

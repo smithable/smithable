@@ -1,7 +1,9 @@
 // The data-* hooks custom styles rely on (docs/design/look.md §2.2): a snapshot per kit
 // component, so a change to one is a visible change in review.
+import { emptyUx, parseTheme, type ThemeIR } from "@smithable/core";
 import { expect, test } from "vitest";
 import { TEMPLATES } from "./templates.gen.js";
+import { themeCss } from "./themes.js";
 
 const HOOK = /"?(data-(?:kit|part|field|section|tone|page))"?(?:=|: )(\{[^}]*\}|"[^"]*"|[^,\n}]+)/g;
 
@@ -35,4 +37,85 @@ test("the app shell is a screen less Ask's row, which pads the body: a short pag
   expect(TEMPLATES["src/styles.css"]).toMatch(
     /body:has\(\[data-kit="ask-launch"\]\) \{\s*padding-bottom: var\(--ask-lane\);/,
   );
+});
+
+test("a brand face fits the sidebar's name: whole words, its size stepped down by the face's widths (T3180)", () => {
+  const shell = TEMPLATES["src/kit/AppShell.tsx"] ?? "";
+  // The sidebar's and the menu drawer's name, each with its longest word's letters.
+  expect(shell.match(/data-part="app-name"/g)).toHaveLength(2);
+  expect(shell).toContain("nameLetters(appName, true)");
+  const theme = (name: string, fonts: string, more = "") =>
+    parseTheme({
+      path: `themes/${name}.yml`,
+      text: `smithableTheme: 0.1\nname: ${name}\nfonts: { ${fonts} }\n${more}light: { primary: "#2f5d50", background: "#f7f3ec", foreground: "#1f2420" }\ndark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }\n`,
+    }).theme as ThemeIR;
+  const themes = [
+    theme("branded", "body: Inter, brand: Bungee"),
+    theme("caps", "body: Inter, brand: Oswald", "headings: { case: upper, tracking: wide }\n"),
+    theme("plain", "body: Inter"),
+  ];
+  const css = (name: string) =>
+    themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: name as never } }, themes);
+  const branded = css("branded");
+  expect(branded).toContain("--font-brand-upper: 0.72;");
+  expect(branded).toContain('[data-part="app-name"] {\n  container-type: inline-size;\n}');
+  expect(branded).toMatch(
+    /\(100cqi - var\(--name-logo, 0px\)\) \/\s*\(\s*var\(--name-1-upper\) \* var\(--font-brand-upper\)/,
+  );
+  // Never below a readable size: a longer word wraps there, as the kit lets it.
+  expect(branded).toMatch(/font-size: clamp\(\s*0\.875rem,\s*min\(/);
+  // Only the drawer's row lets it grow: in the sidebar's column it would push the menu down.
+  expect(branded).toContain('[data-kit="drawer"] [data-part="app-name"] {\n  flex: 1 1 0%;');
+  // Under headings in capitals the small letters are drawn as capitals.
+  expect(css("caps")).toContain("--font-brand-lower: 0.54;");
+  // No brand face: nothing of it, so the name wraps as it always has.
+  expect(css("plain")).not.toContain("app-name");
+  expect(css("plain")).not.toContain("font-brand-upper");
+});
+
+test("the name's widest words are counted by kind of letter, whole characters, at breaking spaces only (T3180)", async () => {
+  // The kit's app-name.ts, as the generated apps get it (a path the build does not follow).
+  const path: string = "../templates/src/kit/app-name.ts";
+  const { nameLetters } = (await import(path)) as {
+    nameLetters: (name: string, logo: boolean) => Record<string, number | string>;
+  };
+  /** The candidate words, each once, as [capitals, small letters, digits, letters without case]. */
+  const words = (name: string) => {
+    const v = nameLetters(name, false);
+    const all = [1, 2, 3, 4, 5, 6].map((i) =>
+      ["upper", "lower", "digits", "wide"].map((k) => v[`--name-${i}-${k}`]),
+    );
+    return [...new Set(all.map((w) => JSON.stringify(w)))].map((w) => JSON.parse(w) as number[]);
+  };
+  // One word wider than the other in every kind: it alone.
+  expect(words("Stillwater Yoga")).toEqual([[1, 9, 0, 0]]);
+  // Neither is narrower in every kind: both stay, and the face's widths choose (in theme.css).
+  // (In any order: the rule takes the smallest size among them.)
+  expect(words("NORTHSHORE publications")).toHaveLength(2);
+  expect(words("NORTHSHORE publications")).toEqual(
+    expect.arrayContaining([
+      [0, 12, 0, 0],
+      [10, 0, 0, 0],
+    ]),
+  );
+  // Four of a length, none narrower in every kind: all four stay, the widest among them.
+  expect(words("publications Publications 123456789012 HEADQUARTERS")).toContainEqual([
+    12, 0, 0, 0,
+  ]);
+  // Seven that may each be the widest: one word of the most of each kind stands for them all.
+  expect(
+    words(
+      "aaaaaaaaaaaaaaaa Aaaaaaaaaaaaaaaa AAaaaaaaaaaaaaaa AAAaaaaaaaaaaaaa AAAAaaaaaaaaaaaa AAAAAaaaaaaaaaaa AAAAAAAAAAAAAAAA",
+    ),
+  ).toEqual([[16, 16, 0, 0]]);
+  // ß is SS in capitals: two letters, so a theme in capitals does not wrap it early.
+  expect(words("Großhandel")).toEqual([[1, 10, 0, 0]]);
+  expect(words("iiiiiiii WWWWWWW").map((w) => w[0])).toContain(7);
+  // A no-break space keeps the words together, as the line does.
+  expect(words("Café\u00a0Lumière")[0]).toEqual([2, 10, 0, 0]);
+  // Digits apart; a letter without case (CJK) counted wide; an astral character once.
+  expect(words("Yoga 2049").map((w) => w[2])).toContain(4);
+  expect(words("東京ヨガ")[0]).toEqual([0, 0, 0, 4]);
+  expect((words("𝐀𝐁𝐂")[0] ?? []).reduce((a: number, b) => a + Number(b), 0)).toBe(3);
+  expect(nameLetters("Yoga", true)["--name-logo"]).toBe("2rem");
 });
