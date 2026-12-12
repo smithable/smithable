@@ -51,32 +51,32 @@ export const FONT_ITALICS: Record<string, string> = {
   Chivo: "wght-italic.css",
 };
 
-/** Each face's mean letter width in em, capitals then small letters, at the weight the app's name
- *  takes: by it the sidebar fits a long name in a wide brand face (T3180). Measured, never typed:
- *  `node scripts/font-advance.mjs <app>` prints this table. */
-export const FONT_ADVANCE: Record<(typeof FONTS)[number], readonly [number, number]> = {
-  Inter: [0.71, 0.57],
-  "Nunito Sans": [0.68, 0.53],
-  "Source Sans 3": [0.6, 0.51],
-  "Source Serif 4": [0.69, 0.58],
-  Fraunces: [0.75, 0.58],
-  "Archivo Narrow": [0.57, 0.45],
-  "DM Sans": [0.67, 0.57],
-  Outfit: [0.68, 0.53],
-  "Hanken Grotesk": [0.65, 0.51],
-  "Instrument Sans": [0.7, 0.55],
-  "Mona Sans": [0.72, 0.57],
-  "Bricolage Grotesque": [0.67, 0.57],
-  Oswald: [0.54, 0.46],
-  "Big Shoulders Display": [0.42, 0.39],
-  "Instrument Serif": [0.48, 0.39],
-  "Young Serif": [0.77, 0.58],
-  Newsreader: [0.74, 0.53],
-  "Bodoni Moda": [0.74, 0.57],
-  "Zilla Slab": [0.66, 0.52],
-  "JetBrains Mono": [0.6, 0.6],
-  Bungee: [0.72, 0.72],
-  Chivo: [0.67, 0.56],
+/** Each face's mean width in em of its capitals, small letters and digits, at the weight the app's
+ *  name takes: by it the sidebar fits a long name in a wide brand face (T3180). Measured, never
+ *  typed: `node scripts/font-advance.mjs <app>` prints this table. */
+export const FONT_ADVANCE: Record<(typeof FONTS)[number], readonly [number, number, number]> = {
+  Inter: [0.71, 0.57, 0.62],
+  "Nunito Sans": [0.68, 0.53, 0.6],
+  "Source Sans 3": [0.6, 0.51, 0.53],
+  "Source Serif 4": [0.69, 0.58, 0.57],
+  Fraunces: [0.75, 0.58, 0.62],
+  "Archivo Narrow": [0.57, 0.45, 0.46],
+  "DM Sans": [0.67, 0.57, 0.59],
+  Outfit: [0.68, 0.53, 0.56],
+  "Hanken Grotesk": [0.65, 0.51, 0.56],
+  "Instrument Sans": [0.7, 0.55, 0.59],
+  "Mona Sans": [0.72, 0.57, 0.6],
+  "Bricolage Grotesque": [0.67, 0.57, 0.6],
+  Oswald: [0.54, 0.46, 0.51],
+  "Big Shoulders Display": [0.42, 0.39, 0.42],
+  "Instrument Serif": [0.48, 0.39, 0.39],
+  "Young Serif": [0.77, 0.58, 0.56],
+  Newsreader: [0.74, 0.53, 0.63],
+  "Bodoni Moda": [0.74, 0.57, 0.59],
+  "Zilla Slab": [0.66, 0.52, 0.53],
+  "JetBrains Mono": [0.6, 0.6, 0.6],
+  Bungee: [0.72, 0.72, 0.67],
+  Chivo: [0.67, 0.56, 0.62],
 };
 
 export const FONT_ASSET_VERSION = 1;

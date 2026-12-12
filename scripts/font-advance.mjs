@@ -1,4 +1,4 @@
-// Each hosted face's mean letter width, capitals and small letters, in em at the weight the app's
+// Each hosted face's mean letter width, capitals, small letters and digits, in em at the weight the app's
 // name takes (700, or the face's heaviest below it): the table FONT_ADVANCE in
 // packages/adapter-tanstack/src/fonts.ts, by which the sidebar fits a long name in a wide brand
 // face by CSS alone (T3180). Run again when the font table grows, then paste its output there.
@@ -44,12 +44,17 @@ try {
       const ctx = document.createElement("canvas").getContext("2d");
       ctx.font = `${weight} 100px "${a.family}"`;
       const mean = (s) => Math.ceil(ctx.measureText(s).width / s.length) / 100;
-      out.push([a.font, mean("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), mean("abcdefghijklmnopqrstuvwxyz")]);
+      out.push([
+        a.font,
+        mean("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+        mean("abcdefghijklmnopqrstuvwxyz"),
+        mean("0123456789"),
+      ]);
     }
     return out;
   }, FONT_ASSETS);
-  for (const [font, upper, lower] of rows)
-    console.log(`  ${JSON.stringify(font)}: [${upper}, ${lower}],`);
+  for (const [font, upper, lower, digits] of rows)
+    console.log(`  ${JSON.stringify(font)}: [${upper}, ${lower}, ${digits}],`);
 } finally {
   await browser.close();
 }

@@ -255,12 +255,15 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     ...(style.brandFont
       ? {
           "font-brand": fontStack(style.brandFont),
-          // Its letters' mean widths (FONT_ADVANCE), small ones as capitals under headings in capitals.
+          // Its mean widths (FONT_ADVANCE), small letters as capitals under headings in capitals.
           "font-brand-upper": String(FONT_ADVANCE[style.brandFont as keyof typeof FONT_ADVANCE][0]),
           "font-brand-lower": String(
             FONT_ADVANCE[style.brandFont as keyof typeof FONT_ADVANCE][
               style.headings.case === "upper" ? 0 : 1
             ],
+          ),
+          "font-brand-digits": String(
+            FONT_ADVANCE[style.brandFont as keyof typeof FONT_ADVANCE][2],
           ),
         }
       : {}),
@@ -283,11 +286,12 @@ const BRAND_RULE = `
   font-family: var(--font-brand, var(--font-heading, inherit));
 }
 
-/* In the sidebar and the menu drawer the name breaks only between words, and steps its size down
-   until its longest word fits: the word's letters (set on the name) times the face's widths. */
+/* In the sidebar and the menu drawer the name steps its size down until its widest word fits, so it
+   breaks between words: the word's letters (counted on the name) times the face's mean widths, a
+   letter without case (a CJK one) at 1em. A word wider than its letters' means (all W, say) still
+   never runs out of the sidebar: the kit's overflow-wrap breaks it as a last resort. */
 [data-part="app-name"] {
   container-type: inline-size;
-  overflow-wrap: normal;
 }
 /* In the drawer's row the name takes the room beside the close button (a container has no width of its own). */
 [data-kit="drawer"] [data-part="app-name"] {
@@ -298,7 +302,10 @@ const BRAND_RULE = `
     1em,
     calc(
       (100cqi - var(--name-logo, 0px)) /
-        (var(--name-upper) * var(--font-brand-upper) + var(--name-lower) * var(--font-brand-lower))
+        (
+          var(--name-upper) * var(--font-brand-upper) + var(--name-lower) * var(--font-brand-lower) +
+            var(--name-digits) * var(--font-brand-digits) + var(--name-wide)
+        )
     )
   );
 }

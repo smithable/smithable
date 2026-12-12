@@ -43,7 +43,7 @@ test("a brand face fits the sidebar's name: whole words, its size stepped down b
   const shell = TEMPLATES["src/kit/AppShell.tsx"] ?? "";
   // The sidebar's and the menu drawer's name, each with its longest word's letters.
   expect(shell.match(/data-part="app-name"/g)).toHaveLength(2);
-  expect(shell).toContain('"--name-upper": upper,');
+  expect(shell).toContain("nameLetters(appName, true)");
   const theme = (name: string, fonts: string, more = "") =>
     parseTheme({
       path: `themes/${name}.yml`,
@@ -58,11 +58,9 @@ test("a brand face fits the sidebar's name: whole words, its size stepped down b
     themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: name as never } }, themes);
   const branded = css("branded");
   expect(branded).toContain("--font-brand-upper: 0.72;");
-  expect(branded).toContain(
-    '[data-part="app-name"] {\n  container-type: inline-size;\n  overflow-wrap: normal;\n}',
-  );
+  expect(branded).toContain('[data-part="app-name"] {\n  container-type: inline-size;\n}');
   expect(branded).toMatch(
-    /\(100cqi - var\(--name-logo, 0px\)\) \/\s*\(var\(--name-upper\) \* var\(--font-brand-upper\)/,
+    /\(100cqi - var\(--name-logo, 0px\)\) \/\s*\(\s*var\(--name-upper\) \* var\(--font-brand-upper\)/,
   );
   // Only the drawer's row lets it grow: in the sidebar's column it would push the menu down.
   expect(branded).toContain('[data-kit="drawer"] [data-part="app-name"] {\n  flex: 1 1 0%;');
@@ -71,4 +69,29 @@ test("a brand face fits the sidebar's name: whole words, its size stepped down b
   // No brand face: nothing of it, so the name wraps as it always has.
   expect(css("plain")).not.toContain("app-name");
   expect(css("plain")).not.toContain("font-brand-upper");
+});
+
+test("the name's widest word is counted by kind of letter, whole characters, at breaking spaces only (T3180)", async () => {
+  // The kit's app-name.ts, as the generated apps get it (a path the build does not follow).
+  const path: string = "../templates/src/kit/app-name.ts";
+  const { nameLetters } = (await import(path)) as {
+    nameLetters: (name: string, logo: boolean) => Record<string, number | string>;
+  };
+  const vars = (name: string) => nameLetters(name, false);
+  expect(vars("Stillwater Yoga")).toEqual({
+    "--name-upper": 1,
+    "--name-lower": 9,
+    "--name-digits": 0,
+    "--name-wide": 0,
+  });
+  // Seven capitals outweigh eight small letters.
+  expect(vars("iiiiiiii WWWWWWW")["--name-upper"]).toBe(7);
+  // A no-break space keeps the words together, as the line does.
+  expect(vars("Café Lumière")["--name-lower"]).toBe(10);
+  // Digits apart; a letter without case (CJK) counted wide; an astral character once.
+  expect(vars("Yoga 2049")["--name-digits"]).toBe(4);
+  expect(vars("東京ヨガ")["--name-wide"]).toBe(4);
+  // Three astral letters (two UTF-16 units each) are three characters.
+  expect(Object.values(vars("𝐀𝐁𝐂")).reduce((a: number, b) => a + Number(b), 0)).toBe(3);
+  expect(nameLetters("Yoga", true)["--name-logo"]).toBe("2rem");
 });

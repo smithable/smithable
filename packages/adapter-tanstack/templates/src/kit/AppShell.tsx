@@ -2,13 +2,14 @@
 // menu stays in view while the page scrolls (a sidebar on wide screens, a bar at the top on a phone).
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { LogOut, type LucideIcon, Menu, X } from "lucide-react";
-import { type CSSProperties, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
+import { nameLetters } from "./app-name";
 import { ConsentSettings } from "./Consent";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
@@ -263,13 +264,13 @@ function AppName({
       />
       {/* In the sidebar a long name wraps; on a phone's one line it is cut, and named in full on hover. */}
       <span className={wrap ? "min-w-0" : "min-w-0 truncate"} title={wrap ? undefined : appName}>
-        <span data-part="wordmark" style={wrap ? letters(appName, true) : undefined}>
+        <span data-part="wordmark" style={wrap ? nameLetters(appName, true) : undefined}>
           {appName}
         </span>
       </span>
     </span>
   ) : (
-    <span data-part="wordmark" style={wrap ? letters(appName, false) : undefined}>
+    <span data-part="wordmark" style={wrap ? nameLetters(appName, false) : undefined}>
       {appName}
     </span>
   );
@@ -652,16 +653,4 @@ export function PageHeader({
       )}
     </div>
   );
-}
-
-/** The name's longest word in capitals and other letters, and the logo's room beside it: by them a
- *  theme with a brand face sizes the name to fit the sidebar (theme.css), with no measuring. */
-function letters(name: string, logo: boolean): CSSProperties {
-  const word = name.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), "");
-  const upper = [...word].filter((c) => c !== c.toLowerCase()).length;
-  return {
-    "--name-upper": upper,
-    "--name-lower": [...word].length - upper,
-    ...(logo ? { "--name-logo": "2rem" } : {}),
-  } as CSSProperties;
 }
