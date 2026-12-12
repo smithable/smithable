@@ -1220,6 +1220,33 @@ function Controls({
             ))}
           </select>
         </label>
+        <label>
+          App name
+          <select
+            aria-label="Brand font"
+            value={theme.style.brandFont ?? ""}
+            onChange={(e) => set(["fonts", "brand"], e.target.value || undefined)}
+          >
+            <option value="">the headings' font</option>
+            {FONTS.map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Cards (titles and figures)
+          <select
+            aria-label="Cards font"
+            value={theme.style.cardsFont ?? ""}
+            onChange={(e) => set(["fonts", "cards"], e.target.value || undefined)}
+          >
+            <option value="">the headings' font</option>
+            {FONTS.map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </select>
+        </label>
+        <p className="hint">Four fonts at most in one theme: each is a download for the visitor.</p>
       </fieldset>
       {(Object.keys(STYLE_VALUES) as (keyof typeof STYLE_VALUES)[]).map((group) => (
         <fieldset key={group}>

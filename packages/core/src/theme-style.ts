@@ -79,6 +79,10 @@ export interface ThemeStyle {
   headingFont?: string;
   /** The face of column labels, eyebrows, tags and small figures; without it, the body font. */
   labelsFont?: string;
+  /** The app's name where the header and footer show it as text; without it, the headings' font. */
+  brandFont?: string;
+  /** A card's title and its figures; without it, the headings' font. */
+  cardsFont?: string;
   headings: {
     /** 300 to 900, in hundreds, within the heading font's own range. */
     weight: number;
@@ -158,6 +162,26 @@ export const STYLE_VALUES = {
 
 type Entry = { key: string; keyNode: unknown; value: unknown };
 
+/** The most faces one theme may name (look-plugins.md §4). */
+export const MAX_FACES = 4;
+
+/**
+ * The faces a theme shows, each once: body; heading and labels fall to body; brand and cards fall
+ * to heading.
+ */
+export function themeFaces(style: ThemeStyle, body: string): string[] {
+  const heading = style.headingFont ?? body;
+  return [
+    ...new Set([
+      body,
+      heading,
+      style.labelsFont ?? body,
+      style.brandFont ?? heading,
+      style.cardsFont ?? heading,
+    ]),
+  ];
+}
+
 /**
  * The style fields of a theme file, over `base` (the defaults, or a preset's shape). `font` is
  * the body font the file named the old way, if any; `fonts.body` says the same. Problems are
@@ -172,6 +196,8 @@ export function readStyle(
   const style: ThemeStyle = {
     ...(base.headingFont ? { headingFont: base.headingFont } : {}),
     ...(base.labelsFont ? { labelsFont: base.labelsFont } : {}),
+    ...(base.brandFont ? { brandFont: base.brandFont } : {}),
+    ...(base.cardsFont ? { cardsFont: base.cardsFont } : {}),
     headings: { ...base.headings },
     labels: { ...base.labels },
     surfaces: { ...base.surfaces },
@@ -203,11 +229,13 @@ export function readStyle(
   if (fonts) {
     const entries = mapEntries(ctx, fonts.value as never, `"fonts"`) ?? [];
     for (const e of checkKeys(ctx, entries, `"fonts"`, {
-      allowed: ["body", "heading", "labels"],
+      allowed: ["body", "heading", "labels", "brand", "cards"],
     })) {
       const name = fontOf(e.value, `"fonts.${e.key}"`);
       if (e.key === "heading") style.headingFont = name;
       else if (e.key === "labels") style.labelsFont = name;
+      else if (e.key === "brand") style.brandFont = name;
+      else if (e.key === "cards") style.cardsFont = name;
       else if (name !== undefined && DISPLAY_FONTS.includes(name))
         ctx.error(
           e.value as never,
@@ -269,6 +297,14 @@ export function readStyle(
   if (!labelsGiven.has("case")) style.labels.case = style.headings.case;
   if (!labelsGiven.has("tracking"))
     style.labels.tracking = style.labels.case === "upper" ? "wide" : "normal";
+  // Each face is a download for the visitor (look-plugins.md §4): four at most, the fallbacks counted as the face they fall to.
+  const faces = themeFaces(style, body ?? "Inter");
+  if (faces.length > MAX_FACES)
+    ctx.error(
+      (fonts?.value ?? null) as never,
+      "invalid-value",
+      `The theme names ${faces.length} faces (${faces.join(", ")}); ${MAX_FACES} at most, since each is a download for the visitor.`,
+    );
   const texture = byKey.get("texture");
   if (texture) {
     const value = readString(ctx, texture.value as never, `"texture"`);

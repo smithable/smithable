@@ -52,6 +52,8 @@ export function themeText(theme: ThemeIR): string {
       body: theme.font,
       ...(theme.style.headingFont ? { heading: theme.style.headingFont } : {}),
       ...(theme.style.labelsFont ? { labels: theme.style.labelsFont } : {}),
+      ...(theme.style.brandFont ? { brand: theme.style.brandFont } : {}),
+      ...(theme.style.cardsFont ? { cards: theme.style.cardsFont } : {}),
     },
     radius: theme.radius,
     shadow,

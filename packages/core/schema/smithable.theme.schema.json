@@ -105,6 +105,58 @@
             "Bungee",
             "Chivo"
           ]
+        },
+        "brand": {
+          "enum": [
+            "Inter",
+            "Nunito Sans",
+            "Source Sans 3",
+            "Source Serif 4",
+            "Fraunces",
+            "Archivo Narrow",
+            "DM Sans",
+            "Outfit",
+            "Hanken Grotesk",
+            "Instrument Sans",
+            "Mona Sans",
+            "Bricolage Grotesque",
+            "Oswald",
+            "Big Shoulders Display",
+            "Instrument Serif",
+            "Young Serif",
+            "Newsreader",
+            "Bodoni Moda",
+            "Zilla Slab",
+            "JetBrains Mono",
+            "Bungee",
+            "Chivo"
+          ]
+        },
+        "cards": {
+          "enum": [
+            "Inter",
+            "Nunito Sans",
+            "Source Sans 3",
+            "Source Serif 4",
+            "Fraunces",
+            "Archivo Narrow",
+            "DM Sans",
+            "Outfit",
+            "Hanken Grotesk",
+            "Instrument Sans",
+            "Mona Sans",
+            "Bricolage Grotesque",
+            "Oswald",
+            "Big Shoulders Display",
+            "Instrument Serif",
+            "Young Serif",
+            "Newsreader",
+            "Bodoni Moda",
+            "Zilla Slab",
+            "JetBrains Mono",
+            "Bungee",
+            "Chivo"
+          ]
         }
       }
     },
