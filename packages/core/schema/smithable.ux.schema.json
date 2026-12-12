@@ -1138,6 +1138,38 @@
         }
       }
     },
+    "field": {
+      "enum": [
+        "none",
+        "aurora",
+        "rays-soft",
+        "rays-bold"
+      ],
+      "description": "The field behind every landing page's sections that take one, unless a page or a section says its own; none stops it."
+    },
+    "cards": {
+      "enum": [
+        "none",
+        "glass-frosted",
+        "glass-clear"
+      ],
+      "description": "The cards of every landing page's sections that draw cards, unless a page or a section says its own; none stops it."
+    },
+    "header": {
+      "type": "object",
+      "description": "The header of every landing page, under what a page says of its own: its look.",
+      "additionalProperties": false,
+      "properties": {
+        "look": {
+          "enum": [
+            "none",
+            "translucent",
+            "floating-glass"
+          ],
+          "description": "The look of every landing page's header, unless a page says its own (none, its own surface)."
+        }
+      }
+    },
     "navigation": {
       "enum": [
         "sidebar",

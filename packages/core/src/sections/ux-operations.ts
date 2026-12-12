@@ -30,7 +30,7 @@ import {
   setFormSections,
   setResults,
 } from "./ux-operations/form.js";
-import { setFrame, setLandingWidth, setSectionLook } from "./ux-operations/landing.js";
+import { setAppLook, setFrame, setLandingWidth, setSectionLook } from "./ux-operations/landing.js";
 import {
   setBelow,
   setColumns,
@@ -56,6 +56,7 @@ export const uxOperations: AnyOperation[] = [
   applyTheme,
   setTheme,
   resetThemeOverride,
+  setAppLook,
   setSectionLook,
   setFrame,
   setColumns,

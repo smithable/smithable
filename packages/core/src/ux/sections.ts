@@ -33,6 +33,27 @@ export function stagePage(ir: SpecIR, named?: string): PageIR | undefined {
 }
 
 /** A landing page's `header:` in the ux file, checked against HEADER_LOOKS. */
+/**
+ * What a header's look does not go with, in words, or nothing: a translucent bar shows what scrolls
+ * under it, and a scrolling header has nothing under it; a floating bar is already the card a
+ * compact one draws in to.
+ */
+export function headerPair(
+  look: HeaderLook,
+): { key: "position" | "compact"; text: string } | undefined {
+  return look.look === "translucent" && look.position === "scrolling"
+    ? {
+        key: "position",
+        text: "position: scrolling, which leaves nothing under it to show through",
+      }
+    : look.look === "floating-glass" && look.compact === "scroll"
+      ? {
+          key: "compact",
+          text: "compact: scroll, since a floating bar is already the card it draws in to",
+        }
+      : undefined;
+}
+
 export function readHeaderLook(
   ctx: ParseContext,
   node: ParsedNode | null,
@@ -57,16 +78,13 @@ export function readHeaderLook(
     }
     (look as Record<string, unknown>)[option.key] = value;
   }
-  // A translucent bar shows what scrolls under it, and a scrolling header has nothing under it;
-  // a floating bar is already the card a compact one draws in to.
-  const pair =
-    look.look === "translucent" && look.position === "scrolling"
-      ? "position: scrolling, which leaves nothing under it to show through"
-      : look.look === "floating-glass" && look.compact === "scroll"
-        ? "compact: scroll, since a floating bar is already the card it draws in to"
-        : undefined;
+  const pair = headerPair(look);
   if (pair) {
-    ctx.error(material, "invalid-value", `"look: ${look.look}" of ${at} does not go with ${pair}.`);
+    ctx.error(
+      material,
+      "invalid-value",
+      `"look: ${look.look}" of ${at} does not go with ${pair.text}.`,
+    );
     delete look.look;
   }
   return look;
@@ -82,6 +100,8 @@ export function inheritPageCards(
   page: string,
   spec: PageIR,
   result: PageUx,
+  /** The cards passed on: the page's own, else the app's. */
+  cards: string,
 ): void {
   const prepared = ctx instanceof UxDefaultContext ? ctx.prepared : undefined;
   for (const section of spec.sections.filter((s) => !s.own)) {
@@ -97,7 +117,7 @@ export function inheritPageCards(
       prepared.facts.splice(prepared.facts.indexOf(themed), 1);
       prepared.masked.push(themed);
     }
-    result.looks = { ...result.looks, [section.name]: { ...look, cards: result.cards } };
+    result.looks = { ...result.looks, [section.name]: { ...look, cards } };
   }
 }
 
@@ -422,6 +442,8 @@ export function inheritPageField(
   result: PageUx,
   node: ParsedNode | null,
   fields: FieldAt[],
+  /** The field passed on: the page's own, else the app's. */
+  field: string,
 ): void {
   const prepared = ctx instanceof UxDefaultContext ? ctx.prepared : undefined;
   for (const section of spec.sections.filter((s) => !s.own)) {
@@ -441,10 +463,10 @@ export function inheritPageField(
       if (at >= 0) fields.splice(at, 1);
     }
     const tone = fieldTone(section.kind, look);
-    if (result.field === "none" || !result.field || !tone) continue;
-    look.field = result.field;
+    if (field === "none" || !tone) continue;
+    look.field = field;
     result.looks = { ...result.looks, [section.name]: look };
-    fields.push({ page, section: section.name, look: result.field, tone, node });
+    fields.push({ page, section: section.name, look: field, tone, node });
   }
 }
 
