@@ -21,7 +21,9 @@ export function nameLetters(name: string, logo: boolean): CSSProperties {
         if (/\p{Nd}/u.test(c)) n[2]++;
         else if (c !== c.toLowerCase()) n[0]++;
         else if (/\p{L}/u.test(c) && c === c.toUpperCase()) n[3]++;
-        else n[1]++;
+        // A small letter that becomes more in capitals (ß as SS) counts as all of them: a theme may
+        // set the name in capitals.
+        else n[1] += [...c.toUpperCase()].length;
       }
       return n;
     });

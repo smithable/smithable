@@ -108,6 +108,8 @@ test("the name's widest words are counted by kind of letter, whole characters, a
       "aaaaaaaaaaaaaaaa Aaaaaaaaaaaaaaaa AAaaaaaaaaaaaaaa AAAaaaaaaaaaaaaa AAAAaaaaaaaaaaaa AAAAAaaaaaaaaaaa AAAAAAAAAAAAAAAA",
     ),
   ).toEqual([[16, 16, 0, 0]]);
+  // ß is SS in capitals: two letters, so a theme in capitals does not wrap it early.
+  expect(words("Großhandel")).toEqual([[1, 10, 0, 0]]);
   expect(words("iiiiiiii WWWWWWW").map((w) => w[0])).toContain(7);
   // A no-break space keeps the words together, as the line does.
   expect(words("Café\u00a0Lumière")[0]).toEqual([2, 10, 0, 0]);
