@@ -258,13 +258,14 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
   };
 }
 
-/** The rule that sets the app's name in the brand face, written only when a theme names one: no other app changes. */
+/** The rule that sets a card's title and figures in the cards face, written only when a theme names one. */
 const CARDS_RULE = `
 /* A card's title and its figures in the theme's cards face (fonts.cards); elsewhere the headings'. */
 [data-slot="card"] :is(h2, h3, .tabular-nums) {
   font-family: var(--font-cards, var(--font-heading, inherit));
 }
 `;
+/** The rule that sets the app's name in the brand face, written only when a theme names one: no other app changes. */
 const BRAND_RULE = `
 /* The app's name in the theme's brand face (fonts.brand); elsewhere it keeps the headings'. */
 [data-part="wordmark"] {
