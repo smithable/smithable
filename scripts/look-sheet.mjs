@@ -182,6 +182,10 @@ export async function glassSheet({ out, port }) {
           const context = await browser.newContext({ viewport });
           try {
             const page = await context.newPage();
+            // A reload keeps the scroll it had: each shot starts from the top it asks for.
+            await context.addInitScript(() => {
+              history.scrollRestoration = "manual";
+            });
             for (const colorScheme of ["light", "dark"]) {
               await page.emulateMedia({ colorScheme });
               for (const [variant, style] of config.variants) {
