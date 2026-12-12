@@ -98,6 +98,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### The spec
 
+- A theme names two more fonts (look plugins step 3): `fonts.brand`, the app's name where the header and footer show it as text, and `fonts.cards`, a card's title and its figures. Each falls to the headings' face, so no theme of today changes. Four faces at most in one theme, since each is a download for the visitor: a fifth is refused with that reason, by the operations that add or change a theme and at generation. Studio's Look tab and the theme lab show both. The kit's card carries `data-slot="card"`, nothing visible.
 - A record's mail may hold `{pay}`: a link of each recipient's own to a page where someone without an account pays the record, through the payments entry that pays an existing record of the mail's model (`validate --explain` names it). The page shows the entry's description and the amount bound when the mail was written, nothing else of the record, and works for 60 days while the record fits, is unpaid and asks for that amount (docs/design/payments.md §4.1).
 
 ### The engine
