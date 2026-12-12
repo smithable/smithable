@@ -444,6 +444,15 @@
             ],
             "description": "A landing page's width: contained (72rem, the default), wide (80rem) or full (edge to edge, the page's gutter kept)."
           },
+          "field": {
+            "enum": [
+              "none",
+              "aurora",
+              "rays-soft",
+              "rays-bold"
+            ],
+            "description": "A landing page's field, for each of its sections that takes one (a plain hero, a mediaText on an inverse band, a call to action under no band): a field look by name, or none. A section's own field wins."
+          },
           "sections": {
             "type": "object",
             "description": "A landing page's sections' looks, by section name: a hero's layout, a feature list's columns.",
@@ -520,9 +529,11 @@
                     "field": {
                       "enum": [
                         "none",
-                        "aurora"
+                        "aurora",
+                        "rays-soft",
+                        "rays-bold"
                       ],
-                      "description": "One of none, aurora; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold; the first is the default."
                     }
                   }
                 },
@@ -617,9 +628,11 @@
                     "field": {
                       "enum": [
                         "none",
-                        "aurora"
+                        "aurora",
+                        "rays-soft",
+                        "rays-bold"
                       ],
-                      "description": "One of none, aurora; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold; the first is the default."
                     }
                   }
                 },
@@ -884,9 +897,11 @@
                     "field": {
                       "enum": [
                         "none",
-                        "aurora"
+                        "aurora",
+                        "rays-soft",
+                        "rays-bold"
                       ],
-                      "description": "One of none, aurora; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold; the first is the default."
                     }
                   }
                 },

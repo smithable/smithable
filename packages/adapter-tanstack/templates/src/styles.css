@@ -7,6 +7,8 @@
 /* The app's own styles (never overwritten). Tailwind's styles are in cascade layers, so these
    rules win over the kit's without !important, wherever they are imported. */
 @import "./custom/styles.css";
+/* The looks the app uses (look plugins: a field behind a section), each in its own file. */
+@import "./looks.css";
 
 /* Dark as the visitor's appearance says (System, Light, Dark; src/kit/appearance.ts), resolved on
    <html data-appearance> before the first paint. */
@@ -146,24 +148,22 @@
   [data-hero][data-height="auto"] {
     min-height: 0 !important;
   }
+
   /* A plain hero on its field under a header standing over it starts below the bar. */
-  [data-header="over"] [data-hero][data-aurora] {
+  [data-header="over"] [data-hero][data-field-tone] {
     padding-top: 8.5rem !important;
   }
 
-  /* A field (a look's field: aurora, core's FIELD_SHARE): two soft washes of the primary, off
-     centre, behind the text on a layer of its own, across the window's width on a landing page.
-     The light one on the page's surface (a plain hero, a call to action), 15% of the primary at
-     its strongest; the dark aurora on an inverse band, 35%. Mixed into the surface itself, so at
-     its strongest it is the color core checks. A hero's drifts once and settles (--field-motion: none without
-     motion and under "reduce motion", shorter on a phone); the rest stay still. No picture, no
-     script: the text is the section's own, on its own layer. */
-  [data-aurora] {
+  /* A field (a look plugin's, src/looks.css): something behind a section's text, on a layer of
+     its own across the window's width on a landing page, taking no clicks. Its tone is light on
+     the page's own surface (a plain hero, a call to action) and dark on an inverse band. Each
+     look mixes the primary into the surface at most at its share, the color core checks the text
+     on. */
+  [data-field-tone] {
     position: relative;
     isolation: isolate;
     --field-tint: var(--primary);
-    /* The surface it stands on, resolved here (a band's children take the band's colors): at its
-       strongest the wash is the primary mixed into it, the color core's field-contrast checks. */
+    /* The surface it stands on, resolved here (a band's children take the band's colors). */
     --field-surface: var(--band-surface, var(--background));
   }
   [data-field-layer] {
@@ -172,56 +172,20 @@
     z-index: -1;
     overflow: hidden;
     pointer-events: none;
+    contain: paint;
   }
   [data-kit="landing"] [data-field-layer] {
     inset-inline: calc(50% - 50vw);
   }
-  [data-field-layer]::before {
-    content: "";
-    position: absolute;
-    inset: -8%;
-    background:
-      radial-gradient(
-        55% 60% at 22% 30%,
-        color-mix(in oklab, var(--field-tint) var(--field-share), var(--field-surface)),
-        transparent 70%
-      ),
-      radial-gradient(
-        45% 55% at 80% 72%,
-        color-mix(in oklab, var(--field-tint) calc(var(--field-share) * 0.6), var(--field-surface)),
-        transparent 70%
-      );
-  }
-  [data-aurora="light"] {
-    --field-share: 15%;
-  }
   /* On the light field the muted text and the primary as text (eyebrows, links) are the page's
-     own text color: that pair is the one checked where the wash is strongest. */
-  [data-aurora="light"] > :not([data-field-layer]) {
+     own text color: that pair is the one checked where the field is strongest. */
+  [data-field-tone="light"] > :not([data-field-layer]) {
     --muted-foreground: var(--foreground);
     --primary-text: var(--foreground);
   }
   /* The hero's fact labels, faded elsewhere, are full text on the field: the checked color. */
-  [data-aurora="light"] [data-part="facts"] dt {
+  [data-field-tone="light"] [data-part="facts"] dt {
     opacity: 1;
-  }
-  [data-aurora="dark"] {
-    --field-share: 35%;
-  }
-  /* Subtle: the washes drift in once (9s, 4s on a phone). Lively: they never settle, a slow
-     loop of the field's own layer (kit-wander, 48s, there and back). */
-  [data-hero][data-aurora] [data-field-layer]::before {
-    animation: var(--field-motion) var(--field-timing, 9s cubic-bezier(0.2, 0, 0, 1) both);
-  }
-  @media (max-width: 40rem) {
-    [data-hero][data-aurora] [data-field-layer]::before {
-      animation-duration: var(--field-phone, 4s);
-    }
-  }
-  @media print {
-    [data-hero][data-aurora] [data-field-layer]::before {
-      animation: none;
-    }
   }
 
   /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
@@ -335,13 +299,6 @@
   font-family: var(--font-labels, inherit);
   text-transform: var(--label-case, none);
   letter-spacing: var(--label-tracking, normal);
-}
-
-/* A hero's field drifts into place once (--field-motion). */
-@keyframes kit-drift {
-  from {
-    translate: -6% 4%;
-  }
 }
 
 @keyframes kit-settle {
@@ -652,29 +609,10 @@
 [data-kit="landing"] [data-band="inverse"] > [data-field-layer] {
   inset-block: var(--chapter-edge);
 }
-/* The dark field's luminous streaks of the primary, still, behind the text. */
-[data-kit="landing"] [data-aurora="dark"] [data-field-layer]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(
-      112deg,
-      transparent 28%,
-      color-mix(in oklab, var(--field-tint) 22%, transparent) 40%,
-      transparent 52%
-    ),
-    linear-gradient(
-      104deg,
-      transparent 54%,
-      color-mix(in oklab, var(--field-tint) 14%, transparent) 63%,
-      transparent 72%
-    );
-}
 
-/* A call to action on a field is an inset card: the wash of the primary on the card's surface,
-   with a soft glow at its edge. */
-[data-kit="landing"] [data-aurora="light"]:not([data-hero]) > [data-field-layer] {
+/* A call to action on a field is an inset card: the field on the card's surface, with a soft glow
+   at its edge. */
+[data-kit="landing"] [data-field-tone="light"]:not([data-hero]) > [data-field-layer] {
   inset-inline: 0;
   border-radius: calc(var(--radius) * 3);
   background-color: var(--card);
@@ -683,7 +621,7 @@
     0 1.5rem 6rem -2rem color-mix(in oklab, var(--primary) 35%, transparent);
 }
 /* A button on a field gets a still glint at its upper left. */
-[data-kit="landing"] [data-aurora] :is(a, button)[class~="bg-primary"] {
+[data-kit="landing"] [data-field-tone] :is(a, button)[class~="bg-primary"] {
   background-image: radial-gradient(120% 140% at 0% 0%, rgb(255 255 255 / 0.28), transparent 60%);
 }
 /* The landing footer: a still fade towards the muted surface with three very soft pools at its
@@ -752,20 +690,5 @@
 @keyframes kit-travel {
   to {
     translate: 0 12%;
-  }
-}
-/* A lively hero's field never settles (--field-motion): a slow loop, there and back. */
-@keyframes kit-wander {
-  0% {
-    translate: -6% 4%;
-    scale: 1;
-  }
-  50% {
-    translate: 5% -3%;
-    scale: 1.08;
-  }
-  100% {
-    translate: -2% -5%;
-    scale: 1.03;
   }
 }

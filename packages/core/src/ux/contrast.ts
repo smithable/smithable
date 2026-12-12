@@ -3,6 +3,7 @@
 import type { ParsedNode } from "yaml";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
+import { lookNamed } from "../look-plugins.js";
 import type { Band } from "../section-looks.js";
 import {
   bandLowContrast,
@@ -14,11 +15,15 @@ import {
 } from "../theme.js";
 import type { UxIR } from "../ux.js";
 
-/** A field a section's look gives: the light one, or an inverse band's dark aurora. */
+/**
+ * A field a section shows, resolved (its own, the page's or the theme's): the look by name and
+ * its tone, light on the page's own surface or dark on an inverse band.
+ */
 export type FieldAt = {
   page: string;
   section: string;
-  field: "light" | "dark";
+  look: string;
+  tone: "light" | "dark";
   node: ParsedNode | null;
 };
 
@@ -42,24 +47,33 @@ function pageTokens(
   );
 }
 
-/** A field whose text would not read where its wash is strongest: a warning, as a band's. */
+/**
+ * A field whose text would not read where its wash is strongest, at its look's envelope
+ * (look-plugins.ts), with the page's theme, the brand and the band it stands on: refused, with
+ * the place and the pair, on the operation that makes it and at generation. A band that reads
+ * alone can fail with a field on it, so the two are checked as they are stacked.
+ */
 export function checkFields(
   ctx: ParseContext,
   ux: UxIR,
   fields: FieldAt[],
   themes: readonly ThemeIR[] | undefined,
 ): void {
-  for (const f of fields)
+  for (const f of fields) {
+    const envelope = lookNamed(f.look)?.envelope;
+    if (!envelope) continue;
     for (const mode of ["light", "dark"] as const) {
       const tokens = pageTokens(ux, f.page, mode, themes);
-      if (tokens && fieldLowContrast(tokens, f.field).length)
-        ctx.warning(
-          f.node,
-          "field-contrast",
-          `On the field of ${f.section} (page "${f.page}"), in ${mode} mode, the text may be hard to read.`,
-          `Take the field away (setSectionLook ${f.page} ${f.section} field none), or choose a theme or brand colour that reads on it.`,
-        );
+      if (!tokens || !fieldLowContrast(tokens, f.tone, envelope[f.tone]).length) continue;
+      ctx.error(
+        f.node,
+        "field-contrast",
+        `On ${f.section} (page "${f.page}"), in ${mode} mode, the text would be hard to read on the ${f.look} field${f.tone === "dark" ? " over its inverse band" : ""} where it is strongest.`,
+        `Choose a softer field or none (setSectionLook ${f.page} ${f.section} field none), or a theme or brand colour that reads on it.`,
+      );
+      break;
     }
+  }
 }
 
 /** A band a section's look gives, where it is written. */

@@ -886,7 +886,7 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
               (heroLook?.layout === "cover"
                 ? "brand"
                 : // A plain hero on its field: the bar on the field.
-                  heroLook?.field === "aurora"
+                  heroLook?.field && heroLook.field !== "none"
                   ? "field"
                   : "dark"),
           ]

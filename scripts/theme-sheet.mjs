@@ -5,6 +5,8 @@
 // and a dialog in light and dark, laid out on one page per theme.
 // Run after `pnpm build`: `node scripts/theme-sheet.mjs [preset | themes/<name>.yml …] [--out <dir>]`.
 // Without themes it shoots the four presets. Use --all for every built-in theme. Not part of `check`.
+// `--looks` shoots the looks' sheet instead (scripts/look-sheet.mjs): every named field look of the
+// registry on the product starter, desktop and phone, light and dark.
 import { mkdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -26,6 +28,7 @@ const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     all: { type: "boolean" },
+    looks: { type: "boolean" },
     out: { type: "string", default: "/mnt/c/Users/johan/Pictures/claude/themes" },
     port: { type: "string", default: process.env.THEME_SHEET_PORT ?? "8402" },
   },
@@ -38,6 +41,11 @@ const themes = opts.all
     : ["modern", "minimal", "playful", "corporate"];
 const port = Number(opts.port);
 const base = `http://localhost:${port}`;
+if (opts.looks) {
+  const { lookSheet } = await import("./look-sheet.mjs");
+  await lookSheet({ out: opts.out, port });
+  process.exit(0);
+}
 
 const dir = newApp("booking", "theme-sheet");
 console.log(`made the sheet app in ${dir}`);

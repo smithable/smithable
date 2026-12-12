@@ -1,0 +1,87 @@
+/* Look plugin aurora (a field): two soft washes of the primary, off centre, behind a section's
+   text. The light one on the page's surface (a plain hero, a call to action), 15% of the primary
+   at its strongest; the dark one on an inverse band, 35%, with two still streaks. Mixed into the
+   surface itself, so at its strongest it is the color core checks (look-plugins.ts). A hero's
+   drifts once and settles (--field-motion: none without motion and under "reduce motion",
+   shorter on a phone); the rest stay still. No picture, no script. */
+@layer base {
+  [data-field-layer="aurora"]::before {
+    content: "";
+    position: absolute;
+    inset: -8%;
+    background:
+      radial-gradient(
+        55% 60% at 22% 30%,
+        color-mix(in oklab, var(--field-tint) var(--field-share), var(--field-surface)),
+        transparent 70%
+      ),
+      radial-gradient(
+        45% 55% at 80% 72%,
+        color-mix(in oklab, var(--field-tint) calc(var(--field-share) * 0.6), var(--field-surface)),
+        transparent 70%
+      );
+  }
+  [data-field-tone="light"] > [data-field-layer="aurora"] {
+    --field-share: 15%;
+  }
+  [data-field-tone="dark"] > [data-field-layer="aurora"] {
+    --field-share: 35%;
+  }
+  /* Subtle: the washes drift in once (9s, 4s on a phone). Lively: they never settle, a slow
+     loop of the field's own layer (kit-wander, 48s, there and back). */
+  [data-hero] > [data-field-layer="aurora"]::before {
+    animation: var(--field-motion) var(--field-timing, 9s cubic-bezier(0.2, 0, 0, 1) both);
+  }
+  @media (max-width: 40rem) {
+    [data-hero] > [data-field-layer="aurora"]::before {
+      animation-duration: var(--field-phone, 4s);
+    }
+  }
+  @media print {
+    [data-hero] > [data-field-layer="aurora"]::before {
+      animation: none;
+    }
+  }
+}
+
+/* The dark field's luminous streaks of the primary, still, behind the text. */
+[data-kit="landing"] [data-field-tone="dark"] > [data-field-layer="aurora"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      112deg,
+      transparent 28%,
+      color-mix(in oklab, var(--field-tint) 22%, transparent) 40%,
+      transparent 52%
+    ),
+    linear-gradient(
+      104deg,
+      transparent 54%,
+      color-mix(in oklab, var(--field-tint) 14%, transparent) 63%,
+      transparent 72%
+    );
+}
+
+/* A hero's field drifts into place once (--field-motion). */
+@keyframes kit-drift {
+  from {
+    translate: -6% 4%;
+  }
+}
+/* A lively hero's field never settles (--field-motion): a slow loop, there and back. */
+@keyframes kit-wander {
+  0% {
+    translate: -6% 4%;
+    scale: 1;
+  }
+  50% {
+    translate: 5% -3%;
+    scale: 1.08;
+  }
+  100% {
+    translate: -2% -5%;
+    scale: 1.03;
+  }
+}

@@ -736,8 +736,8 @@ function HeroView({
    * photo's own); each layout keeps its size and takes the other's wash (look-gap §4).
    */
   overlay?: "brand" | "dark";
-  /** A plain hero's field: two soft washes of the primary behind the text, settling once. */
-  field?: "none" | "aurora";
+  /** A plain hero's field behind the text, a field look by name (src/looks.css), or none. */
+  field?: string;
   /** auto: the content's height; full: the window's under the header; unsaid, the layout's own. */
   height?: "auto" | "full";
   /** A row of figures under the text: each model's count of the records the viewer may read. */
@@ -769,6 +769,7 @@ function HeroView({
   eyebrow?: string;
 }) {
   const layout = given;
+  const onField = !!field && field !== "none";
   // Over a picture across the width: the brand's wash (the cover's own) or a dark scrim (the
   // photo's own); each layout keeps its size and takes the wash it is given (look-gap §4).
   const wash = overlay ?? (layout === "cover" ? "brand" : "dark");
@@ -846,10 +847,7 @@ function HeroView({
       {eyebrow && (
         <p
           data-part="eyebrow"
-          className={cn(
-            "mb-4 text-sm font-semibold label-text",
-            field !== "aurora" && "opacity-90",
-          )}
+          className={cn("mb-4 text-sm font-semibold label-text", !onField && "opacity-90")}
           {...mark(texts, "eyebrow")}
         >
           {eyebrow}
@@ -897,9 +895,7 @@ function HeroView({
         <dl data-part="facts" className="mt-10 flex flex-wrap gap-x-10 gap-y-4">
           {facts.map((fact) => (
             <div key={fact.label} className="flex flex-col-reverse">
-              <dt className={cn("text-sm label-text", field !== "aurora" && "opacity-80")}>
-                {fact.label}
-              </dt>
+              <dt className={cn("text-sm label-text", !onField && "opacity-80")}>{fact.label}</dt>
               <dd className="text-3xl font-(--heading-weight) tabular-nums">
                 {fact.value >= 0 && fact.value < 10
                   ? `0${numberText(fact.value)}`
@@ -919,13 +915,13 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="plain"
-        data-aurora={field === "aurora" ? "light" : undefined}
+        data-field-tone={onField ? "light" : undefined}
         className={cn(
           "mx-auto max-w-(--landing-width) px-5 py-20 sm:py-28",
           more && "pb-6 sm:pb-6",
         )}
       >
-        {field === "aurora" && <div aria-hidden data-field-layer="" />}
+        {onField && <div aria-hidden data-field-layer={field} />}
         {text}
         {shortcutList && <div className="mt-16 [&_nav]:mt-0 [&_nav]:px-0">{shortcutList}</div>}
         {cue && <div className="mt-8 sm:mt-12">{cue}</div>}
@@ -1968,20 +1964,20 @@ function CallToActionView({
   link?: LandingLink;
   texts?: string;
   background?: LandingImage;
-  /** The light field in place of the primary box: the page's text on the washes, still. */
-  field?: "none" | "aurora";
+  /** The light field in place of the primary box, a field look by name: the page's text on it. */
+  field?: string;
 }) {
   const band = background ? "primary" : givenBand;
-  const field = givenField === "aurora" && !background && band === "none";
+  const field = !!givenField && givenField !== "none" && !background && band === "none";
   return (
     <section
       {...sectionHooks(texts)}
       {...frame(band, field ? "py-16" : "py-12")}
       {...pictureFrame(background)}
-      data-aurora={field ? "light" : undefined}
+      data-field-tone={field ? "light" : undefined}
     >
       {background && <SectionBackdrop image={background} />}
-      {field && <div aria-hidden data-field-layer="" />}
+      {field && <div aria-hidden data-field-layer={givenField} />}
       {/* On the primary band the band is its box: the words on it, the button inverse. */}
       <div
         className={
@@ -2339,8 +2335,8 @@ function MediaTextView({
   field,
 }: Banded &
   MediaLook & {
-    /** An inverse band's dark aurora: two washes of the primary, its edges fading from the page. */
-    field?: "none" | "aurora";
+    /** An inverse band's field, a field look by name, dark on the band; its edges fade from the page. */
+    field?: string;
     id: string;
     texts?: string;
     eyebrow?: string;
@@ -2366,16 +2362,16 @@ function MediaTextView({
       ? "auto, 100vw"
       : `auto, (min-width: 640px) calc(${Math.ceil(100 / pictures.length)}vw + 1rem), 50vw`;
   const show = (index: number) => setOpen((index + pictures.length) % pictures.length);
-  const dark = field === "aurora" && band === "inverse";
+  const dark = !!field && field !== "none" && band === "inverse";
   return (
     <section
       {...sectionHooks(texts)}
       aria-labelledby={title ? `${id}-title` : undefined}
       data-layout={layout}
       {...frame(band, dark ? "py-20" : "py-12")}
-      data-aurora={dark ? "dark" : undefined}
+      data-field-tone={dark ? "dark" : undefined}
     >
-      {dark && <div aria-hidden data-field-layer="" />}
+      {dark && <div aria-hidden data-field-layer={field} />}
       <div
         className={cn("grid items-center gap-8", image && layout === "split" && "lg:grid-cols-2")}
       >

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
 import type { SpecIR } from "./ir.js";
+import { LOOK_PLUGINS, lookNamed } from "./look-plugins.js";
 import { MEDIA_LOOKS, SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
 import { themeNamed } from "./theme.js";
@@ -471,4 +472,137 @@ pages:
     if (!banded.ok) throw new Error(banded.message);
     expect(banded.files.ux).not.toContain("field");
   }
+});
+
+const fieldsSpec = `smithable: 0.1
+app: { name: Site }
+models:
+  Item: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      office: { mediaText: true }
+      faq:
+      callToAction: { button: items }
+      footer:
+  items: { crud: Item }
+`;
+const fieldsIr = validateSpec({ path: "smithable.yml", text: fieldsSpec }).ir;
+const readFields = (page: string, themes?: Parameters<typeof validateUx>[2]) => {
+  if (!fieldsIr) throw new Error("no ir");
+  return validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: `smithableUx: 0.1\ntheme: { preset: ${themes?.[0]?.name ?? "modern"} }\npages:\n  home:\n${page}`,
+    },
+    fieldsIr,
+    themes,
+  );
+};
+
+test("the field looks come from the registry, each name once, none no look's", () => {
+  const names = LOOK_PLUGINS.flatMap((p) => Object.keys(p.looks));
+  expect(new Set(names).size).toBe(names.length);
+  expect(names).not.toContain("none");
+  expect(SECTION_LOOKS.hero?.field).toEqual(["none", "aurora", "rays-soft", "rays-bold"]);
+  for (const name of names) {
+    const envelope = lookNamed(name)?.envelope;
+    expect(envelope && envelope.light > 0 && envelope.light < envelope.dark).toBe(true);
+  }
+});
+
+test("a page's field goes to each section that takes one; a section's own wins, none stops it", () => {
+  const read = readFields(
+    "    field: rays-soft\n    sections: { hero: { layout: plain }, office: { band: inverse }, callToAction: { field: none } }\n",
+  );
+  expect(read.diagnostics).toEqual([]);
+  const looks = read.ux?.pages.home?.looks;
+  expect(looks?.hero?.field).toBe("rays-soft");
+  expect(looks?.office?.field).toBe("rays-soft");
+  // A section's own none wins; an FAQ takes no field and skips it, silently.
+  expect(looks?.callToAction?.field).toBe("none");
+  expect(looks?.faq?.field).toBeUndefined();
+  // A split hero (the default) takes no field where it stands: skipped, no error.
+  const split = readFields("    field: aurora\n");
+  expect(split.diagnostics).toEqual([]);
+  expect(split.ux?.pages.home?.looks?.hero?.field).toBeUndefined();
+  expect(split.ux?.pages.home?.looks?.callToAction?.field).toBe("aurora");
+  // Named on a kind with no field, or an unknown name: refused.
+  expect(readFields("    sections: { faq: { field: aurora } }\n").diagnostics).not.toEqual([]);
+  expect(readFields("    field: glow\n").diagnostics.map((d) => d.code)).toEqual(["invalid-value"]);
+});
+
+test("a page's field masks the theme's, and none on the page stops it", () => {
+  const read = (page: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\ntheme: { preset: editorial }\npages:\n  home:\n${page}    sections: { hero: { layout: plain } }\n`,
+      },
+      fieldsIr as SpecIR,
+    );
+  expect(read("").ux?.pages.home?.looks?.hero?.field).toBe("rays-soft");
+  expect(read("    field: rays-bold\n").ux?.pages.home?.looks?.hero?.field).toBe("rays-bold");
+  const off = read("    field: none\n");
+  expect(off.diagnostics).toEqual([]);
+  expect(off.ux?.pages.home?.looks?.hero?.field).toBeUndefined();
+  expect(off.ux?.inherited?.masked.map((f) => f.path.at(-1))).toEqual(["field"]);
+});
+
+test("contrast is checked as stacked: a band and a field that read apart are refused together", () => {
+  const modern = themeNamed("modern");
+  if (!modern) throw new Error("no modern");
+  // A pale primary: an inverse band's text reads on its dark surface, and with aurora's 35% of
+  // the primary in it, but not with rays-bold's 45%.
+  const pale = {
+    ...modern,
+    name: "pale",
+    light: { ...modern.light, primary: "#d8d8d8", foreground: "#334155" },
+  };
+  const band = readFields("    sections: { office: { band: inverse } }\n", [pale]);
+  expect(band.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const soft = readFields("    sections: { office: { band: inverse, field: aurora } }\n", [pale]);
+  expect(soft.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const bold = readFields("    sections: { office: { band: inverse, field: rays-bold } }\n", [
+    pale,
+  ]);
+  const refused = bold.diagnostics.filter((d) => d.severity === "error");
+  expect(refused.map((d) => d.code)).toEqual(["field-contrast"]);
+  // The place and the pair: the section, its page, the mode, the look and the band under it.
+  expect(refused[0]?.message).toBe(
+    'On office (page "home"), in light mode, the text would be hard to read on the rays-bold field over its inverse band where it is strongest.',
+  );
+  // The same field given by the page is refused at the page's line.
+  const byPage = readFields("    field: rays-bold\n    sections: { office: { band: inverse } }\n", [
+    pale,
+  ]);
+  expect(byPage.diagnostics.filter((d) => d.severity === "error").map((d) => d.line)).toEqual([5]);
+});
+
+test("setSectionLook sets a page's field, and refuses what a page or a section does not take", () => {
+  if (!fieldsIr) throw new Error("no ir");
+  const set = applyOperation({ spec: fieldsSpec }, "setSectionLook", {
+    page: "home",
+    section: "page",
+    key: "field",
+    value: "rays-soft",
+  });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.ux).toContain("field: rays-soft");
+  const back = applyOperation(set.files, "setSectionLook", {
+    page: "home",
+    section: "page",
+    key: "field",
+    value: "default",
+  });
+  expect(back.ok && back.files.ux).not.toContain("field");
+  for (const args of [
+    { page: "home", section: "page", key: "field", value: "glow" },
+    { page: "home", section: "page", key: "band", value: "muted" },
+    { page: "items", section: "page", key: "field", value: "aurora" },
+    { page: "home", section: "faq", key: "field", value: "aurora" },
+  ])
+    expect(applyOperation({ spec: fieldsSpec }, "setSectionLook", args).ok).toBe(false);
 });

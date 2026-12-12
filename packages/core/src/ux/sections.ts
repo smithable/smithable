@@ -8,7 +8,7 @@ import type { PageIR, SpecIR } from "../ir.js";
 import { pageModel } from "../patterns.js";
 import { SECTION_LOOKS } from "../section-looks.js";
 import { didYouMean } from "../suggest.js";
-import type { HeaderLook, SectionLook } from "../ux.js";
+import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
 import { cardLine, weekBy } from "./fields.js";
@@ -187,7 +187,7 @@ export function readSectionLooks(
       }
       // A field stands behind text on the page's own surface: a plain hero (a centered one
       // stands on its picture).
-      if (look.field === "aurora" && look.layout !== "plain") {
+      if (look.field && look.field !== "none" && look.layout !== "plain") {
         delete look.field;
         ctx.error(
           options.find((o) => o.key === "field")?.keyNode ?? null,
@@ -313,9 +313,10 @@ export function readSectionLooks(
         delete look.line;
       }
     }
-    // The dark aurora is an inverse band's; a call to action's light field is on the page's own
-    // surface, in place of its primary box, under no band.
-    if (look.field === "aurora" && section.kind !== "hero") {
+    // A mediaText's field is dark, on an inverse band; a call to action's light field is on the
+    // page's own surface, in place of its primary box, under no band.
+    const field = look.field && look.field !== "none" ? look.field : undefined;
+    if (field && section.kind !== "hero") {
       const fieldNode = options.find((o) => o.key === "field");
       const refused =
         section.kind === "mediaText"
@@ -330,14 +331,16 @@ export function readSectionLooks(
         fields.push({
           page: page.id,
           section: entry.key,
-          field: section.kind === "mediaText" ? "dark" : "light",
+          look: field,
+          tone: section.kind === "mediaText" ? "dark" : "light",
           node: fieldNode?.value ?? entry.value,
         });
-    } else if (look.field === "aurora")
+    } else if (field)
       fields.push({
         page: page.id,
         section: entry.key,
-        field: "light",
+        look: field,
+        tone: "light",
         node: options.find((o) => o.key === "field")?.value ?? entry.value,
       });
     if (look.band && look.band !== "none")
@@ -350,4 +353,52 @@ export function readSectionLooks(
     looks[entry.key] = look;
   }
   return looks;
+}
+
+/**
+ * Whether a section takes a field, and its tone there: a plain hero and a call to action under no
+ * band on the page's own surface (light), a mediaText on an inverse band (dark).
+ */
+export function fieldTone(kind: string, look: SectionLook): "light" | "dark" | undefined {
+  if (kind === "hero") return look.layout === "plain" ? "light" : undefined;
+  if (kind === "mediaText") return look.band === "inverse" ? "dark" : undefined;
+  if (kind === "callToAction") return !look.band || look.band === "none" ? "light" : undefined;
+  return undefined;
+}
+
+/**
+ * A landing page's field for its sections (docs/design/look-plugins.md §5): app (the theme's
+ * defaults), then page, then section, the nearest winning; `none` stops it. A section's own field
+ * wins; the page's masks the theme's. A section that takes no field where it stands skips it,
+ * silently. Each field given is checked for contrast as the section's own are.
+ */
+export function inheritPageField(
+  ctx: ParseContext,
+  page: string,
+  spec: PageIR,
+  result: PageUx,
+  node: ParsedNode | null,
+  fields: FieldAt[],
+): void {
+  const prepared = ctx instanceof UxDefaultContext ? ctx.prepared : undefined;
+  for (const section of spec.sections.filter((s) => !s.own)) {
+    const look = result.looks?.[section.name] ?? {};
+    const themed = prepared?.facts.find(
+      (f) => f.page === page && f.section === section.name && f.path.at(-1) === "field",
+    );
+    if (look.field !== undefined && !themed) continue;
+    if (themed && prepared) {
+      // The page's field is nearer than the theme's: the theme's shows as masked.
+      prepared.facts.splice(prepared.facts.indexOf(themed), 1);
+      prepared.masked.push(themed);
+      delete look.field;
+      const at = fields.findIndex((f) => f.page === page && f.section === section.name);
+      if (at >= 0) fields.splice(at, 1);
+    }
+    const tone = fieldTone(section.kind, look);
+    if (result.field === "none" || !result.field || !tone) continue;
+    look.field = result.field;
+    result.looks = { ...result.looks, [section.name]: look };
+    fields.push({ page, section: section.name, look: result.field, tone, node });
+  }
 }

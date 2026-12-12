@@ -1,0 +1,79 @@
+/* Look plugin rays (a field): rays-soft and rays-bold. Beams of the primary fan down from a
+   source above the section's upper left, mixed into the surface the text stands on at most at
+   the look's share (look-plugins.ts: soft 12%, bold 22% on the page's surface; 30% and 45% on an
+   inverse band), which is the color core checks the text on. They fade away from their source
+   and sway slowly there and back; under "reduce motion" and in print they rest, fanned straight
+   down: the still form. CSS only, no picture, no script. */
+@layer base {
+  [data-field-layer^="rays-"] {
+    --rays-period: 28s;
+    --rays-swing: 3deg;
+  }
+  [data-field-layer="rays-bold"] {
+    --rays-period: 20s;
+    --rays-swing: 5deg;
+  }
+  [data-field-tone="light"] > [data-field-layer="rays-soft"] {
+    --field-share: 12%;
+  }
+  [data-field-tone="dark"] > [data-field-layer="rays-soft"] {
+    --field-share: 30%;
+  }
+  [data-field-tone="light"] > [data-field-layer="rays-bold"] {
+    --field-share: 22%;
+  }
+  [data-field-tone="dark"] > [data-field-layer="rays-bold"] {
+    --field-share: 45%;
+  }
+  [data-field-layer^="rays-"]::before {
+    --ray: color-mix(in oklab, var(--field-tint) var(--field-share), var(--field-surface));
+    --ray-edge: color-mix(
+      in oklab,
+      var(--field-tint) calc(var(--field-share) * 0.45),
+      var(--field-surface)
+    );
+    content: "";
+    position: absolute;
+    inset: -40% -15% -10%;
+    transform-origin: 22% 0;
+    background: repeating-conic-gradient(
+      from 120deg at 22% 0%,
+      transparent 0deg,
+      var(--ray-edge) 2.5deg,
+      var(--ray) 4deg,
+      var(--ray-edge) 5.5deg,
+      transparent 8deg,
+      transparent 13deg,
+      var(--ray-edge) 14.5deg,
+      transparent 17deg,
+      transparent 21deg
+    );
+    mask-image: radial-gradient(
+      120% 100% at 22% 0%,
+      #000 20%,
+      rgb(0 0 0 / 0.55) 55%,
+      transparent 90%
+    );
+    animation: kit-rays var(--rays-period) ease-in-out infinite alternate both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-field-layer^="rays-"]::before {
+      animation: none;
+    }
+  }
+  @media print {
+    [data-field-layer^="rays-"]::before {
+      animation: none;
+    }
+  }
+}
+
+/* The sway: from one side of rest to the other, slowly. */
+@keyframes kit-rays {
+  from {
+    rotate: calc(var(--rays-swing) * -1);
+  }
+  to {
+    rotate: var(--rays-swing);
+  }
+}
