@@ -4,7 +4,7 @@ You tell Smith, Smithable's assistant, what app you want, in your own words or b
 
 ## Smith, Ask and assistants
 
-- **Smith** is the assistant in Studio. He presents a new app part by part, asks about what a draft had to assume, shows the change you ask for in plain words and makes it when you confirm; you can talk to him instead of typing. Everyday requests are read by rules, with no model; the rest goes to a model ([getting started](start-hosted.md#change-it-in-the-browser), [on your own machine](start-local.md#a-first-app)).
+- **Smith** is the assistant in Studio. He presents a new app in a few sentences, asks about what a draft had to assume, shows the change you ask for in plain words and makes it when you confirm; you can talk to him instead of typing. Everyday requests are read by rules, with no model; the rest goes to a model ([getting started](start-hosted.md#change-it-in-the-browser), [on your own machine](start-local.md#a-first-app)).
 - **Ask** is the panel in the finished app where the people who use it ask about its records and have changes made, in their own words, as themselves: it may do only what their role may. Questions worded the usual way are read by rules in the app, at no cost ([Ask your app a question](ask.md)).
 - **MCP:** an app can offer its records to AI assistants such as Claude Code as tools at `/mcp`. An assistant gets a key with a role, and may do what that role may, no more ([Use your app from an AI assistant](assistants.md)).
 

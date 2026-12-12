@@ -29,6 +29,8 @@ The order is the one Johan gave: Smith, the preview, the offer to change and ans
 
 ## 3. The presentation: five parts, each from the spec
 
+**Since 2026-12-05 (Johan, T2347) Smith presents the app very shortly**: his own line ("Hi! I'm Smith. I build this app with you: tell me what to change, and I make it."), then one part, `brief(ir, auth, content)`, in two or three sentences: what the app is for (part 1 below) and who uses it ("Anyone can see its public pages; people sign in as member or team."). It stands for the five parts: their questions (§4) are asked with it, and its concepts are theirs. What each role may open and do is said on request, from the same five parts. Each part is spoken as it shows, and the next waits for the voice. While the overlay is up only the speaker and the voice settings show; the box, the microphone, the call and the ready prompts come after Show me the app. The five parts below stay as the source of what is said on request.
+
 Every part is built by rule from the IR, the auth file and the content file, the way the plain-language summary already is (the summary in own words of first-build.md): no model writes a fact about the app, so nothing Smith says about it can be wrong. A model words a part only where the files hold no words for it (an app with no description), and then from the same facts. Each part is one message of Smith's, short, with the mascot's expression beside it; the parts come one after another with a short pause, and a tap or a key brings the next at once.
 
 | Part | What it says | From | Questions that belong here | Expression |

@@ -922,20 +922,19 @@ try {
         await asNewApp(fresh);
         await fresh.goto(base);
         // A new project: Smith presents it on the overlay, Studio behind it (smith-first.md
-        // §12.1); Enter brings the next part, Skip closes it into his floating panel, then the
-        // guide.
+        // §12.1), very shortly, in one part (T2347); Skip closes it into his floating panel, then
+        // the guide.
         const overlay = fresh.getByRole("dialog", { name: /^Smith presents / });
         await overlay.locator('[data-part="app"]').waitFor({ timeout: 30000 * P });
         if (await overlay.getByRole("group", { name: "Ready prompts" }).count())
           throw new Error("the ready prompts show on the overlay");
-        const parts = () => overlay.locator("[data-part]").count();
-        const before = await parts();
-        await fresh.keyboard.press("Enter");
-        await fresh.waitForFunction(
-          (n) => document.querySelectorAll('[data-smith-layer="overlay"] [data-part]').length > n,
-          before,
-          { timeout: 5000 * P },
-        );
+        if (await overlay.locator('[data-part="pages"], [data-part="roles"]').count())
+          throw new Error("the presentation is not the short one");
+        // Nothing to type or say until the app shows: no box, mic or call (T2347).
+        if (await overlay.getByRole("textbox").count())
+          throw new Error("the box shows on the overlay");
+        if (await overlay.getByRole("button", { name: /^(Start call|Mic: )/ }).count())
+          throw new Error("the mic or the call shows on the overlay");
         // Nothing behind it takes a click.
         if (!(await fresh.locator("main").evaluate((m) => Boolean(m.closest("[inert]")))))
           throw new Error("Studio behind the overlay is not inert");
