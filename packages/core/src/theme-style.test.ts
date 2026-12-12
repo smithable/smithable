@@ -256,6 +256,7 @@ test("four faces at most in one theme: a fifth is refused with the reason", () =
   expect(five.diagnostics.map((d) => d.message).join("\n")).toMatch(
     /names 5 faces \(Inter, Fraunces, JetBrains Mono, Bungee, Oswald\); 4 at most, since each is a download/,
   );
+  expect(five.theme).toBeUndefined();
   // A role that names a face already shown counts once.
   expect(
     codes(

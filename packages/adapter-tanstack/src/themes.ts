@@ -277,6 +277,15 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
     Object.entries(values)
       .map(([k, v]) => `${indent}--${k}: ${v};`)
       .join("\n");
+  // The roles some theme of the app names (the app's or a page's own): every scope then says its
+  // face, the headings' where its theme leaves the role unsaid, so a page never takes the app's.
+  const looks = [ux, ...themedPages(ux).map((id) => pageUx(ux, id))].map(
+    (u) => resolveLook(u, themes).theme.style,
+  );
+  const named = {
+    brand: looks.some((st) => st.brandFont),
+    cards: looks.some((st) => st.cardsFont),
+  };
   /** One theme's variables under a selector: :root for the app, a page's own under its hook. */
   const scope = (selector: string, dark: string, from: UxIR) => {
     const look = resolveLook(from, themes);
@@ -311,7 +320,9 @@ ${block(look.tokens.light, "  ")}
   }
   --field-motion: ${from.theme.motion === "none" ? "none" : from.theme.motion === "lively" ? "kit-wander" : "kit-drift"};
   --field-sway: ${from.theme.motion === "none" ? "none" : "kit-sway"};
-${block(styleVariables(theme, font), "  ")}
+${block(styleVariables(theme, font), "  ")}${
+  named.brand && !theme.style.brandFont ? "\n  --font-brand: var(--font-heading);" : ""
+}${named.cards && !theme.style.cardsFont ? "\n  --font-cards: var(--font-heading);" : ""}
 ${HOVER.light}
 }`,
       dark: `${dark} {
@@ -355,19 +366,7 @@ ${HOVER.dark}
 
 /* Theme: ${app.comment} */
 ${app.light}
-${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.light}\n`).join("")}${
-  [ux, ...themedPages(ux).map((id) => pageUx(ux, id))].some(
-    (u) => resolveLook(u, themes).theme.style.brandFont,
-  )
-    ? BRAND_RULE
-    : ""
-}${
-  [ux, ...themedPages(ux).map((id) => pageUx(ux, id))].some(
-    (u) => resolveLook(u, themes).theme.style.cardsFont,
-  )
-    ? CARDS_RULE
-    : ""
-}
+${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.light}\n`).join("")}${named.brand ? BRAND_RULE : ""}${named.cards ? CARDS_RULE : ""}
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root${pages.map((p) => `,\n  [data-page="${p.id}"]`).join("")} {
