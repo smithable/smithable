@@ -10,6 +10,15 @@ import { fullRunRunning, heavyRunning, startsFewFiles, walkRunning } from "./wal
 // The machine's own load must not hold the gates these tests run up (T2817).
 process.env.GATE_LOAD_WAIT = "0";
 
+// A test of the scripts never waits on the machine's own work (T3050). gate.sh sweeps old folders
+// from TMPDIR on every call, and when one is old it reads every process's open files (27 s on a
+// loaded machine): these tests' gates sweep an empty folder of their own.
+const ownTmp = mkdtempSync(join(tmpdir(), "smithable-walk-guard-tmp-"));
+process.env.TMPDIR = ownTmp;
+process.on("exit", () => rmSync(ownTmp, { recursive: true, force: true }));
+// Only to end a gate that hangs: a loaded machine must never reach it (T3050; 60 s was reached).
+const HANG = 300_000;
+
 const folder = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-walk-guard-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -115,7 +124,7 @@ test("a job run in the queue is let by its own lock", (t) => {
       GATE_RUN: "echo own=$GATE_OWN",
     },
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
   });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^own=1$/m);
@@ -230,7 +239,7 @@ test("a gate whose order differs from an older worktree's does not leave the loc
     cwd: home,
     env: { ...process.env, GATE_HOME: home, SESSION: "b", GATE_RUN: "echo ran" },
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
   });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^ran$/m);
