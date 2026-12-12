@@ -79,10 +79,14 @@ export function themeFonts(ux: UxIR, themes: readonly ThemeIR[] = []): string[] 
     ...new Set(
       [ux, ...themedPages(ux).map((id) => pageUx(ux, id))].flatMap((u) => {
         const look = resolveLook(u, themes);
+        const heading = look.theme.style.headingFont ?? look.font;
+        // brand and cards fall to the headings' face; only a face a theme names is installed.
         return [
           look.font,
-          look.theme.style.headingFont ?? look.font,
+          heading,
           look.theme.style.labelsFont ?? look.font,
+          look.theme.style.brandFont ?? heading,
+          look.theme.style.cardsFont ?? heading,
         ];
       }),
     ),
@@ -202,7 +206,9 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "heading-weight": String(style.headings.weight),
     "heading-tracking": fitted && tracking.startsWith("-") ? "normal" : tracking,
     // The app's name: a little tight, except in a face fitted tight already.
-    "wordmark-tracking": fitted ? "normal" : "-0.02em",
+    "wordmark-tracking": FITTED_TIGHT.includes(style.brandFont ?? style.headingFont ?? bodyFont)
+      ? "normal"
+      : "-0.02em",
     "heading-scale": SCALE[style.headings.scale],
     "heading-case": style.headings.case === "upper" ? "uppercase" : "none",
     // A section's heading block: at the start, or centered with its lead under it (headings.align).
@@ -245,8 +251,26 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     // Rows: a line between them (lined), every other one shaded (zebra), or neither (plain).
     "row-divider": style.tables.rows === "lined" ? "var(--divider)" : "transparent",
     "row-stripe": style.tables.rows === "zebra" ? "var(--muted)" : "transparent",
+    // The app's name in its own face (fonts.brand); unsaid, no variable, and the name keeps the headings'.
+    ...(style.brandFont ? { "font-brand": fontStack(style.brandFont) } : {}),
+    // A card's title and figures in their own face (fonts.cards); unsaid, they keep the headings'.
+    ...(style.cardsFont ? { "font-cards": fontStack(style.cardsFont) } : {}),
   };
 }
+
+/** The rule that sets the app's name in the brand face, written only when a theme names one: no other app changes. */
+const CARDS_RULE = `
+/* A card's title and its figures in the theme's cards face (fonts.cards); elsewhere the headings'. */
+[data-slot="card"] :is(h2, h3, .tabular-nums) {
+  font-family: var(--font-cards, var(--font-heading, inherit));
+}
+`;
+const BRAND_RULE = `
+/* The app's name in the theme's brand face (fonts.brand); elsewhere it keeps the headings'. */
+[data-part="wordmark"] {
+  font-family: var(--font-brand, var(--font-heading, inherit));
+}
+`;
 
 export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
   const block = (values: Record<string, string>, indent: string) =>
@@ -331,7 +355,19 @@ ${HOVER.dark}
 
 /* Theme: ${app.comment} */
 ${app.light}
-${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.light}\n`).join("")}
+${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.light}\n`).join("")}${
+  [ux, ...themedPages(ux).map((id) => pageUx(ux, id))].some(
+    (u) => resolveLook(u, themes).theme.style.brandFont,
+  )
+    ? BRAND_RULE
+    : ""
+}${
+  [ux, ...themedPages(ux).map((id) => pageUx(ux, id))].some(
+    (u) => resolveLook(u, themes).theme.style.cardsFont,
+  )
+    ? CARDS_RULE
+    : ""
+}
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root${pages.map((p) => `,\n  [data-page="${p.id}"]`).join("")} {

@@ -218,3 +218,49 @@ test("a face fitted tight keeps wide tracking on its headings, and its own spaci
   expect(root("heading-tracking")).toBe("0.05em");
   expect(root("wordmark-tracking")).toBe("normal");
 });
+
+test("the brand face sets the app's name, its variable, rule and download written only when a theme names it", () => {
+  const theme = (name: string, fonts: string) =>
+    parseTheme({
+      path: `themes/${name}.yml`,
+      text: `smithableTheme: 0.1\nname: ${name}\nfonts: { ${fonts} }\nlight: { primary: "#2f5d50", background: "#f7f3ec", foreground: "#1f2420" }\ndark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }\n`,
+    }).theme as ThemeIR;
+  const themes = [
+    theme("named", "body: Inter, heading: Fraunces, brand: Bungee"),
+    theme("unsaid", "body: Inter, heading: Fraunces"),
+  ];
+  const css = (name: string) =>
+    themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: name as never } }, themes);
+  const named = css("named"),
+    unsaid = css("unsaid");
+  expect(named).toMatch(/--font-brand: "Bungee"/);
+  expect(named).toContain(
+    '[data-part="wordmark"] {\n  font-family: var(--font-brand, var(--font-heading, inherit));',
+  );
+  expect(named).toContain("@fontsource/bungee");
+  expect(unsaid).not.toContain("font-brand");
+  expect(unsaid).not.toContain("bungee");
+});
+
+test("the cards face sets a card's title and figures, written only when a theme names it", () => {
+  const theme = (name: string, fonts: string) =>
+    parseTheme({
+      path: `themes/${name}.yml`,
+      text: `smithableTheme: 0.1\nname: ${name}\nfonts: { ${fonts} }\nlight: { primary: "#2f5d50", background: "#f7f3ec", foreground: "#1f2420" }\ndark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }\n`,
+    }).theme as ThemeIR;
+  const themes = [
+    theme("carded", "body: Inter, heading: Fraunces, cards: Oswald"),
+    theme("plain", "body: Inter, heading: Fraunces"),
+  ];
+  const css = (name: string) =>
+    themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: name as never } }, themes);
+  const carded = css("carded"),
+    plain = css("plain");
+  expect(carded).toMatch(/--font-cards: "Oswald Variable"/);
+  expect(carded).toContain(
+    '[data-slot="card"] :is(h2, h3, .tabular-nums) {\n  font-family: var(--font-cards, var(--font-heading, inherit));',
+  );
+  expect(carded).toContain("@fontsource-variable/oswald");
+  expect(plain).not.toContain("font-cards");
+  expect(plain).not.toContain("oswald");
+});

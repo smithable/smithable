@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { builtInThemes, parseTheme } from "./theme.js";
 import { themeFit } from "./theme-fit.js";
-import { DEFAULT_STYLE } from "./theme-style.js";
+import { DEFAULT_STYLE, themeFaces } from "./theme-style.js";
 
 const colors = `light: { primary: "#2f5d50", background: "#f7f3ec", foreground: "#1f2420" }
 dark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }
@@ -232,4 +232,33 @@ test("a one-mode theme (modes: light | dark) carries one block and fills the oth
   expect(codes("modes: dusk\n")).toEqual(["invalid-value"]);
   expect(read("").theme?.modes).toBe("both");
   for (const t of builtInThemes()) expect(t.modes, t.name).toBe("both");
+});
+
+test("brand and cards are fonts of their own; unsaid, they take the headings' face (look-plugins.md §4)", () => {
+  const { theme, diagnostics } = read(
+    "fonts: { body: Inter, heading: Fraunces, brand: Bungee, cards: Oswald }\n",
+  );
+  expect(diagnostics).toEqual([]);
+  expect(theme?.style.brandFont).toBe("Bungee");
+  expect(theme?.style.cardsFont).toBe("Oswald");
+  const plain = read("fonts: { body: Inter, heading: Fraunces }\n").theme!;
+  expect(plain.style.brandFont).toBeUndefined();
+  expect(plain.style.cardsFont).toBeUndefined();
+  expect(themeFaces(plain.style, "Inter")).toEqual(["Inter", "Fraunces"]);
+  expect(codes("fonts: { brand: Comic Sans }\n")).toContain("invalid-value");
+});
+
+test("four faces at most in one theme: a fifth is refused with the reason", () => {
+  const five = read(
+    "fonts: { body: Inter, heading: Fraunces, labels: JetBrains Mono, brand: Bungee, cards: Oswald }\n",
+  );
+  expect(five.diagnostics.map((d) => d.message).join("\n")).toMatch(
+    /names 5 faces \(Inter, Fraunces, JetBrains Mono, Bungee, Oswald\); 4 at most, since each is a download/,
+  );
+  // A role that names a face already shown counts once.
+  expect(
+    codes(
+      "fonts: { body: Inter, heading: Fraunces, labels: JetBrains Mono, brand: Bungee, cards: Fraunces }\n",
+    ),
+  ).toEqual([]);
 });
