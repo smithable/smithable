@@ -16,10 +16,22 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
+
+// A test of the scripts never waits on the machine's own work (T3050). gate.sh sweeps old folders
+// from TMPDIR on every call, and when one is old it reads every process's open files (27 s on a
+// loaded machine): these tests' gates sweep an empty folder of their own.
+const ownTmp = mkdtempSync(join(tmpdir(), "smithable-gate-idle-tmp-"));
+process.env.TMPDIR = ownTmp;
+process.on("exit", () => rmSync(ownTmp, { recursive: true, force: true }));
 // verify.sh exports this to its own children: the tests below ask for the real answer.
 delete process.env.GATE_IDLE_GATES_ONLY;
 // The machine's own load must not hold these gates up (T2817): the one test of the wait sets it itself.
 process.env.GATE_LOAD_WAIT = "0";
+// Out of any repository too: in a worktree, gate.sh first lints the files it changed against main,
+// minutes on a loaded machine and a branch far behind main. The one test of that lint (T1780) makes
+// a repository of its own.
+const away = mkdtempSync(join(ownTmp, "cwd-"));
+process.chdir(away);
 // Only to end a test that hangs: a loaded machine must never reach it (T2299). What would hold a
 // gate up in a broken one sleeps longer, so it is r.error that tells.
 const HANG = 300_000;
@@ -442,8 +454,9 @@ test("a job in the gate's turn waits for a unit run, up to GATE_VERIFY_MAX (T241
   let out = "";
   gateRun.stdout.on("data", (d) => (out += d));
   const ended = new Promise((done) => gateRun.on("close", done));
-  // The gate lints the changed files before it queues, which takes a while on a loaded machine.
-  for (let n = 0; n < 120 && !/waiting for a unit run/.test(out); n++) {
+  // As long as the gate takes to get there, however busy the machine: until it says so or ends.
+  const since = Date.now();
+  while (!/waiting for a unit run/.test(out) && gateRun.exitCode === null && Date.now() - since < HANG) {
     await new Promise((done) => setTimeout(done, 500));
   }
   assert.match(out, /waiting for a unit run to end/);

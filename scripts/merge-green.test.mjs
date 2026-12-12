@@ -82,6 +82,9 @@ case "$a" in
 esac
 `;
 
+// Only to end a run that hangs: a loaded machine must never reach it (T3050; 20 and 60 s were
+// reached). The waits inside a run are on what they wait for, never on a count of turns.
+const HANG = 300_000;
 const fakeEnv = (dir) => ({
   ...process.env,
   PATH: `${dir}:${process.env.PATH}`,
@@ -115,7 +118,7 @@ function mergeGreen(env = {}) {
   if (env.NOT_RUN) return { dir };
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
     env: { ...fakeEnv(dir), ...env },
   });
   return { run, dir };
@@ -141,12 +144,12 @@ for (const [how, target] of [
     const { dir } = mergeGreen({ NOT_RUN: "1" });
     const sh = `set -m
 bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
-for _ in $(seq 200); do [ -s "$FAKE_GH/watching" ] && break; /bin/sleep 0.05; done
+until [ -s "$FAKE_GH/watching" ]; do /bin/sleep 0.05; done
 kill -TERM ${target}
 wait $pid; echo $?`;
     const run = spawnSync("bash", ["-c", sh], {
       encoding: "utf8",
-      timeout: 20_000,
+      timeout: HANG,
       env: { ...fakeEnv(dir), HOLD_WATCH: "1" },
     });
     const out = readFileSync(join(dir, "out"), "utf8");
@@ -176,7 +179,7 @@ esac
   for (const f of ["touch", "pkill"]) chmodSync(join(dir, f), 0o755);
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
     env: { ...fakeEnv(dir), WAIT_TOUCH: "1" },
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -266,7 +269,7 @@ git log -1 --format=%B`;
   return spawnSync("bash", ["-c", sh], {
     cwd: dir,
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null" },
   });
 }
@@ -349,7 +352,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
     );
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
     env: { ...fakeEnv(f.dir), ...sens },
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -373,7 +376,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
     );
   const silent = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
     env: { ...fakeEnv(mute.dir), SENSITIVE: "LICENSE", CHANGED: "a.md" },
   });
   assert.notEqual(silent.status, 0);
@@ -395,7 +398,7 @@ test("a head merge-green did not see read is refused: the update of the branch b
   withRead(dir, "old");
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
     env: fakeEnv(dir),
   });
   assert.equal(run.status, 1, run.stdout + run.stderr);
@@ -432,7 +435,7 @@ const onlyOld = (env) => {
   withRead(dir, "old");
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
     env: { ...fakeEnv(dir), ...env },
   });
   return { run, dir };
@@ -497,7 +500,7 @@ const found = (lines) => {
     );
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: HANG,
     env: fakeEnv(dir),
   });
   return {
@@ -556,7 +559,7 @@ test("a carried read keeps its findings and its weighed lines (T2372)", () => {
     );
     const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
       encoding: "utf8",
-      timeout: 60_000,
+      timeout: HANG,
       env: { ...fakeEnv(dir), PARENTS: "old abc123", COMPARE: "behind" },
     });
     assert.equal(run.status, status, run.stdout + run.stderr);
@@ -574,12 +577,12 @@ test("a finding recorded while the merge waits disarms it and refuses (T2372)", 
     )
     .join("; ");
   const sh = `bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
-for _ in $(seq 200); do [ -s "$FAKE_GH/watching" ] && break; /bin/sleep 0.05; done
+until [ -s "$FAKE_GH/watching" ]; do /bin/sleep 0.05; done
 ${adds}
 wait $pid; echo $?`;
   const run = spawnSync("bash", ["-c", sh], {
     encoding: "utf8",
-    timeout: 30_000,
+    timeout: HANG,
     env: { ...fakeEnv(dir), HOLD_WATCH: "1", FAIL_WATCH: "1" },
   });
   const out = readFileSync(join(dir, "out"), "utf8");
@@ -603,7 +606,7 @@ test("a read without a verdict counts only when older than verdict-since (T2372)
       );
     const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
       encoding: "utf8",
-      timeout: 60_000,
+      timeout: HANG,
       env: fakeEnv(dir),
     });
     assert.equal(run.status, status, run.stdout + run.stderr);
