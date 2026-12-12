@@ -1,8 +1,9 @@
 // The app's name sized to the sidebar by a theme's brand face (theme.css): its widest words' letters.
 import type { CSSProperties } from "react";
 
-/** How many of the name's words the theme's rule weighs, at most. */
-const WORDS = 3;
+/** How many of the name's words the theme's rule weighs, at most: more that may each be the widest
+ *  is a name the size floor and the kit's last-resort wrap take care of. */
+const WORDS = 6;
 
 /** The name's words that may be its widest in some face, each in capitals, small letters, digits and
  *  letters without case (a CJK one, counted at 1em), and the logo's room beside them: the theme's
@@ -27,7 +28,7 @@ export function nameLetters(name: string, logo: boolean): CSSProperties {
   const within = (a: number[], b: number[]) => a.every((x, i) => x <= (b[i] ?? 0));
   const words = counts
     .filter((a, i) => !counts.some((b, j) => j !== i && within(a, b) && (!within(b, a) || j < i)))
-    // The longest first, when more than WORDS remain.
+    // The longest first, when more than WORDS remain (ties all stay up to WORDS).
     .sort((a, b) => b.reduce((x, y) => x + y, 0) - a.reduce((x, y) => x + y, 0))
     .slice(0, WORDS);
   const vars: Record<string, string | number> = logo ? { "--name-logo": "2rem" } : {};

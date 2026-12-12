@@ -311,7 +311,7 @@ const BRAND_RULE = `
   font-size: clamp(
     0.875rem,
     min(
-${[1, 2, 3].map(fit).join(",\n")}
+${[1, 2, 3, 4, 5, 6].map(fit).join(",\n")}
     ),
     1em
   );

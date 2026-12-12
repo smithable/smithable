@@ -79,24 +79,24 @@ test("the name's widest words are counted by kind of letter, whole characters, a
   const { nameLetters } = (await import(path)) as {
     nameLetters: (name: string, logo: boolean) => Record<string, number | string>;
   };
-  /** Each candidate word as [capitals, small letters, digits, letters without case]. */
+  /** The candidate words, each once, as [capitals, small letters, digits, letters without case]. */
   const words = (name: string) => {
     const v = nameLetters(name, false);
-    return [1, 2, 3].map((i) =>
+    const all = [1, 2, 3, 4, 5, 6].map((i) =>
       ["upper", "lower", "digits", "wide"].map((k) => v[`--name-${i}-${k}`]),
     );
+    return [...new Set(all.map((w) => JSON.stringify(w)))].map((w) => JSON.parse(w) as number[]);
   };
-  // One word wider than the other in every kind: it alone, in all three places.
-  expect(words("Stillwater Yoga")).toEqual([
-    [1, 9, 0, 0],
-    [1, 9, 0, 0],
-    [1, 9, 0, 0],
-  ]);
+  // One word wider than the other in every kind: it alone.
+  expect(words("Stillwater Yoga")).toEqual([[1, 9, 0, 0]]);
   // Neither is narrower in every kind: both stay, and the face's widths choose (in theme.css).
   expect(words("NORTHSHORE publications")).toEqual([
     [0, 12, 0, 0],
     [10, 0, 0, 0],
-    [0, 12, 0, 0],
+  ]);
+  // Four of a length, none narrower in every kind: all four stay, the widest among them.
+  expect(words("publications Publications 123456789012 HEADQUARTERS")).toContainEqual([
+    12, 0, 0, 0,
   ]);
   expect(words("iiiiiiii WWWWWWW").map((w) => w[0])).toContain(7);
   // A no-break space keeps the words together, as the line does.
