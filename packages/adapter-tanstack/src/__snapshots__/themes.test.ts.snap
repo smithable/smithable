@@ -70,7 +70,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --card-border: 1px;
   --card-border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
   --card-surface: color-mix(in oklab, var(--card) 65%, transparent);
-  --card-blur: blur(14px) saturate(1.2);
+  --card-blur: blur(14px);
   --band-step: 12%;
   --texture: none;
   --section-background: transparent;

@@ -2,12 +2,13 @@
    glass, what is behind showing through, blurred, under a hairline edge and a layered shadow in
    the primary's tint. Set on each card, so a band's own card colour is the one tinted. Frosted is
    the theme's glass (65% of the card's colour); clear tints less (50%), the least core checks its
-   text at. none: the theme's card, opaque. Glass does not move: the same with reduced motion. */
+   text at. none: the theme's card, opaque. Glass does not move: the same with reduced motion. Blur
+   alone, no saturation, so what shows through keeps the colours core checks the text over. */
 @layer base {
   [data-cards^="glass-"] [class~="bg-(--card-surface)"] {
     --card-border: 1px;
     --card-border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
-    --card-blur: blur(14px) saturate(1.2);
+    --card-blur: blur(14px);
     --card-shadow:
       0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px -4px color-mix(
         in oklab,
@@ -22,7 +23,7 @@
   }
   [data-cards="glass-clear"] [class~="bg-(--card-surface)"] {
     --card-surface: color-mix(in oklab, var(--card) 50%, transparent);
-    --card-blur: blur(10px) saturate(1.4);
+    --card-blur: blur(10px);
   }
   [data-cards="none"] [class~="bg-(--card-surface)"] {
     --card-surface: var(--card);

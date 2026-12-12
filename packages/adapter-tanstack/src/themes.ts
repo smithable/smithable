@@ -222,7 +222,7 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "card-surface": glass
       ? `color-mix(in oklab, var(--card) ${GLASS}, transparent)`
       : "var(--card)",
-    "card-blur": glass ? "blur(14px) saturate(1.2)" : "none",
+    "card-blur": glass ? "blur(14px)" : "none",
     // How far a band's paper steps from the page past the muted surface (surfaces.bands).
     "band-step": s.bands === "strong" ? "12%" : "0%",
     texture: TEXTURE[style.texture],

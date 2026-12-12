@@ -7,7 +7,7 @@
 [data-part="header"][data-look="translucent"]:not([data-over], [data-compact]) {
   background-color: color-mix(in oklab, var(--card) 85%, transparent);
   border-color: color-mix(in oklab, var(--foreground) 10%, transparent);
-  backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px);
 }
 [data-part="header"][data-look="floating-glass"] {
   background-color: transparent;
@@ -32,7 +32,7 @@
   background-color: color-mix(in oklab, var(--card) 85%, transparent);
   border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
   color: var(--card-foreground);
-  backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px);
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.06),
     0 4px 12px -4px color-mix(in oklab, var(--primary) 16%, transparent),
@@ -57,5 +57,9 @@
   [data-part="header"][data-look="floating-glass"]:not([data-over]) > div:not([aria-hidden]) {
     background-color: var(--card);
     backdrop-filter: none;
+  }
+  /* The compact card a translucent bar draws in to, too. */
+  [data-part="header"][data-look][data-compact] > div:not([aria-hidden]) {
+    background-color: var(--card);
   }
 }
