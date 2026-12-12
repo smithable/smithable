@@ -1,10 +1,17 @@
-import { emptyContent, validateAuth, validateSpec, validateUx } from "@smithable/core";
+import {
+  emptyContent,
+  LOOK_PLUGINS,
+  validateAuth,
+  validateSpec,
+  validateUx,
+} from "@smithable/core";
 import { expect, test } from "vitest";
 import productAuth from "../../../examples/product/smithable.auth.yml?raw";
 import productUx from "../../../examples/product/smithable.ux.yml?raw";
 import productSpec from "../../../examples/product/smithable.yml?raw";
 import { generateApp } from "./generate.js";
 import { LOOK_FILES } from "./looks.js";
+import { TEMPLATES } from "./templates.gen.js";
 
 const generate = (uxText?: string) => {
   const ir = validateSpec({ path: "smithable.yml", text: productSpec }).ir;
@@ -36,4 +43,12 @@ test("a look plugin's stylesheet comes only with a look the app uses, imported b
   for (const file of Object.values(LOOK_FILES))
     expect(plain.map((f) => f.path)).not.toContain(file);
   expect(plain.find((f) => f.path === "src/looks.css")?.content).not.toContain("@import");
+});
+
+test("every look plugin of the registry has its stylesheet in the kit", () => {
+  for (const plugin of LOOK_PLUGINS) {
+    const file = LOOK_FILES[plugin.name];
+    expect(file, plugin.name).toBeDefined();
+    expect(Object.keys(TEMPLATES)).toContain(file);
+  }
 });

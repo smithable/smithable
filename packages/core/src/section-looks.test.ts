@@ -4,7 +4,7 @@ import type { SpecIR } from "./ir.js";
 import { LOOK_PLUGINS, lookNamed } from "./look-plugins.js";
 import { MEDIA_LOOKS, SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
-import { themeNamed } from "./theme.js";
+import { builtInThemes, fieldLowContrast, themeNamed, tokensOf } from "./theme.js";
 import { validateUx } from "./ux.js";
 
 const spec = `smithable: 0.1
@@ -607,4 +607,38 @@ test("setSectionLook sets a page's field, and refuses what a page or a section d
     { page: "home", section: "faq", key: "field", value: "aurora" },
   ])
     expect(applyOperation({ spec: fieldsSpec }, "setSectionLook", args).ok).toBe(false);
+});
+
+test("every built-in theme reads on every field look, in both tones and modes", () => {
+  for (const theme of builtInThemes())
+    for (const mode of ["light", "dark"] as const)
+      for (const plugin of LOOK_PLUGINS)
+        for (const [name, { envelope }] of Object.entries(plugin.looks))
+          for (const tone of ["light", "dark"] as const)
+            expect(
+              fieldLowContrast(tokensOf(theme, mode, {}), tone, envelope[tone]),
+              `${theme.name} ${mode} ${name} ${tone}`,
+            ).toEqual([]);
+});
+
+test("a section's own field wins over the page's and the theme's; the page masks a skipped one", () => {
+  const read = (page: string, hero: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\ntheme: { preset: editorial }\npages:\n  home:\n${page}    sections: { hero: ${hero} }\n`,
+      },
+      fieldsIr as SpecIR,
+    );
+  const own = read("    field: aurora\n", "{ layout: plain, field: rays-bold }");
+  expect(own.diagnostics).toEqual([]);
+  expect(own.ux?.pages.home?.looks?.hero?.field).toBe("rays-bold");
+  // A split hero skips the theme's field; the page's skips it too, and the theme's is masked.
+  const split = read("    field: aurora\n", "{ layout: split }");
+  expect(split.diagnostics).toEqual([]);
+  expect(split.ux?.pages.home?.looks?.hero?.field).toBeUndefined();
+  expect(split.ux?.inherited?.skipped ?? []).toEqual([]);
+  expect(split.ux?.inherited?.masked.map((f) => f.path.join("."))).toEqual([
+    "pages.home.sections.hero.field",
+  ]);
 });

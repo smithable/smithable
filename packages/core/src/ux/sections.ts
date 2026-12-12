@@ -388,7 +388,9 @@ export function inheritPageField(
     );
     if (look.field !== undefined && !themed) continue;
     if (themed && prepared) {
-      // The page's field is nearer than the theme's: the theme's shows as masked.
+      // The page's field is nearer than the theme's: the theme's shows as masked, also when it
+      // was skipped here (else the end of the read would take away the page's field with it).
+      prepared.skipped.delete(themed);
       prepared.facts.splice(prepared.facts.indexOf(themed), 1);
       prepared.masked.push(themed);
       delete look.field;
