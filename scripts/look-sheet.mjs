@@ -7,7 +7,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { FIELD_LOOKS } from "../packages/core/dist/index.js";
+import {
+  builtInThemes,
+  CARDS_LOOKS,
+  FIELD_LOOKS,
+  HEADER_MATERIALS,
+} from "../packages/core/dist/index.js";
 import { newApp, op, open as openUrl, serveDev } from "./dev-app.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
@@ -113,4 +118,119 @@ async function sectionBox(page, section) {
     const end = next.getBoundingClientRect().top + window.scrollY;
     return { top, after: Math.min(end, document.documentElement.scrollHeight - 200) };
   }, section);
+}
+
+/**
+ * The glass sheet (look plugins step 2), run by `node scripts/theme-sheet.mjs --glass`: each
+ * header look of the registry on the product starter, with the page's cards in each cards look
+ * (frosted with translucent, clear with floating-glass), at the top over the hero's field and
+ * scrolled so the bar stands over the first cards; and a theme of glass cards (dusk) before and
+ * after its new edge and shadow, the before drawn with its old variables put back. Desktop and
+ * phone, light and dark.
+ */
+export async function glassSheet({ out, port }) {
+  walkGuard();
+  const headers = HEADER_MATERIALS.filter((look) => look !== "none");
+  const cards = CARDS_LOOKS.filter((look) => look !== "none");
+  if (headers.length !== 2 || cards.length !== 2)
+    throw new Error("The sheet pairs two header looks with two cards looks.");
+  const base = `http://localhost:${port}`;
+  const dir = newApp("product", "glass-sheet");
+  console.log(`made the sheet app in ${dir}`);
+  mkdirSync(out, { recursive: true });
+  // A floating bar is the card a compact one draws in to: the starter's compact header is let go.
+  op(dir, "setSectionLook", "home", "header", "compact", "default");
+  const dusk = builtInThemes().find((t) => t.name === "dusk");
+  if (dusk?.style.surfaces.cards !== "glass") throw new Error("dusk is no theme of glass cards.");
+  // Before this step a glass theme's cards took the theme's shadow under a lit top edge, and a
+  // border of the page's text at 12% (themes.ts before T3169).
+  const before = `:root, :root.dark, .dark { --card-shadow: ${dusk.shadow === "none" ? "" : `${dusk.shadow}, `}inset 0 1px 0 color-mix(in oklab, white 22%, transparent) !important; --card-border-color: color-mix(in oklab, var(--foreground) 12%, transparent) !important; }`;
+  const configs = [
+    ...headers.map((header, i) => ({
+      name: `header-${header}`,
+      title: `Header look ${header}, the page's cards ${cards[i]} (look plugins bar and glass), on the product starter`,
+      set: () => {
+        op(dir, "setSectionLook", "home", "header", "look", header);
+        op(dir, "setSectionLook", "home", "page", "cards", cards[i]);
+      },
+      variants: [["", undefined]],
+    })),
+    {
+      name: "theme-dusk-before-after",
+      title: "A theme of glass cards (dusk), before and after the edge and shadow of glass-frosted",
+      set: () => {
+        op(dir, "setSectionLook", "home", "header", "look", "default");
+        op(dir, "setSectionLook", "home", "page", "cards", "default");
+        op(dir, "setTheme", "--preset", "dusk");
+      },
+      variants: [
+        ["before, ", before],
+        ["after, ", undefined],
+      ],
+    },
+  ];
+  const browser = await chromium.launch();
+  try {
+    for (const config of configs) {
+      config.set();
+      const shots = [];
+      const stop = await serveDev(dir, port);
+      try {
+        for (const [device, viewport] of DEVICES) {
+          const context = await browser.newContext({ viewport });
+          try {
+            const page = await context.newPage();
+            for (const colorScheme of ["light", "dark"]) {
+              await page.emulateMedia({ colorScheme });
+              for (const [variant, style] of config.variants) {
+                await openUrl(page, `${base}/`);
+                if (style) await page.addStyleTag({ content: style });
+                await page.evaluate(() => document.fonts.ready);
+                for (const where of ["top", "over the cards"]) {
+                  const top = where === "top" ? 0 : (await sectionBox(page, "walkthrough")).top;
+                  await page.evaluate((y) => window.scrollTo(0, Math.max(0, y - 40)), top);
+                  // The bar takes its surface past the hero in one transition.
+                  await page.waitForTimeout(700);
+                  const png = await page.screenshot({ animations: "disabled" });
+                  shots.push({
+                    label: `${variant}${where}, ${device}, ${colorScheme}`,
+                    device,
+                    src: `data:image/png;base64,${png.toString("base64")}`,
+                  });
+                }
+              }
+            }
+          } finally {
+            await context.close();
+          }
+        }
+      } finally {
+        stop();
+      }
+      const html = `<!doctype html><meta charset="utf-8"><style>
+      body { margin: 0; padding: 24px; background: #888; font: 600 20px system-ui, sans-serif; color: #111; }
+      h1 { margin: 0 0 16px; font-size: 32px; }
+      main { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; align-items: start; }
+      figure { margin: 0 0 24px; } figcaption { margin-bottom: 6px; }
+      img { display: block; box-shadow: 0 2px 8px #0005; }
+      .desktop img { width: 100%; } .phone img { width: 60%; }
+    </style><h1></h1><main>${shots
+      .map(
+        (s) =>
+          `<figure class="${s.device}"><figcaption>${s.label}</figcaption><img src="${s.src}"></figure>`,
+      )
+      .join("")}</main>`;
+      const sheet = await browser.newPage({ viewport: { width: 2600, height: 1200 } });
+      await sheet.setContent(html);
+      await sheet.locator("h1").evaluate((heading, title) => {
+        heading.textContent = title;
+      }, config.title);
+      const file = join(out, `glass-${config.name}.png`);
+      await sheet.screenshot({ path: file, fullPage: true });
+      await sheet.close();
+      console.log(file);
+    }
+  } finally {
+    await browser.close();
+  }
 }

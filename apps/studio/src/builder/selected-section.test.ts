@@ -72,7 +72,10 @@ test("a picked section offers the looks that arrange it, each with its current v
   // A section that draws cards offers their look; a hero only as a stage, records only as cards.
   const cards = selectedSection(picked("section:home.classes"), {
     ...spec,
-    ux: { ...spec.ux, pages: { home: { looks: { classes: { layout: "cards", cards: "glass-clear" } } } } },
+    ux: {
+      ...spec.ux,
+      pages: { home: { looks: { classes: { layout: "cards", cards: "glass-clear" } } } },
+    },
   } as typeof spec);
   expect(cards?.choices.find((choice) => choice.key === "cards")).toMatchObject({
     current: "glass-clear",

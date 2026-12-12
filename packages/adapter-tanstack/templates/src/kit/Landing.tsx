@@ -1766,8 +1766,15 @@ function PricingView({
   const forward = (name?: string) =>
     Boolean(highlight && name && name.trim().toLowerCase() === highlight.trim().toLowerCase());
   return (
-    <Section id="pricing" texts={texts} band={band}
-      cardLook={cardLook} eyebrow={eyebrow} title={title} text={text}>
+    <Section
+      id="pricing"
+      texts={texts}
+      band={band}
+      cardLook={cardLook}
+      eyebrow={eyebrow}
+      title={title}
+      text={text}
+    >
       <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {plans.map((plan, i) => (
           <li key={plan.name}>

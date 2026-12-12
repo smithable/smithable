@@ -78,7 +78,10 @@ test("a page's cards go to each section that draws cards; a section's own wins, 
   expect(errors(read("    cards: glass-dark\n")).map((d) => d.code)).toEqual(["invalid-value"]);
   if (!ir) throw new Error("no ir");
   const items = validateUx(
-    { path: "smithable.ux.yml", text: "smithableUx: 0.1\npages:\n  items:\n    cards: glass-clear\n" },
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  items:\n    cards: glass-clear\n",
+    },
     ir,
   );
   expect(items.diagnostics.map((d) => d.code)).toContain("invalid-key");

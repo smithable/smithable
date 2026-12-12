@@ -6,7 +6,8 @@
 // Run after `pnpm build`: `node scripts/theme-sheet.mjs [preset | themes/<name>.yml …] [--out <dir>]`.
 // Without themes it shoots the four presets. Use --all for every built-in theme. Not part of `check`.
 // `--looks` shoots the looks' sheet instead (scripts/look-sheet.mjs): every named field look of the
-// registry on the product starter, desktop and phone, light and dark.
+// registry on the product starter, desktop and phone, light and dark; `--glass` the glass sheet:
+// each header and cards look, and a glass theme before and after its edge and shadow.
 import { mkdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -29,6 +30,7 @@ const { values: opts, positionals } = parseArgs({
   options: {
     all: { type: "boolean" },
     looks: { type: "boolean" },
+    glass: { type: "boolean" },
     out: { type: "string", default: "/mnt/c/Users/johan/Pictures/claude/themes" },
     port: { type: "string", default: process.env.THEME_SHEET_PORT ?? "8402" },
   },
@@ -44,6 +46,11 @@ const base = `http://localhost:${port}`;
 if (opts.looks) {
   const { lookSheet } = await import("./look-sheet.mjs");
   await lookSheet({ out: opts.out, port });
+  process.exit(0);
+}
+if (opts.glass) {
+  const { glassSheet } = await import("./look-sheet.mjs");
+  await glassSheet({ out: opts.out, port });
   process.exit(0);
 }
 
