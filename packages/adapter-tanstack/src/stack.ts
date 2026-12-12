@@ -5,7 +5,7 @@ export const STACK_INSTALL_INPUTS = {
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.7",
-    "better-auth": "1.7.29",
+    "better-auth": "1.7.30",
     // 12.x ships prebuilt binaries; 13.x always compiles from source (needs Python and a C++ compiler).
     "better-sqlite3": "12.11.1",
     "class-variance-authority": "0.7.1",
@@ -13,11 +13,11 @@ export const STACK_INSTALL_INPUTS = {
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    nodemailer: "10.4.1",
+    nodemailer: "10.6.6",
     react: "19.3.1",
     "react-dom": "19.3.1",
-    srvx: "1.0.8",
-    "tailwind-merge": "3.7.2",
+    srvx: "1.0.10",
+    "tailwind-merge": "3.7.3",
     tailwindcss: "4.3.5",
     zod: "4.6.7",
   },
@@ -28,28 +28,28 @@ export const STACK_INSTALL_INPUTS = {
    * the twenty, and imports the ones its theme uses (body, headings and labels).
    */
   fonts: {
-    "@fontsource-variable/inter": "5.3.0", // OFL-1.1, Rasmus Andersson
-    "@fontsource-variable/nunito-sans": "5.3.0", // OFL-1.1, Vernon Adams, Jacques Le Bailly
-    "@fontsource-variable/source-sans-3": "5.3.1", // OFL-1.1, Adobe
-    "@fontsource-variable/source-serif-4": "5.3.1", // OFL-1.1, Adobe
-    "@fontsource-variable/fraunces": "5.3.0", // OFL-1.1, Undercase Type
-    "@fontsource-variable/archivo-narrow": "5.3.0", // OFL-1.1, Omnibus-Type
-    "@fontsource-variable/dm-sans": "5.3.0", // OFL-1.1, Colophon Foundry
-    "@fontsource-variable/outfit": "5.3.0", // OFL-1.1, Rodrigo Fuenzalida
-    "@fontsource-variable/hanken-grotesk": "5.3.0", // OFL-1.1, Hanken Design Co.
-    "@fontsource-variable/instrument-sans": "5.3.0", // OFL-1.1, Rodrigo Fuenzalida, Jordan Egstad
-    "@fontsource-variable/mona-sans": "5.3.0", // OFL-1.1, GitHub, Degarism
-    "@fontsource-variable/bricolage-grotesque": "5.3.0", // OFL-1.1, Mathieu Triay
-    "@fontsource-variable/oswald": "5.3.0", // OFL-1.1, Vernon Adams, Kalapi Gajjar, Cyreal
-    "@fontsource-variable/big-shoulders-display": "5.3.0", // OFL-1.1, Patric King
-    "@fontsource/instrument-serif": "5.3.0", // OFL-1.1, Rodrigo Fuenzalida, Jordan Egstad
-    "@fontsource/young-serif": "5.3.0", // OFL-1.1, Bastien Sozeau, uplaod.fr
-    "@fontsource-variable/newsreader": "5.3.0", // OFL-1.1, Production Type
-    "@fontsource-variable/bodoni-moda": "5.3.0", // OFL-1.1, indestructible type*
-    "@fontsource/zilla-slab": "5.3.0", // OFL-1.1, Typotheque, Mozilla
-    "@fontsource-variable/jetbrains-mono": "5.3.0", // OFL-1.1, JetBrains, Philipp Nurullin, Konstantin Bulenkov
-    "@fontsource/bungee": "5.3.0", // OFL-1.1, David Jonathan Ross
-    "@fontsource-variable/chivo": "5.3.0", // OFL-1.1, Omnibus-Type
+    "@fontsource-variable/inter": "5.3.1", // OFL-1.1, Rasmus Andersson
+    "@fontsource-variable/nunito-sans": "5.3.1", // OFL-1.1, Vernon Adams, Jacques Le Bailly
+    "@fontsource-variable/source-sans-3": "5.3.2", // OFL-1.1, Adobe
+    "@fontsource-variable/source-serif-4": "5.3.2", // OFL-1.1, Adobe
+    "@fontsource-variable/fraunces": "5.3.1", // OFL-1.1, Undercase Type
+    "@fontsource-variable/archivo-narrow": "5.3.1", // OFL-1.1, Omnibus-Type
+    "@fontsource-variable/dm-sans": "5.3.1", // OFL-1.1, Colophon Foundry
+    "@fontsource-variable/outfit": "5.3.1", // OFL-1.1, Rodrigo Fuenzalida
+    "@fontsource-variable/hanken-grotesk": "5.3.1", // OFL-1.1, Hanken Design Co.
+    "@fontsource-variable/instrument-sans": "5.3.1", // OFL-1.1, Rodrigo Fuenzalida, Jordan Egstad
+    "@fontsource-variable/mona-sans": "5.3.1", // OFL-1.1, GitHub, Degarism
+    "@fontsource-variable/bricolage-grotesque": "5.3.1", // OFL-1.1, Mathieu Triay
+    "@fontsource-variable/oswald": "5.3.1", // OFL-1.1, Vernon Adams, Kalapi Gajjar, Cyreal
+    "@fontsource-variable/big-shoulders-display": "5.3.1", // OFL-1.1, Patric King
+    "@fontsource/instrument-serif": "5.3.1", // OFL-1.1, Rodrigo Fuenzalida, Jordan Egstad
+    "@fontsource/young-serif": "5.3.1", // OFL-1.1, Bastien Sozeau, uplaod.fr
+    "@fontsource-variable/newsreader": "5.3.1", // OFL-1.1, Production Type
+    "@fontsource-variable/bodoni-moda": "5.3.1", // OFL-1.1, indestructible type*
+    "@fontsource/zilla-slab": "5.3.1", // OFL-1.1, Typotheque, Mozilla
+    "@fontsource-variable/jetbrains-mono": "5.3.1", // OFL-1.1, JetBrains, Philipp Nurullin, Konstantin Bulenkov
+    "@fontsource/bungee": "5.3.1", // OFL-1.1, David Jonathan Ross
+    "@fontsource-variable/chivo": "5.3.1", // OFL-1.1, Omnibus-Type
   },
   /**
    * Security fixes for dependencies of dependencies, kept in the project's pnpm-workspace.yaml
@@ -68,7 +68,7 @@ export const STACK_INSTALL_INPUTS = {
     "@tanstack/router-cli": "1.167.46",
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
-    "@types/node": "24.19.4",
+    "@types/node": "24.19.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
