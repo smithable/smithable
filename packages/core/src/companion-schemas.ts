@@ -6,7 +6,7 @@
 import { AUTH_VERSION, PROVIDERS } from "./auth.js";
 import { CONTENT_VERSION, LANGUAGES, PICTURE_KINDS } from "./content.js";
 import { CONTEXT_SCHEMA } from "./context-file.js";
-import { CARDS_LOOKS, FIELD_LOOKS } from "./look-plugins.js";
+import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 import type { JsonSchema } from "./section.js";
 import { FONTS } from "./theme.js";
 import {
@@ -594,6 +594,28 @@ export const UX_SCHEMA: JsonSchema = {
         voice: {
           enum: ["plain", "friendly", "formal"],
           description: "plain (the default: short, no pleasantries), friendly or formal.",
+        },
+      },
+    },
+    field: {
+      enum: [...FIELD_LOOKS],
+      description:
+        "The field behind every landing page's sections that take one, unless a page or a section says its own; none stops it.",
+    },
+    cards: {
+      enum: [...CARDS_LOOKS],
+      description:
+        "The cards of every landing page's sections that draw cards, unless a page or a section says its own; none stops it.",
+    },
+    header: {
+      type: "object",
+      description: "The header of every landing page, under what a page says of its own: its look.",
+      additionalProperties: false,
+      properties: {
+        look: {
+          enum: [...HEADER_MATERIALS],
+          description:
+            "The look of every landing page's header, unless a page says its own (none, its own surface).",
         },
       },
     },

@@ -1,0 +1,191 @@
+// The app's looks for every landing page (docs/design/look-plugins.md §5): app, then page, then
+// section, the nearest winning; none stops it.
+import { expect, test } from "vitest";
+import { applyOperation } from "./apply.js";
+import { validateSpec } from "./spec.js";
+import { builtInThemes, type ThemeIR } from "./theme.js";
+import { validateUx } from "./ux.js";
+
+const spec = `smithable: 0.1
+app: { name: Site }
+models:
+  Item: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      features:
+      testimonials:
+      callToAction: { button: items }
+      footer:
+  about:
+    route: /about
+    landing:
+      hero:
+      features:
+      callToAction: { button: items }
+      footer:
+  items: { crud: Item }
+`;
+const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+const read = (text: string) => {
+  if (!ir) throw new Error("no ir");
+  return validateUx({ path: "smithable.ux.yml", text: `smithableUx: 0.1\n${text}` }, ir);
+};
+const errors = (r: ReturnType<typeof read>) => r.diagnostics.filter((d) => d.severity === "error");
+
+test("the app's looks reach every landing page; a page's own is nearer, a section's nearer still", () => {
+  const r = read(
+    [
+      "field: rays-soft",
+      "cards: glass-clear",
+      "header: { look: translucent }",
+      "pages:",
+      "  home:",
+      "    field: none",
+      "    cards: glass-frosted",
+      "    header: { look: none }",
+      "    sections: { features: { cards: none } }",
+      "",
+    ].join("\n"),
+  );
+  expect(errors(r)).toEqual([]);
+  expect(r.ux?.field).toBe("rays-soft");
+  expect(r.ux?.cards).toBe("glass-clear");
+  expect(r.ux?.header).toEqual({ look: "translucent" });
+  const home = r.ux?.pages.home;
+  // The page's none stops the app's field; the page's cards win over the app's, the section's
+  // none over the page's; the page's header look none over the app's.
+  expect(home?.looks?.callToAction?.field).toBeUndefined();
+  expect(home?.looks?.testimonials?.cards).toBe("glass-frosted");
+  expect(home?.looks?.features?.cards).toBe("none");
+  expect(home?.header?.look).toBe("none");
+  // A page the file does not name takes the app's looks as they are.
+  const about = r.ux?.pages.about;
+  expect(about?.looks?.callToAction?.field).toBe("rays-soft");
+  expect(about?.looks?.features?.cards).toBe("glass-clear");
+  expect(about?.header?.look).toBe("translucent");
+  // A split hero draws no cards and takes no field: it skips both, silently.
+  expect(about?.looks?.hero).toBeUndefined();
+  // Only landing pages.
+  expect(r.ux?.pages.items).toBeUndefined();
+});
+
+test("nothing said at app level leaves the pages as they were", () => {
+  const r = read("pages:\n  home:\n    cards: glass-clear\n");
+  expect(errors(r)).toEqual([]);
+  expect(r.ux?.pages.about).toBeUndefined();
+  expect(r.ux?.pages.home?.header).toBeUndefined();
+});
+
+test("the app's header look is refused on a page whose header does not go with it, at the page's line", () => {
+  const r = read(
+    "header: { look: translucent }\npages:\n  home:\n    header: { position: scrolling }\n",
+  );
+  expect(errors(r).map((d) => [d.message, d.line])).toEqual([
+    [
+      `The app's header look translucent does not go with position: scrolling, which leaves nothing under it to show through, on page "home".`,
+      5,
+    ],
+  ]);
+});
+
+test("the app's looks are checked: a look the slot does not have is refused", () => {
+  expect(errors(read("cards: rays-soft\n")).map((d) => d.message)).toEqual([
+    '"cards" is one of none, glass-frosted, glass-clear.',
+  ]);
+  expect(errors(read("header: { look: glass-clear }\n")).map((d) => d.code)).toEqual([
+    "invalid-value",
+  ]);
+  expect(errors(read("header: { position: scrolling }\n")).map((d) => d.code)).toEqual([
+    "unknown-key",
+  ]);
+});
+
+test("setAppLook writes the app's looks and takes them away with default", () => {
+  const field = applyOperation({ spec }, "setAppLook", { slot: "field", look: "rays-soft" });
+  if (!field.ok) throw new Error(field.message);
+  expect(field.files.ux).toContain("field: rays-soft");
+  const header = applyOperation(field.files, "setAppLook", {
+    slot: "header",
+    look: "floating-glass",
+  });
+  if (!header.ok) throw new Error(header.message);
+  expect(header.files.ux).toContain("look: floating-glass");
+  const back = applyOperation(header.files, "setAppLook", { slot: "field", look: "default" });
+  if (!back.ok) throw new Error(back.message);
+  expect(back.files.ux).not.toContain("field:");
+  const wrong = applyOperation({ spec }, "setAppLook", { slot: "cards", look: "rays-soft" });
+  expect(wrong.ok).toBe(false);
+});
+
+test("the app's floating header is refused at the page's compact, also beside a scrolling position", () => {
+  const r = read(
+    "header: { look: floating-glass }\npages:\n  home:\n    header: { position: scrolling, compact: scroll }\n",
+  );
+  expect(errors(r).map((d) => [d.message.split(",")[0], d.column])).toEqual([
+    // Column 45: the value of compact, not of position (25).
+    ["The app's header look floating-glass does not go with compact: scroll", 45],
+  ]);
+});
+
+test("a mixed page's records as a list draw no cards: their cards are left out there too", () => {
+  const mixed = validateSpec({
+    path: "smithable.yml",
+    text: spec.replace(
+      "  items: { crud: Item }\n",
+      "  items:\n    crud: Item\n    sections:\n      more: { records: Item }\n",
+    ),
+  }).ir;
+  if (!mixed) throw new Error("no ir");
+  const r = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  items:\n    sections: { more: { layout: list, cards: glass-clear } }\n",
+    },
+    mixed,
+  );
+  expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  expect(r.ux?.pages.items?.looks?.more?.layout).toBe("list");
+  expect(r.ux?.pages.items?.looks?.more?.cards).toBeUndefined();
+});
+
+test("the app's header look is nearer than a theme's default one, which shows as masked", () => {
+  if (!ir) throw new Error("no ir");
+  const base = builtInThemes()[0];
+  if (!base) throw new Error("no theme");
+  const theme: ThemeIR = {
+    ...base,
+    name: "barred",
+    source: "project",
+    defaults: { kinds: { landing: { header: { look: "translucent" } } } },
+  };
+  const r = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\ntheme: { preset: barred }\nheader: { look: floating-glass }\npages:\n  home:\n    cards: glass-clear\n",
+    },
+    ir,
+    [theme],
+  );
+  expect(errors(r)).toEqual([]);
+  // A page the file names and one it does not: both take the app's look over the theme's.
+  expect(r.ux?.pages.home?.header?.look).toBe("floating-glass");
+  expect(r.ux?.pages.about?.header?.look).toBe("floating-glass");
+  // What --explain shows: the theme's look, masked on both pages, used on none.
+  const masked = (r.ux?.inherited?.masked ?? []).map((f) => f.path.join("."));
+  expect(masked).toEqual(
+    expect.arrayContaining(["pages.home.header.look", "pages.about.header.look"]),
+  );
+  expect((r.ux?.inherited?.used ?? []).map((f) => f.path.join("."))).not.toContain(
+    "pages.home.header.look",
+  );
+  // Without the app's look, the theme's stands.
+  const plain = validateUx(
+    { path: "smithable.ux.yml", text: "smithableUx: 0.1\ntheme: { preset: barred }\n" },
+    ir,
+    [theme],
+  );
+  expect(plain.ux?.pages.home?.header?.look).toBe("translucent");
+});

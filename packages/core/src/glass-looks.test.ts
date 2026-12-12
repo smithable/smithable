@@ -153,9 +153,8 @@ test("every built-in theme reads on every glass look, on the page and its soft a
         if (barLowContrast(tokens, glassOpacity(look) ?? 1).length)
           refused.push(`${theme.name} ${mode} ${look}`);
     }
-  // The one refused: neo-brutalism in dark mode, either glass: its muted text on its own card is
-  // 3.9:1, which the opaque card under reduced transparency shows.
-  expect(refused).toEqual(["neo-brutalism dark glass-frosted", "neo-brutalism dark glass-clear"]);
+  // None refused: neo-brutalism's dark muted text was lifted to read on its own card (T3179).
+  expect(refused).toEqual([]);
 });
 
 test("setSectionLook sets a page's cards and a header's look, and refuses a refused pair", () => {

@@ -6,6 +6,7 @@ import { isScalar, LineCounter, parseDocument } from "yaml";
 import { clamp, contrast, gamutMap, hexOf, hexToRgb, over, rgbToOklch } from "./color.js";
 import { checkKeys, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
+import { glassOpacity } from "./look-plugins.js";
 import { didYouMean } from "./suggest.js";
 import { readThemeDefaults, type ThemeUxDefaults } from "./theme-default-schema.js";
 import { THEME_LIBRARY } from "./theme-library.js";
@@ -338,24 +339,17 @@ export function parseTheme(
         else ctx.warning(node, "theme-contrast", problem);
       // Text on a glass card is read on the card's tint at the kit's least opacity over what is
       // behind it: the page, a soft band (muted) or a strong one (a step further from the page).
-      if (style.surfaces.cards === "glass") {
-        const t = modes[mode];
-        const behind = [
-          t.background,
-          t.muted,
-          ...(style.surfaces.bands === "strong" ? [towards(t.muted, t.foreground, 0.12)] : []),
-        ];
-        for (const text of ["card-foreground", "muted-foreground"] as const) {
-          const worst = Math.min(
-            ...behind.map((b) => contrast(t[text], towards(b, t.card, GLASS_OPACITY))),
-          );
-          if (worst < 4.5) {
-            const problem = `In ${mode} mode, ${text === "card-foreground" ? "the text" : "the muted text"} on a glass card may be hard to read (${worst.toFixed(1)}:1 at its worst; 4.5:1 is the floor).`;
-            if (options.contrast === "error") ctx.error(node, "theme-contrast", problem);
-            else ctx.warning(node, "theme-contrast", problem);
-          }
+      if (style.surfaces.cards === "glass")
+        for (const { text, got } of cardsLowContrast(
+          modes[mode],
+          "none",
+          GLASS_OPACITY,
+          style.surfaces.bands === "strong",
+        )) {
+          const problem = `In ${mode} mode, ${text === "card-foreground" ? "the text" : "the muted text"} on a glass card may be hard to read (${got.toFixed(1)}:1 at its worst; 4.5:1 is the floor).`;
+          if (options.contrast === "error") ctx.error(node, "theme-contrast", problem);
+          else ctx.warning(node, "theme-contrast", problem);
         }
-      }
     }
   }
   // One mode by design: the other is the same colours, so every reader finds both.
@@ -382,8 +376,8 @@ export function parseTheme(
   };
 }
 
-/** The least opaque a glass card gets in the kit: what its text is checked against. */
-const GLASS_OPACITY = 0.65;
+/** A theme's glass is the cards look glass-frosted: its text is checked at that look's opacity. */
+const GLASS_OPACITY = glassOpacity("glass-frosted") ?? 0.65;
 
 /**
  * A color moved towards another by a share of the way (0 stays, 1 arrives), mixed in OKLab, so a
@@ -604,6 +598,7 @@ const PAIRS: [text: TokenName, on: TokenName, ratio: number][] = [
   ["primary-foreground", "primary", 4.5],
   ["secondary-foreground", "secondary", 4.5],
   ["muted-foreground", "muted", 4.5],
+  ["muted-foreground", "card", 4.5],
   ["accent-foreground", "accent", 4.5],
   ["sidebar-foreground", "sidebar", 4.5],
   ["destructive-foreground", "destructive", 4.5],

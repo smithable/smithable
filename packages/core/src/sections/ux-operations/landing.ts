@@ -1,7 +1,7 @@
 // The ux file's landing page operations (../ux-operations.ts): a page's frame, a landing page's
 // width and its sections' looks.
 
-import { CARDS_LOOKS, FIELD_LOOKS } from "../../look-plugins.js";
+import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { HEADER_LOOKS, SECTION_LOOKS } from "../../ux.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
@@ -76,6 +76,47 @@ export const setLandingWidth: Operation<{
 };
 
 /** A landing section's look (docs/design/look.md §1.4), e.g. a split hero or a carousel. */
+/**
+ * The app's looks for every landing page (docs/design/look-plugins.md §5): its sections' field
+ * and cards and its header's look, under what a page or a section says; default removes the key.
+ */
+export const setAppLook: Operation<{ slot: string; look: string }> = {
+  name: "setAppLook",
+  sets: ["smithable.ux.yml:field", "smithable.ux.yml:cards", "smithable.ux.yml:header.look"],
+  summary: `Give every landing page a look, under what a page or a section says of its own: field (${FIELD_LOOKS.join(", ")}) behind the sections that take one, cards (${CARDS_LOOKS.join(", ")}) for the sections that draw cards, or header (${HEADER_MATERIALS.join(", ")}) for the top bar; none stops it, "default" removes it.`,
+  schema: {
+    type: "object",
+    required: ["slot", "look"],
+    additionalProperties: false,
+    properties: {
+      slot: { type: "string", enum: ["field", "cards", "header"] },
+      look: {
+        type: "string",
+        description: "A look the slot takes, or default to remove the app's.",
+      },
+    },
+  },
+  positional: ["slot", "look"],
+  describe: ({ slot, look }) =>
+    look === "default" || look === "inherit"
+      ? `Leave the landing pages without the app's ${slot === "header" ? "header look" : slot}`
+      : `Give every landing page's ${slot === "field" ? "sections the" : slot === "cards" ? "sections" : "header the"} ${look}${slot === "cards" ? " cards" : slot === "field" ? " field" : " look"}`,
+  destructive: () => false,
+  apply(editors, { slot, look }) {
+    const looks: readonly string[] =
+      slot === "field" ? FIELD_LOOKS : slot === "cards" ? CARDS_LOOKS : HEADER_MATERIALS;
+    const reset = look === "default" || look === "inherit";
+    if (!["field", "cards", "header"].includes(slot))
+      throw new OperationError(`The app's looks are field, cards and header; not "${slot}".`);
+    if (!reset && !looks.includes(look))
+      throw new OperationError(`The app's ${slot} is one of ${looks.join(", ")}.`);
+    editors.ux.put(slot === "header" ? ["header", "look"] : [slot], reset ? undefined : look, {
+      prune: 0,
+    });
+    return [];
+  },
+};
+
 export const setSectionLook: Operation<{
   page: string;
   section: string;
