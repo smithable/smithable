@@ -1,5 +1,3 @@
-import { FONTS, THEME_PRESETS } from "@smithable/core";
-
 /**
  * What a line says to the sample users, when it is that: let them run, or stop them. A bare
  * "stop" is theirs only while they run; otherwise it is said to Smith.
@@ -69,9 +67,6 @@ export function feedbackRequest(text: string): string | undefined {
 /** What a request about the look is about, when it names nothing to change it to. */
 export type LookAbout = "font" | "theme" | "colours" | "pictures" | "look";
 
-const COLOUR_WORDS =
-  /\b(red|orange|yellow|green|teal|cyan|blue|navy|indigo|purple|violet|pink|magenta|brown|beige|black|white|grey|gray|gold|silver|dark|light|warm|cool|calm|bright|muted|pastel)\b|#[0-9a-f]{3,8}\b/i;
-
 /**
  * A request to change the app's look (theme, font, colours, pictures) that names no font, theme or
  * colour, read by rule (Johan, 2026-12-05): Smith opens the look's controls and says so, rather
@@ -85,25 +80,25 @@ export function lookRequest(text: string): LookAbout | undefined {
     .toLowerCase()
     .replace(/[\s.!?]+$/, "")
     .trim();
-  if (said.split(/\s+/).length > 10) return undefined;
-  const names = [...FONTS, ...THEME_PRESETS].some((n) =>
-    new RegExp(`\\b${n.toLowerCase().replace(/[-\s]+/g, "[-\\s]?")}\\b`).test(said),
-  );
-  // A size, a weight or a number is a change of its own (a style), proposed as asked; so is
-  // anything named after "to" ("to semibold"), unless it names nothing ("to something else").
-  const detail =
-    /\b(sizes?|bigger|smaller|larger|small|large|tiny|huge|bold(er)?|semi-?bold|thin|italic|weight|heavy|condensed|serif|sans|mono(space)?|uppercase|px|rem|em|pt)\b|\d/;
-  const nouns = LOOK_WORDS.map(([, words]) => words).join("|");
-  const named = new RegExp(
-    `\\b(?:${nouns})\\s+(?:to|into)\\s+(?!(?:something|another|a different|a new|some other|one)\\b)\\S`,
-  );
-  if (names || COLOUR_WORDS.test(said) || detail.test(said) || named.test(said)) return undefined;
-  const changing =
-    /^(?:i (?:want|would like) to |i['’]d like to |can (?:i|you) |let me |please |help me )?(?:change|switch|pick|choose|edit|update|try|set|swap|see|show me)\b|\b(?:another|a different|a new|other)\b/.test(
-      said,
+  // The look's word is the object the request ends on (Fable's read of #1808): "change the
+  // font", "I want a different theme", "change the app's look or theme", "change the font to
+  // something else". A word of the look elsewhere ("add another picture field", "the photos
+  // page") is another request, and anything named after it ("to Inter", "to semibold") a value.
+  const prefix =
+    "(?:i (?:want|would like) to |i['’]d like to |can (?:i|you) |let me |please |help me |i want |i would like |i['’]d like )?";
+  const verb = "(?:(?:change|switch|pick|choose|edit|update|try|set|swap|see|show me|use) )";
+  const owner = "(?:(?:the|my|our|its|this|a|an) )?(?:(?:app|site)['’]s )?";
+  const fresh = "(?:another|a different|a new|some other|other|new|different) ";
+  const tail =
+    "(?: or (?:the )?themes?)?(?: of (?:the|my|this|our) (?:app|site))?(?: (?:to|into) (?:something else|something different|another one|a different one|a new one|another))?";
+  for (const [about, words] of LOOK_WORDS) {
+    const noun = `(?:${words})`;
+    const asked = new RegExp(
+      `^${prefix}(?:${verb}(?:${owner}|${fresh})|${verb}?${fresh})${noun}${tail}$`,
     );
-  if (!changing) return undefined;
-  return LOOK_WORDS.find(([, words]) => new RegExp(`\\b(?:${words})\\b`).test(said))?.[0];
+    if (asked.test(said)) return about;
+  }
+  return undefined;
 }
 
 /** The words for each part of the look, in the order they are told apart. */

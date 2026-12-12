@@ -129,6 +129,13 @@ test("a change of the look that names nothing opens the look's controls, by rule
   expect(lookRequest("I'd like to change the font")).toBe("font");
   expect(lookRequest("I’d like a different theme")).toBe("theme");
   expect(lookRequest("make the header #2563eb")).toBeUndefined();
+  // A word of the look that is not the request's object: another request (Fable's read).
+  expect(lookRequest("add a new page with photos of the team")).toBeUndefined();
+  expect(lookRequest("add another picture field to products")).toBeUndefined();
+  expect(lookRequest("change the title of the photos page")).toBeUndefined();
+  expect(lookRequest("update the style field on products")).toBeUndefined();
+  expect(lookRequest("set the design page as home")).toBeUndefined();
+  expect(lookRequest("change the look of the app")).toBe("look");
   // Not about the look, or not a change.
   expect(lookRequest("add a phone field to customers")).toBeUndefined();
   expect(lookRequest("which font does the app use?")).toBeUndefined();
