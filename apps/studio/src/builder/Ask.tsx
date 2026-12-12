@@ -731,32 +731,48 @@ export function Ask({
   // Once per part, as soon as there is a voice (after the greeting, which waits for one too); a
   // voice that has not started within five seconds (blocked, lost) does not hold the next part.
   const spokenPart = useRef(0);
+  /** The part the voice is now saying, or queued behind what it says: its fall ends that part. */
+  const voicedPart = useRef(0);
+  const late = useRef<ReturnType<typeof setTimeout>>(undefined);
   const speakingNow = useRef(false);
   speakingNow.current = speech.speaking;
+  const release = (part: number) => {
+    clearTimeout(late.current);
+    voicedPart.current = 0;
+    show?.voice(part, true);
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new part or a voice is the signal
   useEffect(() => {
     if (!presenting) {
+      clearTimeout(late.current);
       spokenPart.current = 0;
+      voicedPart.current = 0;
       return;
     }
+    // The voice gone while a part waited for it: the part is not held.
+    if (!speech.canSpeak && spokenPart.current && voicedPart.current === spokenPart.current)
+      return release(spokenPart.current);
     if (!shown || !speech.canSpeak || spokenPart.current === partsSaid) return;
-    spokenPart.current = partsSaid;
+    const part = partsSaid;
+    spokenPart.current = part;
     speech.speak(shown.text);
     if (!speech.sound || speech.blocked) return;
-    const part = partsSaid;
+    // Queued behind a line still being said (the greeting), the voice's next fall is this part's.
+    voicedPart.current = speakingNow.current ? part : 0;
     show?.voice(part, false);
-    const late = setTimeout(() => {
-      if (!speakingNow.current) show?.voice(part, true);
+    clearTimeout(late.current);
+    late.current = setTimeout(() => {
+      if (!speakingNow.current && spokenPart.current === part) release(part);
     }, 5000);
-    return () => clearTimeout(late);
   }, [presenting, partsSaid, speech.canSpeak]);
-  // The voice fell quiet: the part given to it is said.
-  const wasSpeaking = useRef(false);
+  useEffect(() => () => clearTimeout(late.current), []);
+  // The voice started after the part was given to it, then fell quiet: that part is said.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the voice's state is the signal
   useEffect(() => {
-    if (wasSpeaking.current && !speech.speaking && presenting && spokenPart.current)
-      show?.voice(spokenPart.current, true);
-    wasSpeaking.current = speech.speaking;
+    const part = spokenPart.current;
+    if (!presenting || !part) return;
+    if (speech.speaking) voicedPart.current = part;
+    else if (voicedPart.current === part) release(part);
   }, [speech.speaking]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new proposal is the signal
   useEffect(() => {

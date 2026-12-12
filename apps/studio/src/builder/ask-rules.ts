@@ -89,9 +89,13 @@ export function lookRequest(text: string): LookAbout | undefined {
   const names = [...FONTS, ...THEME_PRESETS].some((n) =>
     new RegExp(`\\b${n.toLowerCase().replace(/[-\s]+/g, "[-\\s]?")}\\b`).test(said),
   );
-  // A size, a weight or a number is a change of its own (a style), proposed as asked.
-  const detail = /\b(sizes?|bigger|smaller|larger|bold(er)?|italic|weight|px|rem|em|pt)\b|\d/;
-  if (names || COLOUR_WORDS.test(said) || detail.test(said)) return undefined;
+  // A size, a weight or a number is a change of its own (a style), proposed as asked; so is
+  // anything named after "to" ("to semibold"), unless it names nothing ("to something else").
+  const detail =
+    /\b(sizes?|bigger|smaller|larger|small|large|tiny|huge|bold(er)?|semi-?bold|thin|italic|weight|heavy|condensed|serif|sans|mono(space)?|uppercase|px|rem|em|pt)\b|\d/;
+  const named =
+    /\b(?:fonts?|typefaces?|themes?|colou?rs?|palette|pictures?|images?|photos?|look|style|design)\s+(?:to|into)\s+(?!(?:something|another|a different|a new|some other|one)\b)\S/;
+  if (names || COLOUR_WORDS.test(said) || detail.test(said) || named.test(said)) return undefined;
   const changing =
     /^(?:i (?:want|would like) to |i['’]d like to |can (?:i|you) |let me |please |help me )?(?:change|switch|pick|choose|edit|update|try|set|swap|see|show me)\b|\b(?:another|a different|a new|other)\b/.test(
       said,
