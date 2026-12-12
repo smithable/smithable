@@ -66,11 +66,11 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --heading-case: none;
   --heading-align: start;
   --heading-inline: 0;
-  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08), inset 0 1px 0 color-mix(in oklab, white 22%, transparent);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px -4px color-mix(in oklab, var(--primary) 16%, transparent), 0 16px 40px -12px color-mix(in oklab, var(--primary) 22%, transparent), inset 0 1px 0 color-mix(in oklab, white 24%, transparent);
   --card-border: 1px;
-  --card-border-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --card-border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
   --card-surface: color-mix(in oklab, var(--card) 65%, transparent);
-  --card-blur: blur(14px) saturate(1.2);
+  --card-blur: blur(14px);
   --band-step: 12%;
   --texture: none;
   --section-background: transparent;

@@ -26,7 +26,14 @@ export function PageShell({ ux, page, run }: { ux: UxIR; page?: PageIR; run: Run
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium">Page shell</legend>
           <UxChoice id="width" data={ux.pages[page.id] ?? {}} page={page.id} run={run} />
-          <UxChoice id="headerPosition" data={ux.pages[page.id] ?? {}} page={page.id} run={run} />
+          <UxChoice id="pageCards" data={ux.pages[page.id] ?? {}} page={page.id} run={run} />
+          <UxChoice
+            id="headerPosition"
+            data={ux.pages[page.id] ?? {}}
+            page={page.id}
+            context={{ kind: "landing", header: ux.pages[page.id]?.header ?? {} }}
+            run={run}
+          />
           <UxChoice
             id="headerOver"
             data={ux.pages[page.id] ?? {}}
@@ -40,7 +47,20 @@ export function PageShell({ ux, page, run }: { ux: UxIR; page?: PageIR; run: Run
             }}
             run={run}
           />
-          <UxChoice id="headerCompact" data={ux.pages[page.id] ?? {}} page={page.id} run={run} />
+          <UxChoice
+            id="headerCompact"
+            data={ux.pages[page.id] ?? {}}
+            page={page.id}
+            context={{ kind: "landing", header: ux.pages[page.id]?.header ?? {} }}
+            run={run}
+          />
+          <UxChoice
+            id="headerLook"
+            data={ux.pages[page.id] ?? {}}
+            page={page.id}
+            context={{ kind: "landing", header: ux.pages[page.id]?.header ?? {} }}
+            run={run}
+          />
         </fieldset>
       )}
     </>

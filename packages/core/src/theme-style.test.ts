@@ -204,6 +204,14 @@ test("look breadth (docs/design/look-breadth.md §2–3): the new faces and fiel
   expect(faint.diagnostics.map((d) => d.message)).toEqual(
     expect.arrayContaining([expect.stringContaining("glass card")]),
   );
+  // A theme in oklch colours is read in hex as it is parsed, so its glass is checked as well.
+  const oklch = parseTheme({
+    path: "themes/x.yml",
+    text: `smithableTheme: 0.1\nsurfaces: { cards: glass }\nlight: { primary: "oklch(0.5 0.1 150)", background: "oklch(0.2 0.01 150)", foreground: "oklch(0.95 0.01 150)", card: "oklch(0.98 0 0)" }\ndark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }\n`,
+  });
+  expect(oklch.diagnostics.map((d) => d.message)).toEqual(
+    expect.arrayContaining([expect.stringContaining("on a glass card may be hard to read (2.1:1")]),
+  );
 });
 
 test("a one-mode theme (modes: light | dark) carries one block and fills the other", () => {

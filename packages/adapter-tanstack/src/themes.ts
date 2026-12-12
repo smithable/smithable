@@ -111,6 +111,12 @@ const BUTTON_RADIUS = { rounded: "calc(var(--radius) - 2px)", pill: "9999px", sq
 /** The opacity of a glass card's tint: the least the contrast check reads text on (core theme.ts). */
 const GLASS = "65%";
 /**
+ * A glass card's layered shadow in the primary's tint and its lit top edge: the cards look's, not
+ * the theme's shadow (src/kit/looks/glass.css draws the same for a section's glass).
+ */
+const GLASS_SHADOW =
+  "0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px -4px color-mix(in oklab, var(--primary) 16%, transparent), 0 16px 40px -12px color-mix(in oklab, var(--primary) 22%, transparent), inset 0 1px 0 color-mix(in oklab, white 24%, transparent)";
+/**
  * A quiet noise (grain) or a paper fibre (paper) over the page's surfaces: an SVG with a
  * turbulence filter as the background image, so no file and no script (look-breadth.md §3).
  */
@@ -203,24 +209,20 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "heading-align": style.headings.align === "center" ? "center" : "start",
     "heading-inline": style.headings.align === "center" ? "auto" : "0",
     // A card: a border (bordered), the theme's shadow alone (raised), neither (flat), or glass:
-    // the card's colour at GLASS over what is behind, blurred, with a lit top edge.
-    "card-shadow":
-      s.cards === "flat"
-        ? "none"
-        : glass
-          ? `${theme.shadow === "none" ? "" : `${theme.shadow}, `}inset 0 1px 0 color-mix(in oklab, white 22%, transparent)`
-          : theme.shadow,
+    // the card's colour at GLASS over what is behind, blurred, under a hairline edge, with a
+    // layered shadow in the primary's tint and a lit top edge (the glass-frosted look's).
+    "card-shadow": s.cards === "flat" ? "none" : glass ? GLASS_SHADOW : theme.shadow,
     "card-border": s.cards === "bordered" || glass ? "1px" : "0",
     "card-border-color":
       s.cards === "bordered"
         ? "var(--border)"
         : glass
-          ? "color-mix(in oklab, var(--foreground) 12%, transparent)"
+          ? "color-mix(in oklab, var(--card-foreground) 14%, transparent)"
           : "transparent",
     "card-surface": glass
       ? `color-mix(in oklab, var(--card) ${GLASS}, transparent)`
       : "var(--card)",
-    "card-blur": glass ? "blur(14px) saturate(1.2)" : "none",
+    "card-blur": glass ? "blur(14px)" : "none",
     // How far a band's paper steps from the page past the muted surface (surfaces.bands).
     "band-step": s.bands === "strong" ? "12%" : "0%",
     texture: TEXTURE[style.texture],

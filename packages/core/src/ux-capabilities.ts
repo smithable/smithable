@@ -1,5 +1,7 @@
 // Bounded presentation capabilities shared by operation schemas and contextual editors.
 // Keep this module free of registry/parser imports: themes may consult it during initialization.
+import { CARDS_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
+
 export const NAVIGATIONS = ["sidebar", "topbar", "topbar-centered"] as const;
 export const CHROMES = ["light", "dark"] as const;
 export const ACTIVES = ["filled", "subtle", "underline"] as const;
@@ -9,6 +11,9 @@ export const HEADER_LOOKS: Record<string, readonly string[]> = {
   over: ["none", "hero"],
   // Scroll: past the first screen's top the bar draws in to a smaller card, in the same space.
   compact: ["none", "scroll"],
+  // Its material (look-plugins.ts): its own surface (none), or a bar of glass the page shows
+  // through, across the top (translucent) or inset from the edges, rounded (floating-glass).
+  look: HEADER_MATERIALS,
 };
 
 export interface UxCapability {
@@ -126,6 +131,36 @@ export const UX_CAPABILITIES = {
     rawPath: ["header", "compact"],
     structural: true,
     themeDefault: false,
+  },
+  pageCards: {
+    label: "Cards",
+    operation: "setSectionLook",
+    argument: "value",
+    fixed: { section: "page", key: "cards" },
+    scope: "page",
+    kinds: ["landing"],
+    values: CARDS_LOOKS,
+    reset: "inherit",
+    fallback: "none",
+    path: ["cards"],
+    rawPath: ["cards"],
+    structural: true,
+    themeDefault: false,
+  },
+  headerLook: {
+    label: "Header material",
+    operation: "setSectionLook",
+    argument: "value",
+    fixed: { section: "header", key: "look" },
+    scope: "page",
+    kinds: ["landing"],
+    values: HEADER_LOOKS.look ?? [],
+    reset: "inherit",
+    fallback: "none",
+    path: ["header", "look"],
+    rawPath: ["header", "look"],
+    structural: true,
+    themeDefault: true,
   },
   mark: {
     label: "Record marks",
@@ -285,6 +320,8 @@ export interface UxChoiceContext {
   hasSummary?: boolean;
   summaryReason?: string;
   headerOverHero?: boolean;
+  /** The header's position, compact and material as they are: for the pairs refused. */
+  header?: { position?: string; compact?: string; look?: string };
 }
 /** Explanations shared by controls and inherited-default compatibility checks. Core validation
  * remains authoritative when an operation applies the requested value. */
@@ -309,5 +346,11 @@ export function uxChoiceProblem(
     return context.summaryReason ?? "This model has no status, amount or date fields to summarize.";
   if (id === "headerOver" && value === "hero" && !context.headerOverHero)
     return "A header can float over a cover or photo hero.";
+  // The pairs the ux check refuses (readHeaderLook), from either side.
+  const h = { ...context.header, [cap.path.at(-1) ?? ""]: value };
+  if (context.header && h.look === "translucent" && h.position === "scrolling")
+    return "A translucent header shows the page scrolling under it: keep it sticky.";
+  if (context.header && h.look === "floating-glass" && h.compact === "scroll")
+    return "A floating header is a card already: it does not draw in on scroll.";
   return undefined;
 }

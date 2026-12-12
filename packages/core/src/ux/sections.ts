@@ -6,7 +6,7 @@ import { checkKeys, mapEntries, type ParseContext, readNameList, readString } fr
 import { UxDefaultContext } from "../default-context.js";
 import type { PageIR, SpecIR } from "../ir.js";
 import { pageModel } from "../patterns.js";
-import { SECTION_LOOKS } from "../section-looks.js";
+import { drawsCards, SECTION_LOOKS } from "../section-looks.js";
 import { didYouMean } from "../suggest.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
@@ -40,9 +40,11 @@ export function readHeaderLook(
 ): HeaderLook {
   const at = `the header of ${where}`;
   const look: HeaderLook = {};
+  let material: ParsedNode | null = null;
   for (const option of checkKeys(ctx, mapEntries(ctx, node, at) ?? [], at, {
     allowed: Object.keys(HEADER_LOOKS),
   })) {
+    if (option.key === "look") material = option.value;
     const values = HEADER_LOOKS[option.key] ?? [];
     const value = isScalar(option.value) ? option.value.value : undefined;
     if (typeof value !== "string" || !values.includes(value)) {
@@ -55,7 +57,48 @@ export function readHeaderLook(
     }
     (look as Record<string, unknown>)[option.key] = value;
   }
+  // A translucent bar shows what scrolls under it, and a scrolling header has nothing under it;
+  // a floating bar is already the card a compact one draws in to.
+  const pair =
+    look.look === "translucent" && look.position === "scrolling"
+      ? "position: scrolling, which leaves nothing under it to show through"
+      : look.look === "floating-glass" && look.compact === "scroll"
+        ? "compact: scroll, since a floating bar is already the card it draws in to"
+        : undefined;
+  if (pair) {
+    ctx.error(material, "invalid-value", `"look: ${look.look}" of ${at} does not go with ${pair}.`);
+    delete look.look;
+  }
   return look;
+}
+
+/**
+ * A landing page's cards for its sections that draw cards (docs/design/look-plugins.md §5): page,
+ * then section, the nearest winning; `none` stops it. Their contrast is checked where they end up
+ * (checkGlass).
+ */
+export function inheritPageCards(
+  ctx: ParseContext,
+  page: string,
+  spec: PageIR,
+  result: PageUx,
+): void {
+  const prepared = ctx instanceof UxDefaultContext ? ctx.prepared : undefined;
+  for (const section of spec.sections.filter((s) => !s.own)) {
+    const look = result.looks?.[section.name] ?? {};
+    if (!drawsCards(section, look)) continue;
+    const themed = prepared?.facts.find(
+      (f) => f.page === page && f.section === section.name && f.path.at(-1) === "cards",
+    );
+    if (look.cards !== undefined && !themed) continue;
+    if (themed && prepared) {
+      // The page is nearer than the theme: the theme's cards show as masked.
+      prepared.skipped.delete(themed);
+      prepared.facts.splice(prepared.facts.indexOf(themed), 1);
+      prepared.masked.push(themed);
+    }
+    result.looks = { ...result.looks, [section.name]: { ...look, cards: result.cards } };
+  }
 }
 
 /** A landing page's `sections:` in the ux file: each named section's look, checked by its kind. */
@@ -402,5 +445,16 @@ export function inheritPageField(
     look.field = result.field;
     result.looks = { ...result.looks, [section.name]: look };
     fields.push({ page, section: section.name, look: result.field, tone, node });
+  }
+}
+
+/**
+ * Cards a section says where it draws none as it is laid out (a split hero, records as a list):
+ * kept in the file, left out of what is drawn and checked, so changing the layout back brings them.
+ */
+export function dropUndrawnCards(spec: PageIR, result: PageUx): void {
+  for (const section of spec.sections.filter((s) => !s.own)) {
+    const look = result.looks?.[section.name];
+    if (look?.cards !== undefined && !drawsCards(section, look)) delete look.cards;
   }
 }

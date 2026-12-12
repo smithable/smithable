@@ -1,28 +1,41 @@
 // The look plugins' files in an app (docs/design/look-plugins.md §3.1): each plugin's stylesheet
 // in the kit, only when a look the app uses needs it, imported by src/looks.css in the
 // registry's order. An app that uses no look gets an empty src/looks.css and no plugin file.
-import { LOOK_PLUGINS, lookNamed, type UxIR } from "@smithable/core";
+import { LOOK_PLUGINS, lookNamed, type ThemeIR, themeNamed, type UxIR } from "@smithable/core";
 
 /** Each plugin's kit file, by its name. */
 export const LOOK_FILES: Record<string, string> = {
   aurora: "src/kit/looks/aurora.css",
   rays: "src/kit/looks/rays.css",
+  glass: "src/kit/looks/glass.css",
+  bar: "src/kit/looks/bar.css",
 };
 
 /** The plugins the app's looks use, in the registry's order. */
-export function usedLookPlugins(ux: UxIR): string[] {
+export function usedLookPlugins(ux: UxIR, themes?: readonly ThemeIR[]): string[] {
   const used = new Set<string>();
-  for (const page of Object.values(ux.pages))
+  // Cards said none undo a theme's glass: glass.css's rule, only where a theme of glass cards is.
+  const glassTheme = (page?: string) =>
+    themeNamed({ ...ux.theme, ...(page ? ux.pages[page]?.theme : {}) }.preset ?? "modern", themes)
+      ?.style.surfaces.cards === "glass";
+  const add = (name?: string) => {
+    const plugin = name && lookNamed(name)?.plugin.name;
+    if (plugin) used.add(plugin);
+  };
+  for (const [id, page] of Object.entries(ux.pages)) {
+    add(page.header?.look);
     for (const look of Object.values(page.looks ?? {})) {
-      const plugin = look.field && lookNamed(look.field)?.plugin.name;
-      if (plugin) used.add(plugin);
+      add(look.field);
+      add(look.cards);
+      if (look.cards === "none" && glassTheme(id)) used.add("glass");
     }
+  }
   return LOOK_PLUGINS.map((p) => p.name).filter((name) => used.has(name));
 }
 
 /** src/looks.css: the used plugins' stylesheets, imported by the kit's styles.css. */
-export function looksCss(ux: UxIR): string {
-  const files = usedLookPlugins(ux).flatMap((name) => {
+export function looksCss(ux: UxIR, themes?: readonly ThemeIR[]): string {
+  const files = usedLookPlugins(ux, themes).flatMap((name) => {
     const file = LOOK_FILES[name];
     return file ? [`@import "./${file.slice("src/".length)}";`] : [];
   });

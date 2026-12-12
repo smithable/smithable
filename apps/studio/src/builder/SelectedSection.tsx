@@ -1,5 +1,6 @@
 import {
   type DashboardItem,
+  drawsCards,
   humanize,
   SECTION_LOOKS,
   sectionTakesPicture,
@@ -36,6 +37,7 @@ const KEYS: Record<string, string> = {
   image: "Picture side",
   height: "Height",
   band: "Background",
+  cards: "Cards",
   mark: "Heading",
 };
 const HEIGHTS: Record<string, string> = {
@@ -115,6 +117,8 @@ export function selectedSection(selection: Selection | undefined, spec: Spec) {
     const values = all.filter((value) => applies(key, String(value)));
     // A collage stacks its pictures under the text.
     if (section.kind === "mediaText" && key === "image" && layout === "collage") return [];
+    // Cards only where the section draws them as it is laid out (a stage hero, records as cards).
+    if (key === "cards" && !drawsCards(section, { ...look, layout })) return [];
     // A hero's picture has a side only beside its text.
     if (section.kind === "hero" && key === "image" && !["split", "inset"].includes(layout))
       return [];

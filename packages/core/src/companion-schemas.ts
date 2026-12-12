@@ -6,7 +6,7 @@
 import { AUTH_VERSION, PROVIDERS } from "./auth.js";
 import { CONTENT_VERSION, LANGUAGES, PICTURE_KINDS } from "./content.js";
 import { CONTEXT_SCHEMA } from "./context-file.js";
-import { FIELD_LOOKS } from "./look-plugins.js";
+import { CARDS_LOOKS, FIELD_LOOKS } from "./look-plugins.js";
 import type { JsonSchema } from "./section.js";
 import { FONTS } from "./theme.js";
 import {
@@ -541,6 +541,11 @@ export const UX_SCHEMA: JsonSchema = {
             description:
               "A landing page's field, for each of its sections that takes one (a plain hero, a mediaText on an inverse band, a call to action under no band): a field look by name, or none. A section's own field wins.",
           },
+          cards: {
+            enum: [...CARDS_LOOKS],
+            description:
+              "A landing page's cards, for each of its sections that draws cards (a stage hero, features, records, testimonials, pricing, contact): a cards look by name, or none (the theme's card, opaque). A section's own wins.",
+          },
           sections: {
             type: "object",
             description:
@@ -550,7 +555,7 @@ export const UX_SCHEMA: JsonSchema = {
           header: {
             type: "object",
             description:
-              "A landing page's header's look: its position, sticky (kept at the top as the page scrolls, the default) or scrolling (away with the page).",
+              "A landing page's header's look: its position, sticky (kept at the top as the page scrolls, the default) or scrolling (away with the page); over the hero or not; compact on scroll or not; and its look, its own surface (none) or a bar of glass across the top (translucent, not with position scrolling) or inset from the edges (floating-glass, not with compact scroll).",
             additionalProperties: false,
             properties: Object.fromEntries(
               Object.entries(HEADER_LOOKS).map(([option, values]) => [

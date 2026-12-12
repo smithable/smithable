@@ -3,7 +3,7 @@
 // project's own live in themes/<name>.yml and are checked like the built-ins: every pair of
 // text and background the kit puts together must read. A theme never ships CSS or code.
 import { isScalar, LineCounter, parseDocument } from "yaml";
-import { clamp, contrast, gamutMap, hexOf, hexToRgb, rgbToOklch } from "./color.js";
+import { clamp, contrast, gamutMap, hexOf, hexToRgb, over, rgbToOklch } from "./color.js";
 import { checkKeys, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { didYouMean } from "./suggest.js";
@@ -391,7 +391,7 @@ const GLASS_OPACITY = 0.65;
  * apart took the ink's hue whenever the paper's chroma was low, and cream towards a green ink
  * came out a cool grey that read lilac beside the cream (the barbers' band, 2026-11-01).
  */
-function towards(from: string, to: string, share: number): string {
+export function towards(from: string, to: string, share: number): string {
   const [l1, c1, h1] = rgbToOklch(hexToRgb(hexOf(from)));
   const [l2, c2, h2] = rgbToOklch(hexToRgb(hexOf(to)));
   const ab = (c: number, h: number) =>
@@ -690,6 +690,73 @@ export function fieldLowContrast(
   const texts: TokenName[] = tone === "light" ? ["foreground"] : ["background"];
   return texts.flatMap((text) => {
     const got = contrast(hexOf(tokens[text]), hexOf(on));
+    return got < 4.5 ? [{ text, got }] : [];
+  });
+}
+
+/**
+ * Text on a glass card that would not read (under 4.5:1): the card's tint at the look's least
+ * opacity over the worst surface behind it. On no band or a muted one, the page, the muted surface
+ * and, in a theme of strong bands, a step further; on an inverse or primary band, its surface, with
+ * the band's card (8% of its text) and its text, as the kit draws them.
+ */
+export function cardsLowContrast(
+  tokens: Tokens,
+  band: string,
+  opacity: number,
+  strongBands = false,
+): { text: string; got: number }[] {
+  const surface =
+    band === "inverse" ? tokens.foreground : band === "primary" ? tokens.primary : undefined;
+  const ink =
+    band === "inverse"
+      ? tokens.background
+      : band === "primary"
+        ? tokens["primary-foreground"]
+        : undefined;
+  const behind =
+    surface !== undefined
+      ? [surface]
+      : [
+          tokens.background,
+          tokens.muted,
+          ...(strongBands ? [towards(tokens.muted, tokens.foreground, 0.12)] : []),
+        ];
+  const card = surface && ink ? towards(surface, ink, 0.08) : hexOf(tokens.card);
+  const texts: [string, string][] = ink
+    ? [["band text", ink]]
+    : [
+        ["card-foreground", tokens["card-foreground"]],
+        ["muted-foreground", tokens["muted-foreground"]],
+      ];
+  return texts.flatMap(([text, color]) => {
+    const got = Math.min(
+      ...behind.map((b) => contrast(hexOf(color), over(hexOf(card), hexOf(b), opacity))),
+      // The opaque card that stands in for the glass under reduced transparency.
+      contrast(hexOf(color), hexOf(card)),
+    );
+    return got < 4.5 ? [{ text, got }] : [];
+  });
+}
+
+/**
+ * The header's text on its glass bar (the card's colour at the look's opacity) over black and
+ * white, under 4.5:1: the page's text and a floating bar's card text. On glass the current menu
+ * link is drawn in the bar's text colour, underlined (bar.css), since no primary reads over both.
+ */
+export function barLowContrast(tokens: Tokens, opacity: number): { text: string; got: number }[] {
+  const texts: [string, string][] = [
+    ["foreground", tokens.foreground],
+    ["card-foreground", tokens["card-foreground"]],
+  ];
+  return texts.flatMap(([text, color]) => {
+    const got = Math.min(
+      ...["#000000", "#ffffff"].map((b) =>
+        contrast(hexOf(color), over(hexOf(tokens.card), b, opacity)),
+      ),
+      // The opaque bar under reduced transparency.
+      contrast(hexOf(color), hexOf(tokens.card)),
+    );
     return got < 4.5 ? [{ text, got }] : [];
   });
 }

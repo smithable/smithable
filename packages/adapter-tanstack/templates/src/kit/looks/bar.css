@@ -1,0 +1,65 @@
+/* The header's glass (look plugin "bar", docs/design/look-plugins.md): the bar's own colour at
+   85% (the least core checks its text at, over black and white: anything scrolls under it), the
+   page showing through, blurred. translucent: across the top; floating-glass: a rounded bar inset
+   from the edges, in the same 4.5rem. Over the hero (data-over) the bar stays clear as before,
+   its glass past it; the compact card and an open phone menu keep their own surfaces. Outside a
+   layer, to stand over the header's utilities. The bar does not move. */
+[data-part="header"][data-look="translucent"]:not([data-over], [data-compact]) {
+  background-color: color-mix(in oklab, var(--card) 85%, transparent);
+  border-color: color-mix(in oklab, var(--foreground) 10%, transparent);
+  backdrop-filter: blur(16px);
+}
+[data-part="header"][data-look="floating-glass"] {
+  background-color: transparent;
+  border-color: transparent;
+}
+[data-part="header"][data-look="floating-glass"] > div:not([aria-hidden]) {
+  height: 3.5rem;
+  margin: 0.5rem 0.75rem;
+  max-width: min(var(--landing-width), 100% - 1.5rem);
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) + 0.5rem);
+  transition-property: background-color, border-color, box-shadow;
+  transition-duration: var(--motion-slow);
+  transition-timing-function: var(--motion-ease);
+}
+@media (min-width: 40rem) {
+  [data-part="header"][data-look="floating-glass"] > div:not([aria-hidden]) {
+    margin-inline: auto;
+  }
+}
+[data-part="header"][data-look="floating-glass"]:not([data-over]) > div:not([aria-hidden]) {
+  background-color: color-mix(in oklab, var(--card) 85%, transparent);
+  border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
+  color: var(--card-foreground);
+  backdrop-filter: blur(16px);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.06),
+    0 4px 12px -4px color-mix(in oklab, var(--primary) 16%, transparent),
+    0 16px 40px -12px color-mix(in oklab, var(--primary) 22%, transparent),
+    inset 0 1px 0 color-mix(in oklab, white 24%, transparent);
+}
+/* On glass the current menu link is the bar's text colour, underlined: no primary reads over
+   both a dark and a light page under the bar (core checks the bar's text over black and white). */
+[data-part="header"][data-look]:not([data-over]) [class~="text-primary-text"] {
+  color: inherit;
+  text-decoration-line: underline;
+  text-underline-offset: 4px;
+}
+/* An open phone menu stands on the bar's own surface, under either bar. */
+[data-part="header"][data-look]:has(> #site-menu) {
+  background-color: var(--card);
+  backdrop-filter: none;
+}
+/* Asked for less transparency, the bar is its own colour. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-part="header"][data-look="translucent"]:not([data-over], [data-compact]),
+  [data-part="header"][data-look="floating-glass"]:not([data-over]) > div:not([aria-hidden]) {
+    background-color: var(--card);
+    backdrop-filter: none;
+  }
+  /* The compact card a translucent bar draws in to, too. */
+  [data-part="header"][data-look][data-compact] > div:not([aria-hidden]) {
+    background-color: var(--card);
+  }
+}

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
 import type { SpecIR } from "./ir.js";
-import { LOOK_PLUGINS, lookNamed } from "./look-plugins.js";
+import { fieldEnvelope, LOOK_PLUGINS } from "./look-plugins.js";
 import { MEDIA_LOOKS, SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
 import { builtInThemes, fieldLowContrast, themeNamed, tokensOf } from "./theme.js";
@@ -507,8 +507,8 @@ test("the field looks come from the registry, each name once, none no look's", (
   expect(new Set(names).size).toBe(names.length);
   expect(names).not.toContain("none");
   expect(SECTION_LOOKS.hero?.field).toEqual(["none", "aurora", "rays-soft", "rays-bold"]);
-  for (const name of names) {
-    const envelope = lookNamed(name)?.envelope;
+  for (const name of (SECTION_LOOKS.hero?.field ?? []).slice(1) as string[]) {
+    const envelope = fieldEnvelope(name as string);
     expect(envelope && envelope.light > 0 && envelope.light < envelope.dark).toBe(true);
   }
 });
@@ -612,11 +612,11 @@ test("setSectionLook sets a page's field, and refuses what a page or a section d
 test("every built-in theme reads on every field look, in both tones and modes", () => {
   for (const theme of builtInThemes())
     for (const mode of ["light", "dark"] as const)
-      for (const plugin of LOOK_PLUGINS)
-        for (const [name, { envelope }] of Object.entries(plugin.looks))
-          for (const tone of ["light", "dark"] as const)
+      for (const name of (SECTION_LOOKS.hero?.field ?? []).slice(1) as string[])
+        for (const tone of ["light", "dark"] as const)
+          for (const envelope of [fieldEnvelope(name)])
             expect(
-              fieldLowContrast(tokensOf(theme, mode, {}), tone, envelope[tone]),
+              fieldLowContrast(tokensOf(theme, mode, {}), tone, envelope?.[tone] ?? 1),
               `${theme.name} ${mode} ${name} ${tone}`,
             ).toEqual([]);
 });

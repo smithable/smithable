@@ -563,12 +563,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     // Each look plugin's stylesheet, only in apps whose looks use it (looks.ts).
     kit: Object.entries(LOOK_FILES).map(([name, file]) => ({
       files: [file],
-      used: ({ ux }) => usedLookPlugins(ux).includes(name),
+      used: ({ ux, options }) => usedLookPlugins(ux, options.themes).includes(name),
     })),
     files: ({ ir, t, auth, ux, options }) => [
       generated("package.json", packageJson(ir, options.packages)),
       generated("src/theme.css", themeCss(ux, options.themes)),
-      generated("src/looks.css", looksCss(ux)),
+      generated("src/looks.css", looksCss(ux, options.themes)),
       // The app's own styles, on the kit's data-* hooks (see the README); created once.
       custom("src/custom/styles.css", CUSTOM_STYLES),
       generated("smithable.lock", smithableLock(ir, options)),

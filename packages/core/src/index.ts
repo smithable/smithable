@@ -228,13 +228,18 @@ export {
 export type { UxDefaultFact, UxInherited } from "./look-defaults.js";
 export * from "./look-impact.js";
 export {
+  CARDS_LOOKS,
   FIELD_LOOKS,
+  fieldEnvelope,
+  glassOpacity,
+  HEADER_MATERIALS,
   LOOK_PLUGINS,
   LOOK_SLOTS,
   type LookEnvelope,
   type LookPlugin,
   type LookSlot,
   lookNamed,
+  type SurfaceEnvelope,
   slotLooks,
 } from "./look-plugins.js";
 export * from "./look-protocol.js";
@@ -343,7 +348,7 @@ export {
 } from "./samples.js";
 export { buildJsonSchema } from "./schema.js";
 export type { JsonSchema, SectionKey, SpecSection } from "./section.js";
-export { MEDIA_LOOKS, READING_MEASURES, RHYTHMS } from "./section-looks.js";
+export { drawsCards, MEDIA_LOOKS, READING_MEASURES, RHYTHMS } from "./section-looks.js";
 export { DOCUMENT_BLOCKS, DOCUMENT_TEXTS } from "./sections/document.js";
 export { parseFieldShorthand } from "./sections/field-type.js";
 export { incomingText } from "./sections/incoming.js";

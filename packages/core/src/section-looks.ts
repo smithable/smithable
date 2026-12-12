@@ -1,5 +1,5 @@
 // Pure finite section metadata shared by UX validation, defaults, operations and controls.
-import { FIELD_LOOKS } from "./look-plugins.js";
+import { CARDS_LOOKS, FIELD_LOOKS } from "./look-plugins.js";
 
 export const RHYTHMS = ["standard", "compact", "airy"] as const;
 export const READING_MEASURES = ["reading", "wide"] as const;
@@ -13,6 +13,8 @@ export const BANDS = ["none", "muted", "inverse", "primary"] as const;
 export type Band = (typeof BANDS)[number];
 /** A field behind a section's text: none, or a field look of the registry (look-plugins.ts). */
 const FIELDS = FIELD_LOOKS;
+/** A section's cards: none (the theme's card, opaque), or a cards look of the registry. */
+const CARDS = CARDS_LOOKS;
 
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's
@@ -47,8 +49,10 @@ export const SECTION_LOOKS: Partial<
     // Unsaid, the layout's own height; auto, the content's; full, the window's under the header.
     height: ["auto", "full"],
     field: FIELDS,
+    // A stage hero's preview stands on a card.
+    cards: CARDS,
   },
-  features: { ...RHYTHM, columns: [3, 2, 4, 5, 6], band: BANDS },
+  features: { ...RHYTHM, columns: [3, 2, 4, 5, 6], band: BANDS, cards: CARDS },
   // Records' columns: the first (3) is for cards; a grid's own is 4 (RECORD_GRID_COLUMNS), a list has none.
   records: {
     ...RHYTHM,
@@ -57,15 +61,33 @@ export const SECTION_LOOKS: Partial<
     band: BANDS,
     by: "text",
     line: "text",
+    cards: CARDS,
   },
-  testimonials: { ...RHYTHM, layout: ["cards", "carousel", "one"], band: BANDS },
-  pricing: { ...RHYTHM, highlight: "text", band: BANDS },
+  testimonials: { ...RHYTHM, layout: ["cards", "carousel", "one"], band: BANDS, cards: CARDS },
+  pricing: { ...RHYTHM, highlight: "text", band: BANDS, cards: CARDS },
   // An FAQ's columns are its list's (every answer shown); the accordion is one column.
   faq: { ...RHYTHM, layout: ["accordion", "list"], columns: [1, 2], band: BANDS },
   gallery: { ...RHYTHM, ...MEDIA_LOOKS, columns: [3, 2, 4, 5, 6], band: BANDS },
   callToAction: { ...RHYTHM, band: BANDS, field: FIELDS },
-  contact: { ...RHYTHM, band: BANDS },
+  contact: { ...RHYTHM, band: BANDS, cards: CARDS },
   footer: { layout: ["standard", "contactBand"] },
   text: { ...RHYTHM, measure: READING_MEASURES, band: BANDS },
   calculator: { ...RHYTHM, band: BANDS },
 };
+
+/**
+ * Whether a section draws cards as it is laid out, for its cards' look: a stage hero's preview,
+ * records in their cards layout (unsaid, theirs), testimonials but one large quote, a contact
+ * section's form, and features and pricing.
+ */
+export function drawsCards(
+  section: { kind: string; form?: string },
+  look: { layout?: string },
+): boolean {
+  if (SECTION_LOOKS[section.kind]?.cards === undefined) return false;
+  if (section.kind === "hero") return look.layout === "stage";
+  if (section.kind === "records") return (look.layout ?? "cards") === "cards";
+  if (section.kind === "testimonials") return look.layout !== "one";
+  if (section.kind === "contact") return !!section.form;
+  return true;
+}
