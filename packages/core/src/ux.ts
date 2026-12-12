@@ -9,12 +9,12 @@ import "./brand.js";
 import { checkKeys, mapEntries, readBoolean, readNameList, readString } from "./context.js";
 import { UxDefaultContext } from "./default-context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
-import type { NamePartIR, SpecIR } from "./ir.js";
+import type { NamePartIR, PageIR, SpecIR } from "./ir.js";
 import { finishUxDefaults, prepareUxDefaults, type UxInherited } from "./look-defaults.js";
 import { capitalize } from "./naming.js";
 import { pageModel } from "./patterns.js";
 import "./section-looks.js";
-import { CARDS_LOOKS, FIELD_LOOKS } from "./look-plugins.js";
+import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 import type { Band } from "./section-looks.js";
 import "./sections/name-parts.js";
 import { didYouMean } from "./suggest.js";
@@ -64,6 +64,7 @@ import { ICONS, type Icon } from "./ux/icons.js";
 import { readRecord, readSections } from "./ux/record.js";
 import {
   dropUndrawnCards,
+  headerPair,
   inheritPageCards,
   inheritPageField,
   readHeaderLook,
@@ -94,6 +95,13 @@ export interface UxIR {
     motion: "none" | "subtle" | "lively";
   };
   pages: Record<string, PageUx>;
+  /**
+   * The app's looks for every landing page (docs/design/look-plugins.md §5): its sections' field
+   * and cards, and its header's look; a page's own, then a section's, is nearer, and none stops it.
+   */
+  field?: string;
+  cards?: string;
+  header?: { look?: string };
   /** Colors of choice values by meaning, by "Model.field"; values not listed are neutral. */
   tones: Record<string, Record<string, Tone>>;
   /**
@@ -413,10 +421,78 @@ export function validateUx(
         "navigation",
         "chrome",
         "menuActive",
+        "field",
+        "cards",
+        "header",
       ],
       later: ["menus", "sections"],
     },
   );
+  // The app's looks are read before the pages, which inherit them.
+  const appNodes: { field?: ParsedNode; cards?: ParsedNode; look?: ParsedNode } = {};
+  for (const { key, value } of known) {
+    if (key === "field" || key === "cards") {
+      const looks: readonly string[] = key === "field" ? FIELD_LOOKS : CARDS_LOOKS;
+      const said = readString(ctx, value, `"${key}"`);
+      if (said !== undefined && looks.includes(said)) {
+        ux[key] = said;
+        appNodes[key] = value as ParsedNode;
+      } else if (said !== undefined)
+        ctx.error(value, "invalid-value", `"${key}" is one of ${looks.join(", ")}.`);
+    }
+    if (key === "header")
+      for (const option of checkKeys(ctx, mapEntries(ctx, value, '"header"') ?? [], '"header"', {
+        allowed: ["look"],
+      })) {
+        const said = readString(ctx, option.value, '"look" of "header"');
+        if (said !== undefined && (HEADER_MATERIALS as readonly string[]).includes(said)) {
+          ux.header = { look: said };
+          appNodes.look = option.value as ParsedNode;
+        } else if (said !== undefined)
+          ctx.error(
+            option.value,
+            "invalid-value",
+            `"look" of "header" is one of ${HEADER_MATERIALS.join(", ")}.`,
+          );
+      }
+  }
+  /** A landing page's sections take the app's looks where the page says none of its own. */
+  const inheritLooks = (
+    id: string,
+    spec: PageIR,
+    result: PageUx,
+    pageField: ParsedNode | null,
+    headerNode: ParsedNode | null,
+  ) => {
+    const field = result.field ?? ux.field;
+    if (field !== undefined)
+      inheritPageField(
+        ctx,
+        id,
+        spec,
+        result,
+        result.field !== undefined ? pageField : (appNodes.field ?? null),
+        fieldLooks,
+        field,
+      );
+    const cards = result.cards ?? ux.cards;
+    if (cards !== undefined) inheritPageCards(ctx, id, spec, result, cards);
+    if (result.looks) dropUndrawnCards(spec, result);
+    const look = ux.header?.look;
+    if (look === undefined || result.header?.look !== undefined) return;
+    const pair = headerPair({ ...result.header, look });
+    if (pair)
+      ctx.error(
+        (doc.getIn(
+          ["pages", id, "header", result.header?.position === "scrolling" ? "position" : "compact"],
+          true,
+        ) as ParsedNode) ?? headerNode,
+        "invalid-value",
+        `The app's header look ${look} does not go with ${pair}, on page "${id}".`,
+        `Give ${id}'s header its own look (setSectionLook ${id} header look none), or change the app's (setAppLook header <look>).`,
+      );
+    else result.header = { ...result.header, look };
+  };
 
   for (const { key, value } of known) {
     if (key === "theme") readTheme(ctx, value, `"theme"`, themes, ux.theme);
@@ -1236,10 +1312,8 @@ export function validateUx(
               `Give it two or three shortcuts in smithable.yml (setShortcuts ${page.key} <page> <page>).`,
             );
         }
-        if (result.field !== undefined)
-          inheritPageField(ctx, page.key, spec, result, pageField, fieldLooks);
-        if (result.cards !== undefined) inheritPageCards(ctx, page.key, spec, result);
-        if (result.looks) dropUndrawnCards(spec, result);
+        if (spec.pattern.kind === "landing")
+          inheritLooks(page.key, spec, result, pageField, headerNode);
         // Over the hero: a hero whose picture runs across the width, for the header to stand on.
         if (result.header?.over === "hero") {
           const hero =
@@ -1276,6 +1350,13 @@ export function validateUx(
       }
     }
   }
+  // Landing pages the file does not name take the app's looks too.
+  if (ux.field !== undefined || ux.cards !== undefined || ux.header?.look !== undefined)
+    for (const spec of ir.pages.filter((p) => p.pattern.kind === "landing" && !ux.pages[p.id])) {
+      const result: PageUx = {};
+      inheritLooks(spec.id, spec, result, null, null);
+      if (Object.keys(result).length) ux.pages[spec.id] = result;
+    }
   // Reuse control compatibility for inherited no-op choices which legacy explicit UX
   // permits. Explicit settings retain their existing diagnostic contract.
   for (const fact of ctx.prepared?.facts ?? []) {
@@ -1308,10 +1389,11 @@ export function validateUx(
   checkGlass(ctx, ux, themes, (page, section) =>
     section === undefined
       ? ((doc.getIn(["pages", page, "header", "look"], true) as ParsedNode) ??
-        (doc.getIn(["pages", page, "header"], true) as ParsedNode) ??
+        (doc.getIn(["header", "look"], true) as ParsedNode) ??
         null)
       : ((doc.getIn(["pages", page, "sections", section, "cards"], true) as ParsedNode) ??
         (doc.getIn(["pages", page, "cards"], true) as ParsedNode) ??
+        (doc.getIn(["cards"], true) as ParsedNode) ??
         null),
   );
   return done();

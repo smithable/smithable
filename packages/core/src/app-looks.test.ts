@@ -1,0 +1,120 @@
+// The app's looks for every landing page (docs/design/look-plugins.md §5): app, then page, then
+// section, the nearest winning; none stops it.
+import { expect, test } from "vitest";
+import { applyOperation } from "./apply.js";
+import { validateSpec } from "./spec.js";
+import { validateUx } from "./ux.js";
+
+const spec = `smithable: 0.1
+app: { name: Site }
+models:
+  Item: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      features:
+      testimonials:
+      callToAction: { button: items }
+      footer:
+  about:
+    route: /about
+    landing:
+      hero:
+      features:
+      callToAction: { button: items }
+      footer:
+  items: { crud: Item }
+`;
+const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+const read = (text: string) => {
+  if (!ir) throw new Error("no ir");
+  return validateUx({ path: "smithable.ux.yml", text: `smithableUx: 0.1\n${text}` }, ir);
+};
+const errors = (r: ReturnType<typeof read>) => r.diagnostics.filter((d) => d.severity === "error");
+
+test("the app's looks reach every landing page; a page's own is nearer, a section's nearer still", () => {
+  const r = read(
+    [
+      "field: rays-soft",
+      "cards: glass-clear",
+      "header: { look: translucent }",
+      "pages:",
+      "  home:",
+      "    field: none",
+      "    cards: glass-frosted",
+      "    header: { look: none }",
+      "    sections: { features: { cards: none } }",
+      "",
+    ].join("\n"),
+  );
+  expect(errors(r)).toEqual([]);
+  expect(r.ux?.field).toBe("rays-soft");
+  expect(r.ux?.cards).toBe("glass-clear");
+  expect(r.ux?.header).toEqual({ look: "translucent" });
+  const home = r.ux?.pages.home;
+  // The page's none stops the app's field; the page's cards win over the app's, the section's
+  // none over the page's; the page's header look none over the app's.
+  expect(home?.looks?.callToAction?.field).toBeUndefined();
+  expect(home?.looks?.testimonials?.cards).toBe("glass-frosted");
+  expect(home?.looks?.features?.cards).toBe("none");
+  expect(home?.header?.look).toBe("none");
+  // A page the file does not name takes the app's looks as they are.
+  const about = r.ux?.pages.about;
+  expect(about?.looks?.callToAction?.field).toBe("rays-soft");
+  expect(about?.looks?.features?.cards).toBe("glass-clear");
+  expect(about?.header?.look).toBe("translucent");
+  // A split hero draws no cards and takes no field: it skips both, silently.
+  expect(about?.looks?.hero).toBeUndefined();
+  // Only landing pages.
+  expect(r.ux?.pages.items).toBeUndefined();
+});
+
+test("nothing said at app level leaves the pages as they were", () => {
+  const r = read("pages:\n  home:\n    cards: glass-clear\n");
+  expect(errors(r)).toEqual([]);
+  expect(r.ux?.pages.about).toBeUndefined();
+  expect(r.ux?.pages.home?.header).toBeUndefined();
+});
+
+test("the app's header look is refused on a page whose header does not go with it, at the page's line", () => {
+  const r = read(
+    "header: { look: translucent }\npages:\n  home:\n    header: { position: scrolling }\n",
+  );
+  expect(errors(r).map((d) => [d.message, d.line])).toEqual([
+    [
+      `The app's header look translucent does not go with position: scrolling, which leaves nothing under it to show through, on page "home".`,
+      5,
+    ],
+  ]);
+});
+
+test("the app's looks are checked: a look the slot does not have is refused", () => {
+  expect(errors(read("cards: rays-soft\n")).map((d) => d.message)).toEqual([
+    '"cards" is one of none, glass-frosted, glass-clear.',
+  ]);
+  expect(errors(read("header: { look: glass-clear }\n")).map((d) => d.code)).toEqual([
+    "invalid-value",
+  ]);
+  expect(errors(read("header: { position: scrolling }\n")).map((d) => d.code)).toEqual([
+    "unknown-key",
+  ]);
+});
+
+test("setAppLook writes the app's looks and takes them away with default", () => {
+  const field = applyOperation({ spec }, "setAppLook", { slot: "field", look: "rays-soft" });
+  if (!field.ok) throw new Error(field.message);
+  expect(field.files.ux).toContain("field: rays-soft");
+  const header = applyOperation(field.files, "setAppLook", {
+    slot: "header",
+    look: "floating-glass",
+  });
+  if (!header.ok) throw new Error(header.message);
+  expect(header.files.ux).toContain("look: floating-glass");
+  const back = applyOperation(header.files, "setAppLook", { slot: "field", look: "default" });
+  if (!back.ok) throw new Error(back.message);
+  expect(back.files.ux).not.toContain("field:");
+  const wrong = applyOperation({ spec }, "setAppLook", { slot: "cards", look: "rays-soft" });
+  expect(wrong.ok).toBe(false);
+});

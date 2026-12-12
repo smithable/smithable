@@ -216,7 +216,7 @@ looks:                         # only present when someone has used Advanced
     from: glass-frosted
     opacity: 0.5               # 0 to 1
     blur: 20                   # px
-header: floating-glass         # app-wide: a built-in named look
+header: { look: floating-glass }   # app-wide: a built-in named look, under each page's own (the header's other keys stay a page's)
 pages:
   home:
     field: rays-soft           # the page's default for its sections

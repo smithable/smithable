@@ -351,6 +351,8 @@ dark:
   card: "#333333"
   primary: "#ff6666"
   muted: "#1a1a1a"
+  # Lifted by hand from the derived #8f8f8f (3.9:1 on the card) until it reads (T3179).
+  muted-foreground: "#a3a3a3"
   border: "#ffffff"
   input: "#ffffff"
   sidebar: "#000000"
