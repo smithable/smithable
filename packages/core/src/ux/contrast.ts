@@ -4,7 +4,7 @@ import type { ParsedNode } from "yaml";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
 import { fieldEnvelope, glassOpacity } from "../look-plugins.js";
-import type { Band } from "../section-looks.js";
+import { type Band, drawsCards } from "../section-looks.js";
 import {
   bandLowContrast,
   barLowContrast,
@@ -29,6 +29,10 @@ export type FieldAt = {
   node: ParsedNode | null;
 };
 
+/** A page's theme: the app's, or the landing page's own. */
+const pageTheme = (ux: UxIR, page: string, themes: readonly ThemeIR[] | undefined) =>
+  themeNamed({ ...ux.theme, ...ux.pages[page]?.theme }.preset ?? "modern", themes);
+
 /** A page's theme's tokens in a mode, the brand's colours on top, as the kit draws them. */
 function pageTokens(
   ux: UxIR,
@@ -37,7 +41,7 @@ function pageTokens(
   themes: readonly ThemeIR[] | undefined,
 ) {
   const own = { ...ux.theme, ...ux.pages[page]?.theme };
-  const named = themeNamed(own.preset ?? "modern", themes);
+  const named = pageTheme(ux, page, themes);
   if (!named) return undefined;
   const theme = (own.background && withBackground(named, own.background)) || named;
   // With a brand colour the app's primary, ring and accent are the brand's (brandColors), so
@@ -121,12 +125,17 @@ export function checkGlass(
   themes: readonly ThemeIR[] | undefined,
   /** Where it is written: a section's cards, or the header's look (no section). */
   nodeOf: (page: string, section?: string) => ParsedNode | null,
+  /** A section's kind, by its page and name. */
+  kindOf: (page: string, section: string) => string | undefined,
 ): void {
   for (const [page, p] of Object.entries(ux.pages)) {
     const places: { section?: string; look: string; band?: Band }[] = [
       ...(p.header?.look ? [{ look: p.header.look }] : []),
+      // Cards that are drawn: a hero's only on a stage, records' only as cards.
       ...Object.entries(p.looks ?? {}).flatMap(([section, look]) =>
-        look.cards ? [{ section, look: look.cards, band: look.band }] : [],
+        look.cards && drawsCards(kindOf(page, section) ?? "", look)
+          ? [{ section, look: look.cards, band: look.band }]
+          : [],
       ),
     ];
     for (const place of places) {
@@ -138,7 +147,12 @@ export function checkGlass(
         const low =
           place.section === undefined
             ? barLowContrast(tokens, opacity)
-            : cardsLowContrast(tokens, place.band ?? "none", opacity);
+            : cardsLowContrast(
+                tokens,
+                place.band ?? "none",
+                opacity,
+                pageTheme(ux, page, themes)?.style.surfaces.bands === "strong",
+              );
         if (!low.length) continue;
         const band = place.band && place.band !== "none" ? ` on the ${place.band} band` : "";
         ctx.error(

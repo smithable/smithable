@@ -74,3 +74,14 @@ export const SECTION_LOOKS: Partial<
   text: { ...RHYTHM, measure: READING_MEASURES, band: BANDS },
   calculator: { ...RHYTHM, band: BANDS },
 };
+
+/**
+ * Whether a section draws cards as it is laid out, for its cards' look: a stage hero's preview,
+ * records in their cards layout (unsaid, theirs), and features, testimonials, pricing and contact.
+ */
+export function drawsCards(kind: string, look: { layout?: string }): boolean {
+  if (SECTION_LOOKS[kind]?.cards === undefined) return false;
+  if (kind === "hero") return look.layout === "stage";
+  if (kind === "records") return (look.layout ?? "cards") === "cards";
+  return true;
+}

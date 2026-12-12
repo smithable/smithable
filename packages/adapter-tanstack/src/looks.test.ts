@@ -2,11 +2,13 @@ import {
   emptyContent,
   LOOK_PLUGINS,
   validateAuth,
+  validateContent,
   validateSpec,
   validateUx,
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import productAuth from "../../../examples/product/smithable.auth.yml?raw";
+import productContent from "../../../examples/product/smithable.content.yml?raw";
 import productUx from "../../../examples/product/smithable.ux.yml?raw";
 import productSpec from "../../../examples/product/smithable.yml?raw";
 import { generateApp } from "./generate.js";
@@ -19,10 +21,13 @@ const generate = (uxText?: string) => {
   const auth = validateAuth({ path: "smithable.auth.yml", text: productAuth }, ir).auth;
   if (!auth) throw new Error("no auth");
   const ux = uxText ? validateUx({ path: "smithable.ux.yml", text: uxText }, ir).ux : undefined;
+  const content =
+    validateContent({ path: "smithable.content.yml", text: productContent }, ir).content ??
+    emptyContent();
   return generateApp(ir, {
     smithableVersion: "0.0.0",
     auth,
-    content: emptyContent(),
+    content,
     ...(ux ? { ux } : {}),
   });
 };
@@ -65,8 +70,9 @@ test("rays alone bring rays only; glass cards and a glass header bring theirs, t
     '/* The looks this app uses (generated): each look plugin\'s stylesheet in src/kit/looks/. */\n@import "./kit/looks/glass.css";\n@import "./kit/looks/bar.css";\n',
   );
   const route = glass.find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
-  // The page's cards reach the sections that draw cards (features, with no content, draws none).
+  // The page's cards reach the sections that draw cards; a section's own wins.
   expect(route).toContain('cardLook="glass-clear"');
+  expect(route).toContain('cardLook="glass-frosted"');
   expect(route).toContain('look: "floating-glass"');
 });
 

@@ -1311,6 +1311,9 @@ export function validateUx(
       : ((doc.getIn(["pages", page, "sections", section, "cards"], true) as ParsedNode) ??
         (doc.getIn(["pages", page, "cards"], true) as ParsedNode) ??
         null),
+    (page, section) =>
+      ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section && !s.own)
+        ?.kind,
   );
   return done();
 }

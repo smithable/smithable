@@ -6,7 +6,7 @@ import { checkKeys, mapEntries, type ParseContext, readNameList, readString } fr
 import { UxDefaultContext } from "../default-context.js";
 import type { PageIR, SpecIR } from "../ir.js";
 import { pageModel } from "../patterns.js";
-import { SECTION_LOOKS } from "../section-looks.js";
+import { drawsCards, SECTION_LOOKS } from "../section-looks.js";
 import { didYouMean } from "../suggest.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
@@ -85,8 +85,8 @@ export function inheritPageCards(
 ): void {
   const prepared = ctx instanceof UxDefaultContext ? ctx.prepared : undefined;
   for (const section of spec.sections.filter((s) => !s.own)) {
-    if (SECTION_LOOKS[section.kind]?.cards === undefined) continue;
     const look = result.looks?.[section.name] ?? {};
+    if (!drawsCards(section.kind, look)) continue;
     const themed = prepared?.facts.find(
       (f) => f.page === page && f.section === section.name && f.path.at(-1) === "cards",
     );

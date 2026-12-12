@@ -697,13 +697,14 @@ export function fieldLowContrast(
 /**
  * Text on a glass card that would not read (under 4.5:1): the card's tint at the look's least
  * opacity over the worst surface behind it. On no band or a muted one, the page, the muted surface
- * and a strong band's step further; on an inverse or primary band, its surface, with the band's
- * card (8% of its text) and its text, as the kit draws them.
+ * and, in a theme of strong bands, a step further; on an inverse or primary band, its surface, with
+ * the band's card (8% of its text) and its text, as the kit draws them.
  */
 export function cardsLowContrast(
   tokens: Tokens,
   band: string,
   opacity: number,
+  strongBands = false,
 ): { text: string; got: number }[] {
   const surface =
     band === "inverse" ? tokens.foreground : band === "primary" ? tokens.primary : undefined;
@@ -716,7 +717,11 @@ export function cardsLowContrast(
   const behind =
     surface !== undefined
       ? [surface]
-      : [tokens.background, tokens.muted, towards(tokens.muted, tokens.foreground, 0.12)];
+      : [
+          tokens.background,
+          tokens.muted,
+          ...(strongBands ? [towards(tokens.muted, tokens.foreground, 0.12)] : []),
+        ];
   const card = surface && ink ? towards(surface, ink, 0.08) : tokens.card;
   const texts: [string, string][] = ink
     ? [["band text", ink]]

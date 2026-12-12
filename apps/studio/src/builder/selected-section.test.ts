@@ -69,6 +69,15 @@ test("a picked section offers the looks that arrange it, each with its current v
     ["band", "none"],
   ]);
   expect(selectedSection(picked("section:home.story"), spec)?.choices).toEqual([]);
+  // A section that draws cards offers their look; a hero only as a stage, records only as cards.
+  const cards = selectedSection(picked("section:home.classes"), {
+    ...spec,
+    ux: { ...spec.ux, pages: { home: { looks: { classes: { layout: "cards", cards: "glass-clear" } } } } },
+  } as typeof spec);
+  expect(cards?.choices.find((choice) => choice.key === "cards")).toMatchObject({
+    current: "glass-clear",
+    values: ["none", "glass-frosted", "glass-clear"],
+  });
   expect(selectedSection(picked("section:home.missing"), spec)).toBeUndefined();
   expect(selectedSection(picked("text:pages.home.hero.title"), spec)).toBeUndefined();
 });
