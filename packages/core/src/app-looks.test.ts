@@ -5,6 +5,7 @@ import { applyOperation } from "./apply.js";
 import { validateSpec } from "./spec.js";
 import { builtInThemes, type ThemeIR } from "./theme.js";
 import { validateUx } from "./ux.js";
+import { uxChoiceProblem } from "./ux-capabilities.js";
 
 const spec = `smithable: 0.1
 app: { name: Site }
@@ -188,4 +189,70 @@ test("the app's header look is nearer than a theme's default one, which shows as
     [theme],
   );
   expect(plain.ux?.pages.home?.header?.look).toBe("translucent");
+});
+
+test("only the header's own choices trip the header pairs", () => {
+  // capacityLook's key is "look" too: it is not the header's, so it never trips them.
+  expect(
+    uxChoiceProblem("capacityLook", "translucent", {
+      kind: "calendar",
+      header: { position: "scrolling" },
+    }),
+  ).toBeUndefined();
+  expect(
+    uxChoiceProblem("headerLook", "translucent", {
+      kind: "landing",
+      header: { position: "scrolling" },
+    }),
+  ).toBe("A translucent header shows the page scrolling under it: keep it sticky.");
+});
+
+test("what a page or the app says wins over a theme's default header: the default that clashes is skipped", () => {
+  if (!ir) throw new Error("no ir");
+  const base = builtInThemes()[0];
+  if (!base) throw new Error("no theme");
+  const themed = (header: Record<string, string>, text: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\ntheme: { preset: headed }\n${text}`,
+      },
+      ir,
+      [
+        {
+          ...base,
+          name: "headed",
+          source: "project",
+          defaults: { kinds: { landing: { header } } },
+        },
+      ],
+    );
+  const skipped = (r: ReturnType<typeof themed>) =>
+    (r.ux?.inherited?.skipped ?? []).map((f) => f.path.join("."));
+  // The theme's translucent look against the page's own scrolling position: the look is skipped.
+  const look = themed(
+    { look: "translucent" },
+    "pages:\n  home:\n    header: { position: scrolling }\n",
+  );
+  expect(errors(look)).toEqual([]);
+  expect(look.ux?.pages.home?.header).toEqual({ position: "scrolling" });
+  expect(skipped(look)).toContain("pages.home.header.look");
+  // The theme's scrolling position against the page's own translucent look: the position is.
+  const position = themed(
+    { position: "scrolling" },
+    "pages:\n  home:\n    header: { look: translucent }\n",
+  );
+  expect(errors(position)).toEqual([]);
+  expect(position.ux?.pages.home?.header).toEqual({ look: "translucent" });
+  expect(skipped(position)).toContain("pages.home.header.position");
+  // The app's look against the theme's position, on a page the file does not name: the same.
+  const app = themed({ position: "scrolling" }, "header: { look: translucent }\n");
+  expect(errors(app)).toEqual([]);
+  expect(app.ux?.pages.about?.header).toEqual({ look: "translucent" });
+  expect(skipped(app)).toContain("pages.about.header.position");
+  // Both from the theme: its look is skipped, its position stands.
+  const both = themed({ position: "scrolling", look: "translucent" }, "");
+  expect(errors(both)).toEqual([]);
+  expect(both.ux?.pages.home?.header).toEqual({ position: "scrolling" });
+  expect(skipped(both)).toContain("pages.home.header.look");
 });
