@@ -1,5 +1,5 @@
 import { humanize, mediaPlaces } from "@smithable/core";
-import { brief, describeChange, present, summarize } from "@smithable/index";
+import { brief, describeChange, present, summarize, walk } from "@smithable/index";
 import {
   lazy,
   Suspense,
@@ -21,7 +21,7 @@ import {
   waking,
 } from "./api";
 import { keepNewerBeta } from "./beta-read";
-import { Ask, type AudioActivity, asksIn, usePresentation } from "./builder/Ask";
+import { Ask, type AudioActivity, asksIn, usePresentation, type WalkLine } from "./builder/Ask";
 import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
@@ -115,6 +115,9 @@ const LookEditorDialog = lazy(() => import("./LookEditorDialog"));
 const Guide = lazy(() => import("./GuideTour").then((m) => ({ default: m.Guide })));
 
 import type { GuideLine, ShownChange } from "./GuideTour";
+
+/** How long a walk's line stays before the next stop: time to say it, or to read it. */
+const readingTime = (text: string) => 2500 + 350 * text.split(/\s+/).length;
 
 export function App() {
   const [project, setProject] = useState<Project>();
@@ -729,11 +732,17 @@ export function App() {
   const [layer, setLayer] = useState<LayerMode>();
   const overlaid = layer === "overlay" || layer === "closing";
   const [presented, setPresented] = useState(false);
+  // Smith's walk through the preview after Show me the app (T3184): the stop he is at, until it
+  // ends or the person acts; the look picker and the guide wait for it.
+  const [walkAt, setWalkAt] = useState<number>();
+  const walking = walkAt !== undefined;
+  const walkWanted = useRef(false);
   const lookApp = project?.localDir ?? project?.name ?? "";
   const initialLook = Boolean(
     project &&
       !project.making &&
       !overlaid &&
+      !walking &&
       (presented || !firstVisit) &&
       project.lookProject &&
       project.revision &&
@@ -764,6 +773,10 @@ export function App() {
   // What Smith presents: the app very shortly (Johan, 2026-12-05); the parts above answer the rest.
   const briefParts = useMemo(
     () => (spec.ir ? brief(spec.ir, spec.auth, spec.content) : []),
+    [spec.ir, spec.auth, spec.content],
+  );
+  const walkStops = useMemo(
+    () => (spec.ir ? walk(spec.ir, spec.auth, spec.content) : []),
     [spec.ir, spec.auth, spec.content],
   );
   const sections = useMemo(
@@ -1086,10 +1099,11 @@ export function App() {
     setLayer("overlay");
     show.start();
   }, [firstVisit, spec.ir, pickingLook]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once the preview is up and the overlay is closed
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once the preview is up, the overlay is closed and Smith's walk is over
   useEffect(() => {
-    if (firstVisit && previewUp && presented && !initialLook && !pickingLook) startGuide();
-  }, [firstVisit, previewUp, presented, initialLook, pickingLook]);
+    if (firstVisit && previewUp && presented && !walking && !initialLook && !pickingLook)
+      startGuide();
+  }, [firstVisit, previewUp, presented, walking, initialLook, pickingLook]);
   // The preview running behind: said with the next part.
   // biome-ignore lint/correctness/useExhaustiveDependencies: when it starts to run
   useEffect(() => {
@@ -1097,8 +1111,10 @@ export function App() {
   }, [previewRuns]);
   // Closing: the parts not said are not said; the thread moves to Smith's place while the
   // backdrop lifts.
-  const closeOverlay = () => {
+  // Show me the app (or Enter on the last part) walks through the preview after; Skip does not.
+  const closeOverlay = (walkAfter = false) => {
     if (layer !== "overlay") return;
+    walkWanted.current = walkAfter && !narrow;
     try {
       if (project) localStorage.setItem(presentedKey(project.name), "1");
     } catch {}
@@ -1135,6 +1151,65 @@ export function App() {
   // The guide keeps the change as offered and acts on Studio as it is when the steps run.
   const live = useRef({ run, undo, workIn, nocodePlace, showWindow, narrow });
   live.current = { run, undo, workIn, nocodePlace, showWindow, narrow };
+  // The walk's end, run out or stopped: Behavior opens, where the guide goes on (T3184).
+  const endWalk = () => {
+    setWalkAt(undefined);
+    live.current.nocodePlace({ sub: "behavior" });
+    live.current.workIn("nocode");
+  };
+  // Each stop once the preview is up: the preview opens its page, and the walk goes on when his
+  // line has had time to be said or read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each stop once
+  useEffect(() => {
+    if (walkAt === undefined || !previewUp) return;
+    const stop = walkStops[walkAt];
+    if (!stop) return endWalk();
+    if (slotOf("preview") === undefined) workIn("preview");
+    setGo((previous) => ({ path: stop.path, key: (previous?.key ?? 0) + 1 }));
+    const timer = setTimeout(
+      () => setWalkAt((at) => (at === undefined ? at : at + 1)),
+      readingTime(stop.text),
+    );
+    return () => clearTimeout(timer);
+  }, [walkAt, previewUp]);
+  // Any act of the person stops the walk: a click or a key in Studio (not on the walk's line or
+  // Smith's voice), or a click into the preview, which takes the focus from Studio.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listeners live only during the walk
+  useEffect(() => {
+    if (!walking) return;
+    const act = (event: Event) => {
+      const target = event.target instanceof Element ? event.target : undefined;
+      if (!target?.closest("[data-walk-card], [data-sound]")) endWalk();
+    };
+    const left = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) endWalk();
+    };
+    document.addEventListener("pointerdown", act, true);
+    document.addEventListener("keydown", act, true);
+    window.addEventListener("blur", left);
+    return () => {
+      document.removeEventListener("pointerdown", act, true);
+      document.removeEventListener("keydown", act, true);
+      window.removeEventListener("blur", left);
+    };
+  }, [walking]);
+  const walkStop = walkAt === undefined || !previewUp ? undefined : walkStops[walkAt];
+  const walkLine: WalkLine | undefined =
+    walkStop && walkAt !== undefined
+      ? {
+          text: walkStop.text,
+          at: walkAt,
+          count: walkStops.length,
+          chips: [
+            {
+              label: walkStops[walkAt + 1] ? `See ${walkStops[walkAt + 1]?.name}` : "Open Behavior",
+              main: true,
+              act: () => setWalkAt(walkAt + 1),
+            },
+            { label: "Stop", act: endWalk },
+          ],
+        }
+      : undefined;
   // Changes opened from Smith's answer (ask-flows.md §8): at a line, or at the top.
   const showChanges = (id?: string) => {
     const at = id ?? project?.trace[0]?.id;
@@ -1215,7 +1290,7 @@ export function App() {
         stage={stage}
         show={show}
         previewRuns={previewRuns}
-        onClose={closeOverlay}
+        onClose={() => closeOverlay(true)}
         peopleRunning={people?.running}
         guiding={guiding && !guideBlocked}
         guide={
@@ -1223,6 +1298,7 @@ export function App() {
             ? guideLine
             : undefined
         }
+        {...(walkLine && guideInSmith ? { walk: walkLine } : {})}
         assumptions={assumptions}
         {...(project.beta ? { beta: project.beta } : {})}
         words={words}
@@ -2264,13 +2340,15 @@ export function App() {
                     !assumptions.some(
                       (a) => asksIn(briefParts.at(-1), a) && !show.settled.has(a.question),
                     ) &&
-                    closeOverlay()
+                    closeOverlay(true)
                   : show.next()
               }
-              onSkip={closeOverlay}
+              onSkip={() => closeOverlay()}
               onClosed={() => {
                 setLayer(floating ? "panel" : undefined);
                 setPresented(true);
+                if (walkWanted.current && walkStops.length) setWalkAt(0);
+                walkWanted.current = false;
                 if (narrow) showWindow("smith");
               }}
               onFold={() => setPanelOpen(false)}

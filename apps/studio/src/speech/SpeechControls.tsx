@@ -112,6 +112,7 @@ export function SpeechControls({
           </IconButton>
         )}
         <IconButton
+          data-sound
           className={cx(speech.blocked && "animate-pulse border-accent")}
           disabled={!speech.canSpeak}
           label={soundOn ? "Turn Smith's voice off" : "Turn Smith's voice on"}
@@ -121,6 +122,7 @@ export function SpeechControls({
         </IconButton>
         {speech.canSpeak && (
           <fieldset
+            data-sound
             className="m-0 min-w-0 border-0 p-0"
             aria-label="Voice preferences"
             onBlur={(event) => {

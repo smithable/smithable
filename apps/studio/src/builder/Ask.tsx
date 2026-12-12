@@ -4,7 +4,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { type Assumption, api, type Proposal, type StyleProposal, type TraceEntry } from "../api";
-import type { GuideLine } from "../GuideTour";
+import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
 import { SpeechControls } from "../speech/SpeechControls";
@@ -64,6 +64,14 @@ export { threadLines } from "./Thread";
 /** Where the words box keeps a request not yet sent. */
 const DRAFT = "smithable:ask-draft";
 
+/** One stop of Smith's walk through the preview (T3184): his line, where he is, what comes next. */
+export interface WalkLine {
+  text: string;
+  at: number;
+  count: number;
+  chips: GuideChip[];
+}
+
 export type AudioActivity = Pick<
   Speech,
   "call" | "listening" | "speaking" | "endCall" | "stopListening"
@@ -80,6 +88,7 @@ export function Ask({
   onClose,
   beta,
   guide,
+  walk,
   guiding = false,
   onDone,
   onChangeApplied,
@@ -119,6 +128,8 @@ export function Ask({
   peopleRunning?: boolean;
   /** The guide's stop, said as Smith's line with Next and Skip (smith-first.md §7). */
   guide?: GuideLine;
+  /** The walk's stop, said as Smith's line with what to see next (T3184). */
+  walk?: WalkLine;
   guiding?: boolean;
   onBeginChange?: () => void;
   studioQuestion?: StudioQuestion;
@@ -525,7 +536,7 @@ export function Ask({
     void propose(text);
   };
   // The ready prompts rest during the presentation and the guide (smith-first.md §12.6).
-  const quiet = overlay || presenting || guiding || Boolean(guide);
+  const quiet = overlay || presenting || guiding || Boolean(guide) || Boolean(walk);
   const optionalQuestion = !quiet && !busy && !proposal ? studioQuestion : undefined;
   const leftOpen = !quiet && partsSaid >= parts.length ? (show?.leftOpen ?? []) : [];
   // The box is shown exactly when what is typed or said would be used (T2467, Johan
@@ -574,31 +585,32 @@ export function Ask({
     optionalQuestion?.id,
   ]);
   const lastPart = overlay && presenting && partsSaid >= parts.length;
-  const mood: Mood = guide
-    ? "pointing"
-    : runsLine && runsAt !== undefined && (partsSaid === runsAt + 1 || runsAt >= parts.length)
-      ? "proud"
-      : lastPart && !previewRuns
-        ? "working"
-        : presenting && parts[partsSaid - 1]
-          ? (parts[partsSaid - 1]?.expression ?? "pointing")
-          : left !== undefined && left <= 15 && !busy && !proposal
-            ? left <= 0
-              ? "sad"
-              : "impatient"
-            : busy || making || history.busy
-              ? "working"
-              : proposal?.kind === "question"
-                ? "confused"
-                : proposal?.kind === "change"
-                  ? "pointing"
-                  : output
-                    ? output.startsWith("Done")
-                      ? "happy"
-                      : "sad"
-                    : docs || local
-                      ? "pointing"
-                      : "waiting";
+  const mood: Mood =
+    guide || walk
+      ? "pointing"
+      : runsLine && runsAt !== undefined && (partsSaid === runsAt + 1 || runsAt >= parts.length)
+        ? "proud"
+        : lastPart && !previewRuns
+          ? "working"
+          : presenting && parts[partsSaid - 1]
+            ? (parts[partsSaid - 1]?.expression ?? "pointing")
+            : left !== undefined && left <= 15 && !busy && !proposal
+              ? left <= 0
+                ? "sad"
+                : "impatient"
+              : busy || making || history.busy
+                ? "working"
+                : proposal?.kind === "question"
+                  ? "confused"
+                  : proposal?.kind === "change"
+                    ? "pointing"
+                    : output
+                      ? output.startsWith("Done")
+                        ? "happy"
+                        : "sad"
+                      : docs || local
+                        ? "pointing"
+                        : "waiting";
   const box = useRef<HTMLTextAreaElement>(null);
   const answerQuestion = (answer: string) => {
     if (busy || proposal?.kind !== "question" || !last.current) return;
@@ -806,6 +818,14 @@ export function Ask({
     speech.speak(guide.stop.text);
     return () => speech.stopSpeaking();
   }, [guide?.stop.anchor, guide?.stop.text]);
+  // Each stop of the walk is said once; with the voice off it is only shown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the stop, not the chips' callbacks
+  useEffect(() => {
+    if (!walk) return;
+    speech.stopSpeaking();
+    speech.speak(walk.text);
+    return () => speech.stopSpeaking();
+  }, [walk?.at, walk?.text]);
   // Optional cards wait until Smith is visible and sound is on; reopening never repeats them.
   // Sound off pauses the player; only leaving the card cancels it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: identity/visibility own cancellation, sound does not
@@ -966,6 +986,26 @@ export function Ask({
           </section>
         )}
         {output && <p className={SMITHS}>{output}</p>}
+        {walk && (
+          <div key={walk.at} data-walk-card={walk.at} className={cx(SMITHS, "space-y-2")}>
+            <p className="text-xs text-quiet">
+              {walk.at + 1} of {walk.count}
+            </p>
+            <p>{walk.text}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {walk.chips.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={chip.act}
+                  className={chip.main ? CHIP_MAIN : CHIP}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {guide && (
           <div
             key={`${guide.stop.anchor}|${guide.stop.text}`}

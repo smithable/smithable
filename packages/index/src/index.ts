@@ -13,7 +13,7 @@ export {
 } from "./docs-search.js";
 export type { PhraseMatch, PhraseOperation, PhraseRefusal } from "./phrases.js";
 export { matchRequest, refusalOf } from "./phrases.js";
-export { brief, type Part, present } from "./present.js";
+export { brief, type Part, present, type WalkStop, walk } from "./present.js";
 export type {
   ConceptInfo,
   FileRef,

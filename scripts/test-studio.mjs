@@ -1138,6 +1138,59 @@ try {
     },
   );
   await step(
+    "after Show me the app Smith walks the preview through a few pages, a line at each; an act stops him, Behavior opens, then the look picker and the guide (T3184)",
+    async () => {
+      const fresh = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      try {
+        await asNewApp(fresh);
+        await fresh.goto(base);
+        const overlay = fresh.getByRole("dialog", { name: /^Smith presents / });
+        await overlay.locator('[data-part="app"]').waitFor({ timeout: 30000 * P });
+        await overlay
+          .getByRole("button", { name: "Show me the app", exact: true })
+          .click({ timeout: 60000 * P });
+        await overlay.waitFor({ state: "detached" });
+        // The first stop: the start page, its line in Smith's thread, the preview on it.
+        const stop = fresh.locator("[data-walk-card]");
+        await stop.waitFor({ timeout: 30000 * P });
+        if ((await stop.getAttribute("data-walk-card")) !== "0")
+          throw new Error("the walk did not start at its first stop");
+        await stop.getByText(/^This is .+\.$/).waitFor();
+        if (await fresh.getByRole("dialog", { name: "Choose a look", exact: true }).count())
+          throw new Error("the look picker opened during the walk");
+        if (await fresh.locator("[data-guide-card]").count())
+          throw new Error("the guide started during the walk");
+        // Its chip proposes the next page, and takes the preview there.
+        const next = stop.getByRole("button", { name: /^See / });
+        const name = (await next.textContent())?.replace(/^See /, "") ?? "";
+        await next.click();
+        await fresh.locator('[data-walk-card="1"]').waitFor();
+        await stop.getByText(`This is ${name}`, { exact: false }).waitFor();
+        const address = await fresh.locator('iframe[title="App preview"]').getAttribute("src");
+        if (!address || new URL(address, base).pathname === "/")
+          throw new Error(`the preview stayed on the start page (${address})`);
+        // Any act stops it: a click in Studio. Behavior opens, then the picker, then the guide.
+        await fresh.locator("[data-studio-header]").click({ position: { x: 4, y: 4 } });
+        await stop.waitFor({ state: "detached", timeout: 5000 * P });
+        await fresh.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
+        await fresh
+          .getByRole("dialog", { name: "Choose a look", exact: true })
+          .getByRole("button", { name: "Cancel", exact: true })
+          .click({ timeout: 20000 * P });
+        await fresh
+          .locator("[data-guide-card]")
+          .first()
+          .waitFor({ timeout: 20000 * P });
+        if (await stop.count()) throw new Error("the walk came back with the guide");
+      } catch (error) {
+        await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
+        throw error;
+      } finally {
+        await fresh.close();
+      }
+    },
+  );
+  await step(
     "the hosted beta in Smith's words: a sandbox's minutes in his header from fifteen left, with the invite; Smith's AI notice",
     async () => {
       const file = join(dir, "data/.smithable/beta.json");
