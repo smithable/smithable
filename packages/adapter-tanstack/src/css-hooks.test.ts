@@ -90,14 +90,24 @@ test("the name's widest words are counted by kind of letter, whole characters, a
   // One word wider than the other in every kind: it alone.
   expect(words("Stillwater Yoga")).toEqual([[1, 9, 0, 0]]);
   // Neither is narrower in every kind: both stay, and the face's widths choose (in theme.css).
-  expect(words("NORTHSHORE publications")).toEqual([
-    [0, 12, 0, 0],
-    [10, 0, 0, 0],
-  ]);
+  // (In any order: the rule takes the smallest size among them.)
+  expect(words("NORTHSHORE publications")).toHaveLength(2);
+  expect(words("NORTHSHORE publications")).toEqual(
+    expect.arrayContaining([
+      [0, 12, 0, 0],
+      [10, 0, 0, 0],
+    ]),
+  );
   // Four of a length, none narrower in every kind: all four stay, the widest among them.
   expect(words("publications Publications 123456789012 HEADQUARTERS")).toContainEqual([
     12, 0, 0, 0,
   ]);
+  // Seven that may each be the widest: one word of the most of each kind stands for them all.
+  expect(
+    words(
+      "aaaaaaaaaaaaaaaa Aaaaaaaaaaaaaaaa AAaaaaaaaaaaaaaa AAAaaaaaaaaaaaaa AAAAaaaaaaaaaaaa AAAAAaaaaaaaaaaa AAAAAAAAAAAAAAAA",
+    ),
+  ).toEqual([[16, 16, 0, 0]]);
   expect(words("iiiiiiii WWWWWWW").map((w) => w[0])).toContain(7);
   // A no-break space keeps the words together, as the line does.
   expect(words("Café\u00a0Lumière")[0]).toEqual([2, 10, 0, 0]);

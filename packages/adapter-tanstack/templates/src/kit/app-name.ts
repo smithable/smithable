@@ -1,8 +1,8 @@
 // The app's name sized to the sidebar by a theme's brand face (theme.css): its widest words' letters.
 import type { CSSProperties } from "react";
 
-/** How many of the name's words the theme's rule weighs, at most: more that may each be the widest
- *  is a name the size floor and the kit's last-resort wrap take care of. */
+/** How many of the name's words the theme's rule weighs, at most: past that, one word of the most of
+ *  each kind stands for them all. */
 const WORDS = 6;
 
 /** The name's words that may be its widest in some face, each in capitals, small letters, digits and
@@ -26,11 +26,15 @@ export function nameLetters(name: string, logo: boolean): CSSProperties {
       return n;
     });
   const within = (a: number[], b: number[]) => a.every((x, i) => x <= (b[i] ?? 0));
-  const words = counts
-    .filter((a, i) => !counts.some((b, j) => j !== i && within(a, b) && (!within(b, a) || j < i)))
-    // The longest first, when more than WORDS remain (ties all stay up to WORDS).
-    .sort((a, b) => b.reduce((x, y) => x + y, 0) - a.reduce((x, y) => x + y, 0))
-    .slice(0, WORDS);
+  const widest = counts.filter(
+    (a, i) => !counts.some((b, j) => j !== i && within(a, b) && (!within(b, a) || j < i)),
+  );
+  // More than WORDS may each be the widest: one word of the most of each kind stands for them all,
+  // wider than any of them in every face, so none is ever sized too large.
+  const words =
+    widest.length > WORDS
+      ? [[0, 1, 2, 3].map((k) => Math.max(...widest.map((w) => w[k] ?? 0)))]
+      : widest;
   const vars: Record<string, string | number> = logo ? { "--name-logo": "2rem" } : {};
   for (let i = 0; i < WORDS; i++) {
     const n = words[i] ?? words[0] ?? [0, 0, 0, 0];
