@@ -4,7 +4,7 @@ import type { ParsedNode } from "yaml";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
 import { fieldEnvelope, glassOpacity } from "../look-plugins.js";
-import { type Band, drawsCards } from "../section-looks.js";
+import type { Band } from "../section-looks.js";
 import {
   bandLowContrast,
   barLowContrast,
@@ -125,17 +125,13 @@ export function checkGlass(
   themes: readonly ThemeIR[] | undefined,
   /** Where it is written: a section's cards, or the header's look (no section). */
   nodeOf: (page: string, section?: string) => ParsedNode | null,
-  /** A section's kind, by its page and name. */
-  kindOf: (page: string, section: string) => string | undefined,
 ): void {
   for (const [page, p] of Object.entries(ux.pages)) {
     const places: { section?: string; look: string; band?: Band }[] = [
       ...(p.header?.look ? [{ look: p.header.look }] : []),
-      // Cards that are drawn: a hero's only on a stage, records' only as cards.
+      // Only cards that are drawn are in the looks (dropUndrawnCards).
       ...Object.entries(p.looks ?? {}).flatMap(([section, look]) =>
-        look.cards && drawsCards(kindOf(page, section) ?? "", look)
-          ? [{ section, look: look.cards, band: look.band }]
-          : [],
+        look.cards ? [{ section, look: look.cards, band: look.band }] : [],
       ),
     ];
     for (const place of places) {

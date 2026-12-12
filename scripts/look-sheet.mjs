@@ -161,6 +161,8 @@ export async function glassSheet({ out, port }) {
       set: () => {
         op(dir, "setSectionLook", "home", "header", "look", "default");
         op(dir, "setSectionLook", "home", "page", "cards", "default");
+        // Dusk gives the plain hero no field, so the header cannot stand over it.
+        op(dir, "setSectionLook", "home", "header", "over", "default");
         op(dir, "setTheme", "--preset", "dusk");
       },
       variants: [

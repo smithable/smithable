@@ -86,7 +86,7 @@ export function inheritPageCards(
   const prepared = ctx instanceof UxDefaultContext ? ctx.prepared : undefined;
   for (const section of spec.sections.filter((s) => !s.own)) {
     const look = result.looks?.[section.name] ?? {};
-    if (!drawsCards(section.kind, look)) continue;
+    if (!drawsCards(section, look)) continue;
     const themed = prepared?.facts.find(
       (f) => f.page === page && f.section === section.name && f.path.at(-1) === "cards",
     );
@@ -445,5 +445,16 @@ export function inheritPageField(
     look.field = result.field;
     result.looks = { ...result.looks, [section.name]: look };
     fields.push({ page, section: section.name, look: result.field, tone, node });
+  }
+}
+
+/**
+ * Cards a section says where it draws none as it is laid out (a split hero, records as a list):
+ * kept in the file, left out of what is drawn and checked, so changing the layout back brings them.
+ */
+export function dropUndrawnCards(spec: PageIR, result: PageUx): void {
+  for (const section of spec.sections.filter((s) => !s.own)) {
+    const look = result.looks?.[section.name];
+    if (look?.cards !== undefined && !drawsCards(section, look)) delete look.cards;
   }
 }

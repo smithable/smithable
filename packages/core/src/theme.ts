@@ -3,7 +3,7 @@
 // project's own live in themes/<name>.yml and are checked like the built-ins: every pair of
 // text and background the kit puts together must read. A theme never ships CSS or code.
 import { isScalar, LineCounter, parseDocument } from "yaml";
-import { clamp, contrast, gamutMap, hexOf, hexToRgb, rgbToOklch } from "./color.js";
+import { clamp, contrast, gamutMap, hexOf, hexToRgb, over, rgbToOklch } from "./color.js";
 import { checkKeys, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { didYouMean } from "./suggest.js";
@@ -722,7 +722,7 @@ export function cardsLowContrast(
           tokens.muted,
           ...(strongBands ? [towards(tokens.muted, tokens.foreground, 0.12)] : []),
         ];
-  const card = surface && ink ? towards(surface, ink, 0.08) : tokens.card;
+  const card = surface && ink ? towards(surface, ink, 0.08) : hexOf(tokens.card);
   const texts: [string, string][] = ink
     ? [["band text", ink]]
     : [
@@ -731,20 +731,30 @@ export function cardsLowContrast(
       ];
   return texts.flatMap(([text, color]) => {
     const got = Math.min(
-      ...behind.map((b) => contrast(hexOf(color), hexOf(towards(b, card, opacity)))),
+      ...behind.map((b) => contrast(hexOf(color), over(hexOf(card), hexOf(b), opacity))),
     );
     return got < 4.5 ? [{ text, got }] : [];
   });
 }
 
-/** The header's text on its glass bar (the card's tint) over black and white, under 4.5:1. */
+/**
+ * The header's text on its glass bar (the card's colour at the look's opacity) over black and
+ * white, under 4.5:1: the page's text and a floating bar's card text. On glass the current menu
+ * link is drawn in the bar's text colour, underlined (bar.css), since no primary reads over both.
+ */
 export function barLowContrast(tokens: Tokens, opacity: number): { text: string; got: number }[] {
-  const got = Math.min(
-    ...["#000000", "#ffffff"].map((b) =>
-      contrast(hexOf(tokens.foreground), hexOf(towards(b, tokens.card, opacity))),
-    ),
-  );
-  return got < 4.5 ? [{ text: "foreground", got }] : [];
+  const texts: [string, string][] = [
+    ["foreground", tokens.foreground],
+    ["card-foreground", tokens["card-foreground"]],
+  ];
+  return texts.flatMap(([text, color]) => {
+    const got = Math.min(
+      ...["#000000", "#ffffff"].map((b) =>
+        contrast(hexOf(color), over(hexOf(tokens.card), b, opacity)),
+      ),
+    );
+    return got < 4.5 ? [{ text, got }] : [];
+  });
 }
 
 /** A band's text that would not read on its surface (under 4.5:1), as lowContrast says it. */

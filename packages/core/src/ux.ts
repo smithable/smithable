@@ -63,6 +63,7 @@ import {
 import { ICONS, type Icon } from "./ux/icons.js";
 import { readRecord, readSections } from "./ux/record.js";
 import {
+  dropUndrawnCards,
   inheritPageCards,
   inheritPageField,
   readHeaderLook,
@@ -1238,6 +1239,7 @@ export function validateUx(
         if (result.field !== undefined)
           inheritPageField(ctx, page.key, spec, result, pageField, fieldLooks);
         if (result.cards !== undefined) inheritPageCards(ctx, page.key, spec, result);
+        if (result.looks) dropUndrawnCards(spec, result);
         // Over the hero: a hero whose picture runs across the width, for the header to stand on.
         if (result.header?.over === "hero") {
           const hero =
@@ -1303,20 +1305,14 @@ export function validateUx(
   checkBands(ctx, ux, bands, themes);
   checkFields(ctx, ux, fieldLooks, themes);
   // Glass where it is written: a section's own, else its page's (inherited, the page's line).
-  checkGlass(
-    ctx,
-    ux,
-    themes,
-    (page, section) =>
-      section === undefined
-        ? ((doc.getIn(["pages", page, "header", "look"], true) as ParsedNode) ??
-          (doc.getIn(["pages", page, "header"], true) as ParsedNode) ??
-          null)
-        : ((doc.getIn(["pages", page, "sections", section, "cards"], true) as ParsedNode) ??
-          (doc.getIn(["pages", page, "cards"], true) as ParsedNode) ??
-          null),
-    (page, section) =>
-      ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section && !s.own)?.kind,
+  checkGlass(ctx, ux, themes, (page, section) =>
+    section === undefined
+      ? ((doc.getIn(["pages", page, "header", "look"], true) as ParsedNode) ??
+        (doc.getIn(["pages", page, "header"], true) as ParsedNode) ??
+        null)
+      : ((doc.getIn(["pages", page, "sections", section, "cards"], true) as ParsedNode) ??
+        (doc.getIn(["pages", page, "cards"], true) as ParsedNode) ??
+        null),
   );
   return done();
 }

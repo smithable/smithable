@@ -1,5 +1,6 @@
 import {
   type DashboardItem,
+  drawsCards,
   humanize,
   SECTION_LOOKS,
   sectionTakesPicture,
@@ -116,10 +117,8 @@ export function selectedSection(selection: Selection | undefined, spec: Spec) {
     const values = all.filter((value) => applies(key, String(value)));
     // A collage stacks its pictures under the text.
     if (section.kind === "mediaText" && key === "image" && layout === "collage") return [];
-    // A hero draws a card only as a stage, its preview of a list.
-    if (section.kind === "hero" && key === "cards" && layout !== "stage") return [];
-    // Records stand on cards only in the cards layout.
-    if (section.kind === "records" && key === "cards" && layout !== "cards") return [];
+    // Cards only where the section draws them as it is laid out (a stage hero, records as cards).
+    if (key === "cards" && !drawsCards(section, { ...look, layout })) return [];
     // A hero's picture has a side only beside its text.
     if (section.kind === "hero" && key === "image" && !["split", "inset"].includes(layout))
       return [];

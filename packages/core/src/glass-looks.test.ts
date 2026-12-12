@@ -2,6 +2,7 @@
 // inheritance, the header's refused pairs and the contrast of text on glass.
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
+import { over } from "./color.js";
 import { CARDS_LOOKS, glassOpacity, HEADER_MATERIALS } from "./look-plugins.js";
 import { SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
@@ -188,4 +189,33 @@ test("setSectionLook sets a page's cards and a header's look, and refuses a refu
       value: "glass-dark",
     }).ok,
   ).toBe(false);
+});
+
+test("glass is a translucent paint over what is behind, composited as the browser does", () => {
+  // The card's colour at 85% over white: 15% of the white shows (not an Oklab mix).
+  expect(over("#000000", "#ffffff", 0.85)).toBe("#262626");
+  expect(over("#ffffff", "#000000", 0.5)).toBe("#808080");
+});
+
+test("cards only where they are drawn: one large quote and a contact without its form have none", () => {
+  if (!ir) throw new Error("no ir");
+  const more = validateSpec({
+    path: "smithable.yml",
+    text: spec.replace("      faq:\n", "      faq:\n      testimonials:\n      contact:\n"),
+  }).ir;
+  if (!more) throw new Error("no ir");
+  const r = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  home:\n    cards: glass-clear\n    sections: { testimonials: { layout: one }, hero: { cards: glass-frosted } }\n",
+    },
+    more,
+  );
+  expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const looks = r.ux?.pages.home?.looks;
+  expect(looks?.features?.cards).toBe("glass-clear");
+  expect(looks?.testimonials?.cards).toBeUndefined();
+  expect(looks?.contact?.cards).toBeUndefined();
+  // A split hero's own cards stay in the file and are left out of what is drawn and checked.
+  expect(looks?.hero?.cards).toBeUndefined();
 });

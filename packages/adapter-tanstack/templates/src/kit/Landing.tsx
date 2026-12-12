@@ -1397,7 +1397,8 @@ function FeaturesView({
       id="features"
       texts={texts}
       band={band}
-      cardLook={cardLook}
+      // On a background picture the cards are its own dark scrim, never glass.
+      cardLook={background ? undefined : cardLook}
       eyebrow={eyebrow}
       title={title}
       text={text}

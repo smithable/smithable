@@ -77,11 +77,17 @@ export const SECTION_LOOKS: Partial<
 
 /**
  * Whether a section draws cards as it is laid out, for its cards' look: a stage hero's preview,
- * records in their cards layout (unsaid, theirs), and features, testimonials, pricing and contact.
+ * records in their cards layout (unsaid, theirs), testimonials but one large quote, a contact
+ * section's form, and features and pricing.
  */
-export function drawsCards(kind: string, look: { layout?: string }): boolean {
-  if (SECTION_LOOKS[kind]?.cards === undefined) return false;
-  if (kind === "hero") return look.layout === "stage";
-  if (kind === "records") return (look.layout ?? "cards") === "cards";
+export function drawsCards(
+  section: { kind: string; form?: string },
+  look: { layout?: string },
+): boolean {
+  if (SECTION_LOOKS[section.kind]?.cards === undefined) return false;
+  if (section.kind === "hero") return look.layout === "stage";
+  if (section.kind === "records") return (look.layout ?? "cards") === "cards";
+  if (section.kind === "testimonials") return look.layout !== "one";
+  if (section.kind === "contact") return !!section.form;
   return true;
 }

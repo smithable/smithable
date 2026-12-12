@@ -39,9 +39,17 @@
     0 16px 40px -12px color-mix(in oklab, var(--primary) 22%, transparent),
     inset 0 1px 0 color-mix(in oklab, white 24%, transparent);
 }
-/* An open phone menu stands on the bar's own surface, under the floating bar. */
-[data-part="header"][data-look="floating-glass"]:has(> #site-menu) {
+/* On glass the current menu link is the bar's text colour, underlined: no primary reads over
+   both a dark and a light page under the bar (core checks the bar's text over black and white). */
+[data-part="header"][data-look]:not([data-over]) [class~="text-primary-text"] {
+  color: inherit;
+  text-decoration-line: underline;
+  text-underline-offset: 4px;
+}
+/* An open phone menu stands on the bar's own surface, under either bar. */
+[data-part="header"][data-look]:has(> #site-menu) {
   background-color: var(--card);
+  backdrop-filter: none;
 }
 /* Asked for less transparency, the bar is its own colour. */
 @media (prefers-reduced-transparency: reduce) {

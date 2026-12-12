@@ -83,3 +83,12 @@ test("every look plugin of the registry has its stylesheet in the kit", () => {
     expect(Object.keys(TEMPLATES)).toContain(file);
   }
 });
+
+test("cards said none bring the glass file only under a theme of glass cards, to undo its glass", () => {
+  const none = (preset: string) =>
+    generate(
+      `smithableUx: 0.1\ntheme: { preset: ${preset} }\npages:\n  home:\n    sections: { walkthrough: { cards: none } }\n`,
+    ).map((f) => f.path);
+  expect(none("modern")).not.toContain(LOOK_FILES.glass);
+  expect(none("dusk")).toContain(LOOK_FILES.glass);
+});
