@@ -736,9 +736,12 @@ export function Ask({
   const late = useRef<ReturnType<typeof setTimeout>>(undefined);
   const speakingNow = useRef(false);
   speakingNow.current = speech.speaking;
+  /** The part given to the voice and not yet said. */
+  const waitingPart = useRef(0);
   const release = (part: number) => {
     clearTimeout(late.current);
     voicedPart.current = 0;
+    waitingPart.current = 0;
     show?.voice(part, true);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new part or a voice is the signal
@@ -747,11 +750,11 @@ export function Ask({
       clearTimeout(late.current);
       spokenPart.current = 0;
       voicedPart.current = 0;
+      waitingPart.current = 0;
       return;
     }
     // The voice gone while a part waited for it: the part is not held.
-    if (!speech.canSpeak && spokenPart.current && voicedPart.current === spokenPart.current)
-      return release(spokenPart.current);
+    if (!speech.canSpeak && waitingPart.current) return release(waitingPart.current);
     if (!shown || !speech.canSpeak || spokenPart.current === partsSaid) return;
     const part = partsSaid;
     spokenPart.current = part;
@@ -759,6 +762,7 @@ export function Ask({
     if (!speech.sound || speech.blocked) return;
     // Queued behind a line still being said (the greeting), the voice's next fall is this part's.
     voicedPart.current = speakingNow.current ? part : 0;
+    waitingPart.current = part;
     show?.voice(part, false);
     clearTimeout(late.current);
     late.current = setTimeout(() => {

@@ -93,23 +93,27 @@ export function lookRequest(text: string): LookAbout | undefined {
   // anything named after "to" ("to semibold"), unless it names nothing ("to something else").
   const detail =
     /\b(sizes?|bigger|smaller|larger|small|large|tiny|huge|bold(er)?|semi-?bold|thin|italic|weight|heavy|condensed|serif|sans|mono(space)?|uppercase|px|rem|em|pt)\b|\d/;
-  const named =
-    /\b(?:fonts?|typefaces?|themes?|colou?rs?|palette|pictures?|images?|photos?|look|style|design)\s+(?:to|into)\s+(?!(?:something|another|a different|a new|some other|one)\b)\S/;
+  const nouns = LOOK_WORDS.map(([, words]) => words).join("|");
+  const named = new RegExp(
+    `\\b(?:${nouns})\\s+(?:to|into)\\s+(?!(?:something|another|a different|a new|some other|one)\\b)\\S`,
+  );
   if (names || COLOUR_WORDS.test(said) || detail.test(said) || named.test(said)) return undefined;
   const changing =
     /^(?:i (?:want|would like) to |i['’]d like to |can (?:i|you) |let me |please |help me )?(?:change|switch|pick|choose|edit|update|try|set|swap|see|show me)\b|\b(?:another|a different|a new|other)\b/.test(
       said,
     );
   if (!changing) return undefined;
-  const about: [LookAbout, RegExp][] = [
-    ["font", /\b(fonts?|typefaces?|typography|lettering)\b/],
-    ["pictures", /\b(pictures?|images?|photos?|illustrations?)\b/],
-    ["colours", /\b(colou?rs?|palette)\b/],
-    ["theme", /\b(themes?)\b/],
-    ["look", /\b(look|style|design|appearance)\b/],
-  ];
-  return about.find(([, words]) => words.test(said))?.[0];
+  return LOOK_WORDS.find(([, words]) => new RegExp(`\\b(?:${words})\\b`).test(said))?.[0];
 }
+
+/** The words for each part of the look, in the order they are told apart. */
+const LOOK_WORDS: [LookAbout, string][] = [
+  ["font", "fonts?|typefaces?|typography|lettering"],
+  ["pictures", "pictures?|images?|photos?|illustrations?"],
+  ["colours", "colou?rs?|palette"],
+  ["theme", "themes?"],
+  ["look", "look|style|design|appearance"],
+];
 
 /** Smith's line as he opens the look's controls for a request about it. */
 export function lookLine(about: LookAbout): string {
