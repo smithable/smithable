@@ -241,7 +241,8 @@ test("brand and cards are fonts of their own; unsaid, they take the headings' fa
   expect(diagnostics).toEqual([]);
   expect(theme?.style.brandFont).toBe("Bungee");
   expect(theme?.style.cardsFont).toBe("Oswald");
-  const plain = read("fonts: { body: Inter, heading: Fraunces }\n").theme!;
+  const plain = read("fonts: { body: Inter, heading: Fraunces }\n").theme;
+  if (!plain) throw new Error("the plain theme did not parse");
   expect(plain.style.brandFont).toBeUndefined();
   expect(plain.style.cardsFont).toBeUndefined();
   expect(themeFaces(plain.style, "Inter")).toEqual(["Inter", "Fraunces"]);
