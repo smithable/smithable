@@ -479,7 +479,23 @@ export function validateUx(
     if (cards !== undefined) inheritPageCards(ctx, id, spec, result, cards);
     if (result.looks) dropUndrawnCards(spec, result);
     const look = ux.header?.look;
-    if (look === undefined || result.header?.look !== undefined) return;
+    if (look === undefined) return;
+    // The app's look is nearer than a theme's default one, which was put in before the page was
+    // read: that one is unsaid here and shows as masked (as a theme's field or cards do).
+    const prepared = ctx.prepared;
+    const themed = prepared?.facts.find(
+      (f) => f.page === id && !f.section && f.path.slice(-2).join(".") === "header.look",
+    );
+    if (themed && prepared) {
+      prepared.skipped.delete(themed);
+      prepared.facts.splice(prepared.facts.indexOf(themed), 1);
+      prepared.masked.push(themed);
+      if (result.header) {
+        delete result.header.look;
+        if (!Object.keys(result.header).length) delete result.header;
+      }
+    }
+    if (result.header?.look !== undefined) return;
     const pair = headerPair({ ...result.header, look });
     if (pair)
       ctx.error(

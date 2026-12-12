@@ -3,6 +3,7 @@
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
 import { validateSpec } from "./spec.js";
+import { builtInThemes, type ThemeIR } from "./theme.js";
 import { validateUx } from "./ux.js";
 
 const spec = `smithable: 0.1
@@ -148,4 +149,43 @@ test("a mixed page's records as a list draw no cards: their cards are left out t
   expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   expect(r.ux?.pages.items?.looks?.more?.layout).toBe("list");
   expect(r.ux?.pages.items?.looks?.more?.cards).toBeUndefined();
+});
+
+test("the app's header look is nearer than a theme's default one, which shows as masked", () => {
+  if (!ir) throw new Error("no ir");
+  const base = builtInThemes()[0];
+  if (!base) throw new Error("no theme");
+  const theme: ThemeIR = {
+    ...base,
+    name: "barred",
+    source: "project",
+    defaults: { kinds: { landing: { header: { look: "translucent" } } } },
+  };
+  const r = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\ntheme: { preset: barred }\nheader: { look: floating-glass }\npages:\n  home:\n    cards: glass-clear\n",
+    },
+    ir,
+    [theme],
+  );
+  expect(errors(r)).toEqual([]);
+  // A page the file names and one it does not: both take the app's look over the theme's.
+  expect(r.ux?.pages.home?.header?.look).toBe("floating-glass");
+  expect(r.ux?.pages.about?.header?.look).toBe("floating-glass");
+  // What --explain shows: the theme's look, masked on both pages, used on none.
+  const masked = (r.ux?.inherited?.masked ?? []).map((f) => f.path.join("."));
+  expect(masked).toEqual(
+    expect.arrayContaining(["pages.home.header.look", "pages.about.header.look"]),
+  );
+  expect((r.ux?.inherited?.used ?? []).map((f) => f.path.join("."))).not.toContain(
+    "pages.home.header.look",
+  );
+  // Without the app's look, the theme's stands.
+  const plain = validateUx(
+    { path: "smithable.ux.yml", text: "smithableUx: 0.1\ntheme: { preset: barred }\n" },
+    ir,
+    [theme],
+  );
+  expect(plain.ux?.pages.home?.header?.look).toBe("translucent");
 });
