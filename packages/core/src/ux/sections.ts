@@ -62,9 +62,11 @@ export function readHeaderLook(
   const at = `the header of ${where}`;
   const look: HeaderLook = {};
   let material: ParsedNode | null = null;
+  const nodes: Record<string, ParsedNode | null> = {};
   for (const option of checkKeys(ctx, mapEntries(ctx, node, at) ?? [], at, {
     allowed: Object.keys(HEADER_LOOKS),
   })) {
+    nodes[option.key] = option.value;
     if (option.key === "look") material = option.value;
     const values = HEADER_LOOKS[option.key] ?? [];
     const value = isScalar(option.value) ? option.value.value : undefined;
@@ -79,7 +81,17 @@ export function readHeaderLook(
     (look as Record<string, unknown>)[option.key] = value;
   }
   const pair = headerPair(look);
-  if (pair) {
+  // What the page says wins over a theme's default: a default position that clashes with the
+  // page's own look is skipped (ctx.error on an inherited node skips it); else the look goes.
+  const inherited = (at: ParsedNode | null) => ctx instanceof UxDefaultContext && ctx.inherited(at);
+  if (pair && !inherited(material) && inherited(nodes[pair.key] ?? null)) {
+    ctx.error(
+      nodes[pair.key] ?? null,
+      "invalid-value",
+      `The theme's "${pair.key}: ${look[pair.key]}" of ${at} does not go with its "look: ${look.look}".`,
+    );
+    delete look[pair.key];
+  } else if (pair) {
     ctx.error(
       material,
       "invalid-value",

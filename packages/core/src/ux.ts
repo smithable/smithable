@@ -497,7 +497,19 @@ export function validateUx(
     }
     if (result.header?.look !== undefined) return;
     const pair = headerPair({ ...result.header, look });
-    if (pair)
+    const clash = pair
+      ? ((doc.getIn(["pages", id, "header", pair.key], true) as ParsedNode) ?? null)
+      : null;
+    if (pair && result.header && ctx.inherited(clash)) {
+      // A theme's default is farther than the app's look: it is skipped, with the reason.
+      ctx.error(
+        clash,
+        "invalid-value",
+        `The theme's "${pair.key}: ${result.header[pair.key]}" of page "${id}" does not go with the app's header look ${look}.`,
+      );
+      delete result.header[pair.key];
+      result.header = { ...result.header, look };
+    } else if (pair)
       ctx.error(
         (doc.getIn(["pages", id, "header", pair.key], true) as ParsedNode) ?? headerNode,
         "invalid-value",

@@ -325,6 +325,13 @@ export interface UxChoiceContext {
 }
 /** Explanations shared by controls and inherited-default compatibility checks. Core validation
  * remains authoritative when an operation applies the requested value. */
+/** The header's choices that make the refused pairs, by capability, as the key each sets. */
+const HEADER_PAIR_KEYS: Partial<Record<string, "position" | "compact" | "look">> = {
+  headerPosition: "position",
+  headerCompact: "compact",
+  headerLook: "look",
+};
+
 export function uxChoiceProblem(
   id: UxCapabilityId,
   value: string,
@@ -346,11 +353,14 @@ export function uxChoiceProblem(
     return context.summaryReason ?? "This model has no status, amount or date fields to summarize.";
   if (id === "headerOver" && value === "hero" && !context.headerOverHero)
     return "A header can float over a cover or photo hero.";
-  // The pairs the ux check refuses (readHeaderLook), from either side.
-  const h = { ...context.header, [cap.path.at(-1) ?? ""]: value };
-  if (context.header && h.look === "translucent" && h.position === "scrolling")
+  // The pairs the ux check refuses (readHeaderLook), from either side: only the header's own
+  // choices are laid over what it has, so another capability's last key never trips them.
+  const key = HEADER_PAIR_KEYS[id];
+  if (!key || !context.header) return undefined;
+  const h = { ...context.header, [key]: value };
+  if (h.look === "translucent" && h.position === "scrolling")
     return "A translucent header shows the page scrolling under it: keep it sticky.";
-  if (context.header && h.look === "floating-glass" && h.compact === "scroll")
+  if (h.look === "floating-glass" && h.compact === "scroll")
     return "A floating header is a card already: it does not draw in on scroll.";
   return undefined;
 }
