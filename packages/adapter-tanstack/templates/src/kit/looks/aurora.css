@@ -1,7 +1,8 @@
 /* Look plugin aurora (a field): two soft washes of the primary, off centre, behind a section's
    text. The light one on the page's surface (a plain hero, a call to action), 15% of the primary
-   at its strongest; the dark one on an inverse band, 35%, with two still streaks. Mixed into the
-   surface itself, so at its strongest it is the color core checks (look-plugins.ts). A hero's
+   at its strongest; the dark one on an inverse band, 35%, with two still streaks of the primary
+   over it, about half where a streak crosses the wash's strongest point: the share core checks
+   the text at (look-plugins.ts). A hero's
    drifts once and settles (--field-motion: none without motion and under "reduce motion",
    shorter on a phone); the rest stay still. No picture, no script. */
 @layer base {

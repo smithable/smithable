@@ -554,7 +554,7 @@ test("a page's field masks the theme's, and none on the page stops it", () => {
 test("contrast is checked as stacked: a band and a field that read apart are refused together", () => {
   const modern = themeNamed("modern");
   if (!modern) throw new Error("no modern");
-  // A pale primary: an inverse band's text reads on its dark surface, and with aurora's 35% of
+  // A pale primary: an inverse band's text reads on its dark surface, and with rays-soft's 30% of
   // the primary in it, but not with rays-bold's 45%.
   const pale = {
     ...modern,
@@ -563,7 +563,9 @@ test("contrast is checked as stacked: a band and a field that read apart are ref
   };
   const band = readFields("    sections: { office: { band: inverse } }\n", [pale]);
   expect(band.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-  const soft = readFields("    sections: { office: { band: inverse, field: aurora } }\n", [pale]);
+  const soft = readFields("    sections: { office: { band: inverse, field: rays-soft } }\n", [
+    pale,
+  ]);
   expect(soft.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   const bold = readFields("    sections: { office: { band: inverse, field: rays-bold } }\n", [
     pale,

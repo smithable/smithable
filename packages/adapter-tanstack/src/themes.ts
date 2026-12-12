@@ -284,6 +284,7 @@ ${block(look.tokens.light, "  ")}
       : ""
   }
   --field-motion: ${from.theme.motion === "none" ? "none" : from.theme.motion === "lively" ? "kit-wander" : "kit-drift"};
+  --field-sway: ${from.theme.motion === "none" ? "none" : "kit-sway"};
 ${block(styleVariables(theme, font), "  ")}
 ${HOVER.light}
 }`,
@@ -349,6 +350,7 @@ ${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.ligh
     --field-travel: none;
     --landing-draw: none;
     --field-motion: none;
+    --field-sway: none;
   }
 }
 

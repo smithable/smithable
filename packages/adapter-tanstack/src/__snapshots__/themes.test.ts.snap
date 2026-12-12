@@ -54,6 +54,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --field-travel: none;
   --landing-draw: none;
   --field-motion: kit-drift;
+  --field-sway: kit-sway;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --label-case: none;
@@ -108,6 +109,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --field-travel: none;
     --landing-draw: none;
     --field-motion: none;
+    --field-sway: none;
   }
 }
 
@@ -213,6 +215,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --field-travel: none;
   --landing-draw: none;
   --field-motion: kit-drift;
+  --field-sway: kit-sway;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --label-case: none;
@@ -267,6 +270,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --field-travel: none;
     --landing-draw: none;
     --field-motion: none;
+    --field-sway: none;
   }
 }
 
@@ -370,6 +374,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --field-travel: none;
   --landing-draw: none;
   --field-motion: kit-drift;
+  --field-sway: kit-sway;
   --font-heading: "Oswald Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --label-case: uppercase;
@@ -424,6 +429,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --field-travel: none;
     --landing-draw: none;
     --field-motion: none;
+    --field-sway: none;
   }
 }
 
@@ -524,6 +530,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --field-travel: none;
   --landing-draw: none;
   --field-motion: kit-drift;
+  --field-sway: kit-sway;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --label-case: none;
@@ -578,6 +585,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --field-travel: none;
     --landing-draw: none;
     --field-motion: none;
+    --field-sway: none;
   }
 }
 

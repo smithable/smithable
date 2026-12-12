@@ -31,9 +31,10 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
   {
     // Two soft washes of the primary, off centre: the light one on the page's surface, a darker
     // one with two still streaks on an inverse band. A hero's drifts in once, or loops when lively.
+    // Dark: the wash's 35%, with a streak's 22% over it where they cross, is about half.
     name: "aurora",
     slot: "field",
-    looks: { aurora: { envelope: { light: 0.15, dark: 0.35 } } },
+    looks: { aurora: { envelope: { light: 0.15, dark: 0.5 } } },
     still: "the two washes where they settle",
   },
   {

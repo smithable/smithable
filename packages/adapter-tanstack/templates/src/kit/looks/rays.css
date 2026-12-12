@@ -2,8 +2,8 @@
    source above the section's upper left, mixed into the surface the text stands on at most at
    the look's share (look-plugins.ts: soft 12%, bold 22% on the page's surface; 30% and 45% on an
    inverse band), which is the color core checks the text on. They fade away from their source
-   and sway slowly there and back; under "reduce motion" and in print they rest, fanned straight
-   down: the still form. CSS only, no picture, no script. */
+   and sway slowly there and back (--field-sway: none with the theme's motion none and under
+   "reduce motion"); then, and in print, they rest, fanned straight down: the still form. CSS only, no picture, no script. */
 @layer base {
   [data-field-layer^="rays-"] {
     --rays-period: 28s;
@@ -54,12 +54,7 @@
       rgb(0 0 0 / 0.55) 55%,
       transparent 90%
     );
-    animation: kit-rays var(--rays-period) ease-in-out infinite alternate both;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    [data-field-layer^="rays-"]::before {
-      animation: none;
-    }
+    animation: var(--field-sway) var(--rays-period) ease-in-out infinite alternate both;
   }
   @media print {
     [data-field-layer^="rays-"]::before {
@@ -68,8 +63,8 @@
   }
 }
 
-/* The sway: from one side of rest to the other, slowly. */
-@keyframes kit-rays {
+/* The sway (--field-sway): from one side of rest to the other, slowly. */
+@keyframes kit-sway {
   from {
     rotate: calc(var(--rays-swing) * -1);
   }
