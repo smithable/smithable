@@ -328,8 +328,10 @@ test("a gate waits for the load to fall below the cores, no longer than its limi
 });
 
 // The change is GATE_CHANGED alone: HEAD against HEAD, so no output differs and nothing is stale.
+// The planner reads this repository, so these gates run in it.
 const plan = (changed, env = {}) =>
   spawnSync("bash", [gate, "--plan"], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
     env: {
       ...process.env,
       SESSION: "t",
@@ -456,7 +458,11 @@ test("a job in the gate's turn waits for a unit run, up to GATE_VERIFY_MAX (T241
   const ended = new Promise((done) => gateRun.on("close", done));
   // As long as the gate takes to get there, however busy the machine: until it says so or ends.
   const since = Date.now();
-  while (!/waiting for a unit run/.test(out) && gateRun.exitCode === null && Date.now() - since < HANG) {
+  while (
+    !/waiting for a unit run/.test(out) &&
+    gateRun.exitCode === null &&
+    Date.now() - since < HANG
+  ) {
     await new Promise((done) => setTimeout(done, 500));
   }
   assert.match(out, /waiting for a unit run to end/);
