@@ -144,7 +144,7 @@ export async function glassSheet({ out, port }) {
   if (dusk?.style.surfaces.cards !== "glass") throw new Error("dusk is no theme of glass cards.");
   // Before this step a glass theme's cards took the theme's shadow under a lit top edge, and a
   // border of the page's text at 12% (themes.ts before T3169).
-  const before = `:root, :root.dark, .dark { --card-shadow: ${dusk.shadow === "none" ? "" : `${dusk.shadow}, `}inset 0 1px 0 color-mix(in oklab, white 22%, transparent) !important; --card-border-color: color-mix(in oklab, var(--foreground) 12%, transparent) !important; }`;
+  const before = `:root, :root.dark, .dark { --card-shadow: ${dusk.shadow === "none" ? "" : `${dusk.shadow}, `}inset 0 1px 0 color-mix(in oklab, white 22%, transparent) !important; --card-border-color: color-mix(in oklab, var(--foreground) 12%, transparent) !important; --card-blur: blur(14px) saturate(1.2) !important; }`;
   const configs = [
     ...headers.map((header, i) => ({
       name: `header-${header}`,

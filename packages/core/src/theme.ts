@@ -732,6 +732,8 @@ export function cardsLowContrast(
   return texts.flatMap(([text, color]) => {
     const got = Math.min(
       ...behind.map((b) => contrast(hexOf(color), over(hexOf(card), hexOf(b), opacity))),
+      // The opaque card that stands in for the glass under reduced transparency.
+      contrast(hexOf(color), hexOf(card)),
     );
     return got < 4.5 ? [{ text, got }] : [];
   });
@@ -752,6 +754,8 @@ export function barLowContrast(tokens: Tokens, opacity: number): { text: string;
       ...["#000000", "#ffffff"].map((b) =>
         contrast(hexOf(color), over(hexOf(tokens.card), b, opacity)),
       ),
+      // The opaque bar under reduced transparency.
+      contrast(hexOf(color), hexOf(tokens.card)),
     );
     return got < 4.5 ? [{ text, got }] : [];
   });

@@ -2,7 +2,7 @@
 // inheritance, the header's refused pairs and the contrast of text on glass.
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
-import { over } from "./color.js";
+import { contrast, hexOf, over } from "./color.js";
 import { CARDS_LOOKS, glassOpacity, HEADER_MATERIALS } from "./look-plugins.js";
 import { SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
@@ -13,6 +13,7 @@ import {
   type ThemeIR,
   themeNamed,
   tokensOf,
+  towards,
 } from "./theme.js";
 import { validateUx } from "./ux.js";
 import { HEADER_LOOKS } from "./ux-capabilities.js";
@@ -152,9 +153,9 @@ test("every built-in theme reads on every glass look, on the page and its soft a
         if (barLowContrast(tokens, glassOpacity(look) ?? 1).length)
           refused.push(`${theme.name} ${mode} ${look}`);
     }
-  // The one refused: neo-brutalism in dark mode, frosted (its card reads worse than its page);
-  // glass-clear reads on every built-in theme.
-  expect(refused).toEqual(["neo-brutalism dark glass-frosted"]);
+  // The one refused: neo-brutalism in dark mode, either glass: its muted text on its own card is
+  // 3.9:1, which the opaque card under reduced transparency shows.
+  expect(refused).toEqual(["neo-brutalism dark glass-frosted", "neo-brutalism dark glass-clear"]);
 });
 
 test("setSectionLook sets a page's cards and a header's look, and refuses a refused pair", () => {
@@ -218,4 +219,19 @@ test("cards only where they are drawn: one large quote and a contact without its
   expect(looks?.contact?.cards).toBeUndefined();
   // A split hero's own cards stay in the file and are left out of what is drawn and checked.
   expect(looks?.hero?.cards).toBeUndefined();
+});
+
+test("the opaque card that stands in for glass under reduced transparency is checked too", () => {
+  const modern = builtInThemes().find((t) => t.name === "modern");
+  if (!modern) throw new Error("no modern");
+  // A grey primary band with black text: the glass over the band reads, its opaque card not.
+  const tokens = {
+    ...tokensOf(modern, "light", {}),
+    primary: "#808080",
+    "primary-foreground": "#000000",
+  };
+  const card = towards("#808080", "#000000", 0.08);
+  expect(contrast("#000000", over(hexOf(card), "#808080", 0.5))).toBeGreaterThanOrEqual(4.5);
+  expect(contrast("#000000", hexOf(card))).toBeLessThan(4.5);
+  expect(cardsLowContrast(tokens, "primary", 0.5).map((r) => r.text)).toEqual(["band text"]);
 });
