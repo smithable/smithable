@@ -144,7 +144,7 @@ for (const [how, target] of [
     const { dir } = mergeGreen({ NOT_RUN: "1" });
     const sh = `set -m
 bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
-until [ -s "$FAKE_GH/watching" ]; do /bin/sleep 0.05; done
+until [ -s "$FAKE_GH/watching" ]; do kill -0 $pid 2>/dev/null || break; /bin/sleep 0.05; done
 kill -TERM ${target}
 wait $pid; echo $?`;
     const run = spawnSync("bash", ["-c", sh], {
@@ -379,7 +379,9 @@ test("a sensitive path needs a fable approve or two other families' approving re
     timeout: HANG,
     env: { ...fakeEnv(mute.dir), SENSITIVE: "LICENSE", CHANGED: "a.md" },
   });
-  assert.notEqual(silent.status, 0);
+  // A refusal, not a run cut off by the hang guard (which gives no status at all).
+  assert.equal(silent.error, undefined);
+  assert.equal(silent.status, 1, silent.stdout + silent.stderr);
   assert.match(silent.stdout + silent.stderr, /printed nothing/);
   // A change off the list is as before.
   assert.equal(mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md" }).run.status, 0);
@@ -577,7 +579,7 @@ test("a finding recorded while the merge waits disarms it and refuses (T2372)", 
     )
     .join("; ");
   const sh = `bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
-until [ -s "$FAKE_GH/watching" ]; do /bin/sleep 0.05; done
+until [ -s "$FAKE_GH/watching" ]; do kill -0 $pid 2>/dev/null || break; /bin/sleep 0.05; done
 ${adds}
 wait $pid; echo $?`;
   const run = spawnSync("bash", ["-c", sh], {

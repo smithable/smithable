@@ -461,6 +461,7 @@ test("a job in the gate's turn waits for a unit run, up to GATE_VERIFY_MAX (T241
   while (
     !/waiting for a unit run/.test(out) &&
     gateRun.exitCode === null &&
+    gateRun.signalCode === null &&
     Date.now() - since < HANG
   ) {
     await new Promise((done) => setTimeout(done, 500));
