@@ -316,10 +316,11 @@ ${values.join("\n")}
           key !== "measure" &&
           key !== "mark",
       )
-      // The hero's "image" (which side) is imageSide: its image is the picture itself.
+      // The hero's "image" (which side) is imageSide: its image is the picture itself; "cards"
+      // is cardLook, beside a records section's cards (its records).
       .map(
         ([key, value]) =>
-          `\n          ${key === "image" ? "imageSide" : key}=${typeof value === "number" ? `{${value}}` : attr(String(value))}`,
+          `\n          ${key === "image" ? "imageSide" : key === "cards" ? "cardLook" : key}=${typeof value === "number" ? `{${value}}` : attr(String(value))}`,
       )
       .join("");
     const own = text(section.name);
@@ -876,8 +877,8 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
   // "over: none" is the file's explicit choice (it masks a theme's over: hero) and draws nothing.
   const headerLook = Object.entries(ux.pages[page.id]?.header ?? {})
     .filter(([key, value]) => !(key === "over" && value === "none"))
-    // A compact bar that never draws in is drawn as nothing.
-    .filter(([key, value]) => !(key === "compact" && value === "none"))
+    // A compact bar that never draws in, or a bar of its own surface, is drawn as nothing.
+    .filter(([key, value]) => !((key === "compact" || key === "look") && value === "none"))
     .map(([key, value]) =>
       key === "over"
         ? [

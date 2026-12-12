@@ -31,7 +31,9 @@ test("a look plugin's stylesheet comes only with a look the app uses, imported b
   // The product starter: rays-soft on its hero by its theme's defaults, aurora on two sections.
   const files = generate(productUx);
   const paths = files.map((f) => f.path);
-  expect(paths).toEqual(expect.arrayContaining(Object.values(LOOK_FILES)));
+  expect(paths).toEqual(expect.arrayContaining([LOOK_FILES.aurora, LOOK_FILES.rays]));
+  expect(paths).not.toContain(LOOK_FILES.glass);
+  expect(paths).not.toContain(LOOK_FILES.bar);
   expect(files.find((f) => f.path === "src/looks.css")?.content).toContain(
     '@import "./kit/looks/aurora.css";\n@import "./kit/looks/rays.css";\n',
   );
@@ -43,6 +45,29 @@ test("a look plugin's stylesheet comes only with a look the app uses, imported b
   for (const file of Object.values(LOOK_FILES))
     expect(plain.map((f) => f.path)).not.toContain(file);
   expect(plain.find((f) => f.path === "src/looks.css")?.content).not.toContain("@import");
+});
+
+test("rays alone bring rays only; glass cards and a glass header bring theirs, the props named", () => {
+  const home = (lines: string) =>
+    `smithableUx: 0.1\ntheme: { preset: modern }\npages:\n  home:\n${lines}`;
+  const rays = generate(home("    sections: { hero: { layout: plain, field: rays-bold } }\n"));
+  expect(rays.find((f) => f.path === "src/looks.css")?.content).toContain(
+    '@import "./kit/looks/rays.css";\n',
+  );
+  for (const other of [LOOK_FILES.aurora, LOOK_FILES.glass, LOOK_FILES.bar])
+    expect(rays.map((f) => f.path)).not.toContain(other);
+  const glass = generate(
+    home(
+      "    header: { look: floating-glass }\n    cards: glass-clear\n    sections: { features: { cards: glass-frosted } }\n",
+    ),
+  );
+  expect(glass.find((f) => f.path === "src/looks.css")?.content).toBe(
+    '/* The looks this app uses (generated): each look plugin\'s stylesheet in src/kit/looks/. */\n@import "./kit/looks/glass.css";\n@import "./kit/looks/bar.css";\n',
+  );
+  const route = glass.find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
+  // The page's cards reach the sections that draw cards (features, with no content, draws none).
+  expect(route).toContain('cardLook="glass-clear"');
+  expect(route).toContain('look: "floating-glass"');
 });
 
 test("every look plugin of the registry has its stylesheet in the kit", () => {

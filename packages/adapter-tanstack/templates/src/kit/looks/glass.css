@@ -1,0 +1,34 @@
+/* Glass cards (look plugin "glass", docs/design/look-plugins.md): a section's cards of tinted
+   glass, what is behind showing through, blurred, under a hairline edge and a layered shadow in
+   the primary's tint. Set on each card, so a band's own card colour is the one tinted. Frosted is
+   the theme's glass (65% of the card's colour); clear tints less (50%), the least core checks its
+   text at. none: the theme's card, opaque. Glass does not move: the same with reduced motion. */
+@layer base {
+  [data-cards^="glass-"] [class~="bg-(--card-surface)"] {
+    --card-border: 1px;
+    --card-border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
+    --card-blur: blur(14px) saturate(1.2);
+    --card-shadow:
+      0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px -4px color-mix(in oklab, var(--primary) 16%, transparent),
+      0 16px 40px -12px color-mix(in oklab, var(--primary) 22%, transparent),
+      inset 0 1px 0 color-mix(in oklab, white 24%, transparent);
+  }
+  [data-cards="glass-frosted"] [class~="bg-(--card-surface)"] {
+    --card-surface: color-mix(in oklab, var(--card) 65%, transparent);
+  }
+  [data-cards="glass-clear"] [class~="bg-(--card-surface)"] {
+    --card-surface: color-mix(in oklab, var(--card) 50%, transparent);
+    --card-blur: blur(10px) saturate(1.4);
+  }
+  [data-cards="none"] [class~="bg-(--card-surface)"] {
+    --card-surface: var(--card);
+    --card-blur: none;
+  }
+  /* Asked for less transparency, a card is its own colour. */
+  @media (prefers-reduced-transparency: reduce) {
+    [data-cards] [class~="bg-(--card-surface)"] {
+      --card-surface: var(--card);
+      --card-blur: none;
+    }
+  }
+}

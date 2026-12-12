@@ -7,16 +7,26 @@ import { LOOK_PLUGINS, lookNamed, type UxIR } from "@smithable/core";
 export const LOOK_FILES: Record<string, string> = {
   aurora: "src/kit/looks/aurora.css",
   rays: "src/kit/looks/rays.css",
+  glass: "src/kit/looks/glass.css",
+  bar: "src/kit/looks/bar.css",
 };
 
 /** The plugins the app's looks use, in the registry's order. */
 export function usedLookPlugins(ux: UxIR): string[] {
   const used = new Set<string>();
-  for (const page of Object.values(ux.pages))
+  const add = (name?: string) => {
+    const plugin = name && lookNamed(name)?.plugin.name;
+    if (plugin) used.add(plugin);
+  };
+  for (const page of Object.values(ux.pages)) {
+    add(page.header?.look);
     for (const look of Object.values(page.looks ?? {})) {
-      const plugin = look.field && lookNamed(look.field)?.plugin.name;
-      if (plugin) used.add(plugin);
+      add(look.field);
+      add(look.cards);
+      // Cards said none take the glass file's rule for an opaque card (under a glass theme).
+      if (look.cards === "none") used.add("glass");
     }
+  }
   return LOOK_PLUGINS.map((p) => p.name).filter((name) => used.has(name));
 }
 

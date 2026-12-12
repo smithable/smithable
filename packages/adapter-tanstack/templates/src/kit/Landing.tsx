@@ -99,6 +99,8 @@ function LandingLayoutView({
     position?: "sticky" | "scrolling";
     over?: "dark" | "brand" | "field";
     compact?: "scroll";
+    /** Its material, a header look by name (src/looks.css): a bar of glass. */
+    look?: string;
   };
   page?: string;
   /** How wide the content runs: contained (72rem) unless wide (80rem) or full. */
@@ -211,6 +213,7 @@ function LandingLayoutView({
         data-position={header?.position}
         data-over={over && clear ? over : undefined}
         data-compact={small ? "" : undefined}
+        data-look={header?.look}
         className={cn(
           "border-b",
           small && "border-transparent! bg-transparent!",
@@ -502,6 +505,8 @@ export type Band = "none" | "muted" | "inverse" | "primary";
 type Banded = {
   /** The section across the width on a surface of the theme (none: an open section). */
   band?: Band;
+  /** Its cards' look, a cards look by name (src/looks.css), or none: the theme's card, opaque. */
+  cardLook?: string;
 };
 
 /** The minimum veil keeps white type legible even over white pixels. */
@@ -537,8 +542,9 @@ function pictureFrame(image?: LandingImage) {
     : {};
 }
 /** A section's frame: its box (open, or boxed by the theme), or a band across the width. */
-const frame = (band: Band, padding: string) => ({
+const frame = (band: Band, padding: string, cardLook?: string) => ({
   "data-band": band === "none" ? undefined : band,
+  "data-cards": cardLook,
   className: cn(
     "mx-auto my-(--section-gap) max-w-(--landing-width) rounded-lg border-(length:--section-border) px-5",
     band === "none" && "bg-(--section-background)",
@@ -571,6 +577,7 @@ function SectionView({
   texts,
   background,
   band = "none",
+  cardLook,
   eyebrow,
   id,
   title,
@@ -594,7 +601,7 @@ function SectionView({
       {...sectionHooks(texts)}
       aria-labelledby={title ? `${id}-title` : undefined}
       data-layout={layout}
-      {...frame(band, "py-10 sm:py-12")}
+      {...frame(band, "py-10 sm:py-12", cardLook)}
       {...pictureFrame(background)}
     >
       {background && <SectionBackdrop image={background} />}
@@ -705,6 +712,7 @@ function HeroView({
   imageSide = "right",
   overlay,
   field,
+  cardLook,
   height,
   facts = [],
   stage,
@@ -738,6 +746,8 @@ function HeroView({
   overlay?: "brand" | "dark";
   /** A plain hero's field behind the text, a field look by name (src/looks.css), or none. */
   field?: string;
+  /** A stage hero's preview card's look, a cards look by name (src/looks.css), or none. */
+  cardLook?: string;
   /** auto: the content's height; full: the window's under the header; unsaid, the layout's own. */
   height?: "auto" | "full";
   /** A row of figures under the text: each model's count of the records the viewer may read. */
@@ -1197,6 +1207,7 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="stage"
+        data-cards={cardLook}
         className={cn(
           "mx-auto grid max-w-(--landing-width) items-center gap-10 px-5 py-12 sm:py-20 lg:grid-cols-12",
           shortcutList && "pb-20 sm:pb-28",
@@ -1364,6 +1375,7 @@ function FeaturesView({
   texts,
   background,
   band = "none",
+  cardLook,
   eyebrow,
   title,
   text,
@@ -1385,6 +1397,7 @@ function FeaturesView({
       id="features"
       texts={texts}
       band={band}
+      cardLook={cardLook}
       eyebrow={eyebrow}
       title={title}
       text={text}
@@ -1433,6 +1446,7 @@ function FeaturesView({
 function RecordCardsView({
   texts,
   band = "none",
+  cardLook,
   eyebrow,
   id,
   title,
@@ -1546,6 +1560,7 @@ function RecordCardsView({
       id={id}
       texts={texts}
       band={band}
+      cardLook={cardLook}
       eyebrow={eyebrow}
       title={title}
       text={text}
@@ -1723,6 +1738,7 @@ function RecordCardsView({
 function PricingView({
   texts,
   band = "none",
+  cardLook,
   eyebrow,
   title,
   text,
@@ -1750,7 +1766,8 @@ function PricingView({
   const forward = (name?: string) =>
     Boolean(highlight && name && name.trim().toLowerCase() === highlight.trim().toLowerCase());
   return (
-    <Section id="pricing" texts={texts} band={band} eyebrow={eyebrow} title={title} text={text}>
+    <Section id="pricing" texts={texts} band={band}
+      cardLook={cardLook} eyebrow={eyebrow} title={title} text={text}>
       <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {plans.map((plan, i) => (
           <li key={plan.name}>
@@ -1815,6 +1832,7 @@ function PricingView({
 function TestimonialsView({
   texts,
   band = "none",
+  cardLook,
   eyebrow,
   title,
   items,
@@ -1851,6 +1869,7 @@ function TestimonialsView({
       id="testimonials"
       texts={texts}
       band={band}
+      cardLook={cardLook}
       eyebrow={eyebrow}
       title={title}
       layout={layout ?? "cards"}
@@ -2023,6 +2042,7 @@ function CallToActionView({
 function ContactView({
   texts,
   band = "none",
+  cardLook,
   eyebrow,
   title,
   text,
@@ -2142,6 +2162,7 @@ function ContactView({
       id="contact"
       texts={texts}
       band={band}
+      cardLook={cardLook}
       eyebrow={eyebrow}
       title={title ?? (form ? w.contactUs : undefined)}
       text={text}
