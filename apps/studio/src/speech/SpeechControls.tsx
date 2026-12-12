@@ -42,11 +42,14 @@ export function SpeechControls({
   speech,
   inputDisabled = false,
   noMic = false,
+  soundOnly = false,
 }: {
   speech: Speech;
   inputDisabled?: boolean;
   /** While Smith's question waits only its answer is taken: the call stays, the mic goes (T2467). */
   noMic?: boolean;
+  /** While Smith presents, only his voice: the speaker and its settings, no mic and no call. */
+  soundOnly?: boolean;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -69,7 +72,7 @@ export function SpeechControls({
   return (
     <div data-speech className="space-y-1">
       <div className="relative flex items-center gap-1.5">
-        {!noMic && (
+        {!noMic && !soundOnly && (
           <IconButton
             className={cx(listening && "text-red-700 dark:text-red-300")}
             disabled={inputDisabled || onCall || !speech.canHear || speech.checkingHearing}
@@ -93,19 +96,21 @@ export function SpeechControls({
             <MicIcon on={listening} />
           </IconButton>
         )}
-        <IconButton
-          className={cx(onCall && "border-accent text-accent")}
-          disabled={
-            !onCall &&
-            (inputDisabled || !speech.canHear || !speech.canSpeak || speech.checkingHearing)
-          }
-          label={
-            speech.call === "starting" ? "Cancel call start" : onCall ? "End call" : "Start call"
-          }
-          onClick={onCall ? speech.endCall : speech.startCall}
-        >
-          <PhoneIcon active={speech.call === "active"} />
-        </IconButton>
+        {!soundOnly && (
+          <IconButton
+            className={cx(onCall && "border-accent text-accent")}
+            disabled={
+              !onCall &&
+              (inputDisabled || !speech.canHear || !speech.canSpeak || speech.checkingHearing)
+            }
+            label={
+              speech.call === "starting" ? "Cancel call start" : onCall ? "End call" : "Start call"
+            }
+            onClick={onCall ? speech.endCall : speech.startCall}
+          >
+            <PhoneIcon active={speech.call === "active"} />
+          </IconButton>
+        )}
         <IconButton
           className={cx(speech.blocked && "animate-pulse border-accent")}
           disabled={!speech.canSpeak}

@@ -23,6 +23,8 @@ export interface Part {
   concepts: string[];
   /** The mascot's expression beside it. */
   expression: "happy" | "pointing" | "waiting" | "proud";
+  /** The parts of the full presentation it stands for, whose questions it asks (brief). */
+  covers?: Part["part"][];
 }
 
 /** A page as a visitor would name it, with its kind in a word where the title does not say it. */
@@ -220,4 +222,41 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
     });
   }
   return parts;
+}
+
+/**
+ * Smith's short presentation of the app (Johan, 2026-12-05: "the app very shortly"): one part, what
+ * the app is for and who uses it, in two or three sentences, by rule from the spec. It stands for
+ * the five parts of `present`, so their questions are asked with it; what each role may open and
+ * do is said on request (the ready prompts), not here.
+ */
+export function brief(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyContent()): Part[] {
+  const full = present(ir, auth, content);
+  const app = full[0];
+  if (!app) return [];
+  const who = whoUses(auth);
+  return [
+    {
+      part: "app",
+      text: who ? `${app.text} ${who}` : app.text,
+      concepts: [...new Set(full.flatMap((p) => p.concepts))],
+      expression: "happy",
+      covers: full.map((p) => p.part),
+    },
+  ];
+}
+
+/** Who uses the app, in one sentence: the role names as they are (no plurals to get wrong). */
+function whoUses(auth?: AuthIR): string {
+  if (!auth) return "";
+  if (auth.signIn === "none") return "Anyone can use it, without signing in.";
+  const roles = auth.roles
+    .filter((r) => r.name !== "admin")
+    .map((r) => humanize(r.name).toLowerCase());
+  const signers = roles.length
+    ? `people sign in as ${list(roles, "or")}`
+    : "admins sign in to run it";
+  return auth.public.pages.length
+    ? `Anyone can see its public pages; ${signers}.`
+    : `${signers.charAt(0).toUpperCase()}${signers.slice(1)}.`;
 }

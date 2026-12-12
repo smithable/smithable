@@ -12,7 +12,14 @@ import { type Speech, useSpeech } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx } from "../ui";
 import { AiNotice } from "./AiNotice";
-import { feedbackRequest, followUp, peopleCommand } from "./ask-rules";
+import {
+  feedbackRequest,
+  followUp,
+  type LookAbout,
+  lookLine,
+  lookRequest,
+  peopleCommand,
+} from "./ask-rules";
 import { type Beta, BetaLines, InviteChip, useMinutesLeft } from "./Beta";
 import { CHIP, CHIP_MAIN, MINE, SMITHS } from "./chat-style";
 import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
@@ -21,6 +28,7 @@ import {
   AssumptionLine,
   answerFirst,
   answerOf,
+  asksIn,
   Greeting,
   greetingText,
   PartDots,
@@ -28,14 +36,14 @@ import {
   type Showing,
 } from "./Presentation";
 import { ProposalView, pausedWords, type ShowMe, type Words } from "./ProposalView";
-import { type Ready, ReadyAnswer, ReadyChips } from "./Ready";
+import { accessWords, type Ready, ReadyAnswer, ReadyChips } from "./Ready";
 import { type Mood, SmithFace } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
 import { type Said, Thread, threadLines } from "./Thread";
 import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
 
-export { feedbackRequest, followUp, peopleCommand } from "./ask-rules";
+export { feedbackRequest, followUp, lookLine, lookRequest, peopleCommand } from "./ask-rules";
 export type { Beta } from "./Beta";
 export {
   answerFirst,
@@ -84,6 +92,7 @@ export function Ask({
   selection,
   place,
   onStyle,
+  onLook,
   trace,
   ready,
   peopleRunning = false,
@@ -140,6 +149,8 @@ export function Ask({
   place?: { page?: string; section?: string };
   /** A style rule placed where the person said: shown over the preview, for Apply or Discard. */
   onStyle?: (style: StyleProposal, request: string) => void;
+  /** A request about the look that names nothing: Studio opens the look's controls. */
+  onLook?: (about: LookAbout) => void;
   /** A change was made. */
   onDone?: () => void;
   onChangeApplied?: () => void;
@@ -262,6 +273,18 @@ export function Ask({
     return () => window.removeEventListener(ASK_SMITH, take);
   }, [helpRequest, making]);
   const propose = async (text: string, revision = draftRevision.current) => {
+    // A change of the look with nothing named to change it to: its controls, with a line, by rule
+    // before any model (Johan, 2026-12-05: never "This changes nothing").
+    const about = onLook && !making ? lookRequest(text) : undefined;
+    if (about && onLook) {
+      onLook(about);
+      setProposal(undefined);
+      setOutput("");
+      if (trace) say(text, lookLine(about));
+      else setOutput(lookLine(about));
+      clearRequest(revision);
+      return;
+    }
     // The sample users are the preview's, not the spec's: "let them run" and "stop" are said
     // to Smith and done at once, with no change to confirm (sample-users.md §5).
     const command = peopleCommand(text, peopleRunning);
@@ -511,7 +534,7 @@ export function Ask({
   // unanswered and lets a request through, so the box stays beside it.
   const shown = presenting ? parts[partsSaid - 1] : undefined;
   const assumed =
-    (shown && assumptions.find((a) => a.part === shown.part && !show?.settled.has(a.question))) ||
+    (shown && assumptions.find((a) => asksIn(shown, a) && !show?.settled.has(a.question))) ||
     reasked;
   const asking: { line: string; take: (text: string) => boolean } | undefined = assumed
     ? {
@@ -702,6 +725,16 @@ export function Ask({
     greeted.current = true;
     speech.speak(greetingText(ready.appName, partsSaid > 0, true).join(" "));
   }, [speech.canSpeak, Boolean(ready), making, questionVisible]);
+  // Each part of the presentation aloud as it shows, after the greeting (Johan, 2026-12-05: the
+  // voice does not fall silent midway); the next part waits for it (usePresentation).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new part is the signal
+  useEffect(() => {
+    if (presenting && shown) speech.speak(shown.text);
+  }, [presenting, partsSaid]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the voice's state is the signal
+  useEffect(() => {
+    show?.voice(presenting && speech.speaking);
+  }, [presenting, speech.speaking]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new proposal is the signal
   useEffect(() => {
     if (proposal?.kind === "change")
@@ -761,7 +794,7 @@ export function Ask({
         {/* Whenever Smith can be asked, the app being made included (legal-1.0 U6). */}
         {ai && <AiNotice to={ai} eu={Boolean(aiEu)} privacy={aiPrivacy} />}
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
-            it is, part by part"), so a change made before (the starter's theme) comes first. */}
+            it is"), so a change made before (the starter's theme) comes first. */}
         {ready && !making && !greetsParts && (
           <Greeting ready={ready} presenting={false} sound={speech.canSpeak} />
         )}
@@ -932,7 +965,17 @@ export function Ask({
         <div className="flex items-end gap-2">
           {/* Made anew when the face changes, so it bounces (smith-first.md §12.2). */}
           <SmithFace key={mood} mood={mood} />
-          {asking ? (
+          {overlay ? (
+            // While Smith presents (the overlay), no box, mic, call or chips: they come with the
+            // app, after Show me the app (Johan, 2026-12-05).
+            asking ? (
+              <p data-answer-first className="min-w-0 flex-1 text-xs text-muted">
+                Answer Smith's question above to go on.
+              </p>
+            ) : (
+              <span className="flex-1" />
+            )
+          ) : asking ? (
             <p data-answer-first className="min-w-0 flex-1 text-xs text-muted">
               Answer Smith's question above to go on.
             </p>
@@ -966,7 +1009,12 @@ export function Ask({
           )}
         </div>
         {helpRequest === undefined && (speechProviders.length > 0 || speech.why) ? (
-          <SpeechControls speech={speech} inputDisabled={guiding} noMic={Boolean(asking)} />
+          <SpeechControls
+            speech={speech}
+            inputDisabled={guiding}
+            noMic={Boolean(asking)}
+            soundOnly={overlay}
+          />
         ) : null}
         {overlay || presenting
           ? parts.length > 1 && <PartDots at={partsSaid} count={parts.length} />
@@ -1002,6 +1050,14 @@ export function Ask({
                       at?.focus();
                       at?.setSelectionRange(at.value.length, at.value.length);
                     });
+                    return;
+                  }
+                  // Said in the thread, and aloud, as Smith's answer by rule.
+                  if (prompt === "access") {
+                    const words = accessWords(ready.parts);
+                    setLocal(undefined);
+                    if (trace) say("Who can do what?", words);
+                    else setOutput(words);
                     return;
                   }
                   setLocal(prompt);

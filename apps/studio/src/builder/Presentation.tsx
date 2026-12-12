@@ -1,5 +1,5 @@
 import type { Part } from "@smithable/index";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { Assumption } from "../api";
 import { cx } from "../ui";
 import { CHIP, CHIP_MAIN, SMITHS } from "./chat-style";
@@ -10,7 +10,7 @@ import type { Ready } from "./Ready";
 export function greetingText(appName: string | undefined, presenting: boolean, sound: boolean) {
   return [
     presenting
-      ? "Hi! I'm Smith. I build this app with you; here is what it is, part by part."
+      ? "Hi! I'm Smith. I build this app with you: tell me what to change, and I make it."
       : `Hi! How can I help you with your ${appName ? `${appName} ` : ""}app?`,
     ...(sound
       ? ["You hear me as I write: the speaker button turns my voice off and on, and Esc stops me."]
@@ -239,6 +239,10 @@ export function answerOf(a: Assumption, text: string): string | undefined {
   return [a.chosen, ...a.options].find((o) => plain(o) === said);
 }
 
+/** Whether a part asks a question of the draft: its own part's, or those of the parts it covers. */
+export const asksIn = (part: Part | undefined, a: Assumption) =>
+  !!part && (part.covers ?? [part.part]).includes(a.part);
+
 /** Smith's word when what was said answers nothing: the answer first, and the question again. */
 export const answerFirst = (question: string) => `Please answer my question first. ${question}`;
 
@@ -260,6 +264,8 @@ export interface Showing {
   start: () => void;
   next: () => void;
   stop: () => void;
+  /** Whether Smith's voice is saying the current part: the next waits for it. */
+  voice: (speaking: boolean) => void;
   settle: (a: Assumption, answer: string) => void;
   /** The preview started to run: Smith says so with the next part. */
   markRuns: () => void;
@@ -282,14 +288,23 @@ export function usePresentation(parts: Part[], assumptions: Assumption[], hold: 
     if (said < parts.length) setSaid(said + 1);
     else setGoing(false);
   };
-  const part = parts[said - 1]?.part;
-  const open = assumptions.some((a) => a.part === part && !settled.has(a.question));
+  const current = parts[said - 1];
+  const open = assumptions.some((a) => asksIn(current, a) && !settled.has(a.question));
+  // Smith says each part aloud (where sound is on): the next one waits until he has finished it,
+  // then a moment; unspoken, a moment to read it.
+  const [voicing, setVoicing] = useState(false);
+  const spoke = useRef(false);
+  if (voicing) spoke.current = true;
   // biome-ignore lint/correctness/useExhaustiveDependencies: each part once
   useEffect(() => {
-    if (!going || open || (hold && said >= parts.length)) return;
-    const later = setTimeout(next, 4000);
+    spoke.current = false;
+  }, [said]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each part once
+  useEffect(() => {
+    if (!going || open || voicing || (hold && said >= parts.length)) return;
+    const later = setTimeout(next, spoke.current ? 1200 : 4000);
     return () => clearTimeout(later);
-  }, [going, said, hold, open]);
+  }, [going, said, hold, open, voicing]);
   return {
     parts,
     said,
@@ -306,6 +321,7 @@ export function usePresentation(parts: Part[], assumptions: Assumption[], hold: 
     },
     next,
     stop: () => setGoing(false),
+    voice: setVoicing,
     settle: (a, answer) => setSettled((m) => new Map(m).set(a.question, answer)),
     markRuns: () => setRunsAt((r) => r ?? said),
   };

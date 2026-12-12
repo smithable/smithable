@@ -49,9 +49,10 @@ export function ReadyChips({
   /** The draft's assumptions nobody answered: offered again ("You left open: …"). */
   leftOpen?: Assumption[];
   onReask?: (a: Assumption) => void;
-  onPick: (prompt: "next" | "publish" | "add") => void;
+  onPick: (prompt: "next" | "publish" | "add" | "access") => void;
 }) {
-  const chips: ["next" | "publish" | "add", string][] = [
+  const chips: ["next" | "publish" | "add" | "access", string][] = [
+    ["access", "Who can do what?"],
     ["next", "What should I do next?"],
     ["add", "Help me add…"],
     ["publish", "How do I publish?"],
@@ -106,6 +107,17 @@ export function ReadyChips({
       </fieldset>
     </details>
   );
+}
+
+/**
+ * Who can do what, by rule: the presentation's parts on signing in, visitors and the signed in,
+ * which the short presentation leaves for this question (Johan, 2026-12-05).
+ */
+export function accessWords(parts: Part[] = []): string {
+  const said = parts.filter((p) => ["roles", "visitors", "signedIn"].includes(p.part));
+  return said.length
+    ? said.map((p) => p.text).join(" ")
+    : "Everyone who opens the app can do everything in it: nobody signs in.";
 }
 
 /** The answer to the ready prompt picked, Smith's by rule, shown until another request. */

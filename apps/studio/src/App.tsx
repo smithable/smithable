@@ -1,5 +1,5 @@
 import { humanize, mediaPlaces } from "@smithable/core";
-import { describeChange, present, summarize } from "@smithable/index";
+import { brief, describeChange, present, summarize } from "@smithable/index";
 import {
   lazy,
   Suspense,
@@ -761,6 +761,11 @@ export function App() {
     () => (spec.ir ? present(spec.ir, spec.auth, spec.content) : []),
     [spec.ir, spec.auth, spec.content],
   );
+  // What Smith presents: the app very shortly (Johan, 2026-12-05); the parts above answer the rest.
+  const briefParts = useMemo(
+    () => (spec.ir ? brief(spec.ir, spec.auth, spec.content) : []),
+    [spec.ir, spec.auth, spec.content],
+  );
   const sections = useMemo(
     () => (spec.ir ? summarize(spec.ir, spec.auth, spec.content, spec.plugins, spec.ux) : []),
     [spec],
@@ -1049,7 +1054,7 @@ export function App() {
         ? !phoneSmithSheet &&
           (phoneWindow !== "smith" || (phone.changesUnderSmith && phoneSub !== "smith"))
         : slotOf("smith") === undefined);
-  const show = usePresentation(parts, assumptions, layer === "overlay");
+  const show = usePresentation(briefParts, assumptions, layer === "overlay");
   useEffect(() => {
     if (
       !lookWasKept ||
@@ -1077,7 +1082,7 @@ export function App() {
   useEffect(() => {
     if (!firstVisit || pickingLook || decided.current || !spec.ir) return;
     decided.current = true;
-    if (!parts.length || seenOverlay(project?.name ?? "")) return setPresented(true);
+    if (!briefParts.length || seenOverlay(project?.name ?? "")) return setPresented(true);
     setLayer("overlay");
     show.start();
   }, [firstVisit, spec.ir, pickingLook]);
@@ -1241,6 +1246,12 @@ export function App() {
         onStyle={(style, request) => {
           openPreviewWindow();
           setStyleShown({ style, request });
+        }}
+        onLook={() => {
+          pauseGuide();
+          showWindow("preview");
+          if (spec.ux) setLookOpen(true);
+          else setEditingLook({ project, path: keptPage() });
         }}
         trace={project.trace}
         onShowChanges={showChanges}
@@ -2247,7 +2258,7 @@ export function App() {
               {...(guided && !guiding && !show.going ? { foldAfter: 90_000 } : {})}
               activity={project.trace.length}
               onNext={() =>
-                show.said >= parts.length ? previewRuns && closeOverlay() : show.next()
+                show.said >= briefParts.length ? previewRuns && closeOverlay() : show.next()
               }
               onSkip={closeOverlay}
               onClosed={() => {

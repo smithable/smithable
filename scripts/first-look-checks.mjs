@@ -113,6 +113,19 @@ async function checkPickerAlone(browser, base) {
     assert.deepEqual(sent, [], "a tried or cancelled theme wrote something");
     await page.locator("[data-window='manual']").waitFor();
     assert.deepEqual((await windows()).sort(), ["manual", "smith"], "windows after the picker");
+    // A change of the look with nothing named opens Look with Smith's line, by rule and with no
+    // model, never "This changes nothing" (T2347).
+    // The guide off: a guide that has started takes no typing.
+    await page.goto(`${base}/?guide=off`);
+    const box = page.getByRole("textbox", { name: "Describe a change, or ask a question" });
+    await box.fill("Change the font");
+    await box.press("Enter");
+    await page.locator(".look-panel").waitFor();
+    await page
+      .getByText("Here is the look: pick a font under Font, or tell me which one.")
+      .first()
+      .waitFor();
+    assert.deepEqual(sent, [], "a look request wrote something");
   } finally {
     await context.close();
   }
@@ -195,6 +208,18 @@ export async function checkFirstLook(browser, base) {
     await overlay.waitFor();
     const openedOn = (await project()).revision;
     assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
+    // While Smith presents there is nothing to type or say: no box, mic or call; they come with
+    // the app (T2347).
+    assert.equal(
+      await page.getByRole("textbox", { name: "Describe a change, or ask a question" }).count(),
+      0,
+      "the box shows while Smith presents",
+    );
+    assert.equal(
+      await page.getByRole("button", { name: /^(Start call|Mic: )/ }).count(),
+      0,
+      "the mic or the call shows while Smith presents",
+    );
     await overlay.getByRole("button", { name: "Skip", exact: true }).click();
     await overlay.waitFor({ state: "detached" });
     await picker.waitFor();

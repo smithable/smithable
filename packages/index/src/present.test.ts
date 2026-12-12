@@ -7,7 +7,7 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { expect, test } from "vitest";
-import { present } from "./present.js";
+import { brief, present } from "./present.js";
 
 // Smith's presentation (docs/design/smith-first.md §3): five parts from the files, by rule.
 const ir = validateSpec({
@@ -202,5 +202,26 @@ test("private records: 'their own records only' is said of the roles it holds fo
   // No role reads beyond its own: the rule is said once for everyone, as before.
   expect(said("  guest: { pages: [bookings] }\n")).toBe(
     "Everyone who signs in sees only their own records; the guest role opens the bookings page. Admins do everything.",
+  );
+});
+
+test("the short presentation says what the app is for and who uses it, in one part that stands for the five (Johan, 2026-12-05)", () => {
+  const parts = brief(ir, auth, content);
+  expect(parts).toHaveLength(1);
+  expect(parts[0]?.text).toBe(
+    "This is Stillwater Yoga. A studio's site where visitors see the schedule and members book classes. Anyone can see its public pages; people sign in as member or team.",
+  );
+  // The questions of every part are asked with it, and the concepts of every part are its own.
+  expect(parts[0]?.covers).toEqual(["app", "pages", "roles", "visitors", "signedIn"]);
+  expect(parts[0]?.concepts).toContain("page:bookings");
+  expect(parts[0]?.concepts).toContain("role:member");
+  // With no sign-in, nobody signs in; with no auth file, nothing is said of who.
+  const open = validateAuth(
+    { path: "smithable.auth.yml", text: "smithableAuth: 0.1\nsignIn: none\n" },
+    ir,
+  ).auth as AuthIR;
+  expect(brief(ir, open, content)[0]?.text).toMatch(/Anyone can use it, without signing in\.$/);
+  expect(brief(ir, undefined, content)[0]?.text).toBe(
+    "This is Stillwater Yoga. A studio's site where visitors see the schedule and members book classes.",
   );
 });
