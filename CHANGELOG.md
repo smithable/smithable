@@ -32,6 +32,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- A theme's brand face (`fonts.brand`) no longer breaks the app's name inside a word in the sidebar and the menu drawer: there the name breaks only between words, and its size steps down until its longest word fits, by CSS alone from each face's measured letter widths (`FONT_ADVANCE`, `scripts/font-advance.mjs`). A theme with no brand face changes nothing.
 - Generated apps: the mail library nodemailer 10.6.6 (from 10.4.1), for two published advisories, one where a message's inline images were kept for later messages and one where a download's headers followed a redirect to another site; with it the stack's patch releases that were behind (better-auth 1.7.30, srvx 1.0.10, tailwind-merge 3.7.3, @types/node 24.19.5 and the fonts) (`fixes/nodemailer-attachments-redirects.yml`).
 - An image-free landing hero has a larger heading that follows the app's theme and wraps long titles on phones (fix `image-free-hero-heading`).
 

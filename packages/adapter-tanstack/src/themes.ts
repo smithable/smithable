@@ -11,7 +11,7 @@ import {
   themeStructure,
   type UxIR,
 } from "@smithable/core";
-import { FONT_ASSETS, FONT_PACKAGES } from "./fonts.js";
+import { FONT_ADVANCE, FONT_ASSETS, FONT_PACKAGES } from "./fonts.js";
 
 export { FONT_PACKAGES } from "./fonts.js";
 
@@ -252,7 +252,18 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "row-divider": style.tables.rows === "lined" ? "var(--divider)" : "transparent",
     "row-stripe": style.tables.rows === "zebra" ? "var(--muted)" : "transparent",
     // The app's name in its own face (fonts.brand); unsaid, no variable, and the name keeps the headings'.
-    ...(style.brandFont ? { "font-brand": fontStack(style.brandFont) } : {}),
+    ...(style.brandFont
+      ? {
+          "font-brand": fontStack(style.brandFont),
+          // Its letters' mean widths (FONT_ADVANCE), small ones as capitals under headings in capitals.
+          "font-brand-upper": String(FONT_ADVANCE[style.brandFont as keyof typeof FONT_ADVANCE][0]),
+          "font-brand-lower": String(
+            FONT_ADVANCE[style.brandFont as keyof typeof FONT_ADVANCE][
+              style.headings.case === "upper" ? 0 : 1
+            ],
+          ),
+        }
+      : {}),
     // A card's title and figures in their own face (fonts.cards); unsaid, they keep the headings'.
     ...(style.cardsFont ? { "font-cards": fontStack(style.cardsFont) } : {}),
   };
@@ -270,6 +281,23 @@ const BRAND_RULE = `
 /* The app's name in the theme's brand face (fonts.brand); elsewhere it keeps the headings'. */
 [data-part="wordmark"] {
   font-family: var(--font-brand, var(--font-heading, inherit));
+}
+
+/* In the sidebar and the menu drawer the name breaks only between words, and steps its size down
+   until its longest word fits: the word's letters (set on the name) times the face's widths. */
+[data-part="app-name"] {
+  flex: 1 1 0%;
+  container-type: inline-size;
+  overflow-wrap: normal;
+}
+[data-part="app-name"] [data-part="wordmark"] {
+  font-size: min(
+    1em,
+    calc(
+      (100cqi - var(--name-logo, 0px)) /
+        (var(--name-upper) * var(--font-brand-upper) + var(--name-lower) * var(--font-brand-lower))
+    )
+  );
 }
 `;
 

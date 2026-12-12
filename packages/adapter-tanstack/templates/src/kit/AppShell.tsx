@@ -2,7 +2,7 @@
 // menu stays in view while the page scrolls (a sidebar on wide screens, a bar at the top on a phone).
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { LogOut, type LucideIcon, Menu, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type CSSProperties, useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
@@ -91,7 +91,10 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
           {...navigationMarker()}
           className="hidden border-r bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-[calc(100dvh-var(--ask-lane,0px))] lg:w-56 lg:shrink-0 lg:flex-col"
         >
-          <p className="px-6 pt-7 pb-6 text-2xl font-bold [overflow-wrap:anywhere]">
+          <p
+            data-part="app-name"
+            className="px-6 pt-7 pb-6 text-2xl font-bold [overflow-wrap:anywhere]"
+          >
             <AppName {...shell} wrap />
           </p>
           <Navigation {...shell} />
@@ -144,7 +147,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         className={`m-0 h-dvh max-h-none w-72 max-w-[85vw] flex-col rounded-r-xl bg-sidebar text-sidebar-foreground backdrop:bg-black/50 open:flex ${top ? "" : "lg:hidden"}`}
       >
         <div className="flex min-h-18 shrink-0 items-center justify-between gap-2 pr-2 pl-5">
-          <p className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">
+          <p data-part="app-name" className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} wrap onNavigate={() => drawer.current?.close()} />
           </p>
           <button
@@ -260,11 +263,15 @@ function AppName({
       />
       {/* In the sidebar a long name wraps; on a phone's one line it is cut, and named in full on hover. */}
       <span className={wrap ? "min-w-0" : "min-w-0 truncate"} title={wrap ? undefined : appName}>
-        <span data-part="wordmark">{appName}</span>
+        <span data-part="wordmark" style={wrap ? letters(appName, true) : undefined}>
+          {appName}
+        </span>
       </span>
     </span>
   ) : (
-    <span data-part="wordmark">{appName}</span>
+    <span data-part="wordmark" style={wrap ? letters(appName, false) : undefined}>
+      {appName}
+    </span>
   );
   if (!start) return name;
   return (
@@ -645,4 +652,16 @@ export function PageHeader({
       )}
     </div>
   );
+}
+
+/** The name's longest word in capitals and other letters, and the logo's room beside it: by them a
+ *  theme with a brand face sizes the name to fit the sidebar (theme.css), with no measuring. */
+function letters(name: string, logo: boolean): CSSProperties {
+  const word = name.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), "");
+  const upper = [...word].filter((c) => c !== c.toLowerCase()).length;
+  return {
+    "--name-upper": upper,
+    "--name-lower": [...word].length - upper,
+    ...(logo ? { "--name-logo": "2rem" } : {}),
+  } as CSSProperties;
 }
