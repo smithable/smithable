@@ -58,8 +58,12 @@ test("a brand face fits the sidebar's name: whole words, its size stepped down b
     themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: name as never } }, themes);
   const branded = css("branded");
   expect(branded).toContain("--font-brand-upper: 0.72;");
-  expect(branded).toContain('[data-part="app-name"] {\n  flex: 1 1 0%;\n  container-type: inline-size;\n  overflow-wrap: normal;');
-  expect(branded).toMatch(/\(100cqi - var\(--name-logo, 0px\)\) \/\s*\(var\(--name-upper\) \* var\(--font-brand-upper\)/);
+  expect(branded).toContain(
+    '[data-part="app-name"] {\n  flex: 1 1 0%;\n  container-type: inline-size;\n  overflow-wrap: normal;',
+  );
+  expect(branded).toMatch(
+    /\(100cqi - var\(--name-logo, 0px\)\) \/\s*\(var\(--name-upper\) \* var\(--font-brand-upper\)/,
+  );
   // Under headings in capitals the small letters are drawn as capitals.
   expect(css("caps")).toContain("--font-brand-lower: 0.54;");
   // No brand face: nothing of it, so the name wraps as it always has.

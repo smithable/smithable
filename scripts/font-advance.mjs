@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { FONT_ASSETS } from "../packages/adapter-tanstack/dist/index.js";
+import { walkGuard } from "./walk-guard.mjs";
 
 const app = resolve(process.argv[2] ?? "");
 if (!process.argv[2]) throw new Error("Name a generated app whose node_modules hold the fonts.");
@@ -21,6 +22,7 @@ const links = FONT_ASSETS.flatMap((a) =>
         `<link rel="stylesheet" href="${pathToFileURL(join(app, "node_modules", a.package, v.file))}">`,
     ),
 ).join("");
+walkGuard();
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
