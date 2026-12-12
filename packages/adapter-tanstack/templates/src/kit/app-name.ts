@@ -1,33 +1,40 @@
-// The app's name sized to the sidebar by a theme's brand face (theme.css): its widest word's letters.
+// The app's name sized to the sidebar by a theme's brand face (theme.css): its widest words' letters.
 import type { CSSProperties } from "react";
 
-/** The name's widest word in capitals, small letters, digits and letters without case (a CJK one,
- *  counted at 1em), and the logo's room beside it: by them a theme with a brand face sizes the name
- *  to fit the sidebar (theme.css), with no measuring. Words end at a space the line may break at,
- *  never at a no-break space; a character counts once, whatever its UTF-16 length. */
+/** How many of the name's words the theme's rule weighs, at most. */
+const WORDS = 3;
+
+/** The name's words that may be its widest in some face, each in capitals, small letters, digits and
+ *  letters without case (a CJK one, counted at 1em), and the logo's room beside them: the theme's
+ *  rule fits the name to its widest under the brand face's widths (theme.css), with no measuring. A
+ *  word no larger than another in every kind is never wider, so it is left out. Words end at a space
+ *  the line may break at, never at a no-break space; a character counts once, whatever its UTF-16
+ *  length. */
 export function nameLetters(name: string, logo: boolean): CSSProperties {
-  const count = (word: string) => {
-    const n = { upper: 0, lower: 0, digits: 0, wide: 0 };
-    for (const c of word) {
-      if (/\p{Nd}/u.test(c)) n.digits++;
-      else if (c !== c.toLowerCase()) n.upper++;
-      else if (/\p{L}/u.test(c) && c === c.toUpperCase()) n.wide++;
-      else n.lower++;
-    }
-    return n;
-  };
-  // Capitals and wide letters weigh more than small ones in every hosted face.
-  const weight = (n: ReturnType<typeof count>) =>
-    n.upper * 1.3 + n.lower + n.digits * 1.1 + n.wide * 1.8;
-  const n = name
+  const counts = name
     .split(/[ \t\n\r]+/)
-    .map(count)
-    .reduce((a, b) => (weight(b) > weight(a) ? b : a), count(""));
-  return {
-    "--name-upper": n.upper,
-    "--name-lower": n.lower,
-    "--name-digits": n.digits,
-    "--name-wide": n.wide,
-    ...(logo ? { "--name-logo": "2rem" } : {}),
-  } as CSSProperties;
+    .filter(Boolean)
+    .map((word) => {
+      const n = [0, 0, 0, 0]; // capitals, small letters, digits, letters without case
+      for (const c of word) {
+        if (/\p{Nd}/u.test(c)) n[2]++;
+        else if (c !== c.toLowerCase()) n[0]++;
+        else if (/\p{L}/u.test(c) && c === c.toUpperCase()) n[3]++;
+        else n[1]++;
+      }
+      return n;
+    });
+  const within = (a: number[], b: number[]) => a.every((x, i) => x <= (b[i] ?? 0));
+  const words = counts
+    .filter((a, i) => !counts.some((b, j) => j !== i && within(a, b) && (!within(b, a) || j < i)))
+    // The longest first, when more than WORDS remain.
+    .sort((a, b) => b.reduce((x, y) => x + y, 0) - a.reduce((x, y) => x + y, 0))
+    .slice(0, WORDS);
+  const vars: Record<string, string | number> = logo ? { "--name-logo": "2rem" } : {};
+  for (let i = 0; i < WORDS; i++) {
+    const n = words[i] ?? words[0] ?? [0, 0, 0, 0];
+    for (const [k, kind] of ["upper", "lower", "digits", "wide"].entries())
+      vars[`--name-${i + 1}-${kind}`] = n[k] ?? 0;
+  }
+  return vars as CSSProperties;
 }

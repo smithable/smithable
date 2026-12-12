@@ -279,6 +279,16 @@ const CARDS_RULE = `
   font-family: var(--font-cards, var(--font-heading, inherit));
 }
 `;
+/** One of the name's widest words (src/kit/app-name.ts) set to the container's width in the brand face. */
+const fit = (i: number) => `      calc(
+        (100cqi - var(--name-logo, 0px)) /
+          (
+            var(--name-${i}-upper) * var(--font-brand-upper) +
+              var(--name-${i}-lower) * var(--font-brand-lower) +
+              var(--name-${i}-digits) * var(--font-brand-digits) +
+              var(--name-${i}-wide)
+          )
+      )`;
 /** The rule that sets the app's name in the brand face, written only when a theme names one: no other app changes. */
 const BRAND_RULE = `
 /* The app's name in the theme's brand face (fonts.brand); elsewhere it keeps the headings'. */
@@ -287,8 +297,8 @@ const BRAND_RULE = `
 }
 
 /* In the sidebar and the menu drawer the name steps its size down until its widest word fits, so it
-   breaks between words: the word's letters (counted on the name) times the face's mean widths, a
-   letter without case (a CJK one) at 1em. A word wider than its letters' means (all W, say) still
+   breaks between words: each candidate word's letters (counted on the name) times the face's mean
+   widths, a letter without case (a CJK one) at 1em; never below 0.875rem, where a longer word wraps. A word wider than its letters' means (all W, say) still
    never runs out of the sidebar: the kit's overflow-wrap breaks it as a last resort. */
 [data-part="app-name"] {
   container-type: inline-size;
@@ -298,15 +308,12 @@ const BRAND_RULE = `
   flex: 1 1 0%;
 }
 [data-part="app-name"] [data-part="wordmark"] {
-  font-size: min(
-    1em,
-    calc(
-      (100cqi - var(--name-logo, 0px)) /
-        (
-          var(--name-upper) * var(--font-brand-upper) + var(--name-lower) * var(--font-brand-lower) +
-            var(--name-digits) * var(--font-brand-digits) + var(--name-wide)
-        )
-    )
+  font-size: clamp(
+    0.875rem,
+    min(
+${[1, 2, 3].map(fit).join(",\n")}
+    ),
+    1em
   );
 }
 `;
