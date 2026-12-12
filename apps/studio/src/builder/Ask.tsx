@@ -48,6 +48,7 @@ export type { Beta } from "./Beta";
 export {
   answerFirst,
   answerOf,
+  asksIn,
   greetingText,
   type Showing,
   usePresentation,
@@ -727,14 +728,36 @@ export function Ask({
   }, [speech.canSpeak, Boolean(ready), making, questionVisible]);
   // Each part of the presentation aloud as it shows, after the greeting (Johan, 2026-12-05: the
   // voice does not fall silent midway); the next part waits for it (usePresentation).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new part is the signal
+  // Once per part, as soon as there is a voice (after the greeting, which waits for one too); a
+  // voice that has not started within five seconds (blocked, lost) does not hold the next part.
+  const spokenPart = useRef(0);
+  const speakingNow = useRef(false);
+  speakingNow.current = speech.speaking;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new part or a voice is the signal
   useEffect(() => {
-    if (presenting && shown) speech.speak(shown.text);
-  }, [presenting, partsSaid]);
+    if (!presenting) {
+      spokenPart.current = 0;
+      return;
+    }
+    if (!shown || !speech.canSpeak || spokenPart.current === partsSaid) return;
+    spokenPart.current = partsSaid;
+    speech.speak(shown.text);
+    if (!speech.sound || speech.blocked) return;
+    const part = partsSaid;
+    show?.voice(part, false);
+    const late = setTimeout(() => {
+      if (!speakingNow.current) show?.voice(part, true);
+    }, 5000);
+    return () => clearTimeout(late);
+  }, [presenting, partsSaid, speech.canSpeak]);
+  // The voice fell quiet: the part given to it is said.
+  const wasSpeaking = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the voice's state is the signal
   useEffect(() => {
-    show?.voice(presenting && speech.speaking);
-  }, [presenting, speech.speaking]);
+    if (wasSpeaking.current && !speech.speaking && presenting && spokenPart.current)
+      show?.voice(spokenPart.current, true);
+    wasSpeaking.current = speech.speaking;
+  }, [speech.speaking]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new proposal is the signal
   useEffect(() => {
     if (proposal?.kind === "change")
@@ -817,7 +840,14 @@ export function Ask({
             onNext={show.next}
             onSkip={show.stop}
             onShow={onClose}
-            questions={(part) => assumptions.filter((a) => a.part === part)}
+            questions={(part) =>
+              assumptions.filter((a) =>
+                asksIn(
+                  parts.find((p) => p.part === part),
+                  a,
+                ),
+              )
+            }
             settled={show.settled}
             onKeep={(a) => show.settle(a, a.chosen)}
             onAnswer={answer}

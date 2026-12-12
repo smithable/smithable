@@ -118,6 +118,10 @@ test("a change of the look that names nothing opens the look's controls, by rule
   expect(lookRequest("change the font to Inter")).toBeUndefined();
   expect(lookRequest("use the dusk theme")).toBeUndefined();
   expect(lookRequest("change the colours to blue")).toBeUndefined();
+  expect(lookRequest("change the font size to 18px")).toBeUndefined();
+  expect(lookRequest("make the font bigger")).toBeUndefined();
+  expect(lookRequest("I'd like to change the font")).toBe("font");
+  expect(lookRequest("I’d like a different theme")).toBe("theme");
   expect(lookRequest("make the header #2563eb")).toBeUndefined();
   // Not about the look, or not a change.
   expect(lookRequest("add a phone field to customers")).toBeUndefined();
@@ -140,5 +144,7 @@ test("who can do what is said by rule from the parts the short presentation leav
       part("signedIn", "Signed in."),
     ]),
   ).toBe("Roles. Visitors. Signed in.");
-  expect(accessWords([part("app", "This is X.")])).toMatch(/nobody signs in/);
+  expect(accessWords([part("app", "This is X.")])).toBe(
+    "Nothing in the app says yet who can do what.",
+  );
 });

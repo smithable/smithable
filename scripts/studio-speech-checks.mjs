@@ -208,13 +208,19 @@ export async function checkStudioSpeech(
       const overlay = page.getByRole("dialog", { name: /^Smith presents / });
       const app = overlay.locator('[data-part="app"]');
       await app.waitFor({ timeout: 30000 });
-      const count = await overlay.locator("[data-part]").count();
+      // The presentation's own parts, not its lines on the preview ("runs") or the way out.
+      const said = () =>
+        overlay
+          .locator(
+            ["app", "pages", "roles", "visitors", "signedIn"]
+              .map((p) => `[data-part="${p}"]`)
+              .join(", "),
+          )
+          .count();
+      const showMe = overlay.getByRole("button", { name: "Show me the app", exact: true });
+      const count = await said();
       await app.dblclick({ position: { x: 15, y: 15 } });
-      assert.equal(
-        await overlay.locator("[data-part]").count(),
-        count,
-        "reading inside advanced the presentation",
-      );
+      assert.equal(await said(), count, "reading inside advanced the presentation");
       assert.ok(await overlay.isVisible(), "reading inside closed the presentation");
       if (support === "browser") {
         // Smith's question is answered before the presentation goes on (Johan, 2026-12-06,
@@ -233,22 +239,12 @@ export async function checkStudioSpeech(
         );
         await page.getByRole("button", { name: /^Turn Smith's voice (off|on)$/ }).waitFor();
         await page.waitForTimeout(5000);
-        assert.equal(
-          await overlay.locator("[data-part]").count(),
-          count,
-          "the presentation moved on past an open question",
-        );
+        // The short presentation is one part (T2347): moving on would be Show me the app.
+        assert.equal(await said(), count, "the presentation moved on past an open question");
+        assert.equal(await showMe.count(), 0, "Show me the app came before the answer");
         await question.getByRole("button", { name: "Keep it", exact: true }).click();
         await overlay.locator('[data-assumption="app"][data-answered]').waitFor();
-        await page.waitForFunction(
-          (before) =>
-            document
-              .querySelector('[role="dialog"][aria-label^="Smith presents "]')
-              ?.querySelectorAll("[data-part]").length > before,
-          count,
-          { timeout: 8000 },
-        );
-        assert.equal(await page.locator("[data-answer-first]").count(), 0);
+        await page.locator("[data-answer-first]").waitFor({ state: "detached", timeout: 8000 });
       }
       await page
         .getByRole("button", { name: "Close presentation", exact: true })

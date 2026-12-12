@@ -117,7 +117,7 @@ export function accessWords(parts: Part[] = []): string {
   const said = parts.filter((p) => ["roles", "visitors", "signedIn"].includes(p.part));
   return said.length
     ? said.map((p) => p.text).join(" ")
-    : "Everyone who opens the app can do everything in it: nobody signs in.";
+    : "Nothing in the app says yet who can do what.";
 }
 
 /** The answer to the ready prompt picked, Smith's by rule, shown until another request. */

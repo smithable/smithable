@@ -1,5 +1,5 @@
 import type { Part } from "@smithable/index";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { Assumption } from "../api";
 import { cx } from "../ui";
 import { CHIP, CHIP_MAIN, SMITHS } from "./chat-style";
@@ -79,6 +79,8 @@ export function Presentation({
       Your app runs behind me.
     </li>
   );
+  const final = parts.at(-1);
+  const lastOpen = !!final && questions(final.part).some((a) => !settled.has(a.question));
   return (
     <ol
       aria-label="What the app is"
@@ -132,9 +134,12 @@ export function Presentation({
         // The last part said: the way out, once there is an app to show.
         <li className={cx(SMITHS, "space-y-2")} data-part="last">
           {previewRuns ? (
-            <button type="button" onClick={onShow} className={CHIP_MAIN}>
-              Show me the app
-            </button>
+            // An open question of the last part is answered first (Answer Smith's question).
+            !lastOpen && (
+              <button type="button" onClick={onShow} className={CHIP_MAIN}>
+                Show me the app
+              </button>
+            )
           ) : (
             <p>A moment, the app is still being made.</p>
           )}
@@ -264,8 +269,8 @@ export interface Showing {
   start: () => void;
   next: () => void;
   stop: () => void;
-  /** Whether Smith's voice is saying the current part: the next waits for it. */
-  voice: (speaking: boolean) => void;
+  /** Smith's voice was given part `part` (counted from 1), and has finished it or not: the next waits. */
+  voice: (part: number, done: boolean) => void;
   settle: (a: Assumption, answer: string) => void;
   /** The preview started to run: Smith says so with the next part. */
   markRuns: () => void;
@@ -292,19 +297,16 @@ export function usePresentation(parts: Part[], assumptions: Assumption[], hold: 
   const open = assumptions.some((a) => asksIn(current, a) && !settled.has(a.question));
   // Smith says each part aloud (where sound is on): the next one waits until he has finished it,
   // then a moment; unspoken, a moment to read it.
-  const [voicing, setVoicing] = useState(false);
-  const spoke = useRef(false);
-  if (voicing) spoke.current = true;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each part once
-  useEffect(() => {
-    spoke.current = false;
-  }, [said]);
+  // The part the voice was given, and whether it has finished (or never started) saying it.
+  const [voiced, setVoiced] = useState<{ part: number; done: boolean }>();
+  const spoken = voiced?.part === said;
+  const voicing = spoken && !voiced?.done;
   // biome-ignore lint/correctness/useExhaustiveDependencies: each part once
   useEffect(() => {
     if (!going || open || voicing || (hold && said >= parts.length)) return;
-    const later = setTimeout(next, spoke.current ? 1200 : 4000);
+    const later = setTimeout(next, spoken ? 1200 : 4000);
     return () => clearTimeout(later);
-  }, [going, said, hold, open, voicing]);
+  }, [going, said, hold, open, voicing, spoken]);
   return {
     parts,
     said,
@@ -321,7 +323,7 @@ export function usePresentation(parts: Part[], assumptions: Assumption[], hold: 
     },
     next,
     stop: () => setGoing(false),
-    voice: setVoicing,
+    voice: (part, done) => setVoiced({ part, done }),
     settle: (a, answer) => setSettled((m) => new Map(m).set(a.question, answer)),
     markRuns: () => setRunsAt((r) => r ?? said),
   };

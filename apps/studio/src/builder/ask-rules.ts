@@ -89,9 +89,11 @@ export function lookRequest(text: string): LookAbout | undefined {
   const names = [...FONTS, ...THEME_PRESETS].some((n) =>
     new RegExp(`\\b${n.toLowerCase().replace(/[-\s]+/g, "[-\\s]?")}\\b`).test(said),
   );
-  if (names || COLOUR_WORDS.test(said)) return undefined;
+  // A size, a weight or a number is a change of its own (a style), proposed as asked.
+  const detail = /\b(sizes?|bigger|smaller|larger|bold(er)?|italic|weight|px|rem|em|pt)\b|\d/;
+  if (names || COLOUR_WORDS.test(said) || detail.test(said)) return undefined;
   const changing =
-    /^(?:i (?:want|would like|'d like) to |can (?:i|you) |let me |please |help me )?(?:change|switch|pick|choose|edit|update|try|set|swap|see|show me)\b|\b(?:another|a different|a new|other)\b/.test(
+    /^(?:i (?:want|would like) to |i['’]d like to |can (?:i|you) |let me |please |help me )?(?:change|switch|pick|choose|edit|update|try|set|swap|see|show me)\b|\b(?:another|a different|a new|other)\b/.test(
       said,
     );
   if (!changing) return undefined;

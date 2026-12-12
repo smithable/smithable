@@ -21,7 +21,7 @@ import {
   waking,
 } from "./api";
 import { keepNewerBeta } from "./beta-read";
-import { Ask, type AudioActivity, usePresentation } from "./builder/Ask";
+import { Ask, type AudioActivity, asksIn, usePresentation } from "./builder/Ask";
 import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
@@ -2258,7 +2258,14 @@ export function App() {
               {...(guided && !guiding && !show.going ? { foldAfter: 90_000 } : {})}
               activity={project.trace.length}
               onNext={() =>
-                show.said >= briefParts.length ? previewRuns && closeOverlay() : show.next()
+                show.said >= briefParts.length
+                  ? // An open question of the last part is answered before the app is shown.
+                    previewRuns &&
+                    !assumptions.some(
+                      (a) => asksIn(briefParts.at(-1), a) && !show.settled.has(a.question),
+                    ) &&
+                    closeOverlay()
+                  : show.next()
               }
               onSkip={closeOverlay}
               onClosed={() => {
