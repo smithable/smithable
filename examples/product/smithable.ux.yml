@@ -7,7 +7,7 @@ pages:
   home:
     header: { over: hero, compact: scroll }
     sections:
-      hero: { layout: plain, field: aurora }
+      hero: { layout: plain }
       scopeView: { layout: split, image: right, aspect: landscape, fit: contain, rhythm: airy }
       handoffView: { layout: split, image: left, aspect: landscape, fit: contain, rhythm: airy, band: inverse, field: aurora }
       faq: { layout: list }

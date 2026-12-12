@@ -6,6 +6,7 @@
 import { AUTH_VERSION, PROVIDERS } from "./auth.js";
 import { CONTENT_VERSION, LANGUAGES, PICTURE_KINDS } from "./content.js";
 import { CONTEXT_SCHEMA } from "./context-file.js";
+import { FIELD_LOOKS } from "./look-plugins.js";
 import type { JsonSchema } from "./section.js";
 import { FONTS } from "./theme.js";
 import {
@@ -534,6 +535,11 @@ export const UX_SCHEMA: JsonSchema = {
             enum: ["contained", "wide", "full"],
             description:
               "A landing page's width: contained (72rem, the default), wide (80rem) or full (edge to edge, the page's gutter kept).",
+          },
+          field: {
+            enum: [...FIELD_LOOKS],
+            description:
+              "A landing page's field, for each of its sections that takes one (a plain hero, a mediaText on an inverse band, a call to action under no band): a field look by name, or none. A section's own field wins.",
           },
           sections: {
             type: "object",

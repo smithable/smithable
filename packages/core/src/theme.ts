@@ -673,25 +673,21 @@ const BAND_PAIRS: Record<string, [text: TokenName, on: TokenName][]> = {
 };
 
 /**
- * A field's strongest wash (the kit's styles.css, [data-field-layer]): the primary mixed into the
- * surface the text stands on, 15% on the page's own (a hero, a call to action), 35% on an inverse
- * band's. The kit draws the same shares.
- */
-export const FIELD_SHARE = { light: 0.15, dark: 0.35 } as const;
-
-/**
- * A field's text that would not read where its wash is strongest (under 4.5:1): the page's text
- * on the light field (where the kit draws muted and primary text in it too); the background's
- * color on the dark aurora of an inverse band. Buttons keep their own surface on a field, so their
- * labels are the theme's own pair, not checked here.
+ * A field's text that would not read where its wash is strongest (under 4.5:1): the primary mixed
+ * into the surface the text stands on at the look's envelope share (look-plugins.ts), the page's
+ * own on the light tone (a plain hero, a call to action; the kit draws muted and primary text in
+ * it as the page's text), an inverse band's on the dark one (its text the background's color).
+ * Buttons keep their own surface on a field, so their labels are the theme's own pair, not
+ * checked here.
  */
 export function fieldLowContrast(
   tokens: Tokens,
-  field: keyof typeof FIELD_SHARE,
+  tone: "light" | "dark",
+  share: number,
 ): { text: TokenName; got: number }[] {
-  const surface = field === "light" ? tokens.background : tokens.foreground;
-  const on = towards(surface, tokens.primary, FIELD_SHARE[field]);
-  const texts: TokenName[] = field === "light" ? ["foreground"] : ["background"];
+  const surface = tone === "light" ? tokens.background : tokens.foreground;
+  const on = towards(surface, tokens.primary, share);
+  const texts: TokenName[] = tone === "light" ? ["foreground"] : ["background"];
   return texts.flatMap((text) => {
     const got = contrast(hexOf(tokens[text]), hexOf(on));
     return got < 4.5 ? [{ text, got }] : [];

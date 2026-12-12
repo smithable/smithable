@@ -1,5 +1,7 @@
 // The ux file's landing page operations (../ux-operations.ts): a page's frame, a landing page's
 // width and its sections' looks.
+
+import { FIELD_LOOKS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { HEADER_LOOKS, SECTION_LOOKS } from "../../ux.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
@@ -82,7 +84,7 @@ export const setSectionLook: Operation<{
 }> = {
   name: "setSectionLook",
   summary:
-    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, any section but the hero and footer band none|muted|inverse|primary; and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page ("default" removes it).',
+    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, any section but the hero and footer band none|muted|inverse|primary; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold (section "page": a field for every section of the page that takes one); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page ("default" removes it).',
   sets: [
     "smithable.ux.yml:pages.*.sections.*.rhythm",
     "smithable.ux.yml:pages.*.sections.*.fit",
@@ -103,6 +105,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.by",
     "smithable.ux.yml:pages.*.sections.*.line",
     "smithable.ux.yml:pages.*.sections.*.highlight",
+    "smithable.ux.yml:pages.*.field",
     "smithable.ux.yml:pages.*.header.position",
     "smithable.ux.yml:pages.*.header.over",
     "smithable.ux.yml:pages.*.header.compact",
@@ -115,7 +118,8 @@ export const setSectionLook: Operation<{
       page: refTo({ ref: "page", label: "Page" }),
       section: {
         type: "string",
-        description: "The section's name, e.g. hero, or \"header\" for the page's header.",
+        description:
+          "The section's name, e.g. hero; \"header\" for the page's header; \"page\" for the page's field, its sections' default.",
       },
       key: {
         type: "string",
@@ -131,13 +135,17 @@ export const setSectionLook: Operation<{
   },
   positional: ["page", "section", "key", "value"],
   describe: ({ page, section, key, value }) =>
-    section === "header"
-      ? value === "default"
-        ? `Show the header of ${page} with its own ${key}`
-        : `Show the header of ${page} with ${key} ${value}`
-      : value === "default"
-        ? `Show the ${section} section of ${page} with its own ${key}`
-        : `Show the ${section} section of ${page} with ${key} ${value}`,
+    section === "page" && key === "field"
+      ? value === "default" || value === "inherit"
+        ? `Leave the sections of ${page} without a field of the page's`
+        : `Give the sections of ${page} the ${value} field`
+      : section === "header"
+        ? value === "default"
+          ? `Show the header of ${page} with its own ${key}`
+          : `Show the header of ${page} with ${key} ${value}`
+        : value === "default"
+          ? `Show the ${section} section of ${page} with its own ${key}`
+          : `Show the ${section} section of ${page} with ${key} ${value}`,
   destructive: () => false,
   apply(editors, { page, section, key, value }, ir) {
     const found = ir.pages.find((p) => p.id === page);
@@ -156,6 +164,21 @@ export const setSectionLook: Operation<{
       editors.ux.put(
         ["pages", page, "header", key],
         // Explicit none masks a theme-provided over: hero.
+        value === "default" || value === "inherit" ? undefined : value,
+        { prune: 0 },
+      );
+      return [];
+    }
+    // The page's field, for every section of it that takes one (look-plugins.md §5).
+    if (section === "page" && !found.sections.some((s) => s.name === section && !s.own)) {
+      if (found.pattern.kind !== "landing")
+        throw new OperationError(`A field is for a landing page's sections; ${page} is not one.`);
+      if (key !== "field")
+        throw new OperationError(`A page takes "field" here, the default of its sections.`);
+      if (value !== "default" && value !== "inherit" && !FIELD_LOOKS.includes(value))
+        throw new OperationError(`"field" of a page is one of ${FIELD_LOOKS.join(", ")}.`);
+      editors.ux.put(
+        ["pages", page, "field"],
         value === "default" || value === "inherit" ? undefined : value,
         { prune: 0 },
       );
@@ -221,7 +244,7 @@ export const setSectionLook: Operation<{
     // layout drops it, the default and the theme's included (neither is plain for sure).
     if (kind === "hero" && key === "layout" && value !== "plain")
       editors.ux.put(["pages", page, "sections", section, "field"], undefined, { prune: 0 });
-    // The dark aurora is an inverse band's (a band left to the theme is not one for sure); a call
+    // A mediaText's field is an inverse band's (a band left to the theme is not one for sure); a call
     // to action's light field goes with no band, the theme's included.
     if (
       key === "band" &&

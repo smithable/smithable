@@ -14,6 +14,7 @@ import { finishUxDefaults, prepareUxDefaults, type UxInherited } from "./look-de
 import { capitalize } from "./naming.js";
 import { pageModel } from "./patterns.js";
 import "./section-looks.js";
+import { FIELD_LOOKS } from "./look-plugins.js";
 import type { Band } from "./section-looks.js";
 import "./sections/name-parts.js";
 import { didYouMean } from "./suggest.js";
@@ -61,7 +62,7 @@ import {
 } from "./ux/fields.js";
 import { ICONS, type Icon } from "./ux/icons.js";
 import { readRecord, readSections } from "./ux/record.js";
-import { readHeaderLook, readSectionLooks } from "./ux/sections.js";
+import { inheritPageField, readHeaderLook, readSectionLooks } from "./ux/sections.js";
 import { readTheme } from "./ux/theme.js";
 
 /**
@@ -210,6 +211,9 @@ export interface PageUx {
   header?: HeaderLook;
   /** How wide a landing page's content runs (LANDING_WIDTHS); unsaid, contained. */
   width?: Exclude<LandingWidth, "contained">;
+  /** A landing page's field for its sections that take one (docs/design/look-plugins.md §5): a
+   * field look by name, or none; a section's own wins, and it masks the theme's. */
+  field?: string;
   /** The form's groups, each with a heading; fields in none follow at the end. */
   sections?: { name: string; fields: string[] }[];
   /** Short fields two abreast on wide screens. */
@@ -248,8 +252,9 @@ export interface SectionLook {
   columns?: number;
   highlight?: string;
   band?: Band;
-  /** A field behind the text (FIELDS): a plain hero, an inverse mediaText, a call to action. */
-  field?: "none" | "aurora";
+  /** A field behind the text, a field look by name (look-plugins.ts) or none: a plain hero, an
+   * inverse mediaText, a call to action. */
+  field?: string;
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
   /** A cover or photo hero's wash over its picture: the brand's, or a dark scrim (look-gap §4). */
@@ -513,6 +518,7 @@ export function validateUx(
         );
         const where = `page "${page.key}"`;
         const result: PageUx = {};
+        let pageField: ParsedNode | null = null;
         // Where `cover` and `open` were said: both are for cards, checked once the view is read.
         const cardOnly: { key: "cover" | "open"; node: ParsedNode }[] = [];
         // Where the header's look is written, for a check once the sections are read too.
@@ -555,9 +561,30 @@ export function validateUx(
             "frame",
             "calendar",
             "width",
+            "field",
           ],
           later: ["detail"],
         })) {
+          if (part.key === "field") {
+            const field = readString(ctx, part.value, `"field" of ${where}`);
+            if (spec.pattern.kind !== "landing")
+              ctx.error(
+                part.keyNode,
+                "invalid-key",
+                `A field is for a landing page's sections; ${page.key} is not one.`,
+              );
+            else if (field !== undefined && !(FIELD_LOOKS as readonly string[]).includes(field))
+              ctx.error(
+                part.value,
+                "invalid-value",
+                `"field" of ${where} is one of ${FIELD_LOOKS.join(", ")}.`,
+              );
+            else if (field !== undefined) {
+              result.field = field;
+              pageField = part.value;
+            }
+            continue;
+          }
           if (part.key === "width") {
             const width = readString(ctx, part.value, `"width" of ${where}`);
             if (spec.pattern.kind !== "landing")
@@ -1176,6 +1203,8 @@ export function validateUx(
               `Give it two or three shortcuts in smithable.yml (setShortcuts ${page.key} <page> <page>).`,
             );
         }
+        if (result.field !== undefined)
+          inheritPageField(ctx, page.key, spec, result, pageField, fieldLooks);
         // Over the hero: a hero whose picture runs across the width, for the header to stand on.
         if (result.header?.over === "hero") {
           const hero =
@@ -1186,7 +1215,7 @@ export function validateUx(
           const layout = heroLook?.layout;
           // A text hero on its field: the bar stands on the field, in the page's own text color,
           // which the field's contrast check reads (checkFields).
-          const field = heroLook?.field === "aurora";
+          const field = !!heroLook?.field && heroLook.field !== "none";
           // The bar is fixed at the top: the hero must be what the page starts with.
           const first =
             spec.pattern.kind === "landing" && spec.pattern.sections[0]?.kind === "hero";
@@ -1234,7 +1263,7 @@ export function validateUx(
       headerOverHero:
         !!hero &&
         (["cover", "photo"].includes(own.looks?.[hero.name]?.layout ?? "") ||
-          own.looks?.[hero.name]?.field === "aurora"),
+          (!!own.looks?.[hero.name]?.field && own.looks?.[hero.name]?.field !== "none")),
     });
     if (problem) ctx.prepared?.skipped.set(fact, problem);
   }

@@ -227,6 +227,16 @@ export {
 } from "./look.js";
 export type { UxDefaultFact, UxInherited } from "./look-defaults.js";
 export * from "./look-impact.js";
+export {
+  FIELD_LOOKS,
+  LOOK_PLUGINS,
+  LOOK_SLOTS,
+  type LookEnvelope,
+  type LookPlugin,
+  type LookSlot,
+  lookNamed,
+  slotLooks,
+} from "./look-plugins.js";
 export * from "./look-protocol.js";
 export {
   broughtMedia,
@@ -373,7 +383,6 @@ export {
   builtInThemes,
   checkContrast,
   deriveTokens,
-  FIELD_SHARE,
   fieldLowContrast,
   hardToRead,
   lowContrast,

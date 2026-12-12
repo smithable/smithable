@@ -82,6 +82,10 @@ dark:
   muted: "oklch(0.310 0.036 85.0)"
   border: "oklch(0.600 0.036 85.0)"
   accent: "oklch(0.350 0.060 170.0)"
+# A plain hero stands on slow rays of the primary (look plugin rays); any other hero has no field.
+defaults:
+  sections:
+    hero: { field: rays-soft }
 `,
   // Not "forest": that is the name the docs, the help and the tests use for a project's own
   // theme, and a built-in of that name would refuse `addTheme forest`.

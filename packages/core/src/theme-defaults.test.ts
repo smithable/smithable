@@ -143,7 +143,8 @@ test("published theme schema agrees on valid defaults, rejects unknown values an
 });
 
 test("legacy themes keep the exact platform UX without defaults metadata", () => {
-  for (const theme of builtInThemes()) {
+  // A built-in with defaults (editorial's rays on a plain hero) is the next test's.
+  for (const theme of builtInThemes().filter((t) => !t.defaults)) {
     const result = validateUx(
       { path: "smithable.ux.yml", text: `smithableUx: 0.1\ntheme: {preset: ${theme.name}}\n` },
       ir,
@@ -155,6 +156,29 @@ test("legacy themes keep the exact platform UX without defaults metadata", () =>
     });
   }
 });
+test("a built-in theme's field goes only where it fits: editorial's rays on a plain hero", () => {
+  const editorial = validateUx(
+    { path: "smithable.ux.yml", text: "smithableUx: 0.1\ntheme: {preset: editorial}\n" },
+    ir,
+  );
+  expect(editorial.diagnostics).toEqual([]);
+  // This app's hero is not plain: the default is skipped, and nothing else changes.
+  expect(editorial.ux?.inherited?.used).toEqual([]);
+  expect(editorial.ux?.inherited?.skipped.map((f) => f.path.join("."))).toEqual([
+    "pages.home.sections.hero.field",
+  ]);
+  expect(editorial.ux?.pages.home?.looks?.hero?.field).toBeUndefined();
+  const plain = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\ntheme: {preset: editorial}\npages:\n  home:\n    sections: { hero: { layout: plain } }\n",
+    },
+    ir,
+  );
+  expect(plain.diagnostics).toEqual([]);
+  expect(plain.ux?.pages.home?.looks?.hero?.field).toBe("rays-soft");
+});
+
 // The booking app's four pages the cases below name, without the rest: each case applies three
 // operations, and each reads and checks the whole spec (the full booking app took seconds).
 const smallSpec = `smithable: 0.1

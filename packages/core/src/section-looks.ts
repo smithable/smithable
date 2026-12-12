@@ -1,4 +1,6 @@
 // Pure finite section metadata shared by UX validation, defaults, operations and controls.
+import { FIELD_LOOKS } from "./look-plugins.js";
+
 export const RHYTHMS = ["standard", "compact", "airy"] as const;
 export const READING_MEASURES = ["reading", "wide"] as const;
 export const MEDIA_LOOKS = {
@@ -9,12 +11,8 @@ export const MEDIA_LOOKS = {
 const RHYTHM = { rhythm: RHYTHMS };
 export const BANDS = ["none", "muted", "inverse", "primary"] as const;
 export type Band = (typeof BANDS)[number];
-/**
- * A field: two soft washes of the primary on the section's own surface, behind its text. One
- * recipe, no colours of its own: the light one on a plain hero and a call to action,
- * the dark aurora on an inverse mediaText band.
- */
-export const FIELDS = ["none", "aurora"] as const;
+/** A field behind a section's text: none, or a field look of the registry (look-plugins.ts). */
+const FIELDS = FIELD_LOOKS;
 
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's

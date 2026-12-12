@@ -800,7 +800,9 @@
                 "field": {
                   "enum": [
                     "none",
-                    "aurora"
+                    "aurora",
+                    "rays-soft",
+                    "rays-bold"
                   ]
                 }
               }
@@ -870,7 +872,9 @@
                 "field": {
                   "enum": [
                     "none",
-                    "aurora"
+                    "aurora",
+                    "rays-soft",
+                    "rays-bold"
                   ]
                 }
               }
@@ -1100,7 +1104,9 @@
                 "field": {
                   "enum": [
                     "none",
-                    "aurora"
+                    "aurora",
+                    "rays-soft",
+                    "rays-bold"
                   ]
                 }
               }

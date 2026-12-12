@@ -34,7 +34,9 @@ export function PageShell({ ux, page, run }: { ux: UxIR; page?: PageIR; run: Run
             context={{
               kind: "landing",
               headerOverHero:
-                layout === "cover" || layout === "photo" || heroLook?.field === "aurora",
+                layout === "cover" ||
+                layout === "photo" ||
+                (!!heroLook?.field && heroLook.field !== "none"),
             }}
             run={run}
           />
