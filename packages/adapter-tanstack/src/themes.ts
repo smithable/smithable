@@ -286,9 +286,12 @@ const BRAND_RULE = `
 /* In the sidebar and the menu drawer the name breaks only between words, and steps its size down
    until its longest word fits: the word's letters (set on the name) times the face's widths. */
 [data-part="app-name"] {
-  flex: 1 1 0%;
   container-type: inline-size;
   overflow-wrap: normal;
+}
+/* In the drawer's row the name takes the room beside the close button (a container has no width of its own). */
+[data-kit="drawer"] [data-part="app-name"] {
+  flex: 1 1 0%;
 }
 [data-part="app-name"] [data-part="wordmark"] {
   font-size: min(
