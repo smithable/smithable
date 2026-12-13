@@ -184,9 +184,22 @@ export async function robotsAllow(url: URL, agent = VISITOR_AGENT): Promise<bool
       response.stream.resume();
       return response.status >= 400 && response.status < 500;
     }
+    // The first 500 KiB, as RFC 9309 asks a reader to parse at least.
     const chunks: Buffer[] = [];
-    for await (const c of response.stream) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
-    return allowedByRobots(Buffer.concat(chunks).toString("utf8"), url.pathname);
+    let size = 0;
+    for await (const c of response.stream) {
+      const chunk = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size >= 500 * 1024) {
+        response.stream.destroy();
+        break;
+      }
+    }
+    const text = Buffer.concat(chunks)
+      .subarray(0, 500 * 1024)
+      .toString("utf8");
+    return allowedByRobots(text, url.pathname);
   } catch {
     return false;
   }
@@ -197,11 +210,13 @@ export interface LookRoute {
   request(): { url(): string; method(): string; isNavigationRequest(): boolean };
   abort(): Promise<void>;
   continue(): Promise<void>;
-  fulfill(response: {
-    status: number;
-    headers: Record<string, string>;
-    body: Buffer;
-  }): Promise<void>;
+  fulfill(
+    response:
+      | { status: number; headers: Record<string, string>; body: Buffer }
+      | { response: unknown },
+  ): Promise<void>;
+  /** The request made by Playwright itself, its redirects not followed. */
+  fetch(options: { maxRedirects: number }): Promise<unknown>;
 }
 
 /** What the reader needs of a Playwright browser. */
@@ -211,7 +226,7 @@ export interface LookBrowser {
 }
 export interface LookContext {
   route(url: string, handler: (route: LookRoute) => void): Promise<void>;
-  /** Playwright 1.48 and later: WebSockets are not covered by route. */
+  /** Playwright 1.48 and later: WebSockets are not covered by route (without it, nothing is read). */
   routeWebSocket?(url: RegExp, handler: (ws: { close(): Promise<void> }) => void): Promise<void>;
   newPage(): Promise<LookPage>;
 }
@@ -227,6 +242,15 @@ const RESOURCE_CAP = 8 * 1024 * 1024;
 /** Headers that describe the connection, not the resource: not passed on. */
 const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "content-length"]);
 
+/** WebSockets closed, or no reading at all: an older Playwright cannot close them. */
+async function closeSockets(context: LookContext): Promise<void> {
+  if (!context.routeWebSocket)
+    throw new Error("reading a look needs Playwright 1.48 or later, which can close WebSockets");
+  await context.routeWebSocket(/.*/, (ws) => {
+    void ws.close();
+  });
+}
+
 /**
  * Every request of a site's page goes through the CLI's own guarded fetch (`get`): its address is
  * resolved once, checked to be public and connected to as resolved, on each redirect too, so the
@@ -235,7 +259,7 @@ const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "content-l
  * WebSockets are closed.
  */
 export async function guardVisitor(context: LookContext): Promise<void> {
-  await context.routeWebSocket?.(/.*/, (ws) => void ws.close());
+  await closeSockets(context);
   await context.route("**/*", (route) => {
     void (async () => {
       const request = route.request();
@@ -250,7 +274,15 @@ export async function guardVisitor(context: LookContext): Promise<void> {
         return route.abort();
       if (request.isNavigationRequest() && !(await robotsAllow(url))) return route.abort();
       try {
-        const { response } = await get(url, AbortSignal.timeout(15000), VISITOR_AGENT);
+        // A redirect goes back to the browser as it is: its next address comes here again, checked
+        // as this one was (and against robots.txt when it is a page), never served under this one.
+        const { response } = await get(
+          url,
+          AbortSignal.timeout(15000),
+          VISITOR_AGENT,
+          false,
+          false,
+        );
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const c of response.stream) {
@@ -276,17 +308,18 @@ export async function guardVisitor(context: LookContext): Promise<void> {
 
 /** Every request of the made app's page to its own server only. */
 export async function guardOrigin(context: LookContext, origin: string): Promise<void> {
-  await context.routeWebSocket?.(/.*/, (ws) => {
-    void ws.close();
-  });
+  await closeSockets(context);
   await context.route("**/*", (route) => {
-    let url: URL | undefined;
-    try {
-      url = new URL(route.request().url());
-    } catch {}
-    void (url && (url.origin === origin || url.protocol === "data:" || url.protocol === "blob:")
-      ? route.continue()
-      : route.abort());
+    void (async () => {
+      let url: URL | undefined;
+      try {
+        url = new URL(route.request().url());
+      } catch {}
+      if (url && (url.protocol === "data:" || url.protocol === "blob:")) return route.continue();
+      if (!url || url.origin !== origin) return route.abort();
+      // Fetched here with no redirect followed, so a redirect away comes back through this check.
+      return route.fulfill({ response: await route.fetch({ maxRedirects: 0 }) });
+    })().catch(() => route.abort().catch(() => {}));
   });
 }
 
@@ -339,12 +372,12 @@ export async function readLooks(
   const looks: PageLook[] = [];
   const failed: { path: string; reason: string }[] = [];
   for (const path of paths) {
-    const url = new URL(path, base);
-    if (url.origin !== origin) {
-      failed.push({ path, reason: "another address" });
-      continue;
-    }
     try {
+      const url = new URL(path, base);
+      if (url.origin !== origin) {
+        failed.push({ path, reason: "another address" });
+        continue;
+      }
       const read = await readPageLook(page, url.href, { type: true });
       looks.push({ path, ...read, type: read.type ?? {} });
     } catch (error) {

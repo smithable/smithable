@@ -519,13 +519,16 @@ export async function startApp(
     process.off("exit", kill);
   };
   try {
-    for (let waited = 0; ; waited += 500) {
-      const status = await fetch(`${base}/sign-in`).then(
+    // Two minutes by the clock, each probe five seconds at most, and the server still running.
+    const deadline = Date.now() + 120000;
+    for (;;) {
+      const status = await fetch(`${base}/sign-in`, { signal: AbortSignal.timeout(5000) }).then(
         (r) => r.status,
         () => 0,
       );
-      if (status > 0 && status < 500 && !failed) return { base, stop };
-      if (waited > 120000 || child.exitCode !== null || failed) {
+      const running = child.exitCode === null && child.signalCode === null && !failed;
+      if (status > 0 && status < 500 && running) return { base, stop };
+      if (Date.now() > deadline || !running) {
         stop();
         io.err(`The app did not start at ${base}.\n${failed ? failed.message : said}`);
         return undefined;

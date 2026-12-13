@@ -116,6 +116,7 @@ test("with a browser: the site read as a visitor, robots.txt obeyed, the made ap
     async newContext(options: { userAgent?: string }) {
       let guarded = false;
       return {
+        async routeWebSocket() {},
         async route() {
           guarded = true;
         },

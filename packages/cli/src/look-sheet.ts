@@ -3,7 +3,7 @@
 // Nothing in the made app changes, and nothing here fails the build: what cannot be measured is
 // said in one line.
 import { createHash } from "node:crypto";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import type { Io } from "./io.js";
@@ -86,6 +86,11 @@ export async function measureFromWebsite(
   const path = lookSheetPath(dir);
   const write = () => {
     mkdirSync(dirname(path), { recursive: true });
+    // Checked on the real folders once made: a link on the way must not lead into the project.
+    const project = realpathSync(resolve(dir));
+    const folder = realpathSync(dirname(path));
+    if (folder === project || folder.startsWith(`${project}${sep}`))
+      throw new Error("the cache folder leads into the project");
     // A new file renamed into place: a link left at the sheet's name is replaced, never followed.
     const temporary = `${path}.${process.pid}.${Date.now()}`;
     writeFileSync(temporary, `${JSON.stringify(sheet, null, 2)}\n`, { flag: "wx" });
