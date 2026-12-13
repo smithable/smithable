@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { playback } from "./playback";
+import { playback, voiceRate } from "./playback";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -106,4 +106,13 @@ test("a browser that refuses to play holds every later line until the voice is t
   player.resume();
   player.speak("Now heard.", voice, 1);
   expect(utterances.at(-1)?.text).toBe("Now heard.");
+});
+
+// Smith's voice is a little faster at the speed shown as 1.0x (T2349), and never past 2.
+test("the voice is handed the chosen speed times Smith's pace, at most twice the browser's", () => {
+  const { player, utterances, voice } = fixture();
+  player.speak("One.", voice, 1);
+  expect(utterances[0]?.rate).toBeCloseTo(1.15);
+  expect(voiceRate(1.5)).toBeCloseTo(1.725);
+  expect(voiceRate(2)).toBe(2);
 });
