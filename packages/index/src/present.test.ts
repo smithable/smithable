@@ -248,3 +248,32 @@ test("the walk shows a few main pages, the way in first, each with who it is for
     "This is the bookings page.",
   ]);
 });
+
+test("the walk leaves out pages in no menu but the way in, and names two pages titled alike apart", () => {
+  const menu = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    fields: { number: string! }
+  Return:
+    fields: { number: string! }
+pages:
+  orders: { crud: Order }
+  returns: { crud: Return }
+  hidden: { crud: Order }
+navigation: [orders, returns]
+`,
+  }).ir as SpecIR;
+  const titled = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: "smithableContent: 0.1\npages:\n  orders: { title: Orders }\n  returns: { title: Orders }\n",
+    },
+    menu,
+  ).content as ContentIR;
+  const stops = walk(menu, undefined, titled);
+  expect(stops.map((s) => s.path)).toEqual(["/orders", "/returns"]);
+  expect(new Set(stops.map((s) => s.name)).size).toBe(2);
+});

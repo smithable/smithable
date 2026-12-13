@@ -293,16 +293,23 @@ export function walk(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConten
   const access = (p: SpecIR["pages"][number]) => (auth ? pageAccess(p, auth) : undefined);
   const rank = (p: SpecIR["pages"][number]) =>
     p.route === "/" ? 3 : p.pattern.kind === "landing" ? 2 : !signs || access(p)?.public ? 1 : 0;
-  const order = [
-    ...new Set([...ir.navigation.flatMap((m) => m.pages), ...ir.pages.map((p) => p.id)]),
-  ]
+  const menus = new Set(ir.navigation.flatMap((m) => m.pages));
+  // Pages in no menu are not main pages, except the way in.
+  const wayIn = ir.pages.filter((p) => !menus.has(p.id) && rank(p) >= 2).map((p) => p.id);
+  const order = [...menus, ...wayIn]
     .map((id) => ir.pages.find((p) => p.id === id))
     .filter((p): p is SpecIR["pages"][number] => p !== undefined && !p.route.includes("$"))
     .sort((a, b) => rank(b) - rank(a));
   const said = pageNames(ir, content, order);
   return order.slice(0, WALK_PAGES).map((page, at) => {
-    // A page with a title of its own is named by it, as written.
-    const title = content.pages[page.id]?.title;
+    // A page with a title of its own is named by it, as written, unless another page has it too.
+    const own = content.pages[page.id]?.title;
+    const title =
+      own &&
+      order.filter((p) => content.pages[p.id]?.title?.toLowerCase() === own.toLowerCase())
+        .length === 1
+        ? own
+        : undefined;
     const words = said.get(page.id) ?? "";
     const name = title
       ? `“${title}”`

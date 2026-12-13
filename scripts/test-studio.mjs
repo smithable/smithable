@@ -1156,6 +1156,29 @@ try {
         if ((await stop.getAttribute("data-walk-card")) !== "0")
           throw new Error("the walk did not start at its first stop");
         await stop.getByText(/^This is .+\.$/).waitFor();
+        // The CRM's way in is its overview at "/", then the menu's customers.
+        const frame = fresh.locator('iframe[title="App preview"]');
+        const on = (path) =>
+          fresh
+            .waitForFunction(
+              (wanted) => {
+                const src = document
+                  .querySelector('iframe[title="App preview"]')
+                  ?.getAttribute("src");
+                return src && new URL(src, location.href).pathname === wanted;
+              },
+              path,
+              { timeout: 10000 * P },
+            )
+            .catch(async (error) => {
+              throw new Error(
+                `the preview is not on ${path} (${await frame.getAttribute("src")})`,
+                {
+                  cause: error,
+                },
+              );
+            });
+        await on("/");
         if (await fresh.getByRole("dialog", { name: "Choose a look", exact: true }).count())
           throw new Error("the look picker opened during the walk");
         if (await fresh.locator("[data-guide-card]").count())
@@ -1166,11 +1189,14 @@ try {
         await next.click();
         await fresh.locator('[data-walk-card="1"]').waitFor();
         await stop.getByText(`This is ${name}`, { exact: false }).waitFor();
-        const address = await fresh.locator('iframe[title="App preview"]').getAttribute("src");
-        if (!address || new URL(address, base).pathname === "/")
-          throw new Error(`the preview stayed on the start page (${address})`);
-        // Any act stops it: a click in Studio. Behavior opens, then the picker, then the guide.
-        await fresh.locator("[data-studio-header]").click({ position: { x: 4, y: 4 } });
+        await on("/customers");
+        // Any act stops it, a click inside the preview too. Behavior opens, then the picker, then
+        // the guide.
+        await fresh
+          .frameLocator('iframe[title="App preview"]')
+          .locator("main")
+          .first()
+          .click({ position: { x: 4, y: 4 } });
         await stop.waitFor({ state: "detached", timeout: 5000 * P });
         await fresh.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
         await fresh
