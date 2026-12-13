@@ -288,7 +288,8 @@ open the pull request with the label full-ci
 (gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci); a change to generated
 apps' migrations, sign-in, sessions or access rules takes the label all-apps as well.
 scripts/merge-green.sh merges it when every job of that check has passed on the exact head; a red
-Studio walk fails the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
+Studio walk fails the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh (with
+GATE_ALL_APPS=1 again if this gate had it)
 MSG
   exit 75
 fi
