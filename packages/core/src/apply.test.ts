@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { parse } from "yaml";
 import {
   applyOperation,
   applyOperations,
@@ -1596,6 +1597,30 @@ test("changeField says what records holding a choice value that goes get instead
   ).toMatchObject({
     ok: false,
     message: expect.stringContaining('"gone" is not one of the new values'),
+  });
+});
+
+test("changeField mapping three values onto one: the look and the texts have that value once, the first's (T3262)", () => {
+  const ux =
+    "smithableUx: 0.1\ntones:\n  Order.status:\n    draft: neutral\n    placed: warning\n    shipped: success\n    canceled: danger\n";
+  const content =
+    "smithableContent: 0.1\nmodels:\n  Order:\n    fields:\n      status:\n        values:\n          draft: Draft\n          placed: Placed\n          shipped: Shipped\n          canceled: Canceled\n";
+  const result = applyOperation({ ...files, ux, content }, "changeField", {
+    model: "Order",
+    field: "status",
+    type: "open | canceled",
+    // Listed in the other order: the file's order decides, not the renames'.
+    renames: ["shipped=open", "placed=open", "draft=open"],
+  });
+  if (!result.ok) throw new Error(result.message);
+  // Each parses (duplicate keys throw) with the new value once, keeping the first mapped value's.
+  expect(parse(result.files.ux ?? "").tones["Order.status"]).toEqual({
+    open: "neutral",
+    canceled: "danger",
+  });
+  expect(parse(result.files.content ?? "").models.Order.fields.status.values).toEqual({
+    open: "Draft",
+    canceled: "Canceled",
   });
 });
 
