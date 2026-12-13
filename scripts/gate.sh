@@ -15,7 +15,9 @@
 # and does not get a session through sooner either: a gate tests the worktree as it is when its
 # turn comes, so several small changes in one worktree cost one gate, not one each. CI's runner
 # (SESSION=ci), whose check can hold a release, takes the next turn after the running gate, but
-# never twice in a row while a session waits (T2007). A worktree behind main orders the queue
+# never twice in a row while a session waits (T2007); since T2449 no job of the workflow runs
+# on the machine's runner (docs/ci.md), so that rule and GATE_BASICS_DONE below wait for a run
+# that is put back there. A worktree behind main orders the queue
 # without that rule, and two gates could each wait for the other: a lock left free for ten
 # seconds sends the new rule back to the plain order.
 #
@@ -279,8 +281,8 @@ running && ahead=$((ahead + 1))
 if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
   cat >&2 <<MSG
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
-Let CI run the full check instead: run "pnpm lint && pnpm build" and scripts/verify.sh here (no lock
-needed), commit, push, and open the pull request with the label full-ci
+Let CI run the full check instead: run scripts/verify.sh here (lint and the build among its steps; no
+lock needed), commit, push, and open the pull request with the label full-ci
 (gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci); a change to generated
 apps' migrations, sign-in, sessions or access rules takes the label all-apps as well.
 scripts/merge-green.sh merges it when every job of that check has passed on the exact head; a red
