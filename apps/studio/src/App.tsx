@@ -737,6 +737,8 @@ export function App() {
   const [walkAt, setWalkAt] = useState<number>();
   const walking = walkAt !== undefined;
   const walkWanted = useRef(false);
+  // The walk ran: the guide opens Behavior as it starts, after the look picker if that comes.
+  const walked = useRef(false);
   const lookApp = project?.localDir ?? project?.name ?? "";
   const initialLook = Boolean(
     project &&
@@ -1101,8 +1103,13 @@ export function App() {
   }, [firstVisit, spec.ir, pickingLook]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the preview is up, the overlay is closed and Smith's walk is over
   useEffect(() => {
-    if (firstVisit && previewUp && presented && !walking && !initialLook && !pickingLook)
-      startGuide();
+    if (!firstVisit || !previewUp || !presented || walking || initialLook || pickingLook) return;
+    // After Smith's walk the guide starts in Behavior (Johan, 2026-12-05; T3184).
+    if (walked.current) {
+      walked.current = false;
+      nocodePlace({ sub: "behavior" });
+    }
+    startGuide();
   }, [firstVisit, previewUp, presented, walking, initialLook, pickingLook]);
   // The preview running behind: said with the next part.
   // biome-ignore lint/correctness/useExhaustiveDependencies: when it starts to run
@@ -1151,11 +1158,10 @@ export function App() {
   // The guide keeps the change as offered and acts on Studio as it is when the steps run.
   const live = useRef({ run, undo, workIn, nocodePlace, showWindow, narrow });
   live.current = { run, undo, workIn, nocodePlace, showWindow, narrow };
-  // The walk's end, run out or stopped: Behavior opens, where the guide goes on (T3184).
+  // The walk's end, run out or stopped: the look picker or the guide comes next (T3184).
   const endWalk = () => {
     setWalkAt(undefined);
-    live.current.nocodePlace({ sub: "behavior" });
-    live.current.workIn("nocode");
+    walked.current = true;
   };
   // Each stop once the preview is up: the preview opens its page, and the walk goes on when his
   // line has had time to be said or read.

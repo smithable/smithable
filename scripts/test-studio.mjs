@@ -1192,15 +1192,14 @@ try {
         await on("/customers");
         // Still at that stop when the preview is clicked: the click is what stops it.
         await fresh.locator('[data-walk-card="1"]').waitFor();
-        // Any act stops it, a click inside the preview too. Behavior opens, then the picker, then
-        // the guide.
+        // Any act stops it, a click inside the preview too. Then the picker, then the guide, which
+        // starts in Behavior.
         await fresh
           .frameLocator('iframe[title="App preview"]')
           .locator("main")
           .first()
           .click({ position: { x: 4, y: 4 } });
         await stop.waitFor({ state: "detached", timeout: 5000 * P });
-        await fresh.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
         await fresh
           .getByRole("dialog", { name: "Choose a look", exact: true })
           .getByRole("button", { name: "Cancel", exact: true })
@@ -1209,6 +1208,7 @@ try {
           .locator("[data-guide-card]")
           .first()
           .waitFor({ timeout: 20000 * P });
+        await fresh.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
         if (await stop.count()) throw new Error("the walk came back with the guide");
       } catch (error) {
         await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
