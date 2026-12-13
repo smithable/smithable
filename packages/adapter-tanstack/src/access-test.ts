@@ -76,6 +76,24 @@ function keepLocked(model: ModelIR, values: string, record: string): string {
     : values;
 }
 
+/**
+ * Whether a field required on a condition (record-rules.md §3) is required on the test's record:
+ * its condition names choices, which the record has at their first value when they are required
+ * and empty otherwise. Given a value only then, the record stays as a test of the rest expects it
+ * (an action whose condition reads the field, support's "assignee: not ME()").
+ */
+function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
+  if (!f.requiredWhen) return false;
+  return Object.entries(f.requiredWhen).every(([name, wanted]) => {
+    const on = model.fields.find((g) => g.name === name);
+    if (on?.type.kind !== "choice") return true;
+    const value = on.required || on.unique ? on.type.values[0] : undefined;
+    return (
+      value !== undefined && (Array.isArray(wanted) ? wanted.includes(value) : wanted === value)
+    );
+  });
+}
+
 function testValue(
   field: FieldIR,
   model: ModelIR,
@@ -189,8 +207,8 @@ export function accessTestSource(
   const roles: (string | null)[] = [...(signedIn ? auth.roles.map((r) => r.name) : []), null];
   const hasCompound = ir.models.some((model) => model.unique?.length);
   const helpers = ir.models.map((model) => {
-    // Every stored field: required ones (on a condition too) and unique ones get a value, the rest
-    // are left empty.
+    // Every stored field: required ones (on a condition the record fits too) and unique ones get a
+    // value, the rest are left empty.
     const fields = model.fields.filter(
       (f) => !f.formula && !(f.type.kind === "relation" && f.type.many),
     );
@@ -211,15 +229,14 @@ export function accessTestSource(
         f.name === model.ownedBy && !creatorOwned(model)
           ? model.ownerKind === "address"
             ? // The owner's address, as the test's users have them (mailOf).
-              f.required || f.requiredWhen
+              f.required || requiredOnTest(model, f)
               ? "mailOf(owner ?? stranger.id)"
               : "owner === null ? null : mailOf(owner)"
-            : f.required || f.requiredWhen
+            : f.required || requiredOnTest(model, f)
               ? "owner ?? stranger.id"
               : "owner"
-          : // Required only while the record fits a condition (record-rules.md §3): the test's
-            // record may fit it, so it gets a value too.
-            f.required || f.unique || f.requiredWhen
+          : // Required only while the record fits a condition: a value when the test's record fits it.
+            f.required || f.unique || requiredOnTest(model, f)
             ? testValue(f, model, ir, "owner", groupedFields.has(key))
             : "null";
       return `${key}: ${value}`;

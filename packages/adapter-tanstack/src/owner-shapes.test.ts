@@ -494,6 +494,7 @@ models:
       startsAt: datetime!
       status: { type: booked | canceled, default: booked, by: app }
       project: { type: string, required: { status: booked } }
+      reason: { type: string, required: { status: canceled } }
   Ticket:
     ownedBy: holder
     fields:
@@ -527,6 +528,8 @@ defaultRole: member
   const member = action.slice(from, action.indexOf("\n  });", from));
   expect(member).toContain("}).toEqual({ others: false, own: false });");
   expect(test).toMatch(/project: `Appointment project \$\{n\}`/);
+  // Required only when canceled, which the test's booked record is not: left empty, as before.
+  expect(test).toContain("reason: null");
   // An owner required on a condition is a user even when the test acts as a visitor.
   expect(test).toContain("holderId: owner ?? stranger.id");
 });
