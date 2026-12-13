@@ -478,7 +478,13 @@ export async function proposeChange(options: {
       // model, and when it still takes it away, put to the person as its own question.
       const lost =
         checked.ok && !refused && !shut
-          ? lostAccess(files, checked.files, options.request, options.conversation)
+          ? lostAccess(
+              files,
+              checked.files,
+              options.request,
+              options.conversation,
+              checked.operations,
+            )
           : [];
       if (lost.length && attempt === REPAIRS)
         return { kind: "question", ...lossQuestion(lost), usage };

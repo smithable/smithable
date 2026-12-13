@@ -42,7 +42,16 @@ export function lostAccess(
   after: ProjectFiles,
   request: string,
   conversation: { request: string; reply: string }[] = [],
+  operations: readonly { op: string; args: Record<string, unknown> }[] = [],
 ): string[] {
+  // Each model's name before the plan, through its renames (renameModel carries the grants, and a
+  // grant changed after a rename is compared with the model it was).
+  const was_ = new Map<string, string>();
+  for (const { op, args } of operations)
+    if (op === "renameModel" && typeof args.from === "string" && typeof args.to === "string") {
+      was_.set(args.to, was_.get(args.from) ?? args.from);
+      was_.delete(args.from);
+    }
   const was = parsed(before);
   const now = parsed(after);
   if (!was.ir || !now.ir || !was.auth || !now.auth) return [];
@@ -61,17 +70,20 @@ export function lostAccess(
     // private", "hide customers"); "keep customers public and hide the button" privates nothing.
     const privated = (model: string) => {
       const name = `${nameOf(model)}${NOUN_END}`;
-      const gap = `(?:\\s+(?!(?:and|or|but|public|och|eller|men|offentliga?)\\b)[\\p{L}'-]+){0,2}\\s+`;
+      const no = "not|never|don't|dont|do not|no|inte|aldrig";
+      const gap = `(?:\\s+(?!(?:and|or|but|public|${no}|och|eller|men|offentliga?)\\b)[\\p{L}'-]+){0,2}\\s+`;
+      // "do not hide customers", "customers must not be hidden": kept public, not made private.
       const near = new RegExp(
-        `\\b(?:${PRIVATE.source})${gap}${name}|\\b${name}${gap}(?:${PRIVATE.source})`,
+        `(?<!\\b(?:${no})\\s+)\\b(?:${PRIVATE.source})${gap}${name}|\\b${name}${gap}(?:${PRIVATE.source})`,
         "iu",
       );
       return clauses.some((c) => near.test(c));
     };
     const lines: string[] = [];
-    // Models compared by name: no operation removes a model, and renameModel carries its grants.
+    // No operation removes a model; a renamed one is compared with what it was.
     for (const model of now.ir?.models ?? []) {
-      const old = was.ir?.models.find((m) => m.name === model.name);
+      const before_ = was_.get(model.name) ?? model.name;
+      const old = was.ir?.models.find((m) => m.name === before_);
       if (!old || !now.auth) continue;
       const before = modelAccess(old, auth);
       const after = modelAccess(model, now.auth);

@@ -36,3 +36,34 @@ test("visitors losing a public read is a loss, unless the request makes those re
     "visitors can no longer read Customer records",
   );
 });
+
+test("a negated private word keeps the records public: their loss is still asked", () => {
+  const before = files([{ op: "setPublic", args: { pages: [], read: ["Customer"] } }]);
+  const after = files([{ op: "setPublic", args: { pages: [], read: [] } }]);
+  for (const request of ["do not hide customers", "customers must not be hidden"])
+    expect(lostAccess(before, after, request)).toContain(
+      "visitors can no longer read Customer records",
+    );
+});
+
+test("a model renamed and then narrowed is compared with what it was", () => {
+  const rename = { op: "renameModel", args: { from: "Customer", to: "Client" } };
+  const narrow = {
+    op: "grant",
+    args: { role: "sales", what: "create", names: ["Order", "FollowUp"] },
+  };
+  const before = { spec, auth };
+  expect(
+    lostAccess(
+      before,
+      files([rename, narrow]),
+      "rename customers to clients",
+      [],
+      [rename, narrow],
+    ),
+  ).toContain("sales can no longer create Client records");
+  // Renamed alone: nothing lost.
+  expect(lostAccess(before, files([rename]), "rename customers to clients", [], [rename])).toEqual(
+    [],
+  );
+});
