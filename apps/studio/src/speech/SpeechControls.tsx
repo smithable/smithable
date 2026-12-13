@@ -189,13 +189,7 @@ export function SpeechControls({
             </div>
           </fieldset>
         )}
-        {speech.speaking && (
-          <IconButton label="Stop speaking" onClick={speech.stopSpeaking}>
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="currentColor">
-              <rect x="6" y="6" width="12" height="12" rx="2" />
-            </svg>
-          </IconButton>
-        )}
+        {/* No Stop speaking: the speaker stops him at once (Johan, 2026-12-05). */}
       </div>
       {speech.notice && (
         <p role="status" className="text-xs text-quiet">

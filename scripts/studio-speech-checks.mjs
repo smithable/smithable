@@ -367,12 +367,15 @@ export async function checkStudioSpeech(
         await page.evaluate(() => {
           window.speechFixture.hold = true;
         });
-        // A fresh spoken reply uses the saved speed; this request is answered locally by rule.
+        // A fresh spoken reply uses the saved speed, times Smith's pace (1.15, T2349); this
+        // request is answered locally by rule.
         await page
           .getByRole("textbox", { name: "Describe a change, or ask a question" })
           .fill("Hi");
         await page.getByRole("button", { name: "Send", exact: true }).click();
-        await page.waitForFunction(() => window.speechFixture.rates.includes(1.5));
+        await page.waitForFunction(() =>
+          window.speechFixture.rates.some((rate) => Math.abs(rate - 1.725) < 0.001),
+        );
         const before = await page.evaluate(() => window.speechFixture.utterances.length);
         const pauses = await page.evaluate(() => window.speechFixture.pauses);
         await page.getByRole("button", { name: "Turn Smith's voice off", exact: true }).click();

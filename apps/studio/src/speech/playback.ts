@@ -1,5 +1,17 @@
 import { sentences } from "./words";
 
+/**
+ * Smith's voice is a little faster than the browser's own at the speed shown as 1.0x (Johan,
+ * 2026-12-05: "slightly faster and that should still say 1.0x"): the chosen speed (1, 1.5, 2) is
+ * kept and shown as it is, and multiplied by this as it is handed to the voice.
+ */
+export const VOICE_PACE = 1.15;
+/** Above twice the browser's speed voices start to slur or clip a sentence's end. */
+const FASTEST = 2;
+
+/** The rate the voice is given for a chosen speed. */
+export const voiceRate = (speed: number) => Math.min(speed * VOICE_PACE, FASTEST);
+
 /** Keep the current sentence until it finishes, including when a browser loses a paused voice. */
 export function playback(
   synth: SpeechSynthesis,
@@ -52,7 +64,7 @@ export function playback(
         const utterance = new SpeechSynthesisUtterance(piece);
         utterance.voice = voice;
         utterance.lang = voice.lang;
-        utterance.rate = rate;
+        utterance.rate = voiceRate(rate);
         queue.push(utterance);
       }
       next();
