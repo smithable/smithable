@@ -237,6 +237,17 @@ test("the unit tests are the test files the change touched, never a package's wh
     vitest(run("packages/cli/src/a.test.ts", { args: ["--maxWorkers", "3"], gate: 1 })),
     ["exec vitest run --maxWorkers=2 packages/cli/src/a.test.ts"],
   );
+  assert.deepEqual(
+    vitest(run("packages/cli/src/a.test.ts", { args: ["--max-workers", "3"], gate: 1 })),
+    ["exec vitest run --maxWorkers=2 packages/cli/src/a.test.ts"],
+  );
+  // The limit goes before the caller's arguments: after a `--` it would be no option.
+  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--"], gate: 1 })), [
+    "exec vitest run --maxWorkers=2 -- packages/cli/src/a.test.ts",
+  ]);
+  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--"] })), [
+    "exec vitest run --maxWorkers=4 -- packages/cli/src/a.test.ts",
+  ]);
   // A committed change counts as an uncommitted one does.
   assert.deepEqual(units("packages/cli/src/a.test.ts", { commit: true }), [
     "exec vitest run --maxWorkers=4 packages/cli/src/a.test.ts",
@@ -297,6 +308,8 @@ test("the unit tests are the test files the change touched, never a package's wh
   assert.ok(!marks({ args: ["--shard=1/2"] }));
   assert.ok(!marks({ args: ["apps/studio/src/b.test.ts"] }));
   assert.ok(marks({ args: ["--maxWorkers=4"] }));
+  // The kebab spelling keeps it too.
+  assert.ok(marks({ args: ["--max-workers=1"] }));
   // A name Git would quote is still read: an accent, a double quote.
   assert.deepEqual(units("packages/cli/src/café.test.ts"), [
     "exec vitest run --maxWorkers=4 packages/cli/src/café.test.ts",

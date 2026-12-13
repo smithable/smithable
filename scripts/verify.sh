@@ -133,7 +133,8 @@ else
 fi
 rm -f "$list"
 # The arguments without a workers setting, in vitest's two spellings, either joined to its value
-# with = or followed by it (that value is no test filter).
+# with = or followed by it (that value is no test filter). The limit put in goes first: after a
+# caller's `--` vitest would not read it as an option.
 unset_workers=()
 skip=
 for a in "${args[@]}"; do
@@ -145,11 +146,11 @@ for a in "${args[@]}"; do
   esac
 done
 if ! scripts/gate.sh --idle; then
-  args=("${unset_workers[@]}" --maxWorkers=2)
+  args=(--maxWorkers=2 "${unset_workers[@]}")
   echo "verify: a gate runs or waits: the unit tests take two workers."
 # No unit run takes every core on its own either: four workers unless asked otherwise (T3219).
 elif [ ${#unset_workers[@]} -eq ${#args[@]} ]; then
-  args+=(--maxWorkers=4)
+  args=(--maxWorkers=4 "${args[@]}")
 fi
 # The slow tests (scripts/slow-tests.txt) are left out and named; CI's units job runs them (T1509).
 while IFS= read -r line; do
