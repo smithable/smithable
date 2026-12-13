@@ -443,7 +443,8 @@ export async function readLooks(
   for (const { path, address } of pages) {
     try {
       const url = new URL(address, base);
-      if (url.origin !== origin) {
+      // The app's own server only; a site's pages anywhere on the same site (http or https, www).
+      if (visitor ? !sameSiteAddress(url.href, base) : url.origin !== origin) {
         failed.push({ path, reason: "another address" });
         continue;
       }

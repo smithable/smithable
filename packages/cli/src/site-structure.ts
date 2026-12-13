@@ -78,11 +78,17 @@ export function normalPath(path: string): string {
   return trimmed === "" ? "/" : trimmed;
 }
 
+/** A site page's identity in the sheet: its path, and its query when it has one (`/page?id=2`). */
+export function pageKey(url: string): string {
+  const { pathname, search } = new URL(url);
+  return normalPath(pathname) + search;
+}
+
 /** The structure of each page read from a site. */
 export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
   const seen = new Set<string>();
   return pages.flatMap(({ html, url }) => {
-    const path = normalPath(new URL(url).pathname);
+    const path = pageKey(url);
     if (seen.has(path)) return [];
     seen.add(path);
     const root = parse(html, { comment: false });
@@ -164,7 +170,7 @@ export function appStructure(ir: SpecIR): StructurePage[] {
 
 /** The last word of a path, plural and separators set aside: `/our-services/` gives `service`. */
 const stem = (path: string) =>
-  (path.toLowerCase().split("/").filter(Boolean).pop() ?? "")
+  ((path.split("?")[0] ?? "").toLowerCase().split("/").filter(Boolean).pop() ?? "")
     .replace(/\.html?$/u, "")
     .replace(/^our[-_]/u, "")
     .replace(/[-_]/gu, "")
@@ -181,9 +187,11 @@ export function pageMap(
 ): { source: string; app: string | null }[] {
   const taken = new Set<string>();
   return source.map(({ path }) => {
+    // An app page has no query: a source page is matched by its path alone.
+    const bare = path.split("?")[0] ?? path;
     const found =
-      app.find((page) => page.path === path && !taken.has(page.path)) ??
-      (path === "/"
+      app.find((page) => page.path === bare && !taken.has(page.path)) ??
+      (bare === "/"
         ? undefined
         : app.find(
             (page) => page.path !== "/" && !taken.has(page.path) && stem(page.path) === stem(path),

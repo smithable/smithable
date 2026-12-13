@@ -193,3 +193,28 @@ test("a browser that cannot start: the structure is kept, the look is said to be
   const written = JSON.parse(readFileSync(lookSheetPath(dir), "utf8")) as LookSheet;
   expect(written.map).toHaveLength(4);
 });
+
+test("a Playwright that cannot close WebSockets: the sheet is kept and the reason said", async () => {
+  const browser = {
+    newContext: async () => ({
+      route: async () => {},
+      newPage: async () => {
+        throw new Error("not reached");
+      },
+    }),
+    close: async () => {},
+  } as unknown as LookBrowser;
+  const { said, io: out } = io();
+  const sheet = await measureFromWebsite(dir, out, site, {
+    browser: async () => ({ launch: async () => browser }),
+    robots: async () => true,
+    resolve: async (url) => url,
+  });
+  expect(sheet?.notMeasured).toMatch(/Playwright 1.48/);
+  expect(said[0]).toMatch(
+    /^The look was not fully measured \(reading a look needs Playwright 1.48/,
+  );
+  const written = JSON.parse(readFileSync(lookSheetPath(dir), "utf8")) as LookSheet;
+  expect(written.notMeasured).toMatch(/Playwright 1.48/);
+  expect(written.map).toHaveLength(4);
+});

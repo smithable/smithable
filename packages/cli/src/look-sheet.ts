@@ -11,7 +11,7 @@ import type { SiteReadPage } from "./site-bundle.js";
 import { type LookBrowser, type PageLook, readLooks, robotsAllow } from "./site-look.js";
 import {
   appStructure,
-  normalPath,
+  pageKey,
   pageMap,
   type StructurePage,
   sourceStructure,
@@ -115,15 +115,19 @@ export async function measureFromWebsite(
     io.out(`${NO_BROWSER}\n`);
     return sheet;
   }
+  // The structure is kept whatever happens to the browser after this.
+  write();
   const start = new URL(site.url);
-  const chosen = pagesToRead(map, normalPath(start.pathname));
+  // Each page is opened at the address the crawl read (its query, slash and file kept).
+  const crawled = new Map<string, string>();
+  for (const page of site.pages) {
+    const key = pageKey(page.url);
+    if (!crawled.has(key)) crawled.set(key, page.url);
+  }
+  const chosen = pagesToRead(map, pageKey(site.url));
   const allowed: typeof chosen = [];
   for (const entry of chosen) {
-    const address = new URL(
-      site.pages.find((p) => normalPath(new URL(p.url).pathname) === entry.source)?.url ??
-        entry.source,
-      start,
-    );
+    const address = new URL(crawled.get(entry.source) ?? entry.source, start);
     if (await (deps.robots ?? robotsAllow)(address)) allowed.push(entry);
     else sheet.source.skipped.push({ path: entry.source, reason: "robots.txt" });
   }
@@ -137,16 +141,10 @@ export async function measureFromWebsite(
     io.out(`${NO_BROWSER}\n`);
     return sheet;
   }
-  // Each page is opened at the address the crawl read (its query, slash and file kept).
-  const crawled = new Map<string, string>();
-  for (const page of site.pages) {
-    const path = normalPath(new URL(page.url).pathname);
-    if (!crawled.has(path)) crawled.set(path, page.url);
-  }
   try {
     const read = await readLooks(
       browser,
-      start.origin,
+      start.href,
       allowed.map((entry) => ({
         path: entry.source,
         address: crawled.get(entry.source) ?? entry.source,
@@ -172,13 +170,16 @@ export async function measureFromWebsite(
         running.stop();
       }
     } else if (appPaths.length) sheet.notMeasured = "the app did not start";
+  } catch (error) {
+    // An older Playwright (no WebSocket routes) or any failure on the way: said, the sheet kept.
+    sheet.notMeasured = (error as Error).message.split("\n")[0] ?? "an error";
   } finally {
-    await browser.close();
+    await browser.close().catch(() => {});
   }
   write();
   io.out(
     sheet.notMeasured
-      ? `The new app's look was not measured (${sheet.notMeasured}); the site's is in ${path}.\n`
+      ? `The look was not fully measured (${sheet.notMeasured}); the sheet is in ${path}.\n`
       : `Measured the look of ${sheet.source.looks.length} of the site's pages and the new app's; the sheet is outside the project: ${path}\n`,
   );
   return sheet;

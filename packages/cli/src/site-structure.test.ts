@@ -92,3 +92,16 @@ pages:
     { source: "/Services", app: null },
   ]);
 });
+
+test("pages that differ by their query stay apart, and match the app page by their path", () => {
+  const pages = sourceStructure([
+    page("https://site.example/page?id=1", "<main><h1>One</h1></main>"),
+    page("https://site.example/page?id=2", "<main><h1>Two</h1></main>"),
+  ]);
+  expect(pages.map((p) => p.path)).toEqual(["/page?id=1", "/page?id=2"]);
+  const app = [{ path: "/page", headings: 1, form: false, blocks: [], buttons: [] }];
+  expect(pageMap(pages, app)).toEqual([
+    { source: "/page?id=1", app: "/page" },
+    { source: "/page?id=2", app: null },
+  ]);
+});
