@@ -98,14 +98,18 @@ function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
         if (value === undefined) return false;
         return Array.isArray(wanted) ? wanted.includes(value) : wanted === value;
       });
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const field of model.fields)
-        if (field.requiredWhen && !found.has(field.name) && fits(field)) {
-          found.add(field.name);
-          grew = true;
-        }
-    }
+    // A worklist (T3251): a condition starts to fit only when a choice it reads gets a value, so
+    // each field is checked once and again only when one it reads is added, in any order.
+    const readers = new Map<string, FieldIR[]>();
+    for (const field of model.fields)
+      for (const name of Object.keys(field.requiredWhen ?? {}))
+        readers.set(name, [...(readers.get(name) ?? []), field]);
+    const todo = model.fields.filter((field) => field.requiredWhen);
+    for (let field = todo.pop(); field; field = todo.pop())
+      if (!found.has(field.name) && fits(field)) {
+        found.add(field.name);
+        todo.push(...(readers.get(field.name) ?? []));
+      }
     given = found;
     requiredOnTests.set(model, given);
   }

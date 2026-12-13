@@ -336,7 +336,9 @@ export async function addLibraryPictures(options: {
         ? "No pictures: none of the library's files could be fetched.\n"
         : picked.misses.hero && landing && hero
           ? `No pictures: the Smithable image library has none that shows this ${options.website ? "site" : "app"}'s subject.\n`
-          : "No pictures: the app has no picture fields and no landing page with a hero.\n",
+          : picked.misses.models.length
+            ? `No pictures: the Smithable image library has none that fits this app's ${picked.misses.models.join(", ")} records.\n`
+            : "No pictures: the app has no picture fields and no landing page with a hero.\n",
   );
   return written;
 }
