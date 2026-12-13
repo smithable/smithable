@@ -25,6 +25,12 @@ const answerTo = async (page, url, name) => {
     }
   };
   await page.route(url, handler);
+  // As long as waitForResponse waited (the page's default): no answer fails, not hangs.
+  const late = setTimeout(() => {
+    page.unroute(url, handler).catch(() => {});
+    settle.reject(new Error(`No answer to ${name ?? url} in 20 s`));
+  }, 20000);
+  answer.finally(() => clearTimeout(late)).catch(() => {});
   return { answer };
 };
 
