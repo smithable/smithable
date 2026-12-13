@@ -1,40 +1,64 @@
 import assert from "node:assert/strict";
 import { openSmith } from "./studio-form-checks.mjs";
 
-// Studio's answer to a change (POST to `url`, the operation `name` when given), read in Node as it
-// passes. Read back from the browser after the fact, a body can be gone: "Request content was
-// evicted from inspector cache" (T3283). Resolves to { request(), json() }, like a response.
-const answerTo = async (page, url, name) => {
-  let settle;
-  const answer = new Promise((resolve, reject) => {
-    settle = { resolve, reject };
-  });
-  const handler = async (route) => {
-    const request = route.request();
-    if (request.method() !== "POST" || (name && request.postDataJSON()?.name !== name))
-      return route.fallback();
-    await page.unroute(url, handler);
-    try {
-      const response = await route.fetch();
-      const body = await response.text();
-      await route.fulfill({ response, body });
-      settle.resolve({ request: () => request, json: async () => JSON.parse(body) });
-    } catch (error) {
-      settle.reject(error);
-      await route.abort().catch(() => {});
+// Studio's answers to changes, kept in the page as they come: each POST to /api/op or /api/undo
+// with its request and a copy of its body. Read back from the browser after the fact, a response's
+// body can be gone ("Request content was evicted from inspector cache", T3283); a route that takes
+// the request over to keep its body changed how the page's requests ran, and lost some.
+const keepAnswers = () => {
+  const answers = [];
+  window.__smithableAnswers = answers;
+  const send = window.fetch;
+  window.fetch = async (input, init) => {
+    const response = await send(input, init);
+    const path = new URL(typeof input === "string" ? input : input.url, location.href).pathname;
+    if (init?.method === "POST" && (path === "/api/op" || path === "/api/undo")) {
+      let request = null;
+      try {
+        request = JSON.parse(init.body);
+      } catch {}
+      response
+        .clone()
+        .text()
+        .then((body) => answers.push({ path, request, body }));
     }
+    return response;
   };
-  await page.route(url, handler);
-  // As long as waitForResponse waited (the page's default): no answer fails, not hangs.
-  const late = setTimeout(() => {
-    page.unroute(url, handler).catch(() => {});
-    settle.reject(new Error(`No answer to ${name ?? url} in 20 s`));
-  }, 20000);
-  answer.finally(() => clearTimeout(late)).catch(() => {});
+};
+
+// The next answer to a POST to `url` (the operation `name` when given), as kept by keepAnswers:
+// { answer } resolves to { request(), json() }, like a response. As long a wait as
+// waitForResponse's (the page's default).
+const answerTo = async (page, url, name) => {
+  const path = new URL(url).pathname;
+  const from = await page.evaluate(() => window.__smithableAnswers.length);
+  const answer = page
+    .waitForFunction(
+      ({ from, path, name }) => {
+        const all = window.__smithableAnswers;
+        // A Studio loaded again starts a new list.
+        return (all.length < from ? all : all.slice(from)).find(
+          (kept) => kept.path === path && (!name || kept.request?.name === name),
+        );
+      },
+      { from, path, name },
+    )
+    .then((handle) => handle.jsonValue())
+    .then(({ request, body }) => ({
+      request: () => ({ postDataJSON: () => request }),
+      json: async () => JSON.parse(body),
+    }));
   return { answer };
 };
 
 /** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
+// In the page: the element's top a third of the way down the view.
+const toThird = (node) => {
+  const view = node.ownerDocument.defaultView;
+  const top = node.getBoundingClientRect().top + view.scrollY;
+  view.scrollTo(0, Math.max(0, top - view.innerHeight / 3));
+};
+
 export async function checkStudioSelection(browser, base, shot) {
   // The first open waits long: on a loaded runner the preview's first build takes minutes (T1491).
   let opened = false;
@@ -45,6 +69,7 @@ export async function checkStudioSelection(browser, base, shot) {
       viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       hasTouch: phone,
     });
+    await context.addInitScript(keepAnswers);
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
     await page.goto(`${base}/?guide=off`, { timeout: wait });
@@ -136,9 +161,21 @@ export async function checkStudioSelection(browser, base, shot) {
       let failed;
       // A click that failed is named when nothing opens: its element was gone, with its page (a
       // new page is then clicked) or drawn again in the same page (which fails, as a lost click).
-      await element.click(options).catch((error) => {
-        failed = error;
-      });
+      // The click lands near the target's top. On a page scrolled down (a reload puts its place
+      // back, a change is brought into view), the hero's top sits under the app's sticky header,
+      // and Playwright, the hero being partly in view, scrolls no further: every try hit the
+      // header (T3283). The target's top is brought a third of the way down the view, and again
+      // after a try the header took, since the page can scroll once more after it loads. A try
+      // that fails clicks nothing; the four take the one click's 20 s.
+      for (let tries = 1; ; tries++) {
+        await element.evaluate(toThird).catch(() => {});
+        failed = await element.click({ ...options, timeout: 5000 }).then(
+          () => undefined,
+          (error) => error,
+        );
+        if (!failed || tries === 4 || !String(failed.message).includes("intercepts pointer events"))
+          break;
+      }
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
           () => true,
