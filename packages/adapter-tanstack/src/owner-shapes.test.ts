@@ -495,6 +495,8 @@ models:
       status: { type: booked | canceled, default: booked, by: app }
       project: { type: string, required: { status: booked } }
       reason: { type: string, required: { status: canceled } }
+      room: { type: east | west, default: none, required: { status: booked } }
+      key: { type: string, required: { room: east } }
   Ticket:
     ownedBy: holder
     fields:
@@ -530,6 +532,9 @@ defaultRole: member
   expect(test).toMatch(/project: `Appointment project \$\{n\}`/);
   // Required only when canceled, which the test's booked record is not: left empty, as before.
   expect(test).toContain("reason: null");
+  // A choice required on a condition the record fits has its first value, which another
+  // field's condition then reads: the room is east while booked, so its key is required too.
+  expect(test).toMatch(/room: "east", key: `Appointment key \$\{n\}`/);
   // An owner required on a condition is a user even when the test acts as a visitor.
   expect(test).toContain("holderId: owner ?? stranger.id");
 });

@@ -78,16 +78,23 @@ function keepLocked(model: ModelIR, values: string, record: string): string {
 
 /**
  * Whether a field required on a condition (record-rules.md §3) is required on the test's record:
- * its condition names choices, which the record has at their first value when they are required
- * and empty otherwise. Given a value only then, the record stays as a test of the rest expects it
- * (an action whose condition reads the field, support's "assignee: not ME()").
+ * its condition names choices, which the record has at their first value when they get one
+ * (required, unique, or required on a condition the record fits) and empty otherwise. Given a value
+ * only then, the record stays as a test of the rest expects it (an action whose condition reads the
+ * field, support's "assignee: not ME()"). `seen` stops a loop of conditions naming each other.
  */
-function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
-  if (!f.requiredWhen) return false;
+function requiredOnTest(
+  model: ModelIR,
+  f: FieldIR,
+  seen: ReadonlySet<string> = new Set(),
+): boolean {
+  if (!f.requiredWhen || seen.has(f.name)) return false;
+  const next = new Set([...seen, f.name]);
   return Object.entries(f.requiredWhen).every(([name, wanted]) => {
     const on = model.fields.find((g) => g.name === name);
     if (on?.type.kind !== "choice") return true;
-    const value = on.required || on.unique ? on.type.values[0] : undefined;
+    const given = on.required || on.unique || requiredOnTest(model, on, next);
+    const value = given ? on.type.values[0] : undefined;
     return (
       value !== undefined && (Array.isArray(wanted) ? wanted.includes(value) : wanted === value)
     );
