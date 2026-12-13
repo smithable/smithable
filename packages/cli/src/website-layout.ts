@@ -57,7 +57,7 @@ function buttonHref(href: string | undefined, page: string): string | undefined 
   }
 }
 
-function blockFor(heading: HTMLElement): HTMLElement {
+export function blockFor(heading: HTMLElement): HTMLElement {
   let block = heading.parentNode ?? heading;
   for (let step = 0; step < 4; step++) {
     const parent = block.parentNode;

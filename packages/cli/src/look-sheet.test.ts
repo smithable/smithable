@@ -1,0 +1,172 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { type LookSheet, lookSheetPath, measureFromWebsite, pagesToRead } from "./look-sheet.js";
+import type { SiteReadPage } from "./site-bundle.js";
+import type { Look, LookBrowser } from "./site-look.js";
+
+let dir: string;
+let cache: string;
+const before = process.env.XDG_CACHE_HOME;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "look-sheet-"));
+  cache = mkdtempSync(join(tmpdir(), "look-cache-"));
+  process.env.XDG_CACHE_HOME = cache;
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `smithable: 0.1
+app: { name: Joinery }
+pages:
+  home: { route: /, landing: { sections: { hero: {}, features: {} } } }
+  services: { route: /services, landing: { sections: { hero: {} } } }
+`,
+  );
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(cache, { recursive: true, force: true });
+  if (before === undefined) delete process.env.XDG_CACHE_HOME;
+  else process.env.XDG_CACHE_HOME = before;
+});
+
+const page = (url: string, html: string): SiteReadPage => ({
+  id: url,
+  url,
+  html,
+  depth: 0,
+  fetchedAt: "2026-01-01T00:00:00.000Z",
+  bytes: 1,
+});
+const site = {
+  url: "https://joinery.example/",
+  pages: [
+    page("https://joinery.example/", "<main><h1>Home</h1><p>x</p></main>"),
+    page("https://joinery.example/services/", "<main><h1>Services</h1></main>"),
+    page("https://joinery.example/careers", "<main><h1>Careers</h1><form></form></main>"),
+    page("https://joinery.example/private", "<main><h1>Private</h1></main>"),
+  ],
+};
+const io = () => {
+  const said: string[] = [];
+  return { said, io: { out: (s: string) => said.push(s), err: (s: string) => said.push(s) } };
+};
+const look = (background: string): Look => ({
+  background,
+  foreground: "#111111",
+  primary: "#0055aa",
+  link: null,
+  card: null,
+  border: null,
+  shadowShare: 0,
+  radius: 4,
+  bodyFont: "Inter",
+  headingFont: "Inter",
+});
+
+test("the sheet is kept in the user's cache, never in the project", () => {
+  const path = lookSheetPath(dir);
+  expect(path.startsWith(cache)).toBe(true);
+  expect(path.startsWith(dir)).toBe(false);
+});
+
+test("the home first, then pages the app has, three at most", () => {
+  const map = [
+    { source: "/careers", app: null },
+    { source: "/", app: "/" },
+    { source: "/a", app: "/a" },
+    { source: "/b", app: "/b" },
+    { source: "/c", app: "/c" },
+  ];
+  expect(pagesToRead(map, "/").map((entry) => entry.source)).toEqual(["/", "/a", "/b"]);
+});
+
+test("without a browser: the structure is written, the look is said to be unmeasured in one line", async () => {
+  const { said, io: out } = io();
+  const sheet = await measureFromWebsite(dir, out, site, { browser: async () => undefined });
+  expect(said).toEqual([
+    "The look was not measured: it needs a browser (npm install -g playwright && npx playwright install chromium).\n",
+  ]);
+  expect(sheet?.notMeasured).toBe("no browser");
+  expect(sheet?.map).toEqual([
+    { source: "/", app: "/" },
+    { source: "/services", app: "/services" },
+    { source: "/careers", app: null },
+    { source: "/private", app: null },
+  ]);
+  const written = JSON.parse(readFileSync(lookSheetPath(dir), "utf8")) as LookSheet;
+  expect(written.source.structure.map((p) => p.path)).toEqual([
+    "/",
+    "/services",
+    "/careers",
+    "/private",
+  ]);
+  expect(existsSync(join(dir, "sheet.json"))).toBe(false);
+});
+
+test("with a browser: the site read as a visitor, robots.txt obeyed, the made app read where it runs", async () => {
+  const visits: { href: string; agent?: string; guarded: boolean }[] = [];
+  const browser: LookBrowser = {
+    async newContext(options: { userAgent?: string }) {
+      let guarded = false;
+      return {
+        async route() {
+          guarded = true;
+        },
+        async newPage() {
+          let at = "";
+          let scheme = "light";
+          return {
+            async emulateMedia(o: { colorScheme: string }) {
+              scheme = o.colorScheme;
+            },
+            async goto(href: string) {
+              at = href;
+              visits.push({
+                href,
+                guarded,
+                ...(options.userAgent ? { agent: options.userAgent } : {}),
+              });
+            },
+            async waitForLoadState() {},
+            async evaluate(script: string) {
+              if (script.includes("const roles"))
+                return { body: { size: 16, leading: 1.5, weight: 400, sizes: [16] } };
+              if (script.includes('classList.add("dark")')) return undefined;
+              return look(scheme === "dark" && at.includes("localhost") ? "#000000" : "#ffffff");
+            },
+          };
+        },
+      } as never;
+    },
+    async close() {},
+  };
+  let stopped = false;
+  const { said, io: out } = io();
+  const sheet = await measureFromWebsite(dir, out, site, {
+    browser: async () => ({ launch: async () => browser }),
+    robots: async (url) => url.pathname !== "/services",
+    start: async () => ({
+      base: "http://localhost:5999",
+      stop: () => {
+        stopped = true;
+      },
+    }),
+  });
+  expect(stopped).toBe(true);
+  expect(sheet?.source.skipped).toEqual([{ path: "/services", reason: "robots.txt" }]);
+  expect(sheet?.source.looks.map((l) => l.path)).toEqual(["/"]);
+  expect(sheet?.source.looks[0]?.dark).toBeUndefined();
+  expect(sheet?.app.looks.map((l) => l.path)).toEqual(["/"]);
+  expect(sheet?.app.looks[0]?.dark?.background).toBe("#000000");
+  expect(sheet?.app.looks[0]?.type.body?.size).toBe(16);
+  const site0 = visits.filter((v) => v.href.startsWith("https://joinery.example"));
+  expect(site0.length).toBeGreaterThan(0);
+  expect(site0.every((v) => v.guarded && v.agent?.includes("Smithable"))).toBe(true);
+  expect(
+    visits.filter((v) => v.href.startsWith("http://localhost:5999/")).every((v) => !v.guarded),
+  ).toBe(true);
+  expect(said).toEqual([
+    `Measured the look of 1 of the site's pages and the new app's; the sheet is outside the project: ${lookSheetPath(dir)}\n`,
+  ]);
+});

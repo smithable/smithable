@@ -1,0 +1,94 @@
+import { validateSpec } from "@smithable/core";
+import { expect, test } from "vitest";
+import type { SiteReadPage } from "./site-bundle.js";
+import { appStructure, normalPath, pageMap, sourceStructure } from "./site-structure.js";
+
+const page = (url: string, html: string): SiteReadPage => ({
+  id: url,
+  url,
+  html,
+  depth: 0,
+  fetchedAt: "2026-01-01T00:00:00.000Z",
+  bytes: Buffer.byteLength(html),
+});
+
+test("reads each page's blocks and where its buttons lead, and none of its words", () => {
+  const home = `<body><nav><h2>Menu</h2><a href="/about">About</a></nav><main>
+    <section><h1>Made-up Joinery</h1><p>Doors and stairs.</p>
+      <a href="/quote/">Ask for a quote</a> <a href="tel:+000">Call</a></section>
+    <section><h2>What we make</h2><ul>
+      <li><h3>Doors</h3><p>a</p></li><li><h3>Stairs</h3><p>b</p></li><li><h3>Windows</h3><p>c</p></li>
+    </ul></section>
+    <section><img src="/w.webp" alt=""><h2>Our workshop</h2><p>Since long ago.</p>
+      <a href="mailto:a@example.test">Write</a> <a href="https://elsewhere.example/">Out</a></section>
+  </main><footer><h2>Contact</h2></footer></body>`;
+  const quote = `<main><h1>A quote</h1><form action="/send"><input name="x"></form></main>`;
+  const [first, second] = sourceStructure([
+    page("https://joinery.example/", home),
+    page("https://joinery.example/quote/", quote),
+    page("https://joinery.example/index.html", home),
+  ]);
+  expect(first).toEqual({
+    path: "/",
+    headings: 6,
+    form: false,
+    blocks: ["hero", "cards", "pictureProse"],
+    buttons: [{ kind: "page", path: "/quote" }, { kind: "phone" }, { kind: "mail" }],
+  });
+  expect(second).toEqual({
+    path: "/quote",
+    headings: 1,
+    form: true,
+    blocks: ["form"],
+    buttons: [{ kind: "page", path: "/send" }],
+  });
+  expect(JSON.stringify(first)).not.toMatch(/Joinery|workshop|Doors/);
+});
+
+test("a path without its slash or index file; the case is kept", () => {
+  expect(normalPath("/")).toBe("/");
+  expect(normalPath("/Services/")).toBe("/Services");
+  expect(normalPath("/a/index.html")).toBe("/a");
+});
+
+test("the app's landing pages as the same words, and each source page mapped once", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Joinery }
+models:
+  Message: { fields: { text: text } }
+pages:
+  home:
+    route: /
+    landing:
+      sections:
+        hero: { button: services }
+        features: {}
+        contact: { form: Message }
+  services:
+    route: /services
+    landing: { sections: { hero: {}, mediaText: {} } }
+  messages: { crud: Message }
+`,
+  }).ir;
+  if (!ir) throw new Error("the spec did not validate");
+  const app = appStructure(ir);
+  expect(app).toEqual([
+    {
+      path: "/",
+      headings: 3,
+      form: true,
+      blocks: ["hero", "cards", "form"],
+      buttons: [{ kind: "page", path: "/services" }],
+    },
+    { path: "/services", headings: 2, form: false, blocks: ["hero", "pictureProse"], buttons: [] },
+  ]);
+  const at = (path: string) => ({ path, headings: 1, form: false, blocks: [], buttons: [] });
+  expect(pageMap([at("/"), at("/our-services"), at("/careers"), at("/Services")], app)).toEqual([
+    { source: "/", app: "/" },
+    { source: "/our-services", app: "/services" },
+    { source: "/careers", app: null },
+    { source: "/Services", app: null },
+  ]);
+});

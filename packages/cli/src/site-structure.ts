@@ -1,0 +1,194 @@
+// The structure reader of docs/design/from-website-looks.md §2: what a site's pages hold and how
+// they link, without their words, and the same for the app made from it, so the two can be
+// compared page by page. Every page the crawl read, on both tracks; no browser, no model.
+import type { SpecIR } from "@smithable/core";
+import { type HTMLElement, parse } from "node-html-parser";
+import { type SiteReadPage, sameSiteAddress } from "./site-bundle.js";
+import { blockFor } from "./website-layout.js";
+
+/** What a block of a page is, read from its elements; the app's sections map to the same words. */
+export type BlockKind = "hero" | "cards" | "pictureProse" | "gallery" | "form" | "list" | "prose";
+
+/** Where a button leads. */
+export type ButtonTarget =
+  | { kind: "page"; path: string }
+  | { kind: "phone" }
+  | { kind: "mail" }
+  | { kind: "anchor" };
+
+export interface StructurePage {
+  /** The page's path, from the root. */
+  path: string;
+  /** Headings h1 to h3 outside its navigation and footer. */
+  headings: number;
+  form: boolean;
+  blocks: BlockKind[];
+  buttons: ButtonTarget[];
+}
+
+const HEADINGS = "h1, h2, h3";
+
+function blockKind(block: HTMLElement, first: boolean): BlockKind {
+  if (block.querySelector("form")) return "form";
+  if (first && block.querySelector("h1")) return "hero";
+  const pictures = block.querySelectorAll("img").length;
+  // Three or more children alike (each with a heading or a picture) are cards.
+  const alike = block.querySelectorAll("*").filter((element) => {
+    const children = element.children.filter((child) => child.querySelector(`${HEADINGS}, img`));
+    return children.length >= 3;
+  });
+  if (alike.length && pictures >= 3 && !block.querySelector("p")) return "gallery";
+  if (alike.length) return "cards";
+  if (pictures && block.querySelector("p")) return "pictureProse";
+  if (block.querySelectorAll("li").length >= 3) return "list";
+  return "prose";
+}
+
+/** A heading's block, widened to a parent whose other headings are only below it (cards under a title). */
+function outerBlock(heading: HTMLElement): HTMLElement {
+  let block = blockFor(heading);
+  for (let step = 0; step < 3; step++) {
+    const parent = block.parentNode;
+    if (!parent?.tagName || /^(BODY|MAIN|HTML)$/u.test(parent.tagName)) break;
+    const inside = parent.querySelectorAll(HEADINGS);
+    if (inside[0] !== heading) break;
+    if (inside.slice(1).some((h) => Number(h.tagName[1]) <= Number(heading.tagName[1]))) break;
+    block = parent;
+  }
+  return block;
+}
+
+function target(href: string | undefined, page: string): ButtonTarget | undefined {
+  if (!href) return undefined;
+  if (/^tel:/iu.test(href)) return { kind: "phone" };
+  if (/^mailto:/iu.test(href)) return { kind: "mail" };
+  if (href.startsWith("#")) return { kind: "anchor" };
+  try {
+    const to = new URL(href, page);
+    if (!sameSiteAddress(to.href, page) || to.username || to.password) return undefined;
+    return { kind: "page", path: normalPath(to.pathname) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A path without a trailing slash or an index file, so `/a/`, `/a` and `/a/index.html` meet. */
+export function normalPath(path: string): string {
+  const trimmed = path.replace(/\/index\.html?$/iu, "/").replace(/\/+$/u, "");
+  return trimmed === "" ? "/" : trimmed;
+}
+
+/** The structure of each page read from a site. */
+export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
+  const seen = new Set<string>();
+  return pages.flatMap(({ html, url }) => {
+    const path = normalPath(new URL(url).pathname);
+    if (seen.has(path)) return [];
+    seen.add(path);
+    const root = parse(html, { comment: false });
+    for (const element of root.querySelectorAll(
+      'script, style, template, [hidden], [aria-hidden="true"]',
+    ))
+      element.remove();
+    const body = root.querySelector("main") ?? root.querySelector("body") ?? root;
+    const headings = body.querySelectorAll(HEADINGS).filter((h) => !h.closest("nav, footer"));
+    // A heading inside a block already taken (a card's title) is part of it, not a block.
+    const taken: HTMLElement[] = [];
+    const blocks = headings.flatMap((heading) => {
+      if (
+        taken.some(
+          (block) => block === heading || block.querySelectorAll(HEADINGS).includes(heading),
+        )
+      )
+        return [];
+      const block = outerBlock(heading);
+      taken.push(block);
+      return [blockKind(block, taken.length === 1)];
+    });
+    const buttons = body
+      .querySelectorAll("a[href], form[action]")
+      .filter((element) => !element.closest("nav, footer"))
+      .flatMap((element) => {
+        const to = target(element.getAttribute("href") ?? element.getAttribute("action"), url);
+        return to ? [to] : [];
+      });
+    return [
+      {
+        path,
+        headings: headings.length,
+        form: Boolean(body.querySelector("form")),
+        blocks,
+        buttons,
+      },
+    ];
+  });
+}
+
+const SECTION_BLOCKS: Partial<Record<string, BlockKind>> = {
+  hero: "hero",
+  features: "cards",
+  pricing: "cards",
+  testimonials: "cards",
+  records: "cards",
+  mediaText: "pictureProse",
+  gallery: "gallery",
+  contact: "form",
+  faq: "list",
+  text: "prose",
+  callToAction: "prose",
+};
+
+/** The structure of the made app's landing pages, from its spec. */
+export function appStructure(ir: SpecIR): StructurePage[] {
+  const paths = new Map(ir.pages.map((page) => [page.id, normalPath(page.route)]));
+  return ir.pages.flatMap((page) => {
+    if (page.pattern.kind !== "landing") return [];
+    const sections = page.pattern.sections.filter((section) => section.kind !== "footer");
+    const buttons = sections.flatMap((section) =>
+      [section.button, section.secondButton].flatMap((to) => {
+        const path = to && paths.get(to);
+        return path ? [{ kind: "page" as const, path }] : [];
+      }),
+    );
+    return [
+      {
+        path: normalPath(page.route),
+        headings: sections.length,
+        form: sections.some((section) => section.kind === "contact"),
+        blocks: sections.map((section) => SECTION_BLOCKS[section.kind] ?? "prose"),
+        buttons,
+      },
+    ];
+  });
+}
+
+/** The last word of a path, plural and separators set aside: `/our-services/` gives `service`. */
+const stem = (path: string) =>
+  (path.toLowerCase().split("/").filter(Boolean).pop() ?? "")
+    .replace(/\.html?$/u, "")
+    .replace(/^our[-_]/u, "")
+    .replace(/[-_]/gu, "")
+    .replace(/s$/u, "");
+
+/**
+ * Each source page and the app page made from it, or none (§5 step 1): the same path, else the
+ * same last word. A source page is matched once, in the crawl's order, so the map is the same
+ * for the same input.
+ */
+export function pageMap(
+  source: StructurePage[],
+  app: StructurePage[],
+): { source: string; app: string | null }[] {
+  const taken = new Set<string>();
+  return source.map(({ path }) => {
+    const found =
+      app.find((page) => page.path === path && !taken.has(page.path)) ??
+      (path === "/"
+        ? undefined
+        : app.find(
+            (page) => page.path !== "/" && !taken.has(page.path) && stem(page.path) === stem(path),
+          ));
+    if (found) taken.add(found.path);
+    return { source: path, app: found?.path ?? null };
+  });
+}

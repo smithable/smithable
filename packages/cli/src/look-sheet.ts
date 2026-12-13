@@ -1,0 +1,137 @@
+// Step 1 of docs/design/from-website-looks.md §5: after `new --from` has made the app, both
+// readers run on the source and on the made app, and the sheet is written outside the project.
+// Nothing in the made app changes, and nothing here fails the build: what cannot be measured is
+// said in one line.
+import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import type { Io } from "./io.js";
+import type { SiteReadPage } from "./site-bundle.js";
+import { type LookBrowser, type PageLook, readLooks, robotsAllow } from "./site-look.js";
+import {
+  appStructure,
+  normalPath,
+  pageMap,
+  type StructurePage,
+  sourceStructure,
+} from "./site-structure.js";
+import { browserOf, startApp } from "./static.js";
+import { loadSpec } from "./validate.js";
+
+export interface LookSheet {
+  version: 1;
+  source: {
+    url: string;
+    structure: StructurePage[];
+    looks: PageLook[];
+    /** Pages not read, each with why (robots.txt, an error). */
+    skipped: { path: string; reason: string }[];
+  };
+  app: {
+    structure: StructurePage[];
+    looks: PageLook[];
+    skipped: { path: string; reason: string }[];
+  };
+  /** Each source page and the app page made from it, or none. */
+  map: { source: string; app: string | null }[];
+  /** Why the looks are missing, when they are. */
+  notMeasured?: string;
+}
+
+/** Where a project's sheet is kept: the user's cache, never the project (it holds the site's figures). */
+export function lookSheetPath(dir: string): string {
+  const project = resolve(dir);
+  const id = createHash("sha256").update(project).digest("hex").slice(0, 8);
+  const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
+  return join(cache, "smithable", "look-sheets", `${basename(project)}-${id}`, "sheet.json");
+}
+
+/** The pages whose look is read: the home, then up to two more the app has a page for. */
+export function pagesToRead(map: LookSheet["map"], startPath: string, count = 3) {
+  const home = map.find((entry) => entry.source === startPath) ?? map[0];
+  const rest = map.filter((entry) => entry !== home && entry.app);
+  return [...(home ? [home] : []), ...rest].slice(0, count);
+}
+
+const NO_BROWSER =
+  "The look was not measured: it needs a browser (npm install -g playwright && npx playwright install chromium).";
+
+/** Reads both, writes the sheet, and says in one line what was measured and where it is. */
+export async function measureFromWebsite(
+  dir: string,
+  io: Io,
+  site: { url: string; pages: SiteReadPage[] },
+  deps: {
+    browser?: () => Promise<{ launch(): Promise<LookBrowser> } | undefined>;
+    start?: typeof startApp;
+    robots?: (url: URL) => Promise<boolean>;
+  } = {},
+): Promise<LookSheet | undefined> {
+  const quiet: Io = { ...io, out: () => {}, err: () => {} };
+  const { ir } = loadSpec(dir, quiet);
+  if (!ir) return undefined;
+  const source = sourceStructure(site.pages);
+  const app = appStructure(ir);
+  const map = pageMap(source, app);
+  const sheet: LookSheet = {
+    version: 1,
+    source: { url: site.url, structure: source, looks: [], skipped: [] },
+    app: { structure: app, looks: [], skipped: [] },
+    map,
+  };
+  const path = lookSheetPath(dir);
+  const write = () => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(sheet, null, 2)}\n`);
+  };
+  // The app's Playwright or a global one; its page and context are the ones the reader names.
+  const chromium = await (
+    deps.browser ??
+    (() => browserOf(dir) as Promise<{ launch(): Promise<LookBrowser> } | undefined>)
+  )();
+  if (!chromium) {
+    sheet.notMeasured = "no browser";
+    write();
+    io.out(`${NO_BROWSER}\n`);
+    return sheet;
+  }
+  const start = new URL(site.url);
+  const chosen = pagesToRead(map, normalPath(start.pathname));
+  const allowed: typeof chosen = [];
+  for (const entry of chosen) {
+    if (await (deps.robots ?? robotsAllow)(new URL(entry.source, start))) allowed.push(entry);
+    else sheet.source.skipped.push({ path: entry.source, reason: "robots.txt" });
+  }
+  const browser = await chromium.launch();
+  try {
+    const read = await readLooks(
+      browser,
+      start.origin,
+      allowed.map((entry) => entry.source),
+      true,
+    );
+    sheet.source.looks = read.looks;
+    sheet.source.skipped.push(...read.failed);
+    const appPaths = allowed.flatMap((entry) => (entry.app ? [entry.app] : []));
+    const running = appPaths.length ? await (deps.start ?? startApp)(dir, quiet) : undefined;
+    if (running) {
+      try {
+        const made = await readLooks(browser, running.base, appPaths, false);
+        sheet.app.looks = made.looks;
+        sheet.app.skipped.push(...made.failed);
+      } finally {
+        running.stop();
+      }
+    } else if (appPaths.length) sheet.notMeasured = "the app did not start";
+  } finally {
+    await browser.close();
+  }
+  write();
+  io.out(
+    sheet.notMeasured
+      ? `The new app's look was not measured (${sheet.notMeasured}); the site's is in ${path}.\n`
+      : `Measured the look of ${sheet.source.looks.length} of the site's pages and the new app's; the sheet is outside the project: ${path}\n`,
+  );
+  return sheet;
+}

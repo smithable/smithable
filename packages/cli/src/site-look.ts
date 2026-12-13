@@ -1,0 +1,293 @@
+// The look reader of docs/design/from-website-looks.md §2: a page's look as its computed styles
+// say, in light and dark, with its type per role. Reads as `theme --from` does: as a visitor,
+// with Smithable's own user agent, robots.txt obeyed, private addresses refused. It needs a
+// browser (Playwright); the caller says what happens without one.
+import { lookup } from "node:dns/promises";
+import { allowedByRobots, get, isPrivate } from "./from-page.js";
+import { VERSION } from "./version.js";
+
+/** What a page looks like in one color scheme, as its computed styles say. */
+export interface Look {
+  background: string;
+  foreground: string | null;
+  primary: string | null;
+  link: string | null;
+  card: string | null;
+  border: string | null;
+  /** The share of the page's cards that have a shadow. */
+  shadowShare: number;
+  radius: number | null;
+  bodyFont: string | null;
+  headingFont: string | null;
+}
+
+/** Runs in the page (as text: the CLI has no DOM types): the look of what is on screen. */
+export const LOOK_SAMPLE = `(() => {
+  // Any CSS color (rgb, Tailwind 4's oklch, color-mix, …) through a one-pixel canvas.
+  const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const parse = (c) => {
+    if (!c || c === "transparent") return null;
+    pixel.clearRect(0, 0, 1, 1);
+    // Clear first: a color the canvas cannot read leaves this, and reads as none.
+    pixel.fillStyle = "rgba(0, 0, 0, 0)";
+    pixel.fillStyle = c;
+    pixel.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
+    return a < 128 ? null : [r, g, b];
+  };
+  const hex = (rgb) => "#" + rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+  };
+  const backgroundOf = (el) => {
+    for (let e = el; e; e = e.parentElement) {
+      const c = parse(getComputedStyle(e).backgroundColor);
+      if (c) return c;
+    }
+    return [255, 255, 255];
+  };
+  const tally = (items) => {
+    const counts = new Map();
+    for (const [key, weight] of items) counts.set(key, (counts.get(key) ?? 0) + weight);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  };
+  const W = innerWidth;
+  const H = innerHeight;
+  const points = [];
+  for (let x = 0.1; x < 1; x += 0.2) for (let y = 0.15; y < 3; y += 0.35) points.push([x * W, y * H]);
+  const backgrounds = tally(points.flatMap(([x, y]) => {
+    scrollTo(0, Math.max(0, y - H / 2));
+    const el = document.elementFromPoint(x, y - scrollY);
+    return el ? [[hex(backgroundOf(el)), 1]] : [];
+  }));
+  scrollTo(0, 0);
+  // The page's own background when it says one; bands and pictures over it are its sections'.
+  const own = parse(getComputedStyle(document.body).backgroundColor) ?? parse(getComputedStyle(document.documentElement).backgroundColor);
+  const background = own ? hex(own) : backgrounds[0] ?? "#ffffff";
+  const texts = [...document.querySelectorAll("p, li, td, dd, blockquote")].filter(visible);
+  const foreground = tally(texts.flatMap((el) => {
+    const c = parse(getComputedStyle(el).color);
+    return c ? [[hex(c), el.textContent.trim().length]] : [];
+  }))[0] ?? null;
+  const chroma = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b);
+  // Links styled as buttons count too: any link with a fill of its own.
+  const buttons = [...document.querySelectorAll('button, [role="button"], input[type="submit"], a')]
+    .filter(visible)
+    .flatMap((el) => {
+      const s = getComputedStyle(el);
+      const c = parse(s.backgroundColor);
+      if (!c || hex(c) === background) return [];
+      const r = el.getBoundingClientRect();
+      return [{ color: hex(c), chroma: chroma(c), area: r.width * r.height, radius: s.borderTopLeftRadius }];
+    })
+    .sort((a, b) => b.chroma - a.chroma || b.area - a.area);
+  const link = tally([...document.querySelectorAll("a")].filter(visible).flatMap((el) => {
+    const c = parse(getComputedStyle(el).color);
+    return c && chroma(c) > 40 ? [[hex(c), 1]] : [];
+  }))[0] ?? null;
+  const cards = [...document.querySelectorAll("div, article, section, li, aside")].filter(visible).flatMap((el) => {
+    const s = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    if (r.width < 160 || r.height < 80 || r.width > W * 0.9) return [];
+    const border = parseFloat(s.borderTopWidth) > 0 && parse(s.borderTopColor);
+    const shadow = s.boxShadow !== "none";
+    if (!border && !shadow) return [];
+    return [{ fill: hex(backgroundOf(el)), border: border ? hex(border) : null, shadow, radius: s.borderTopLeftRadius }];
+  });
+  const inputs = [...document.querySelectorAll("input:not([type=hidden]), select, textarea")].filter(visible).map((el) => getComputedStyle(el).borderTopLeftRadius);
+  const radii = tally([...buttons.map((b) => b.radius), ...cards.map((c) => c.radius), ...inputs]
+    .map((r) => parseFloat(r)).filter((r) => r > 0 && r < 40).map((r) => [Math.round(r), 1]));
+  const family = (el) => (el ? getComputedStyle(el).fontFamily.split(",")[0].replace(/["']/g, "").trim() : null);
+  return {
+    background,
+    foreground,
+    primary: buttons[0]?.color ?? null,
+    link,
+    card: tally(cards.map((c) => [c.fill, 1]))[0] ?? null,
+    border: tally(cards.flatMap((c) => (c.border ? [[c.border, 1]] : [])))[0] ?? null,
+    shadowShare: cards.length ? cards.filter((c) => c.shadow).length / cards.length : 0,
+    radius: radii[0] ?? (buttons.length || cards.length ? 0 : null),
+    bodyFont: family(document.body),
+    headingFont: family(document.querySelector("h1, h2")),
+  };
+})()`;
+
+/**
+ * Switches a page's dark mode on the way most class-switched sites do (Tailwind's `.dark` on
+ * <html>, or `data-theme="dark"`), with transitions off so the colors read are the final ones.
+ */
+export const DARK_CLASS = `(() => {
+  const style = document.createElement("style");
+  style.textContent = "*, *::before, *::after { transition: none !important; }";
+  document.head.append(style);
+  document.documentElement.classList.add("dark");
+  document.documentElement.setAttribute("data-theme", "dark");
+})()`;
+
+export const VISITOR_AGENT = `Mozilla/5.0 (compatible; Smithable/${VERSION}; +https://smithable.ai)`;
+
+/** One role's type: the most used size (px), line height as a ratio of it, weight, and every size seen. */
+export interface TypeRole {
+  size: number;
+  leading: number;
+  weight: number;
+  sizes: number[];
+}
+
+/** The type of a page per role; a role the page does not use is missing. */
+export type TypeSheet = Partial<Record<"body" | "h1" | "h2" | "h3" | "small", TypeRole>>;
+
+export interface PageLook {
+  path: string;
+  light: Look;
+  /** Missing when the page has no dark mode of its own. */
+  dark?: Look;
+  type: TypeSheet;
+}
+
+/** Runs in the page: each role's most used size by text length, and every size the role has. */
+export const TYPE_SAMPLE = `(() => {
+  const roles = { body: "p, li, td, dd", h1: "h1", h2: "h2", h3: "h3", small: "small, figcaption" };
+  const out = {};
+  for (const [role, selector] of Object.entries(roles)) {
+    const counts = new Map();
+    const sizes = new Set();
+    for (const el of document.querySelectorAll(selector)) {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      if (!r.width || !r.height || s.visibility === "hidden" || s.display === "none") continue;
+      if (el.closest("nav, footer")) continue;
+      const size = Math.round(parseFloat(s.fontSize) * 10) / 10;
+      const leading = s.lineHeight === "normal" ? 1.2 : Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100;
+      const weight = Number(s.fontWeight) || 400;
+      const key = size + "|" + leading + "|" + weight;
+      counts.set(key, (counts.get(key) ?? 0) + Math.max(1, el.textContent.trim().length));
+      sizes.add(size);
+    }
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+    if (!top) continue;
+    const [size, leading, weight] = top[0].split("|").map(Number);
+    out[role] = { size, leading, weight, sizes: [...sizes].sort((a, b) => a - b) };
+  }
+  return out;
+})()`;
+
+/** Whether the site's robots.txt lets a visitor with our agent read this path (none: yes). */
+export async function robotsAllow(url: URL, agent = VISITOR_AGENT): Promise<boolean> {
+  try {
+    const { response } = await get(new URL("/robots.txt", url), AbortSignal.timeout(5000), agent);
+    if (!response.ok) {
+      response.stream.resume();
+      return true;
+    }
+    const chunks: Buffer[] = [];
+    for await (const c of response.stream) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+    return allowedByRobots(Buffer.concat(chunks).toString("utf8"), url.pathname);
+  } catch {
+    return true;
+  }
+}
+
+/** What the reader needs of a Playwright browser. */
+export interface LookBrowser {
+  newContext(options: object): Promise<LookContext>;
+  close(): Promise<void>;
+}
+export interface LookContext {
+  route(
+    url: string,
+    handler: (route: {
+      request(): { url(): string };
+      abort(): Promise<void>;
+      continue(): Promise<void>;
+    }) => void,
+  ): Promise<void>;
+  newPage(): Promise<LookPage>;
+}
+export interface LookPage {
+  emulateMedia(options: object): Promise<void>;
+  goto(url: string, options: object): Promise<unknown>;
+  waitForLoadState(state: string, options: object): Promise<void>;
+  evaluate(script: string): Promise<unknown>;
+}
+
+/** Every request of the page to a public address only: a site cannot make the browser reach ours. */
+export async function guardPrivate(context: LookContext): Promise<void> {
+  const hostAllowed = new Map<string, Promise<boolean>>();
+  await context.route("**/*", (route) => {
+    let u: URL;
+    try {
+      u = new URL(route.request().url());
+    } catch {
+      void route.abort();
+      return;
+    }
+    if (u.protocol === "data:" || u.protocol === "blob:") {
+      void route.continue();
+      return;
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      void route.abort();
+      return;
+    }
+    const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    let checked = hostAllowed.get(host);
+    if (!checked) {
+      checked = lookup(host, { all: true, verbatim: true })
+        .then((addrs) => addrs.length > 0 && !addrs.some((a) => isPrivate(a.address)))
+        .catch(() => false);
+      hostAllowed.set(host, checked);
+    }
+    void checked.then((ok) => (ok ? route.continue() : route.abort()));
+  });
+}
+
+/** A page's look in light and dark (dark by the system setting, else by the usual class switch). */
+export async function readPage(page: LookPage, href: string): Promise<Omit<PageLook, "path">> {
+  const read = async (colorScheme: "light" | "dark") => {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(href, { timeout: 15000, waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+    return (await page.evaluate(LOOK_SAMPLE)) as Look;
+  };
+  const light = await read("light");
+  const type = (await page.evaluate(TYPE_SAMPLE)) as TypeSheet;
+  let dark: Look | undefined = await read("dark");
+  if (dark.background === light.background) {
+    await page.evaluate(DARK_CLASS);
+    const switched = (await page.evaluate(LOOK_SAMPLE)) as Look;
+    dark = switched.background !== light.background ? switched : undefined;
+  }
+  return { light, ...(dark ? { dark } : {}), type };
+}
+
+/**
+ * Reads each page in one browser context. `visitor`: a site on the web, read as a visitor with
+ * private addresses refused; otherwise the made app on this machine. A page that fails is left
+ * out with its reason; the rest are read.
+ */
+export async function readLooks(
+  browser: LookBrowser,
+  base: string,
+  paths: string[],
+  visitor: boolean,
+): Promise<{ looks: PageLook[]; failed: { path: string; reason: string }[] }> {
+  const context = await browser.newContext({
+    ...(visitor ? { userAgent: VISITOR_AGENT } : {}),
+    viewport: { width: 1280, height: 900 },
+  });
+  if (visitor) await guardPrivate(context);
+  const page = await context.newPage();
+  const looks: PageLook[] = [];
+  const failed: { path: string; reason: string }[] = [];
+  for (const path of paths) {
+    try {
+      looks.push({ path, ...(await readPage(page, new URL(path, base).href)) });
+    } catch (error) {
+      failed.push({ path, reason: (error as Error).message.split("\n")[0] ?? "" });
+    }
+  }
+  return { looks, failed };
+}

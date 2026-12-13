@@ -394,7 +394,9 @@ const freePort = () =>
   });
 
 /** The app's Playwright (its smoke test's), else one installed globally. */
-async function browserOf(app: string): Promise<{ launch(): Promise<StaticBrowser> } | undefined> {
+export async function browserOf(
+  app: string,
+): Promise<{ launch(): Promise<StaticBrowser> } | undefined> {
   // The app's copy is the project's code: not loaded by a process holding a secret (T991).
   for (const path of [
     ...(loadsNoProjectCode()
@@ -443,33 +445,10 @@ export async function staticPages(
     return 1;
   }
   const out = resolve(options.out ?? join(app, "data", "static"));
-  const port = await freePort();
-  const base = `http://localhost:${port}`;
-  io.out(`Starting the app at ${base}…\n`);
-  const child = spawn(...tool(app, "vite", ["dev", "--port", String(port), "--strictPort"]), {
-    cwd: app,
-    ...childOptions({ ...process.env, BETTER_AUTH_URL: base, NO_COLOR: "1" }),
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  let said = "";
-  child.stderr?.on("data", (d) => {
-    said += String(d);
-  });
-  const stop = () => child.kill();
-  process.on("exit", stop);
+  const started = await startApp(app, io, (base) => io.out(`Starting the app at ${base}…\n`));
+  if (!started) return 1;
+  const { base } = started;
   try {
-    for (let waited = 0; ; waited += 500) {
-      const status = await fetch(`${base}/sign-in`).then(
-        (r) => r.status,
-        () => 0,
-      );
-      if (status > 0 && status < 500) break;
-      if (waited > 120000 || child.exitCode !== null) {
-        io.err(`The app did not start at ${base}.\n${said}`);
-        return 1;
-      }
-      await new Promise((done) => setTimeout(done, 500));
-    }
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
@@ -506,7 +485,45 @@ export async function staticPages(
       await browser.close();
     }
   } finally {
-    stop();
-    process.off("exit", stop);
+    started.stop();
+  }
+}
+
+/** Starts the app's dev server on a free port and waits for it; undefined when it does not start. */
+export async function startApp(
+  app: string,
+  io: Io,
+  onStart?: (base: string) => void,
+): Promise<{ base: string; stop(): void } | undefined> {
+  const port = await freePort();
+  const base = `http://localhost:${port}`;
+  onStart?.(base);
+  const child = spawn(...tool(app, "vite", ["dev", "--port", String(port), "--strictPort"]), {
+    cwd: app,
+    ...childOptions({ ...process.env, BETTER_AUTH_URL: base, NO_COLOR: "1" }),
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let said = "";
+  child.stderr?.on("data", (d) => {
+    said += String(d);
+  });
+  const kill = () => child.kill();
+  process.on("exit", kill);
+  const stop = () => {
+    kill();
+    process.off("exit", kill);
+  };
+  for (let waited = 0; ; waited += 500) {
+    const status = await fetch(`${base}/sign-in`).then(
+      (r) => r.status,
+      () => 0,
+    );
+    if (status > 0 && status < 500) return { base, stop };
+    if (waited > 120000 || child.exitCode !== null) {
+      stop();
+      io.err(`The app did not start at ${base}.\n${said}`);
+      return undefined;
+    }
+    await new Promise((done) => setTimeout(done, 500));
   }
 }
