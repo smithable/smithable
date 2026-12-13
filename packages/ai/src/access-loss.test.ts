@@ -45,7 +45,7 @@ test("a model renamed and then narrowed is compared with what it was", () => {
       rename,
       narrow,
     ]),
-  ).toEqual(["sales can no longer create Client records"]);
+  ).toEqual(["sales can no longer create Client (was Customer) records"]);
   // Renamed alone: nothing lost.
   expect(
     lostAccess({ spec, auth }, files([rename]), "rename customers to clients", [rename]),
@@ -69,4 +69,46 @@ test("a new model under a reused name, renamed again, stays new", () => {
     { op: "renameModel", args: { from: "Customer", to: "Prospect" } },
   ];
   expect(lostAccess({ spec, auth }, files(plan), "rename, add, rename", plan)).toEqual([]);
+});
+
+test("a model given another's name is named with what it was, so a yes to one is no yes to the other", () => {
+  // The first plan takes sales' create of Customer; the next gives FollowUp the name Customer and
+  // takes that instead: the two losses read differently.
+  const first = {
+    op: "grant",
+    args: { role: "sales", what: "create", names: ["Order", "FollowUp"] },
+  };
+  expect(lostAccess({ spec, auth }, files([first]), "", [first])).toEqual([
+    "sales can no longer create Customer records",
+  ]);
+  const plan = [
+    { op: "renameModel", args: { from: "Customer", to: "Client" } },
+    { op: "renameModel", args: { from: "FollowUp", to: "Customer" } },
+    { op: "grant", args: { role: "sales", what: "create", names: ["Order", "Client"] } },
+  ];
+  expect(lostAccess({ spec, auth }, files(plan), "", plan)).toEqual([
+    "sales can no longer create Customer (was FollowUp) records",
+  ]);
+});
+
+test("a role's read given to everyone instead is no loss for that role", () => {
+  // Each person's own records, and sales reads every Order by its read grant.
+  const before = files([
+    { op: "setDefaultAccess", args: { access: "private" } },
+    { op: "grant", args: { role: "sales", what: "read", names: ["Order"] } },
+  ]);
+  const opened = [
+    { op: "grant", args: { role: "sales", what: "read", names: [] } },
+    { op: "setPublic", args: { pages: [], read: ["Order"] } },
+  ];
+  const after = applyOperations(before, opened);
+  if (!after.ok) throw new Error(after.message);
+  expect(lostAccess(before, after.files, "", opened)).toEqual([]);
+  // Taken away without opening it: a loss.
+  const taken = [opened[0] as (typeof opened)[number]];
+  const closed = applyOperations(before, taken);
+  if (!closed.ok) throw new Error(closed.message);
+  expect(lostAccess(before, closed.files, "", taken)).toEqual([
+    "sales can no longer read Order records",
+  ]);
 });

@@ -76,15 +76,19 @@ export function lostAccess(
     if (!old) continue;
     const was_ = modelAccess(old, was.auth);
     const now_ = modelAccess(model, now.auth);
+    // A renamed model is named with what it was, so a yes names that very model (T3269).
+    const name = first === model.name ? model.name : `${model.name} (was ${first})`;
     for (const op of OPERATIONS) {
-      for (const role of was_[op].roles)
-        if (!now_[op].roles.includes(role))
-          lines.push(`${role} can no longer ${op} ${model.name} records`);
+      // Open to everyone now: no role has lost it.
+      if (!now_[op].public)
+        for (const role of was_[op].roles)
+          if (!now_[op].roles.includes(role))
+            lines.push(`${role} can no longer ${op} ${name} records`);
       // Each person's own: lost where it was and is not now, unless everyone now has every record.
       if (was_[op].owner && !now_[op].owner && !now_[op].public && now_[op].roles.length < everyone)
-        lines.push(`people can no longer ${op} their own ${model.name} records`);
+        lines.push(`people can no longer ${op} their own ${name} records`);
       if (was_[op].public && !now_[op].public)
-        lines.push(`visitors can no longer ${op} ${model.name} records`);
+        lines.push(`visitors can no longer ${op} ${name} records`);
     }
   }
   // The person said yes to these very losses: they are theirs.
