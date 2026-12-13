@@ -275,8 +275,10 @@ function repositoryFacts(env, cwd, checkSnapshot) {
       .map((e) => e.name),
     snapshots() {
       const { base, tree } = change();
-      // The snapshot says what the output is only once the units have passed on these files
-      // (a gate runs them before the apps; --plan does not).
+      // The snapshot says what the output is only once its test has passed on these files: a gate
+      // runs every unit before the apps, and scripts/verify.sh the snapshot's test when the change
+      // touched the snapshot; --plan runs nothing. An output changed with the snapshot left as it
+      // was is found by the units job, not here.
       if (checkSnapshot && !env.GATE_HEAD) {
         const verified = join(
           git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd }).trim(),
@@ -286,7 +288,7 @@ function repositoryFacts(env, cwd, checkSnapshot) {
         if (!existsSync(verified))
           throw Object.assign(
             new Error(
-              "the units have not passed on these files, so the snapshot may be stale and the plan wrong: run scripts/verify.sh (or the gate), then --plan again",
+              "scripts/verify.sh has not passed on these files, so the snapshot may be stale and the plan wrong: run scripts/verify.sh (or the gate), then --plan again",
             ),
             { stale: true },
           );

@@ -187,72 +187,65 @@ test("lint and build give way only while a gate is in a browser step", () => {
   assert.deepEqual(of({ step: "studio", held: false }), usual);
 });
 
-test("the unit tests are those of the touched packages, and a shared file runs the lot", () => {
-  const units = (changed, opts) =>
-    run(changed, { args: [], ...opts }).calls.filter((c) => c.startsWith("exec vitest run"));
-  assert.deepEqual(units("packages/cli/src/a.ts"), ["exec vitest run packages/cli/src/"]);
-  // A file outside src in a package, and an app, count too; two packages give two filters.
-  assert.deepEqual(units("packages/cli/package.json"), ["exec vitest run packages/cli/src/"]);
-  assert.deepEqual(
-    run("packages/cli/src/a.ts", { args: ["--maxWorkers=4"] }).calls.filter((c) =>
-      c.startsWith("exec vitest run"),
-    ),
-    ["exec vitest run --maxWorkers=4 packages/cli/src/"],
+test("the unit tests are the test files the change touched, never a package's whole tests (T3223)", () => {
+  const vitest = (r) => r.calls.filter((c) => c.startsWith("exec vitest run"));
+  const units = (changed, opts) => vitest(run(changed, { args: [], ...opts }));
+  // A source file, a package's own file, a shared file, a document: no unit tests, and the end marker all the same.
+  for (const file of [
+    "packages/cli/src/a.ts",
+    "packages/cli/package.json",
+    "pnpm-lock.yaml",
+    "vitest.config.ts",
+    "docs/a.md",
+  ]) {
+    const r = run(file, { args: [] });
+    assert.deepEqual(vitest(r), [], file);
+    assert.match(r.out, /verify: the change touched no test file: no unit tests/, file);
+    assert.ok(r.calls.includes("marked-tests"), `${file}: ${r.calls.join()}`);
+  }
+  // A touched test file runs, alone; in an app too, with the caller's workers.
+  assert.deepEqual(units("packages/cli/src/a.test.ts"), [
+    "exec vitest run packages/cli/src/a.test.ts",
+  ]);
+  assert.deepEqual(units("apps/studio/src/builder/b.test.ts", { args: ["--maxWorkers=4"] }), [
+    "exec vitest run --maxWorkers=4 apps/studio/src/builder/b.test.ts",
+  ]);
+  // A committed change counts as an uncommitted one does.
+  assert.deepEqual(units("packages/cli/src/a.test.ts", { commit: true }), [
+    "exec vitest run packages/cli/src/a.test.ts",
+  ]);
+  // A touched snapshot runs the test beside it; one whose test is not there runs nothing.
+  assert.deepEqual(units("packages/cli/src/__snapshots__/from.test.ts.snap"), [
+    "exec vitest run packages/cli/src/from.test.ts",
+  ]);
+  assert.deepEqual(units("packages/cli/src/__snapshots__/gone.test.ts.snap"), []);
+  // A test on the slow list stays CI's; a script's own test is lint's.
+  assert.deepEqual(units("packages/cli/src/slow.test.ts"), []);
+  assert.deepEqual(units("scripts/x.test.ts"), []);
+  // A failing run gives no end marker.
+  assert.ok(
+    !run("packages/cli/src/a.test.ts", { args: [], vitest: 1 }).calls.includes("marked-tests"),
   );
-  // The root package.json is a shared file only when its dependency fields change (T2744).
-  const base = JSON.stringify({ scripts: { a: "1" }, dependencies: { x: "1" } });
-  const root = (next) =>
-    run("package.json", { args: [], base, text: JSON.stringify(next) }).calls.filter((c) =>
-      c.startsWith("exec vitest run"),
-    );
-  assert.deepEqual(root({ scripts: { a: "2" }, dependencies: { x: "1" } }), []);
-  assert.deepEqual(root({ scripts: { a: "1" }, dependencies: { x: "2" } }), ["exec vitest run"]);
-  assert.deepEqual(
-    root({ scripts: { a: "1" }, dependencies: { x: "1" }, engines: { node: "24" } }),
-    ["exec vitest run"],
-  );
-  assert.deepEqual(units("package.json"), ["exec vitest run"]); // not JSON: counted as changed
-  // Nothing under a package: no unit tests, and the marker is still written.
-  const docs = run("docs/a.md", { args: [] });
-  assert.deepEqual(
-    docs.calls.filter((c) => c.startsWith("exec vitest run")),
-    [],
-  );
-  assert.ok(docs.calls.includes("marked-tests"), docs.calls.join());
-  // A failing unit run gives no test marker.
-  assert.ok(!run("packages/cli/src/a.ts", { args: [], vitest: 1 }).calls.includes("marked-tests"));
-  // No origin/main: the list cannot be trusted as a branch's, but git still lists the working tree.
-  const noMain = run("packages/cli/src/a.ts", { args: [], main: false });
+  // No origin/main: the changed files cannot be listed, so no unit tests, and the run still passes.
+  const noMain = run("packages/cli/src/a.test.ts", { args: [], main: false });
   assert.equal(noMain.status, 0);
+  assert.match(noMain.out, /verify: the changed files cannot be listed: no unit tests/);
+  assert.deepEqual(vitest(noMain), []);
   assert.ok(noMain.calls.includes("marked-tests"), noMain.calls.join());
-  // A shared file runs every package; a filtering argument gives no test marker.
-  assert.deepEqual(
-    run("pnpm-lock.yaml", { args: [] }).calls.filter((c) => c.startsWith("exec vitest run")),
-    ["exec vitest run"],
-  );
-  assert.ok(!run("packages/cli/src/a.ts", { args: ["-t", "x"] }).calls.includes("marked-tests"));
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["123.test.ts"] }).calls.includes("marked-tests"),
-  );
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--dir=packages/cli"] }).calls.includes("marked-tests"),
-  );
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--maxWorkers", "4"] }).calls.includes("marked-tests"),
-  );
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--shard=1/2"] }).calls.includes("marked-tests"),
-  );
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["packages/cli/src/a.test.ts"] }).calls.includes(
-      "marked-tests",
-    ),
-  );
-  assert.ok(
-    run("packages/cli/src/a.ts", { args: ["--maxWorkers=4"] }).calls.includes("marked-tests"),
-  );
+  // A filtering argument gives no end marker; the = form of the workers keeps it.
+  const marked = (...args) =>
+    run("packages/cli/src/a.test.ts", { args }).calls.includes("marked-tests");
+  assert.ok(!marked("-t", "x"));
+  assert.ok(!marked("123.test.ts"));
+  assert.ok(!marked("--dir=packages/cli"));
+  assert.ok(!marked("--maxWorkers", "4"));
+  assert.ok(!marked("--shard=1/2"));
+  assert.ok(!marked("packages/cli/src/b.test.ts"));
+  assert.ok(marked("--maxWorkers=4"));
   // A name Git would quote is still read.
-  assert.deepEqual(units("packages/cli/src/café.ts"), ["exec vitest run packages/cli/src/"]);
+  assert.deepEqual(units("packages/cli/src/café.test.ts"), [
+    "exec vitest run packages/cli/src/café.test.ts",
+  ]);
 });
 
 // A fault Biome finds: a debugger statement.

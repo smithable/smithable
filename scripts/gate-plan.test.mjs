@@ -243,7 +243,7 @@ test("--check-snapshot stops with exit 3 until the units have passed on the file
       encoding: "utf8",
     });
     assert.equal(r.status, 3, r.stderr);
-    assert.match(r.stderr, /units have not passed/);
+    assert.match(r.stderr, /verify\.sh has not passed on these files/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

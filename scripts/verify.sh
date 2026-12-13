@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Lint, build and unit tests, then the markers the pre-push hook reads (scripts/mark-verified.sh): the
-# lint marker as soon as lint passes (the hook refuses without it), the test marker at the end (the hook
-# asks for it on a branch with an open pull request). scripts/verify.sh --lint runs lint alone and writes its marker. Other
+# Lint, the build and the tests of the test files the change itself touched, then the markers
+# (scripts/mark-verified.sh): the lint marker as soon as lint passes (the pre-push hook refuses without
+# it), the other at the end (the hook no longer asks for it, T3223; the gate's plan reads it,
+# scripts/gate-plan.mjs). scripts/verify.sh --lint runs lint alone and writes its marker. Other
 # arguments go to the unit tests (scripts/verify.sh --maxWorkers=4). The tests in
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
-# The unit tests are those of the packages the change touches (packages/<name>/ and
-# apps/<name>/, from the same changed list as changed_checks; a change only under scripts/, docs/ or
-# the like selects none, scripts' own tests being part of lint); a list that cannot be made runs every
-# package. GitHub's units job decides the rest (T2743). There is no full local run: pnpm test with no
+# The unit tests are the test files the change touched (src/**/*.test.ts under packages/<name>/ and
+# apps/<name>/, from the same changed list as changed_checks) and the test beside a snapshot it touched.
+# A change that touched none runs none (the scripts' own tests are part of lint), and so does a list
+# that cannot be made. No package's whole tests run here (Johan, 2026-12-13, T3223): GitHub's units job
+# runs every test and decides the pull request. There is no full local run: pnpm test with no
 # path is refused outside CI and a gate (scripts/test.mjs, T2744).
 # --lint runs, when the change touches packages/core, the one test that compares the committed JSON
 # Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957).
@@ -97,30 +99,15 @@ printf '%s\t%s\n' "${SESSION:-?}" "$PWD" > "$note" 2>/dev/null && trap 'rm -f "$
 args=("$@")
 asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclude are added
 filters=() skip_units=
+# The test files the change touched, and the test beside a snapshot it touched. One that is gone, or on
+# the slow list, is left out.
 if files=$(changed_files); then
-  # A file every package's tests read (dependencies, the Vitest or TypeScript config) runs every package.
-  # The root package.json counts only when what it installs or runs on changes, not its scripts (T2744).
-  root_deps_changed() {
-    { git show origin/main:package.json 2>/dev/null || true; } | node -e '
-      const k = ["dependencies", "devDependencies", "pnpm", "packageManager", "engines"];
-      let a = "";
-      process.stdin.on("data", (d) => (a += d)).on("end", () => {
-        try {
-          const o = JSON.parse(a), n = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
-          process.exit(k.some((x) => !require("util").isDeepStrictEqual(o[x], n[x])) ? 0 : 1);
-        } catch { process.exit(0); }
-      });'
-  }
-  if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files" ||
-    { grep -qx 'package\.json' <<<"$files" && root_deps_changed; }; then
-    echo "verify: a shared file changed: every package's unit tests."
-  else
-  mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+)/.*#\1/src/#p' <<<"$files" | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done)
-  if [ ${#filters[@]} -gt 0 ]; then echo "verify: unit tests of the touched packages only: ${filters[*]}"
-  else echo "verify: no package touched: no unit tests."; skip_units=1; fi
-  fi
+  mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+/src/(.*/)?)__snapshots__/([^/]+\.test\.ts)\.snap$#\1\4#p; /^(packages|apps)\/[^/]+\/src\/.*\.test\.ts$/p' <<<"$files" | sort -u |
+    while IFS= read -r f; do [ -f "$f" ] && ! grep -qF -- "$f  " scripts/slow-tests.txt && echo "$f"; done)
+  if [ ${#filters[@]} -gt 0 ]; then echo "verify: the test files the change touched: ${filters[*]}"
+  else echo "verify: the change touched no test file: no unit tests (GitHub's units job runs every test)."; skip_units=1; fi
 else
-  echo "verify: the changed files cannot be listed: every package's unit tests."
+  echo "verify: the changed files cannot be listed: no unit tests (GitHub's units job runs every test)."; skip_units=1
 fi
 if ! scripts/gate.sh --idle; then
   given=("${args[@]}")
@@ -140,13 +127,13 @@ if ! { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } 
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi
-# Only arguments known to leave the coverage alone (the = forms of workers and reporter, colour) keep the test marker: a name,
+# Only arguments known to leave the coverage alone (the = forms of workers and reporter, colour) keep the end marker: a name,
 # file, shard, directory or project filter runs part of what the marker claims.
 for a in "${asked[@]}"; do
   case $a in
     --maxWorkers=* | --minWorkers=* | --reporter=* | --silent | --no-color | --color) ;;
     *)
-      echo "verify: the unit run was narrowed or changed by an argument ($a): no test marker written." >&2
+      echo "verify: the unit run was narrowed or changed by an argument ($a): no end marker written." >&2
       exit 0
       ;;
   esac
