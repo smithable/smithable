@@ -347,6 +347,11 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
   expect(kept.assumption?.chosen).toBe(
     "Per role, as you answered: each person sees their own records, and what a role's grants open to it; agent may change every record but reads only their own: grant read where they should see all.",
   );
+  // The per-role answer is not offered again: picked again, its tag would hide the list.
+  expect(kept.assumption?.options).toEqual([
+    "Everyone who signs in sees all of these",
+    "Each person sees only their own",
+  ]);
   const ir = validateSpec({ path: "smithable.yml", text: kept.files["smithable.yml"] ?? "" }).ir;
   const auth =
     ir &&
