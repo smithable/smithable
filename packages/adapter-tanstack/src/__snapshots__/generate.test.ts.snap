@@ -133097,8 +133097,7 @@ import * as schema from "#/db/schema";
 import { supportCaseAccess, supportCaseData } from "#/generated/support-case.server";
 import { allows } from "#/kit/access";
 import { contains } from "#/kit/search";
-import { inArray, and, eq, or, isNull, asc } from "drizzle-orm";
-import { db } from "#/db";
+import { inArray, and, eq, or, isNull } from "drizzle-orm";
 import { inRange, orderOf } from "#/kit/filter";
 import { currentViewer } from "#/lib/viewer.server";
 import { type Search, count, listQuery, optional, text } from "#/kit/params";
@@ -134823,7 +134822,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/cases/$id.tsx": "1c6c7c54 generated",
-  "src/routes/cases/index.tsx": "539b51f6 generated",
+  "src/routes/cases/index.tsx": "c68a5587 generated",
   "src/routes/cases/new.tsx": "435e42db generated",
   "src/routes/events.ts": "f683a575 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
