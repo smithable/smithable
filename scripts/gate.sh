@@ -15,7 +15,9 @@
 # and does not get a session through sooner either: a gate tests the worktree as it is when its
 # turn comes, so several small changes in one worktree cost one gate, not one each. CI's runner
 # (SESSION=ci), whose check can hold a release, takes the next turn after the running gate, but
-# never twice in a row while a session waits (T2007). A worktree behind main orders the queue
+# never twice in a row while a session waits (T2007); since T2449 no job of the workflow runs
+# on the machine's runner (docs/ci.md), so that rule and GATE_BASICS_DONE below wait for a run
+# that is put back there. A worktree behind main orders the queue
 # without that rule, and two gates could each wait for the other: a lock left free for ten
 # seconds sends the new rule back to the plain order.
 #
@@ -25,16 +27,17 @@
 # counted: 1 by default, so with two or more ahead, which is about twenty minutes of waiting.
 # Busy alone is not enough (Johan, 2026-10-05). GATE_AHEAD_MAX=99 waits whatever the queue.
 #
-# A repeat gate a session would run only by choice (after a reviewer's small fix, say) is not
-# needed when the pull request's hosted full check has passed on the same tree: the full-ci or
-# all-apps label runs the same plan, apps and Studio's check on GitHub's runners (T2449). Read
-# that check on the exact head. The compulsory local gates stay: a change to generated apps'
-# database migrations, sign-in, sessions or access rules runs here, as does the pre-push lint
-# and build. Until T2637 is fixed the hosted Studio walk does not decide the check: its author
-# reads a red walk before merging.
+# GitHub's full check stands for this gate in every case (Johan, 2026-12-13): the pull request's
+# full-ci label runs the same plan, apps and Studio's check on GitHub's runners, each step by the
+# script this gate runs (T2449; the table in docs/development.md), and its Studio walk decides
+# the check (T2637 is fixed). Read that check on the exact head that is merged. A change to
+# generated apps' database migrations, sign-in, sessions or access rules carries all-apps too, so
+# that every example app runs. A gate here is for when GitHub cannot run (GATE_ALL_APPS=1 for
+# what all-apps runs); the pre-push lint and build stay.
 #
 # The gate runs what the change needs (plan below; Johan, 2026-10-22: speed first): lint, build,
-# the units and the site always; the example apps and Studio's check by what changed, every app
+# the units and the site always (a change of test files alone, without GATE_ALL_APPS=1: those
+# tests and no site); the example apps and Studio's check by what changed, every app
 # unless the change is only Studio's web app, only examples or only the adapter's page patterns;
 # the visual matrix (pnpm test:visual, fourteen cases in a browser, three to four minutes) only
 # when the kit's templates, the adapter's page patterns or themes, the look editor or the visual
@@ -279,13 +282,14 @@ running && ahead=$((ahead + 1))
 if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
   cat >&2 <<MSG
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
-A change to generated apps' migrations, sign-in, sessions or access rules needs this gate all
-the same: wait for it with GATE_AHEAD_MAX=99 (below). For any other change:
-Let CI run the full check instead: run "pnpm lint && pnpm build" and scripts/verify.sh here (no lock
-needed), commit, push, and open the pull request with the label full-ci
-(gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci). scripts/merge-green.sh
-merges it when that check has passed; read a red hosted Studio walk first (T2637), it does not
-fail the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
+Let CI run the full check instead: run scripts/verify.sh here (lint and the build among its steps; no
+lock needed; refused beside a heavy job or Studio's walk: run it when that ends), commit, push, and
+open the pull request with the label full-ci
+(gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci); a change to generated
+apps' migrations, sign-in, sessions or access rules takes the label all-apps as well.
+scripts/merge-green.sh merges it when every job of that check has passed on the exact head; a red
+Studio walk fails the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh (with
+GATE_ALL_APPS=1 again if this gate had it)
 MSG
   exit 75
 fi

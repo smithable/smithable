@@ -7,10 +7,12 @@ Local-first, manifest-driven app builder. Read `docs/VISION.md` for the why, `do
 - Node 24 (`.node-version`, managed with fnm) and pnpm (version pinned in `package.json`).
 - `pnpm install`, then `pnpm build` (`tsc -b`), `pnpm test` (Vitest, tests beside the code as `src/**/*.test.ts`), `pnpm lint` (Biome and `scripts/kit-words.mjs`; `pnpm fix` applies Biome's fixes), `pnpm schema` after changing a section's schema.
 - Every other command (the example apps, Studio, containers, benchmarks, the site, the picture and theme scripts): [docs/development.md](docs/development.md).
-- `pnpm check` is the gate. For an engine change (`packages/`, `apps/`, `examples/`, the scripts
-  `check` runs, the dependencies, the workflow), `scripts/gate.sh` exiting 0 is required before the
-  commit, or CI's full check when the gate queue is too long. The site's pages, the spec reference
-  and tooling scripts `check` does not run are gated by CI on the pull request. Plain documents
+- `pnpm check` is the gate, and GitHub runs it. For an engine change (`packages/`, `apps/`,
+  `examples/`, the scripts `check` runs, the dependencies, the workflow) the pull request's full
+  check (the `full-ci` label; with `all-apps` every example app) passing on the exact head that is
+  merged is the gate; `scripts/gate.sh` runs the same check on the machine and is needed only when
+  GitHub cannot run. The site's pages, the spec reference and tooling scripts `check` does not run
+  are gated by CI on the pull request. Plain documents
   (the list is in `ci.yml`) start no CI run; merge-green merges a pull request of those alone itself.
   The gate and CI run what the change needs, and for a wide change a sample of the example apps
   (docs/development.md); main's scheduled full run covers the rest, and whoever's change it finds
@@ -19,8 +21,9 @@ Local-first, manifest-driven app builder. Read `docs/VISION.md` for the why, `do
   changes that only clash together show, since a pull request is not run again for being behind main.
 - Merge only with `scripts/merge-green.sh <pr>`, one at a time on the machine; it is the only
   administrator's merge a session makes (Johan, 2026-10-05).
-- How the gate queues, its exit codes, ports and night cap, and how merge-green handles plain
-  documents and generated-file conflicts: `docs/development.md`.
+- Which job on GitHub runs each step of the gate, how a local gate queues (its exit codes, ports
+  and night cap), and how merge-green handles plain documents and generated-file conflicts:
+  `docs/development.md`.
 - App templates live in `packages/adapter-tanstack/templates/` as real files; `pnpm build` embeds them (and the example specs used as starters) via `scripts/embed.mjs`. Generated `*.gen.ts` files are never edited by hand.
 - The spec reference is `docs/spec/v0.1.md`. Update it together with any change to the spec grammar.
 - The Studio web app (Builder and Studio modes) is `apps/studio` (React + Vite); `pnpm build` builds it, and `smithable studio` serves it.
