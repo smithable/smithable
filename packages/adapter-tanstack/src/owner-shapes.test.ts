@@ -468,3 +468,58 @@ test("a signed-in role that runs no action setting a record's stage starts it wh
   // No spec leaves the roles that run the actions outright empty: admin is always "all" (the
   // generator still names no empty list, since \`[].includes(role)\` would not type-check).
 });
+
+// The generated access test asks what the generated server answers (T3047, ultra's app): a
+// change keeps the reference a record belongs through, a role with `actions: none` runs no action
+// on its own records, and a field required while the record is booked gets a value.
+test("the access test sends what the server takes: the through reference kept, actions: none, a value required now (T3047)", () => {
+  const desk = generate(
+    `smithable: 0.1
+app: { name: Desk }
+models:
+  Repair:
+    ownedBy: memberEmail
+    fields:
+      item: string!
+      memberEmail: email!
+      status: { type: received | working, default: received, by: app }
+      updates: RepairUpdate[]
+  RepairUpdate:
+    ownedBy: repair
+    fields:
+      repair: Repair!
+      note: text!
+  Appointment:
+    fields:
+      startsAt: datetime!
+      status: { type: booked | canceled, default: booked, by: app }
+      project: { type: string, required: { status: booked } }
+actions:
+  beginRepair:
+    on: Repair
+    when: { status: received }
+    set: { status: working }
+`,
+    `smithableAuth: 0.1
+signIn: { providers: [email], selfSignUp: true }
+defaultAccess: private
+roles:
+  admin: all
+  staff: { pages: all, read: all, create: all, write: all, actions: [beginRepair] }
+  member:
+    create: [Repair, RepairUpdate, Appointment]
+    actions: none
+defaultRole: member
+`,
+  );
+  expect(desk.errors).toEqual([]);
+  const test = desk.file("src/generated/access.test.ts");
+  expect(test).toContain(
+    "repairUpdateData.update(viewer, own.id, { ...repairUpdateValues(viewer.id), repairId: own.repairId })",
+  );
+  const action = test.slice(test.indexOf('describe("the beginRepair action"'));
+  const from = action.indexOf('test("member"');
+  const member = action.slice(from, action.indexOf("\n  });", from));
+  expect(member).toContain("}).toEqual({ others: false, own: false });");
+  expect(test).toMatch(/project: `Appointment project \$\{n\}`/);
+});
