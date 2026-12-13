@@ -339,6 +339,41 @@ test("a hero is a picture that fits, or none: no picture stands in, for a site o
   expect((await place({ description: "Our café" })).written[0]?.alt).toBe("A café");
 });
 
+test("an app with picture fields where no sample fits: the line names its records, not 'no picture fields' (T3250)", async () => {
+  const run = async (text: string, samplesOnly?: boolean) => {
+    const ir = validateSpec({ path: "smithable.yml", text }).ir;
+    if (!ir) throw new Error("invalid");
+    const out: string[] = [];
+    const written = await addLibraryPictures({
+      description: "Quarterly compliance filings",
+      ir,
+      ...(samplesOnly ? { samplesOnly } : {}),
+      files: { "smithable.content.yml": "smithableContent: 0.1\n" },
+      io: { out: (s: string) => out.push(s), err: (s: string) => out.push(s) } as never,
+      fetchFn: fakeFetch,
+      index,
+    });
+    return { written, out: out.join("") };
+  };
+  const filing =
+    "smithable: 0.1\napp: { name: Filings }\nmodels:\n  Filing:\n    fields: { title: string!, scan: picture }\npages:\n";
+  const plain = await run(`${filing}  filings: { crud: Filing }\n`);
+  expect(plain.written).toEqual([]);
+  expect(plain.out).toBe(
+    "No pictures: the Smithable image library has none that fits this app's Filing records.\n",
+  );
+  // samplesOnly with a landing hero: the hero is the site's own, so its miss is not the reason;
+  // the records' is.
+  const site = await run(
+    `${filing}  home: { route: /, landing: { hero: { button: filings } } }\n  filings: { crud: Filing }\n`,
+    true,
+  );
+  expect(site.written).toEqual([]);
+  expect(site.out).toBe(
+    "No pictures: the Smithable image library has none that fits this app's Filing records.\n",
+  );
+});
+
 test("an app with no picture fields and no hero wants no pictures, and the line says so", async () => {
   const ir = validateSpec({
     path: "smithable.yml",

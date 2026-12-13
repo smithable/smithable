@@ -538,3 +538,37 @@ defaultRole: member
   // An owner required on a condition is a user even when the test acts as a visitor.
   expect(test).toContain("holderId: owner ?? stranger.id");
 });
+
+// A chain each link of which is checked before the one it reads (the worklist takes the last
+// field first), so it fits only when that one is added, gets every value (T3251); a loop gives
+// neither field a value.
+test("conditional fields the test's record fills: a chain checked link before link all filled, a loop not (T3251)", () => {
+  const app = generate(
+    `smithable: 0.1
+app: { name: Chain }
+models:
+  Visit:
+    fields:
+      when: datetime!
+      status: { type: open | shut, default: open, by: app }
+      kind: { type: walk | ride, default: none, required: { status: open } }
+      door: { type: front | back, default: none, required: { kind: walk } }
+      gate: { type: string, required: { door: front } }
+      ping: { type: yes | no, default: none, required: { pong: yes } }
+      pong: { type: yes | no, default: none, required: { ping: yes } }
+`,
+    `smithableAuth: 0.1
+signIn: { providers: [email], selfSignUp: true }
+defaultAccess: shared
+roles:
+  admin: all
+`,
+  );
+  expect(app.errors).toEqual([]);
+  const test = app.file("src/generated/access.test.ts");
+  expect(test).toMatch(/gate: `Visit gate \$\{n\}`/);
+  expect(test).toContain('door: "front"');
+  expect(test).toContain('kind: "walk"');
+  expect(test).toContain("ping: null");
+  expect(test).toContain("pong: null");
+});
