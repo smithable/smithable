@@ -53,9 +53,13 @@ site's look it takes very little, and only on the full-content track:
   block has the same title (`website-layout.ts` 159-188, `new.ts` 827-840). Which of the site's
   pages become pages is left to the model; no code maps them.
 - **The hero picture**: the site's own picture marked as a hero, else its first picture that is
-  not a logo or icon, else a library concept picture; a hero never shows a placeholder
-  (`website-generation.ts` 1083-1212). Pictures are written at the size they came
-  (`packages/cli/src/pictures.ts` 412). The logo becomes the app's logo (1242-1252).
+  not a logo or icon (`website-generation.ts` 1087-1089), else a library concept picture: asked
+  only when the landing page has a hero, gallery or media-and-text section, taken only with a
+  source address and a full credit, and an error in the lookup leaves the list empty without a
+  word (1092-1125); a hero never shows a placeholder (1157-1212). So a run can end with no hero
+  picture and nothing said. Pictures are written at the size they came
+  (`packages/cli/src/pictures.ts` 412). The logo becomes the app's logo
+  (`website-generation.ts` 1242-1252).
 - **Rules that change the look**: none that improve it. The heading weight is clamped to what the
   font has (`website-layout.ts` 211-215) and a display face is never the body (208). The contrast
   rules that exist (the primary to 3:1, text from 4.5:1 up to 13:1;
@@ -78,9 +82,33 @@ be better**, each change with its reason in words. Identity is the name, the log
 that work, the pictures the owner may use, the order of what the business says. Everything below
 runs without a model, from figures, so the same site gives the same improvements.
 
-The measuring is the browser reader `theme --from` already has, run on the home page and two
-other pages (light and dark where the site has both), extended to read what §2.1 to §2.7 need.
-Its sheet stays outside the repository, like look-plugins.md §7's look sheets.
+Two readers, on both tracks:
+
+- **The look**: the browser reader `theme --from` already has, run on the home page and two
+  other pages (light and dark where the site has both), extended to read what §2.1 to §2.7 need.
+  Its sheet stays outside the repository, like look-plugins.md §7's look sheets.
+- **The structure**: the layout reader of the full track (`sourceLayout`), run on every page the
+  crawl read, on the sample track too. On the sample track it keeps only structure: the page
+  inventory (address, heading count, whether it has a form), each block's kind (picture and
+  prose, cards, a form, a list) and each button's target (a page of the site, a form, a phone or
+  mail link). Its words are not kept; the sample track writes its own, as today.
+
+**Where a figure cannot decide.** Some choices are not figures: the brand colour, the main
+action, the trade, an unknown font's class, a picture's description. Each has an explicit order
+of what is trusted, and a stated default when nothing matches, reported as "kept the default":
+
+- *Brand colour*: the `theme-color` meta tag, else the logo's dominant saturated colour, else
+  the background of the most used button, else the most used saturated colour of the page.
+- *Main action*: the button that appears in the header or the first block and leads to a form
+  page, a booking, or a phone link; with several, the one on the most pages; with none, the
+  starter's.
+- *Trade*: matched by a table of trade words against the site facts' fields and navigation labels
+  (`SiteFacts`, `packages/cli/src/site-facts.ts` 34-43); with no match, or two trades tied, the
+  library's general pictures, said as such.
+- *A font with no hosted match*: its generic family in the CSS stack (`serif`, `sans-serif`,
+  `monospace`) chooses the class; with none, the theme's own.
+- *Picture descriptions*: the site's `alt` where it has one; writing one needs the picture work's
+  model, so it is a model step the owner allows, not a rule.
 
 ### 2.1 Colours: keep them where they work, fix them where they do not
 
@@ -137,8 +165,11 @@ that does not fit. Those that the source had and the app has not are the improve
 ### 2.7 A named look per section
 
 Where the source's sections have a recognisable kind (a hero with an overlay, a band of cards, a
-quote, a gallery), the section gets the named look of look-plugins.md §5 nearest to it, from a
-table in the code (no model). Where the source has none, the starter's looks stay. This is the one
+quote, a gallery), the section gets a named look of look-plugins.md §5 from a table in the code
+(no model). The table's keys are measured features only: the block's kind, whether its
+background is dark or light, whether it has a picture behind the text, and whether its cards have
+a shadow or a border. One key gives one named look; a key not in the table keeps the starter's
+look. There is no "nearest": the table either has the key or it does not. This is the one
 step that changes what a section looks like beyond the theme, and it only ever picks among named
 looks.
 
@@ -148,6 +179,10 @@ The business's name, logo, words (on the full track), the pictures it may use, i
 hues, and the order of its sections. No rule invents a feature, a page or a claim.
 
 ## 3. Telling the owner what was improved
+
+An improvement is reported only after **the made app is measured** with the same reader as the
+source, on the same viewports: the plan (what a rule set out to change) is not the result. Until
+the built app has been measured, the list says nothing.
 
 The improvements are recorded while the app is made, as data (a list of entries with a kind, the
 before and after figures, and one sentence), in the project's own folder, so Studio and the CLI
@@ -159,8 +194,11 @@ read the same list and it can be shown again later.
     its button, even spacing, the dark mode.
   - **What you cannot see at once**: speed (pictures made smaller, with the figure), accessibility
     (contrast fixed in N places, descriptions added to N pictures), mobile (what no longer
-    overflows or is too small), editing (every text and picture can be changed in Studio or by
-    asking Smith, the site has sign-in and forms that keep what is sent).
+    overflows or is too small). Each is a measured before and after.
+- Apart from both, **what the new site can do**: every text and picture can be changed in Studio
+  or by asking Smith, forms keep what is sent, there is sign-in where the app has it. These are
+  the app's abilities, not measured improvements: a visitor's view of the source cannot show what
+  its owner could edit, so they are never worded as "better than before".
 - At most five lines in each part, the largest first; the rest behind "All improvements".
 - Each line in plain words, never a token or a figure without its meaning ("text easier to read:
   contrast raised from 3.1 to 4.6 on 14 elements").
@@ -173,21 +211,29 @@ T2108's daily local-business run builds one site a day and improves it with oper
 operation makes it better. Today it judges "better" by eye. With this note:
 
 1. **Measure both**: the source and the made app, with the same reader, on the same viewports.
-2. **Score each improvement of §2** as met, not met or not applicable, from the two sheets
-   (contrast passing, one scale, a hero with a button, pictures under the cap, no overflow on a
-   phone, every source page that had its own content has a page). The day's score is the share
-   met; a regression (something the source had and the app lost) counts against it.
-3. **Identity kept**: the brand hue within a small distance, the logo, the section order. A fail
-   here is a gap even when the score is high.
-4. **The list of §3 is checked** against the sheets: every line has its figures.
+2. **Mark each check of §2** from the two sheets (contrast passing, one scale, a hero with a
+   button, pictures under the cap, no overflow on a phone, every source page with its own content
+   has a page) as one of four: *already passed* (the source passed, the app passes), *improved*
+   (the source failed, the app passes), *regressed* (the source passed, the app fails), *still
+   failing* (both fail). A check that does not apply is left out.
+3. **The day's result** is three counts, never one share: improved, regressed, still failing.
+   Any regression makes the day a gap whatever the rest says. The run stops improving with
+   operations when the last operation raised no count of *improved* and lowered none of
+   *regressed* or *still failing*.
+4. **Identity kept**: the brand hue within a small distance, the logo, the section order. A fail
+   here is a gap even when the counts are good.
+5. **The list of §3 is checked** against the sheets: every line is an *improved* check with its
+   figures; an *already passed* check is never listed as an improvement.
 
 The three gaps of the run of 2026-12-13, and where they land:
 
 - **The source's own sections got no page of their own** (a service overview with its areas,
   references, careers with its own form were folded into the home's generic cards or dropped).
-  A rule for the sample track: a page of the source with its own heading blocks and more than a
-  short paragraph becomes a landing page with those blocks as sections, and a form on it becomes a
-  model and a contact section. This is §2.8's "order of its sections" at page level.
+  A rule for both tracks, from the structure reader of §2 (every page the crawl read): a page of
+  the source with its own heading blocks becomes a landing page with a section per block, of the
+  block's kind, in the source's order; a form on it becomes a model and a contact section. On the
+  sample track the sections' words are samples, written for the block's kind; only the structure
+  comes from the source. This is §2.8's "order of its sections" at page level.
 - **No hero picture for the trade**: §2.4, and a CLI way to choose a library picture for a section
   (`setSectionPicture` takes a library picture by concept or id).
 - **The CLI's wording**: `setTexts` refuses to start a new section's item list without naming
@@ -196,10 +242,11 @@ The three gaps of the run of 2026-12-13, and where they land:
 
 ## 5. Order
 
-1. Run the browser reader of `theme --from` inside `new --from` (both tracks), and keep its sheet
-   outside the project; nothing changes in the made app yet.
-2. Colours (§2.1) and type (§2.2) from the sheet, with the improvement list recorded (§3's data).
-3. The list on Studio's first screen and the CLI's last lines (§3).
+1. Run both readers of §2 inside `new --from` (both tracks), the look reader on the source and
+   on the made app, and keep the sheets outside the project; nothing changes in the made app yet.
+2. Colours (§2.1) and type (§2.2) from the sheet, each check marked from the two sheets (§4's
+   four marks) and recorded as §3's data.
+3. The list on Studio's first screen and the CLI's last lines (§3), from the measured marks only.
 4. Hero (§2.4), source pages as pages (§4's first gap), pictures (§2.5).
 5. The daily run's score (§4), so the steps after it are measured.
 6. Mobile (§2.6), spacing (§2.3), named looks per section (§2.7).
