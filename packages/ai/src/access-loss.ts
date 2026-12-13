@@ -88,8 +88,9 @@ export function lostAccess(
     }
   }
   // The person said yes to these very losses: they are theirs.
-  const yes = lossYes(lines).toLowerCase();
-  const said = request.trim().toLowerCase();
+  // Matched as offered: the model names keep their case (Order is not ORDER).
+  const yes = lossYes(lines);
+  const said = request.trim();
   if (lines.length && (said === yes || said.endsWith(`(${yes})`))) return [];
   return lines;
 }

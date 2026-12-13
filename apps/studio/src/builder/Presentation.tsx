@@ -196,8 +196,8 @@ export function AssumptionLine({
     return (
       <div data-assumption={a.part} data-answered className={cx(SMITHS, "space-y-1.5")}>
         <p>{a.question}</p>
-        {/* Who reads everyone's records stays in view once answered (T3269). */}
-        {a.pinned && (
+        {/* Who reads everyone's records stays in view once kept (T3269); another answer is the tag. */}
+        {a.pinned && answered === a.chosen && (
           <p className="text-muted">
             I went with: <strong className="font-medium text-fg">{a.chosen}</strong>
           </p>

@@ -380,6 +380,17 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
     keptOwn({ ...support, "smithable.auth.yml": visible.files.auth }, both, support, "roles")
       .assumption?.chosen,
   ).toContain("visitors read every SupportCase record without signing in");
+  // The agent changes every record and reads every SupportCase as anyone does: only the rest is
+  // said to be read as their own.
+  const agent = keptOwn(
+    { ...support, "smithable.auth.yml": visible.files.auth },
+    both,
+    support,
+    "roles",
+  ).assumption?.chosen;
+  expect(agent).not.toContain("may change every record");
+  expect(agent).toMatch(/agent may change every (?!SupportCase)\w+/);
+  expect(agent).not.toMatch(/may change every[^;:]*SupportCase/);
   // An app with no sign-in cannot keep a per-role answer: nothing is built.
   const product = STARTERS.product as Record<string, string>;
   expect(keptOwn(product, both, product, "roles").refused).toMatch(

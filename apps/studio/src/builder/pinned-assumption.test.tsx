@@ -27,11 +27,23 @@ test("a pinned assumption is asked on the first part only, not at its own", () =
   expect(asksIn(first, plain, first)).toBe(false);
 });
 
-test("answered, a pinned assumption keeps what was chosen in view; another folds it", () => {
+test("kept, a pinned assumption keeps what was chosen in view; another answer or another assumption folds it", () => {
+  // Keep it settles with what was chosen.
   const html = renderToStaticMarkup(
-    <AssumptionLine a={pinned} answered="Keep it" onKeep={() => {}} onAnswer={() => {}} />,
+    <AssumptionLine a={pinned} answered={pinned.chosen} onKeep={() => {}} onAnswer={() => {}} />,
   );
   expect(html).toContain("agent reads everyone&#x27;s records.");
+  // Answered otherwise, what the draft went with is no longer said, only the answer.
+  const other = renderToStaticMarkup(
+    <AssumptionLine
+      a={pinned}
+      answered="Everyone who signs in sees all of these"
+      onKeep={() => {}}
+      onAnswer={() => {}}
+    />,
+  );
+  expect(other).not.toContain("I went with");
+  expect(other).toContain("Everyone who signs in sees all of these");
   const { pinned: _, ...plain } = pinned;
   expect(
     renderToStaticMarkup(

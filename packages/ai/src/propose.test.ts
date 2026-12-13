@@ -559,6 +559,15 @@ describe("a create, read or write a role loses", () => {
       scripted([narrowed, narrowed]),
     );
     expect(result.kind).toBe("question");
+    // Model names keep their case: CUSTOMER is not Customer.
+    expect(
+      (
+        await ask(
+          "hello, add a phone number to customers (Yes, take it away: sales can no longer create CUSTOMER records; sales can no longer create FOLLOWUP records)",
+          scripted([narrowed, narrowed]),
+        )
+      ).kind,
+    ).toBe("question");
     // A bare "yes" names nothing.
     expect((await ask("Yes, take it away", scripted([narrowed, narrowed]))).kind).toBe("question");
   });

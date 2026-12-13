@@ -314,16 +314,19 @@ function perRole(
   // What visitors read without signing in: said as well, since it is no role's grant.
   if (auth.public.read.length)
     readers.push(`visitors read every ${auth.public.read.join(", ")} record without signing in`);
+  const models =
+    validateSpec({ path: "smithable.yml", text: spec }).ir?.models.map((m) => m.name) ?? [];
   const blind = auth.roles.flatMap((role) => {
     if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
     const read = role.grants.read ?? [];
     const write = role.grants.write;
-    // A model visitors read is read by everyone: no read missing there.
-    const missing =
-      write === "all"
-        ? "all"
-        : write.filter((m) => !read.includes(m) && !auth.public.read.includes(m));
-    if (missing !== "all" && !missing.length) return [];
+    // A model the role reads, or visitors read (everyone does), has no read missing.
+    const unread = (write === "all" ? models : write).filter(
+      (m) => !read.includes(m) && !auth.public.read.includes(m),
+    );
+    if (!unread.length) return [];
+    // Every record, said as such only when no model of the app is read some other way.
+    const missing = write === "all" && unread.length === models.length ? "all" : unread;
     const reads = read.length ? `, everyone's only of ${read.join(", ")}` : "";
     return [
       missing === "all"
