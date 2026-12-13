@@ -9962,6 +9962,23 @@ for (const [index, example] of examples.entries()) {
       }).stdout.trim();
       if (found) throw new Error(`found in ${found}`);
     });
+    step(
+      "the production build's stylesheets carry no font as data: each is a file of the app",
+      () => {
+        // The Content Security Policy allows fonts from the app only (src/kit/security.ts): a font
+        // written into the stylesheet as data is refused by the browser, which a theme font's
+        // smallest part was until the build stopped doing that (vite.config.ts).
+        const assets = join(dir, "dist/client/assets");
+        const found = readdirSync(assets).filter(
+          (file) =>
+            file.endsWith(".css") &&
+            /url\(["']?data:(?:font|application\/(?:x-)?font)/.test(
+              readFileSync(join(assets, file), "utf8"),
+            ),
+        );
+        if (found.length) throw new Error(`a font as data in ${found.join(", ")}`);
+      },
+    );
     step("the production build carries no recorded sample picture that nothing in it names", () => {
       // Only pictures.json's samples may go; an app without that record keeps them all. The
       // examples have none, so the kiosk (whose /where page names one sample) gets the record
