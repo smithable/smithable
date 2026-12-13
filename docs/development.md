@@ -90,7 +90,7 @@ A benchmark that calls a paid model asks before it runs.
   | site | `pnpm site` | `lint-build-units`; the `full-studio` jobs build it again | a change of test files alone skips the site in a local gate, unless `GATE_ALL_APPS=1` |
   | plan | `scripts/gate-plan.mjs` through `gate.sh` | `full-plan`: `scripts/gate.sh --plan`, then `scripts/full-groups.mjs` | locally the working copy against its merge base, files not committed included; on GitHub the pull request's commits. The apps that failed in the branch's last run are not carried over on GitHub, which matters only for a narrowed plan |
   | lockage, when the adapter changed | `scripts/typecheck-app.sh --lock-only` | `full-studio` part `lockage`; `lint-build-units` also type-checks generated apps and reads the stack pins' age | none |
-  | apps | `scripts/test-apps-parallel.mjs`, the planned examples | `full-apps`, a matrix: `crm` and `booking` alone, the rest three to a job, every planned example in exactly one | two apps at a time in a job; half the cores at a time locally |
+  | apps | `scripts/test-apps-parallel.mjs`, the planned examples | `full-apps`, a matrix: `crm`, `booking` and `ultra` alone, the rest three to a job, every planned example in exactly one | two apps at a time in a job; half the cores at a time locally |
   | studio | `pnpm test:studio` | `full-studio` part `walk` | none; the walk decides the check |
   | release review | `pnpm test:release-review` | `full-studio` part `release-review` | none |
   | visual, when the plan says so | `pnpm test:visual` | `full-studio` part `visual` | none |
