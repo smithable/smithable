@@ -25,12 +25,20 @@ function fake() {
           url: () => url,
           method: () => method,
           isNavigationRequest: () => navigation,
-          headers: () => ({}),
+          allHeaders: async (): Promise<Record<string, string>> =>
+            url.endsWith("/echo") ? { cookie: "a=1; b=2" } : {},
           postDataBuffer: () => null,
         }),
         abort: async () => done("abort"),
         continue: async () => done("continue"),
-        fulfill: async (response) => done(`fulfill ${response.status} ${response.body.length}`),
+        fulfill: async (response) =>
+          done(
+            response.headers["set-cookie"]
+              ? `fulfill ${response.status} ${response.headers["set-cookie"]}`
+              : url.endsWith("/echo")
+                ? `fulfill ${response.status} ${response.body.toString()}`
+                : `fulfill ${response.status} ${response.body.length}`,
+          ),
       });
     });
   return { context, send, sockets };
@@ -38,7 +46,12 @@ function fake() {
 
 test("the made app's page reaches its own server only: no redirect, nothing over the cap, no WebSocket", async () => {
   const server = createServer((request, response) => {
-    if (request.url === "/moved") {
+    if (request.url === "/cookies") {
+      response.setHeader("set-cookie", ["a=1; Path=/", "b=2; Path=/"]);
+      response.end("ok");
+    } else if (request.url === "/echo") {
+      response.end(request.headers.cookie ?? "");
+    } else if (request.url === "/moved") {
       response.writeHead(302, { location: "https://elsewhere.example.test/" });
       response.end();
     } else if (request.url === "/big") {
@@ -59,6 +72,9 @@ test("the made app's page reaches its own server only: no redirect, nothing over
     expect(sockets).toHaveLength(1);
     expect(await send(`${origin}/assets/app.css`)).toBe("fulfill 200 6");
     expect(await send(`${origin}/moved`)).toBe("abort");
+    // Both cookies reach the browser, and the browser's cookies reach the app.
+    expect(await send(`${origin}/cookies`)).toBe("fulfill 200 a=1; Path=/\nb=2; Path=/");
+    expect(await send(`${origin}/echo`)).toBe("fulfill 200 a=1; b=2");
     expect(await send(`${origin}/big`)).toBe("abort");
     expect(await send("data:image/png;base64,AA==")).toBe("continue");
     expect(await send("http://127.0.0.1:1/")).toBe("abort");

@@ -212,7 +212,8 @@ export interface LookRoute {
     url(): string;
     method(): string;
     isNavigationRequest(): boolean;
-    headers(): Record<string, string>;
+    /** Every header the browser sends, Cookie too. */
+    allHeaders(): Promise<Record<string, string>>;
     postDataBuffer(): Buffer | null;
   };
   abort(): Promise<void>;
@@ -332,7 +333,7 @@ export async function guardOrigin(context: LookContext, origin: string): Promise
       const body = request.postDataBuffer();
       const response = await fetch(url, {
         method: request.method(),
-        headers: request.headers(),
+        headers: await request.allHeaders(),
         ...(body ? { body } : {}),
         redirect: "manual",
         signal: AbortSignal.timeout(15000),
@@ -353,8 +354,12 @@ export async function guardOrigin(context: LookContext, origin: string): Promise
       }
       const headers: Record<string, string> = {};
       response.headers.forEach((value, name) => {
-        if (!HOP.has(name) && name !== "content-encoding") headers[name] = value;
+        if (!HOP.has(name) && name !== "content-encoding" && name !== "set-cookie")
+          headers[name] = value;
       });
+      // Each cookie on a line of its own, as Playwright takes several.
+      const cookies = response.headers.getSetCookie();
+      if (cookies.length) headers["set-cookie"] = cookies.join("\n");
       return route.fulfill({ status: response.status, headers, body: Buffer.concat(chunks) });
     })().catch(() => route.abort().catch(() => {}));
   });
