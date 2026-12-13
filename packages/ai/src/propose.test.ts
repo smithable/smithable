@@ -489,3 +489,65 @@ test("a look no setting gives comes back as a checked style rule; one naming a p
   expect(model.prompts[2]).toContain("color: red");
   expect(model.systems[0]).toContain('"kind":"style"');
 });
+
+// T3269 (T2085 finding 2): a proposal that takes away what a role could do is never a side line.
+describe("a create, read or write a role loses", () => {
+  const auth = Object.values(
+    import.meta.glob("../../../examples/crm/smithable.auth.yml", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  )[0] as string;
+  // sales may create every model; this takes it down to orders, so sales loses Customer and more.
+  const narrowed = {
+    kind: "operations",
+    operations: [{ op: "grant", args: { role: "sales", what: "create", names: ["Order"] } }],
+  };
+  const ask = (
+    request: string,
+    model: Provider,
+    conversation?: { request: string; reply: string }[],
+  ) =>
+    proposeChange({
+      request,
+      files: { spec, auth },
+      context: buildContext(index, request),
+      providers: [model],
+      ...(conversation ? { conversation } : {}),
+    });
+
+  test("goes back to the model, which keeps the access on the next round", async () => {
+    const model = scripted([narrowed, addPhone]);
+    const result = await ask("hello, add a phone number to customers", model);
+    expect(result.kind).toBe("change");
+    expect(model.prompts[1]).toContain(
+      "It takes away what the request did not ask to take away: sales can no longer create Customer records",
+    );
+  });
+
+  test("still taken away after the repairs, it is put to the person as its own question", async () => {
+    const model = scripted(Array(5).fill(narrowed));
+    const result = await ask("hello, add a phone number to customers", model);
+    expect(result).toMatchObject({
+      kind: "question",
+      question: expect.stringMatching(
+        /^To do this as planned, sales can no longer create Customer records.*\. Is that what you want\?$/,
+      ),
+      options: ["Yes, take it away", "No, keep it"],
+    });
+    // The question's yes lets that very change through.
+    const question = (result as { question: string }).question;
+    const yes = await ask("Yes, take it away", scripted([narrowed]), [
+      { request: "hello, add a phone number to customers", reply: question },
+    ]);
+    expect(yes.kind).toBe("change");
+  });
+
+  test("a request that names only other roles asks for it: no question", async () => {
+    const model = scripted([narrowed]);
+    const result = await ask("hello, only admins may add customers", model);
+    expect(model.prompts).toHaveLength(1);
+    expect(result).toMatchObject({ kind: "change", operations: narrowed.operations });
+  });
+});

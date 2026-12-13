@@ -3,6 +3,7 @@ import {
   closestStarter,
   readDescription,
   readSharing,
+  readsBothSharings,
   starterScore,
 } from "@smithable/ai";
 import {
@@ -76,9 +77,14 @@ const ACCESS_QUESTION =
   "Should everyone who signs in see all of these records, or each person only their own?";
 const SHARED_ANSWER = "Everyone who signs in sees all of these";
 const OWN_ANSWER = "Each person sees only their own";
+/** Offered when the description says both (T3269): what each role sees, as it says. */
+const ROLE_ANSWER = "It depends on the role, as the description says";
 
-/** Shared or each their own: a person's explicit choice, from the access question's two answers. */
-export type AccessChoice = "shared" | "own";
+/**
+ * Shared, each their own, or per role: a person's explicit choice, from the access question's
+ * answers. Per role keeps each person's records their own, and a role sees more only by its grants.
+ */
+export type AccessChoice = "shared" | "own" | "roles";
 
 /**
  * The access question before a first build (T2505): asked whenever the description names a team
@@ -91,7 +97,15 @@ export function accessQuestion(
   answered?: AccessChoice,
 ): { question: string; options: string[] } | undefined {
   return answered === undefined && worthAsking(description)
-    ? { question: ACCESS_QUESTION, options: [SHARED_ANSWER, OWN_ANSWER] }
+    ? {
+        question: ACCESS_QUESTION,
+        options: [
+          SHARED_ANSWER,
+          OWN_ANSWER,
+          // Said both ways: neither of the two fits, and a person should not have to say so (T3269).
+          ...(readsBothSharings(description) ? [ROLE_ANSWER] : []),
+        ],
+      }
     : undefined;
 }
 
@@ -106,11 +120,12 @@ function worthAsking(description: string): boolean {
   );
 }
 
-/** One of the access question's two choices, exactly as offered (case aside), else nothing. */
+/** One of the access question's choices, exactly as offered (case aside), else nothing. */
 export function accessChoice(answer: string): AccessChoice | undefined {
   const said = answer.trim().toLowerCase();
   if (said === SHARED_ANSWER.toLowerCase()) return "shared";
   if (said === OWN_ANSWER.toLowerCase()) return "own";
+  if (said === ROLE_ANSWER.toLowerCase()) return "roles";
   return undefined;
 }
 
@@ -146,7 +161,8 @@ export function keptOwn(
   // records to the others). So a private draft stays private until the person answers, and where
   // the description makes it worth asking (readSharing, the reader's team words: no model, never
   // a field's or a role's name) the question is shown first among the assumptions.
-  const sharing = answered ?? readSharing(description);
+  // Per role is each person's own, and what a role's grants open to it: the draft's grants stay.
+  const sharing = answered === "roles" ? "own" : (answered ?? readSharing(description));
   if (auth.defaultAccess === "private") {
     if (answered === "shared") {
       const opened = applyOperations({ spec, auth: authText }, [

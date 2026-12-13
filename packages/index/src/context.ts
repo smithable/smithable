@@ -49,6 +49,18 @@ export function buildContext(
     ).map(conceptText),
     "",
     `Menus: ${index.menus.map((m) => `${m.name}: [${m.pages.join(", ")}]`).join("; ")}`,
+    // Every reference between records, whatever the request names (T3269): a record reached
+    // through another is often not in the words.
+    ...(index.references?.length
+      ? [
+          `References between records: ${index.references
+            .map(
+              (r) =>
+                `${r.model}.${r.field} → ${r.to}${r.many ? " (many: those that refer back)" : ""}`,
+            )
+            .join("; ")}`,
+        ]
+      : []),
     "",
     "Operations (change the app only through these):",
     ...(options.operations ?? OPERATIONS).map(

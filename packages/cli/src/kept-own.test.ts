@@ -324,3 +324,26 @@ test("words alone never keep an outside audience's records shared (Fable M10942)
   );
   expect(access(answered.files)).toBe("shared");
 });
+
+// T3269 (T2085 finding 5): a description that says both, each their own and some seeing all, is
+// asked with a third answer, per role; neither of the two fits it.
+test("a description that says both is offered 'it depends on the role' (T3269)", () => {
+  const both =
+    "A support desk for our coffee machines. Customers should only see their own requests. Staff see all requests and answer them.";
+  expect(accessQuestion(both)?.options).toEqual([
+    "Everyone who signs in sees all of these",
+    "Each person sees only their own",
+    "It depends on the role, as the description says",
+  ]);
+  // Said one way only: the two answers, as before.
+  expect(
+    accessQuestion("A CRM for a small sales team: companies, contacts, deals.")?.options,
+  ).toHaveLength(2);
+  expect(accessChoice("it depends on the role, as the description says")).toBe("roles");
+  // Answered per role, a shared draft goes back to each person's own, and the roles' grants stay.
+  const kept = keptOwn(shared(support), both, support, "roles");
+  expect(access(kept.files)).toBe("private");
+  expect(kept.assumption?.chosen).toBe(
+    "Each person sees their own records, and what a role's grants open to it.",
+  );
+});

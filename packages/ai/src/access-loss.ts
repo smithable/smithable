@@ -1,0 +1,89 @@
+// What a model's proposal takes away from a role, checked by rule before it is proposed (T3269):
+// T2085's run had a proposal list "customer can no longer create SupportCase records" under what
+// else it touches, beside the change asked for, which took away the portal's first purpose. A
+// create, read or write a role had and loses is never a side line: the model is told to keep it,
+// and a proposal that still takes it away is put to the person as its own question.
+//
+// Asked for, and so let through: a request that keeps the role out ("customers can no longer open
+// cases", rolesExcluded) or limits the records to other roles ("only staff"), and the person's yes
+// to the question this check asked.
+import {
+  type AccessOperation,
+  type AuthIR,
+  modelAccess,
+  type ProjectFiles,
+  validateAuth,
+  validateSpec,
+} from "@smithable/core";
+import { rolesExcluded } from "./audience.js";
+
+/** The answer that lets a loss through, as the question offers it. */
+export const LOSS_YES = "Yes, take it away";
+export const LOSS_NO = "No, keep it";
+
+const OPERATIONS: AccessOperation[] = ["create", "read", "write"];
+
+const parsed = (files: ProjectFiles) => {
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
+  const auth =
+    ir && files.auth !== undefined
+      ? validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth
+      : undefined;
+  return { ir, auth };
+};
+
+/**
+ * What the change takes away that the request did not ask for, one plain line each ("customer can
+ * no longer create SupportCase records"); empty when nothing is lost or the request asks for it.
+ */
+export function lostAccess(
+  before: ProjectFiles,
+  after: ProjectFiles,
+  request: string,
+  conversation: { request: string; reply: string }[] = [],
+): string[] {
+  const was = parsed(before);
+  const now = parsed(after);
+  if (!was.ir || !now.ir || !was.auth || !now.auth) return [];
+  const asked = askedAway(was.auth, request);
+  const lines: string[] = [];
+  for (const model of now.ir.models) {
+    const old = was.ir.models.find((m) => m.name === model.name);
+    if (!old) continue;
+    const before = modelAccess(old, was.auth);
+    const after = modelAccess(model, now.auth);
+    for (const op of OPERATIONS)
+      for (const role of before[op].roles)
+        if (!after[op].roles.includes(role) && !asked(role))
+          lines.push(`${role} can no longer ${op} ${model.name} records`);
+  }
+  // The person said yes to this very question: the loss is theirs.
+  const last = conversation.at(-1);
+  if (
+    lines.length &&
+    request.trim().toLowerCase() === LOSS_YES.toLowerCase() &&
+    last &&
+    lines.every((line) => last.reply.includes(line))
+  )
+    return [];
+  return lines;
+}
+
+/** Whether the request takes something from the role: it keeps the role out, or names only others. */
+function askedAway(auth: AuthIR, request: string): (role: string) => boolean {
+  const { excluded, only } = rolesExcluded(auth, request);
+  return (role) => excluded.includes(role) || (only.length > 0 && !only.includes(role));
+}
+
+/** The question a loss is put as, when the model keeps proposing it. */
+export function lossQuestion(lines: string[]): { question: string; options: string[] } {
+  return {
+    question: `To do this as planned, ${lines.join(", and ")}. Is that what you want?`,
+    options: [LOSS_YES, LOSS_NO],
+  };
+}
+
+/** What the model is told when its proposal takes something away (a repair round). */
+export function lossProblem(lines: string[]): string {
+  return `It takes away what the request did not ask to take away: ${lines.join("; ")}. Keep that access as it is; if the request cannot be done without taking it away, answer with a question that asks the person.`;
+}

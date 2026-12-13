@@ -29,6 +29,7 @@ import {
   matchRequest,
   refusalOf,
 } from "@smithable/index";
+import { lossProblem, lossQuestion, lostAccess } from "./access-loss.js";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
 import {
@@ -473,13 +474,21 @@ export async function proposeChange(options: {
           generator: "same page",
         };
       const shut = audience && "problem" in audience ? audience.problem : undefined;
+      // A create, read or write a role loses that the request did not ask for (T3269): back to the
+      // model, and when it still takes it away, put to the person as its own question.
+      const lost =
+        checked.ok && !refused && !shut
+          ? lostAccess(files, checked.files, options.request, options.conversation)
+          : [];
+      if (lost.length && attempt === REPAIRS)
+        return { kind: "question", ...lossQuestion(lost), usage };
       const note = [
         typeof answer.note === "string" ? answer.note.trim() : undefined,
         audience && "note" in audience ? audience.note : undefined,
       ]
         .filter(Boolean)
         .join("\n\n");
-      if (checked.ok && !refused && !shut)
+      if (checked.ok && !refused && !shut && !lost.length)
         return {
           kind: "change",
           operations: checked.operations,
@@ -487,7 +496,7 @@ export async function proposeChange(options: {
           usage,
           ...(note ? { note } : {}),
         };
-      problem = checked.ok ? ((refused ?? shut) as string) : checked.message;
+      problem = checked.ok ? ((refused ?? shut ?? lossProblem(lost)) as string) : checked.message;
       prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.`;
     }
   }
