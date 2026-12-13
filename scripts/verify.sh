@@ -140,9 +140,10 @@ unset_workers=()
 skip= ended=
 for a in "${args[@]}"; do
   if [ -n "$ended" ]; then unset_workers+=("$a"); continue; fi
+  # A workers option with no value before `--` takes nothing from it.
+  if [ "$a" = -- ]; then ended=1 skip= unset_workers+=("$a"); continue; fi
   if [ -n "$skip" ]; then skip=; continue; fi
   case $a in
-    --) ended=1 unset_workers+=("$a") ;;
     --maxWorkers=* | --max-workers=*) ;;
     --maxWorkers | --max-workers) skip=1 ;;
     *) unset_workers+=("$a") ;;
