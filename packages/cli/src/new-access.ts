@@ -115,6 +115,8 @@ function worthAsking(description: string): boolean {
   // Each record said to be its writer's alone: private is the safe side, nothing to ask.
   if (words === "own") return false;
   if (words === "shared") return true;
+  // Said both ways: the per-role answer is offered (T3269).
+  if (readsBothSharings(description)) return true;
   const reading = readDescription(description);
   return (
     reading.audience === "team" || reading.trace.some((t) => t.as.split(", ").includes("team"))
@@ -303,16 +305,35 @@ function perRole(
       : [{ op: "setDefaultAccess", args: { access: "private" } }]),
     ...reads,
   ]);
-  if (!result.ok || result.files.auth === undefined)
-    return {
-      files,
-      assumption: {
-        part: "signedIn",
-        question,
-        chosen: `As the description says, per role: it could not be set (${result.ok ? "no rules file" : result.message}).`,
-        options: [SHARED_ANSWER, OWN_ANSWER],
-      },
-    };
+  if (!result.ok || result.files.auth === undefined) {
+    // The grants refused: each person's own at least, never left shared on a per-role answer.
+    const closed =
+      auth.defaultAccess === "private"
+        ? undefined
+        : applyOperations({ spec, auth: authText }, [
+            { op: "setDefaultAccess", args: { access: "private" } },
+          ]);
+    const why = result.ok ? "no rules file" : result.message;
+    return closed?.ok && closed.files.auth !== undefined
+      ? {
+          files: { ...files, "smithable.auth.yml": closed.files.auth },
+          assumption: {
+            part: "signedIn",
+            question,
+            chosen: `${OWN_ANSWER}: the roles' reading could not be set (${why}).`,
+            options: [SHARED_ANSWER],
+          },
+        }
+      : {
+          files,
+          assumption: {
+            part: "signedIn",
+            question,
+            chosen: `As the draft has it: per role could not be set (${closed && !closed.ok ? closed.message : why}).`,
+            options: [SHARED_ANSWER, OWN_ANSWER],
+          },
+        };
+  }
   const readers = reads.map((r) => r.args.role).join(", ");
   return {
     files: { ...files, "smithable.auth.yml": result.files.auth },

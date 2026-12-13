@@ -46,30 +46,33 @@ export function lostAccess(
   const was = parsed(before);
   const now = parsed(after);
   if (!was.ir || !now.ir || !was.auth || !now.auth) return [];
-  const asked = askedAway(was.auth, request);
-  const named = (model: string, op: AccessOperation) =>
-    namesModel(request, model) && VERBS[op].test(request);
-  const lines: string[] = [];
-  for (const model of now.ir.models) {
-    const old = was.ir.models.find((m) => m.name === model.name);
-    if (!old) continue;
-    const before = modelAccess(old, was.auth);
-    const after = modelAccess(model, now.auth);
-    for (const op of OPERATIONS)
-      for (const role of before[op].roles)
-        if (!after[op].roles.includes(role) && !(asked(role) && named(model.name, op)))
-          lines.push(`${role} can no longer ${op} ${model.name} records`);
-  }
-  // The person said yes to this very question: the loss is theirs.
+  const auth = was.auth;
+  const losses = (words: string) => {
+    // Asked for only where one clause names the role kept out, the model and the kind of access
+    // ("only admins may add customers, and staff may edit orders" excuses no loss of orders).
+    const clauses = words.split(/[.;:!?\n]|,|\b(?:and|but|while|whereas|och|men)\b/i);
+    const asked = (role: string, model: string, op: AccessOperation) =>
+      clauses.some((c) => askedAway(auth, c)(role) && namesModel(c, model) && VERBS[op].test(c));
+    const lines: string[] = [];
+    for (const model of now.ir?.models ?? []) {
+      const old = was.ir?.models.find((m) => m.name === model.name);
+      if (!old || !now.auth) continue;
+      const before = modelAccess(old, auth);
+      const after = modelAccess(model, now.auth);
+      for (const op of OPERATIONS)
+        for (const role of before[op].roles)
+          if (!after[op].roles.includes(role) && !asked(role, model.name, op))
+            lines.push(`${role} can no longer ${op} ${model.name} records`);
+    }
+    return lines;
+  };
+  // The person said yes to this very question, asked of the request before: the loss is theirs.
   const last = conversation.at(-1);
-  if (
-    lines.length &&
-    request.trim().toLowerCase() === LOSS_YES.toLowerCase() &&
-    last &&
-    last.reply.includes(lossQuestion(lines).question)
-  )
-    return [];
-  return lines;
+  if (last && request.trim().toLowerCase() === LOSS_YES.toLowerCase()) {
+    const earlier = losses(last.request);
+    if (earlier.length && last.reply.includes(lossQuestion(earlier).question)) return [];
+  }
+  return losses(request);
 }
 
 /** The words of each kind of access, in English and Swedish. */

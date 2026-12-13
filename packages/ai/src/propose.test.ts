@@ -552,6 +552,32 @@ describe("a create, read or write a role loses", () => {
     expect(result.kind).toBe("change");
   });
 
+  test("one clause names the role, the model and the access; another clause excuses nothing", async () => {
+    const customersOnly = {
+      kind: "operations",
+      operations: [
+        { op: "grant", args: { role: "sales", what: "create", names: ["Order", "FollowUp"] } },
+      ],
+    };
+    const model = scripted([customersOnly, addPhone]);
+    await ask("hello, only admins may add orders, and sales may add customers", model);
+    expect(model.prompts).toHaveLength(2);
+  });
+
+  test("a yes to a question about part of the losses lets that change through", async () => {
+    // Customer's create is asked for; FollowUp's is the question.
+    const request = "hello, only admins may add customers";
+    const first = await ask(request, scripted(Array(5).fill(narrowed)));
+    expect(first).toMatchObject({
+      kind: "question",
+      question:
+        "To do this as planned, sales can no longer create FollowUp records. Is that what you want?",
+    });
+    const reply = (first as { question: string }).question;
+    const yes = await ask("Yes, take it away", scripted([narrowed]), [{ request, reply }]);
+    expect(yes.kind).toBe("change");
+  });
+
   test("a yes after a reply that only listed the losses lets nothing through", async () => {
     const model = scripted(Array(5).fill(narrowed));
     const result = await ask("Yes, take it away", model, [

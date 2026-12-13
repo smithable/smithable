@@ -359,4 +359,15 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
     // Anyone else: their own only.
     expect(read.owner).toBe(true);
   }
+  // Nothing could be written: said, never quietly kept shared as the answer's doing.
+  const draft = shared(support);
+  failing.on = true;
+  try {
+    const refused = keptOwn(draft, both, support, "roles");
+    expect(refused.assumption?.chosen).toBe(
+      "As the draft has it: per role could not be set (refused for the test).",
+    );
+  } finally {
+    failing.on = false;
+  }
 });
