@@ -223,7 +223,7 @@ test("a branch that merged main has the same patch id locally and on the merged 
   }
 });
 
-test("--check-snapshot stops with exit 3 until the units have passed on the files", () => {
+test("--check-snapshot stops with exit 3 until the snapshot's test has passed on the files", () => {
   const { dir, write, commit } = repository();
   try {
     write(SNAPSHOT, entry("crm", "a.ts", "1"));
@@ -243,7 +243,10 @@ test("--check-snapshot stops with exit 3 until the units have passed on the file
       encoding: "utf8",
     });
     assert.equal(r.status, 3, r.stderr);
-    assert.match(r.stderr, /verify\.sh has not passed on these files/);
+    assert.match(
+      r.stderr,
+      /snapshot's test has not passed on these files.*VERIFY_SNAPSHOT=1 scripts\/verify\.sh/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -94,6 +94,10 @@ test("a code change is refused until lint is marked on its tree; the units are n
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /lint has not passed on this tree/);
   assert.match(r.stderr, /Run: scripts\/verify\.sh --lint/);
+  // A tag on that commit is refused as the branch is.
+  r = run("git tag v0 && git push -q origin v0");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /lint has not passed on this tree/);
   assert.equal(run("scripts/mark-verified.sh --lint").status, 0);
   // Lint's record alone, and no record of the units: the push goes, to a branch and as a tag.
   r = run("git push -q origin c/x");

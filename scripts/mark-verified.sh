@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The markers: a file named for the tree that scripts/verify.sh or a gate passed on (verified/), or lint
-# alone (verified/lint/), under the clone's common git dir, so every worktree shares them. The pre-push
-# hook (.githooks/pre-push) refuses without the lint marker, which the other stands for too; it no longer
+# The markers: a file named for the tree that a gate passed on, or scripts/verify.sh with the
+# generated-code snapshot's test where the gate's plan asks for it (verified/), or lint alone
+# (verified/lint/), under the clone's common git dir, so every worktree shares them. The pre-push hook
+# (.githooks/pre-push) refuses without the lint marker, which the other stands for too; it no longer
 # asks for the unit tests (T3223). The gate's plan reads verified/ (scripts/gate-plan.mjs).
 #   scripts/mark-verified.sh --tree           print the tree of the working copy as it is (tracked and
 #                                             new files, .gitignore respected), as a commit of it all would have
@@ -39,4 +40,4 @@ if [ -n "$gate" ]; then
   echo "mark-verified: the gate passed on tree $now."
   exit 0
 fi
-echo "mark-verified: lint, the build and the selected unit tests passed on tree $now."
+echo "mark-verified: lint, the build and the tests that were run passed on tree $now."
