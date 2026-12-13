@@ -102,3 +102,16 @@ test("without a way to close WebSockets nothing is read", async () => {
   await expect(guardVisitor(old)).rejects.toThrow(/Playwright 1.48/);
   await expect(guardOrigin(old, "http://localhost:5999")).rejects.toThrow(/Playwright 1.48/);
 });
+
+test("an error page is not measured", async () => {
+  const { readPageLook } = await import("./site-look.js");
+  const page = {
+    emulateMedia: async () => {},
+    goto: async () => ({ status: () => 404 }),
+    waitForLoadState: async () => {},
+    evaluate: async () => ({}),
+  };
+  await expect(
+    readPageLook(page, "https://site.example.test/gone", { type: false }),
+  ).rejects.toThrow("the page answered 404");
+});

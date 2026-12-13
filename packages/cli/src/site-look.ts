@@ -238,7 +238,7 @@ export interface LookContext {
 }
 export interface LookPage {
   emulateMedia(options: object): Promise<void>;
-  goto(url: string, options: object): Promise<unknown>;
+  goto(url: string, options: object): Promise<{ status(): number } | null>;
   waitForLoadState(state: string, options: object): Promise<void>;
   evaluate(script: string): Promise<unknown>;
 }
@@ -398,7 +398,10 @@ export async function readPageLook(
 ): Promise<Omit<PageLook, "path" | "type"> & { type?: TypeSheet }> {
   const read = async (colorScheme: "light" | "dark") => {
     await page.emulateMedia({ colorScheme });
-    await page.goto(href, { timeout: 15000, waitUntil: "domcontentloaded" });
+    // An error page is not the page: nothing of it is measured.
+    const response = await page.goto(href, { timeout: 15000, waitUntil: "domcontentloaded" });
+    const status = response?.status() ?? 0;
+    if (status >= 400) throw new Error(`the page answered ${status}`);
     await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
     return (await page.evaluate(LOOK_SAMPLE)) as Look;
   };
@@ -421,7 +424,7 @@ export async function readPageLook(
 export async function readLooks(
   browser: LookBrowser,
   base: string,
-  paths: string[],
+  pages: { path: string; address: string }[],
   visitor: boolean,
   /** Where a site's page ends up (a test's own); the guarded resolution otherwise. */
   resolve: (url: URL) => Promise<URL | undefined> = resolveAddress,
@@ -437,9 +440,9 @@ export async function readLooks(
   const page = await context.newPage();
   const looks: PageLook[] = [];
   const failed: { path: string; reason: string }[] = [];
-  for (const path of paths) {
+  for (const { path, address } of pages) {
     try {
-      const url = new URL(path, base);
+      const url = new URL(address, base);
       if (url.origin !== origin) {
         failed.push({ path, reason: "another address" });
         continue;

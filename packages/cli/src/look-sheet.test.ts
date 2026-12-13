@@ -152,7 +152,7 @@ test("with a browser: the site read as a visitor, robots.txt obeyed, the made ap
   const { said, io: out } = io();
   const sheet = await measureFromWebsite(dir, out, site, {
     browser: async () => ({ launch: async () => browser }),
-    robots: async (url) => url.pathname !== "/services",
+    robots: async (url) => !url.pathname.startsWith("/services"),
     resolve: async (url) => url,
     start: async () => ({
       base: "http://localhost:5999",
@@ -176,4 +176,20 @@ test("with a browser: the site read as a visitor, robots.txt obeyed, the made ap
   expect(said).toEqual([
     `Measured the look of 1 of the site's pages and the new app's; the sheet is outside the project: ${lookSheetPath(dir)}\n`,
   ]);
+});
+
+test("a browser that cannot start: the structure is kept, the look is said to be unmeasured", async () => {
+  const { said, io: out } = io();
+  const sheet = await measureFromWebsite(dir, out, site, {
+    browser: async () => ({
+      launch: async () => {
+        throw new Error("Executable doesn't exist");
+      },
+    }),
+    robots: async () => true,
+  });
+  expect(sheet?.notMeasured).toMatch(/^the browser could not start/);
+  expect(said[0]).toMatch(/^The look was not measured/);
+  const written = JSON.parse(readFileSync(lookSheetPath(dir), "utf8")) as LookSheet;
+  expect(written.map).toHaveLength(4);
 });

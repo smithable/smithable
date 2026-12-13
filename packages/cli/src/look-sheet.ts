@@ -119,15 +119,38 @@ export async function measureFromWebsite(
   const chosen = pagesToRead(map, normalPath(start.pathname));
   const allowed: typeof chosen = [];
   for (const entry of chosen) {
-    if (await (deps.robots ?? robotsAllow)(new URL(entry.source, start))) allowed.push(entry);
+    const address = new URL(
+      site.pages.find((p) => normalPath(new URL(p.url).pathname) === entry.source)?.url ??
+        entry.source,
+      start,
+    );
+    if (await (deps.robots ?? robotsAllow)(address)) allowed.push(entry);
     else sheet.source.skipped.push({ path: entry.source, reason: "robots.txt" });
   }
-  const browser = await chromium.launch();
+  // A browser that is installed but cannot start (its Chromium missing) is the no-browser case.
+  let browser: LookBrowser;
+  try {
+    browser = await chromium.launch();
+  } catch (error) {
+    sheet.notMeasured = `the browser could not start (${(error as Error).message.split("\n")[0]})`;
+    write();
+    io.out(`${NO_BROWSER}\n`);
+    return sheet;
+  }
+  // Each page is opened at the address the crawl read (its query, slash and file kept).
+  const crawled = new Map<string, string>();
+  for (const page of site.pages) {
+    const path = normalPath(new URL(page.url).pathname);
+    if (!crawled.has(path)) crawled.set(path, page.url);
+  }
   try {
     const read = await readLooks(
       browser,
       start.origin,
-      allowed.map((entry) => entry.source),
+      allowed.map((entry) => ({
+        path: entry.source,
+        address: crawled.get(entry.source) ?? entry.source,
+      })),
       true,
       ...(deps.resolve ? [deps.resolve] : []),
     );
@@ -137,7 +160,12 @@ export async function measureFromWebsite(
     const running = appPaths.length ? await (deps.start ?? startApp)(dir, quiet) : undefined;
     if (running) {
       try {
-        const made = await readLooks(browser, running.base, appPaths, false);
+        const made = await readLooks(
+          browser,
+          running.base,
+          appPaths.map((path) => ({ path, address: path })),
+          false,
+        );
         sheet.app.looks = made.looks;
         sheet.app.skipped.push(...made.failed);
       } finally {

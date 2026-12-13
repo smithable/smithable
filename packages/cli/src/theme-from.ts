@@ -13,6 +13,7 @@ import {
   type Look,
   type LookBrowser,
   readPageLook,
+  resolveAddress,
   robotsAllow,
   VISITOR_AGENT,
 } from "./site-look.js";
@@ -225,7 +226,10 @@ export async function themeFrom(
       viewport: { width: 1280, height: 900 },
     });
     await guardVisitor(context);
-    const read = await readPageLook(await context.newPage(), url.href, { type: false });
+    // The guard hands no redirect to the browser: the page is opened where its redirects lead.
+    const target = await resolveAddress(url);
+    if (!target) throw new Error("a redirect leaves the site, or robots.txt asks not to read it");
+    const read = await readPageLook(await context.newPage(), target.href, { type: false });
     light = read.light;
     dark = read.dark;
   } catch (error) {
