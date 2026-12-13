@@ -105,3 +105,18 @@ test("pages that differ by their query stay apart, and match the app page by the
     { source: "/page?id=2", app: null },
   ]);
 });
+
+test("a page on the app page's own path keeps it before one with a similar word", () => {
+  const at = (path: string) => ({ path, headings: 1, form: false, blocks: [], buttons: [] });
+  expect(pageMap([at("/our-services"), at("/services")], [at("/services")])).toEqual([
+    { source: "/our-services", app: null },
+    { source: "/services", app: "/services" },
+  ]);
+});
+
+test("a button keeps its query", () => {
+  const [first] = sourceStructure([
+    page("https://site.example/", '<main><h1>A</h1><a href="/page?id=2">Two</a></main>'),
+  ]);
+  expect(first?.buttons).toEqual([{ kind: "page", path: "/page?id=2" }]);
+});

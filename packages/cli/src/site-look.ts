@@ -178,7 +178,24 @@ export const TYPE_SAMPLE = `(() => {
  * Whether the site's robots.txt lets a visitor with our agent read this path. A missing file
  * (4xx) allows; one that cannot be read (5xx, no answer) does not, as RFC 9309 says.
  */
-export async function robotsAllow(url: URL, agent = VISITOR_AGENT): Promise<boolean> {
+export async function robotsAllow(
+  url: URL,
+  agent = VISITOR_AGENT,
+  /** One robots.txt per origin for a run that checks many addresses (the guard). */
+  cache?: Map<string, Promise<string | boolean>>,
+): Promise<boolean> {
+  let rules = cache?.get(url.origin);
+  if (!rules) {
+    rules = robotsRules(url, agent);
+    cache?.set(url.origin, rules);
+  }
+  const found = await rules;
+  // The path with its query: a rule may name one (`Disallow: /page?id=2`).
+  return typeof found === "boolean" ? found : allowedByRobots(found, url.pathname + url.search);
+}
+
+/** The site's robots.txt, or true when it has none (4xx), or false when it cannot be read. */
+async function robotsRules(url: URL, agent: string): Promise<string | boolean> {
   try {
     const { response } = await get(new URL("/robots.txt", url), AbortSignal.timeout(5000), agent);
     if (!response.ok) {
@@ -197,10 +214,9 @@ export async function robotsAllow(url: URL, agent = VISITOR_AGENT): Promise<bool
         break;
       }
     }
-    const text = Buffer.concat(chunks)
+    return Buffer.concat(chunks)
       .subarray(0, 500 * 1024)
       .toString("utf8");
-    return allowedByRobots(text, url.pathname);
   } catch {
     return false;
   }
@@ -265,6 +281,7 @@ async function closeSockets(context: LookContext): Promise<void> {
  * WebSockets are closed.
  */
 export async function guardVisitor(context: LookContext): Promise<void> {
+  const robots = new Map<string, Promise<string | boolean>>();
   await closeSockets(context);
   await context.route("**/*", (route) => {
     void (async () => {
@@ -278,7 +295,8 @@ export async function guardVisitor(context: LookContext): Promise<void> {
       if (url.protocol === "data:" || url.protocol === "blob:") return route.continue();
       if (request.method() !== "GET" || (url.protocol !== "http:" && url.protocol !== "https:"))
         return route.abort();
-      if (request.isNavigationRequest() && !(await robotsAllow(url))) return route.abort();
+      // Every address the reader fetches, a page's files too, as robots.txt allows.
+      if (!(await robotsAllow(url, VISITOR_AGENT, robots))) return route.abort();
       try {
         // No redirect is handed to the browser: its next hop might not come through here again.
         // The pages read are resolved beforehand (resolveAddress); a resource that moves is lost.

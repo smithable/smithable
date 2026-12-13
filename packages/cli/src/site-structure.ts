@@ -66,7 +66,7 @@ function target(href: string | undefined, page: string): ButtonTarget | undefine
   try {
     const to = new URL(href, page);
     if (!sameSiteAddress(to.href, page) || to.username || to.password) return undefined;
-    return { kind: "page", path: normalPath(to.pathname) };
+    return { kind: "page", path: normalPath(to.pathname) + to.search };
   } catch {
     return undefined;
   }
@@ -185,18 +185,24 @@ export function pageMap(
   source: StructurePage[],
   app: StructurePage[],
 ): { source: string; app: string | null }[] {
+  // An app page has no query: a source page is matched by its path alone. Same paths first, so
+  // a page that is the app page's own is never beaten to it by a page with a similar word.
+  const bare = (path: string) => path.split("?")[0] ?? path;
   const taken = new Set<string>();
-  return source.map(({ path }) => {
-    // An app page has no query: a source page is matched by its path alone.
-    const bare = path.split("?")[0] ?? path;
-    const found =
-      app.find((page) => page.path === bare && !taken.has(page.path)) ??
-      (bare === "/"
-        ? undefined
-        : app.find(
-            (page) => page.path !== "/" && !taken.has(page.path) && stem(page.path) === stem(path),
-          ));
+  const matched = source.map(({ path }) => {
+    const found = app.find((page) => page.path === bare(path) && !taken.has(page.path));
     if (found) taken.add(found.path);
-    return { source: path, app: found?.path ?? null };
+    return found?.path ?? null;
+  });
+  return source.map(({ path }, index) => {
+    let found = matched[index] ?? null;
+    if (!found && bare(path) !== "/") {
+      found =
+        app.find(
+          (page) => page.path !== "/" && !taken.has(page.path) && stem(page.path) === stem(path),
+        )?.path ?? null;
+      if (found) taken.add(found);
+    }
+    return { source: path, app: found };
   });
 }
