@@ -207,32 +207,65 @@ function read(texts: Record<string, string>): Read {
   return { ir, auth: a.auth as AuthIR, content: content?.content, ux: ux?.ux, errors };
 }
 
-/** The line of each value in withPayload's text (JSON with one value a line). */
-function lineOf(text: string, path: Path): number {
-  const doc = JSON.parse(text);
-  let line = 1;
-  let found = 0;
-  const walk = (value: unknown, p: Path) => {
-    if (found) return;
-    if (JSON.stringify(p) === JSON.stringify(path)) found = line;
-    if (value && typeof value === "object") {
-      const entries = Object.entries(value);
-      if (!entries.length) return;
-      for (const [k, v] of entries) {
-        line++;
-        walk(v, [...p, Array.isArray(value) ? Number(k) : k]);
-        if (found) return;
+/**
+ * Where each value stands in withPayload's text (JSON with one value a line), by its path: its
+ * first line and its last. A text is read once for all its values: a large example asks for
+ * thousands of them in a round.
+ */
+const linesOf = memo<Map<string, [number, number]>>(8);
+function lines(text: string): Map<string, [number, number]> {
+  return linesOf(text, () => {
+    const found = new Map<string, [number, number]>();
+    let line = 1;
+    const walk = (value: unknown, p: Path) => {
+      const first = line;
+      if (value && typeof value === "object") {
+        const entries = Object.entries(value);
+        for (const [k, v] of entries) {
+          line++;
+          walk(v, [...p, Array.isArray(value) ? Number(k) : k]);
+        }
+        if (entries.length) line++;
       }
-      line++;
-    }
-  };
-  walk(doc, []);
-  return found;
+      found.set(JSON.stringify(p), [first, line]);
+    };
+    walk(JSON.parse(text), []);
+    return found;
+  });
+}
+function lineOf(text: string, path: Path): number {
+  return lines(text).get(JSON.stringify(path))?.[0] ?? 0;
+}
+
+/** A part of a file the payload made (the file has none there) with values under it. */
+interface Made {
+  file: string;
+  part: Path;
+  values: Leaf[];
+}
+
+/**
+ * The topmost part over a value that the file does not have itself and that an error names: a
+ * section's texts on a page without that section, say. Such a part is refused whole.
+ */
+function refusedPart(docs: Docs, texts: Record<string, string>, bad: Set<string>, l: Leaf) {
+  const at = lines(texts[l.file] as string);
+  let node: unknown = docs[l.file];
+  for (let n = 1; n < l.path.length; n++) {
+    const key = l.path[n - 1] as string;
+    node = node && typeof node === "object" ? (node as Doc)[key] : undefined;
+    if (node !== undefined) continue;
+    const part = l.path.slice(0, n);
+    if (bad.has(`${l.file}:${at.get(JSON.stringify(part))?.[0]}`)) return part;
+  }
+  return undefined;
 }
 
 /**
  * The values that take the payload with every file valid: all at first; then those on a line
- * with an error are left out, until none is; the rest by halving.
+ * with an error are left out, until none is; the rest file by file, by halving, with the parts
+ * only the payload makes tried apart (below). Which values come out is an outcome of the order
+ * they are tried in where two exclude each other; the test needs them valid together, and many.
  */
 function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
   let set = all;
@@ -264,7 +297,27 @@ function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
       const lineKey = (l: Leaf) => `${l.file}:${lineOf(texts[l.file] as string, l.path)}`;
       const onBad = new Map<string, Leaf[]>();
       const rest: Leaf[] = [];
+      // A value that a deeper one of this try has written over (a text where the deeper one
+      // needs a part) is not judged by the error on its line: it is tried again without those,
+      // and they after it.
+      const through = new Set<string>();
+      for (const l of part)
+        for (let n = 1; n < l.path.length; n++)
+          through.add(JSON.stringify([l.file, l.path.slice(0, n)]));
+      const written = part.filter(
+        (l) => through.has(JSON.stringify([l.file, l.path])) && bad.has(lineKey(l)),
+      );
+      const writers = part.filter((l) =>
+        written.some(
+          (w) =>
+            w.file === l.file &&
+            l.path.length > w.path.length &&
+            w.path.every((k, i) => l.path[i] === k),
+        ),
+      );
+      const apart = new Set([...written, ...writers]);
       for (const l of part) {
+        if (apart.has(l)) continue;
         const key = lineKey(l);
         if (bad.has(key)) onBad.set(key, [...(onBad.get(key) ?? []), l]);
         else rest.push(l);
@@ -272,6 +325,8 @@ function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
       if (rest.length < part.length) {
         tryAdd(rest);
         for (const shared of onBad.values()) if (shared.length > 1) tryAdd(shared, false);
+        tryAdd(written);
+        tryAdd(writers);
         return;
       }
     }
@@ -279,7 +334,60 @@ function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
     tryAdd(part.slice(0, half), byLine);
     tryAdd(part.slice(half), byLine);
   };
-  tryAdd(set);
+  // File by file, in the order they are read: a file is read only when those before it are
+  // valid, so its errors show only once their values are settled.
+  for (const file of Object.keys(docs)) {
+    let mine = set.filter((l) => l.file === file);
+    // The parts only the payload makes and the file refuses are set aside with their values, a
+    // whole part on one error. A large example's content file has thousands of such values, and
+    // tried one by one each cost a read of the files.
+    const aside = new Map<string, Made>();
+    for (let round = 0; round < 8; round++) {
+      const texts = withPayload(docs, [...kept, ...mine], payload);
+      const { errors } = read(texts);
+      if (!errors.length) break;
+      const bad = new Set(errors.map((e) => `${e.file}:${e.line}`));
+      const next: Leaf[] = [];
+      for (const l of mine) {
+        const part = refusedPart(docs, texts, bad, l);
+        if (!part) {
+          next.push(l);
+          continue;
+        }
+        const key = JSON.stringify(part);
+        const made = aside.get(key) ?? { file, part, values: [] };
+        made.values.push(l);
+        aside.set(key, made);
+      }
+      if (next.length === mine.length) break;
+      mine = next;
+    }
+    tryAdd(mine);
+    // The values set aside, one of each part in a read: what is wrong inside one such part does
+    // not depend on another, so an error within a part refuses that part's value and no other.
+    // The rest is read once more before it is kept; an error anywhere else, or in that second
+    // read, sends the round's values the long way (tryAdd), as before.
+    const parts = [...aside.values()];
+    for (let n = 0; parts.some((p) => n < p.values.length); n++) {
+      const tried = parts.filter((p) => n < p.values.length);
+      const values = tried.map((p) => p.values[n] as Leaf);
+      const texts = withPayload(docs, [...kept, ...values], payload);
+      const at = lines(texts[file] as string);
+      const ranges = tried.map((p) => at.get(JSON.stringify(p.part)));
+      const refused = new Set<Leaf>();
+      let elsewhere = false;
+      for (const e of read(texts).errors) {
+        const i =
+          e.file === file ? ranges.findIndex((r) => r && e.line >= r[0] && e.line <= r[1]) : -1;
+        if (i < 0) elsewhere = true;
+        else refused.add(values[i] as Leaf);
+      }
+      const rest = values.filter((v) => !refused.has(v));
+      if (!elsewhere && !read(withPayload(docs, [...kept, ...rest], payload)).errors.length)
+        kept.push(...rest);
+      else tryAdd(values);
+    }
+  }
   return kept;
 }
 
