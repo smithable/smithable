@@ -73,7 +73,7 @@ export async function pastOverlay(page) {
  * While the picker is open only the preview and the picker show; closing brings back the rest.
  * A theme card is only tried on in the preview (T1164): no operation, and Cancel takes it off.
  */
-async function checkPickerAlone(browser, base) {
+async function checkPickerAlone(browser, base, shot) {
   // Docked Smith, and No code as a third window.
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await stubPictureCatalogue(context);
@@ -120,19 +120,35 @@ async function checkPickerAlone(browser, base) {
     const box = page.getByRole("textbox", { name: "Describe a change, or ask a question" });
     await box.fill("Change the font");
     await box.press("Enter");
-    await page.locator(".look-panel").waitFor();
+    // Smith's line first: it says the request was read as one for the look.
     await page
       .getByText("Here is the look: pick a font under Font, or tell me which one.")
       .first()
-      .waitFor();
+      .waitFor()
+      .catch(async (error) => {
+        const said = await page
+          .locator('[data-window="smith"]')
+          .innerText()
+          .catch(() => "");
+        throw new Error(
+          `no look line after "Change the font"; Smith's window ends: ${said.slice(-400)}`,
+          { cause: error },
+        );
+      });
+    // Look opens: its panel, or the look editor for an app without a look file of its own.
+    await page.locator(".look-panel, dialog.look-editor-dialog[open]").first().waitFor();
     assert.deepEqual(sent, [], "a look request wrote something");
+  } catch (error) {
+    if (shot) await page.screenshot({ path: shot }).catch(() => {});
+    throw error;
   } finally {
     await context.close();
   }
 }
 
-export async function checkFirstLook(browser, base) {
-  await checkPickerAlone(browser, base);
+/** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
+export async function checkFirstLook(browser, base, shot) {
+  await checkPickerAlone(browser, base, shot);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await stubPictureCatalogue(context);

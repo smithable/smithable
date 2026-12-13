@@ -49,6 +49,30 @@ function pageWords(ir: SpecIR, content: ContentIR, id: string): string {
         : named;
 }
 
+/**
+ * The pages as Smith names them, no two alike. Pages that would read the same (my-bookings and
+ * bookings, both "bookings") are named by their ids instead, until no two read alike: a renamed
+ * page may meet a third page's words (one titled "My bookings"). Two ids that read alike
+ * (myBookings and my-bookings, on routes of their own) are written as they are. A page only moves
+ * forward (words, the id read out, the id), so the loop ends.
+ */
+function pageNames(ir: SpecIR, content: ContentIR, pages: SpecIR["pages"]): Map<string, string> {
+  const byId = (id: string) => humanize(id).toLowerCase();
+  const said = new Map(pages.map((p) => [p.id, pageWords(ir, content, p.id)]));
+  for (let changed = true; changed; ) {
+    changed = false;
+    const all = [...said.values()];
+    for (const [id, w] of said) {
+      if (w === id || all.filter((x) => x === w).length < 2) continue;
+      const twin = pages.some((o) => o.id !== id && byId(o.id) === w);
+      if (w === byId(id) && !twin) continue;
+      said.set(id, w === byId(id) ? id : byId(id));
+      changed = true;
+    }
+  }
+  return said;
+}
+
 /** The five parts of Smith's presentation of the app. */
 export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyContent()): Part[] {
   const parts: Part[] = [];
@@ -72,24 +96,7 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
     const ordered = [...ir.pages].sort((a, b) => Number(b.route === "/") - Number(a.route === "/"));
     const open = ordered.filter((p) => !auth || auth.public.pages.includes(p.id));
     const closed = ordered.filter((p) => !open.includes(p));
-    // Pages that would read the same (my-bookings and bookings, both "bookings") are named by their
-    // ids instead, until no two read alike: a renamed page may meet a third page's words (one
-    // titled "My bookings"). Two ids that read alike (myBookings and my-bookings, on routes of their
-    // own) are written as they are. A page only moves forward (words, the id read out, the id), so
-    // the loop ends.
-    const byId = (id: string) => humanize(id).toLowerCase();
-    const said = new Map(ordered.map((p) => [p.id, pageWords(ir, content, p.id)]));
-    for (let changed = true; changed; ) {
-      changed = false;
-      const all = [...said.values()];
-      for (const [id, w] of said) {
-        if (w === id || all.filter((x) => x === w).length < 2) continue;
-        const twin = ordered.some((o) => o.id !== id && byId(o.id) === w);
-        if (w === byId(id) && !twin) continue;
-        said.set(id, w === byId(id) ? id : byId(id));
-        changed = true;
-      }
-    }
+    const said = pageNames(ir, content, ordered);
     const words = (pages: typeof ordered) => list(pages.map((p) => said.get(p.id) ?? ""));
     const text =
       open.length && closed.length
@@ -259,4 +266,75 @@ function whoUses(auth?: AuthIR): string {
   return auth.public.pages.length
     ? `Anyone can see its public pages; ${signers}.`
     : `${signers.charAt(0).toUpperCase()}${signers.slice(1)}.`;
+}
+
+/** One stop of Smith's walk through the preview: the page's address and his line there. */
+export interface WalkStop {
+  /** The preview path the stop opens. */
+  path: string;
+  /** The page as the chip that proposes it names it ("the bookings page"). */
+  name: string;
+  /** One short sentence. */
+  text: string;
+}
+
+/** How many pages the walk shows: a few, not all (T3184). */
+const WALK_PAGES = 4;
+
+/**
+ * Smith's walk through the preview after "Show me the app" (T3184; Johan, 2026-12-05): a few of
+ * the app's main pages, by rule from the spec, one line at each. The way in comes first (the page
+ * at "/", then landing pages, which the menu leaves out), then the menus' pages in their order,
+ * those open to everyone before those for people who sign in (the preview is signed in as the
+ * owner, so it shows them all). Pages whose address takes a value (a record's own) are left out.
+ */
+export function walk(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyContent()): WalkStop[] {
+  const signs = auth !== undefined && auth.signIn !== "none";
+  const access = (p: SpecIR["pages"][number]) => (auth ? pageAccess(p, auth) : undefined);
+  const rank = (p: SpecIR["pages"][number]) =>
+    p.route === "/" ? 3 : p.pattern.kind === "landing" ? 2 : !signs || access(p)?.public ? 1 : 0;
+  const menus = new Set(ir.navigation.flatMap((m) => m.pages));
+  // Pages in no menu are not main pages, except the way in.
+  const wayIn = ir.pages.filter((p) => !menus.has(p.id) && rank(p) >= 2).map((p) => p.id);
+  const order = [...menus, ...wayIn]
+    .map((id) => ir.pages.find((p) => p.id === id))
+    .filter((p): p is SpecIR["pages"][number] => p !== undefined && !p.route.includes("$"))
+    .sort((a, b) => rank(b) - rank(a));
+  const said = pageNames(ir, content, order);
+  const stops = order.slice(0, WALK_PAGES).map((page, at) => {
+    // A page with a title of its own is named by it, as written, unless another page has it too.
+    const own = content.pages[page.id]?.title;
+    const title =
+      own &&
+      order.filter((p) => content.pages[p.id]?.title?.toLowerCase() === own.toLowerCase())
+        .length === 1
+        ? own
+        : undefined;
+    const words = said.get(page.id) ?? "";
+    const name = title
+      ? `“${title}”`
+      : /^(the|a|an) /.test(words) || / page$/.test(words)
+        ? words
+        : `the ${words} page`;
+    const open = !signs || access(page)?.public;
+    const description = page.description?.trim().replace(/\.$/, "");
+    const roles = (access(page)?.roles ?? []).filter((r) => r !== "admin");
+    const tail = description
+      ? `: ${description.charAt(0).toLowerCase()}${description.slice(1)}`
+      : at === 0 && rank(page) >= 2 && open
+        ? ", the first thing visitors see"
+        : !signs
+          ? ""
+          : open
+            ? ", open to everyone"
+            : roles.length
+              ? `, for those who sign in as ${list(roles, "or")}`
+              : ", for admins";
+    return { path: page.route, name, tail };
+  });
+  // Names that still read alike once written out are told apart by their addresses.
+  return stops.map(({ path, name, tail }) => {
+    const named = stops.filter((o) => o.name === name).length > 1 ? `the page at ${path}` : name;
+    return { path, name: named, text: `This is ${named}${tail}.` };
+  });
 }

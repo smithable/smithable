@@ -7,7 +7,7 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { expect, test } from "vitest";
-import { brief, present } from "./present.js";
+import { brief, present, walk } from "./present.js";
 
 // Smith's presentation (docs/design/smith-first.md §3): five parts from the files, by rule.
 const ir = validateSpec({
@@ -224,4 +224,74 @@ test("the short presentation says what the app is for and who uses it, in one pa
   expect(brief(ir, undefined, content)[0]?.text).toBe(
     "This is Stillwater Yoga. A studio's site where visitors see the schedule and members book classes.",
   );
+});
+
+// Smith's walk through the preview (T3184): the way in first, then the open pages, then the rest.
+test("the walk shows a few main pages, the way in first, each with who it is for", () => {
+  expect(walk(ir, auth, content)).toEqual([
+    {
+      path: "/home",
+      name: "the home page",
+      text: "This is the home page, the first thing visitors see.",
+    },
+    { path: "/schedule", name: "“Schedule”", text: "This is “Schedule”, open to everyone." },
+    {
+      path: "/bookings",
+      name: "the bookings page",
+      text: "This is the bookings page, for those who sign in as member or team.",
+    },
+  ]);
+  // Without sign-in nothing is said of who a page is for; untitled, a list is named by its kind.
+  expect(walk(ir).map((s) => s.text)).toEqual([
+    "This is the home page, the first thing visitors see.",
+    "This is the sessions page.",
+    "This is the bookings page.",
+  ]);
+});
+
+test("the walk leaves out pages in no menu but the way in, and names two pages titled alike apart", () => {
+  const menu = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    fields: { number: string! }
+  Return:
+    fields: { number: string! }
+pages:
+  orders: { crud: Order }
+  returns: { crud: Return }
+  hidden: { crud: Order }
+navigation: [orders, returns]
+`,
+  }).ir as SpecIR;
+  const titled = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: "smithableContent: 0.1\npages:\n  orders: { title: Orders }\n  returns: { title: Orders }\n",
+    },
+    menu,
+  ).content as ContentIR;
+  const stops = walk(menu, undefined, titled);
+  expect(stops.map((s) => s.path)).toEqual(["/orders", "/returns"]);
+  expect(new Set(stops.map((s) => s.name)).size).toBe(2);
+});
+
+test("the walk tells apart pages whose names read alike once written out", () => {
+  const twins = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    fields: { number: string! }
+pages:
+  orders: { crud: Order }
+  ordersPage: { crud: Order }
+navigation: [orders, ordersPage]
+`,
+  }).ir as SpecIR;
+  const stops = walk(twins);
+  expect(new Set(stops.map((s) => s.name)).size).toBe(stops.length);
 });
