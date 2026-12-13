@@ -9,10 +9,10 @@ import { contrast, gamutMap, hexOf, hexToRgb, parseTheme, rgbToOklch } from "@sm
 import { isPrivate } from "./from-page.js";
 import type { Io } from "./io.js";
 import {
-  guardPrivate,
+  guardVisitor,
   type Look,
   type LookBrowser,
-  readPage,
+  readPageLook,
   robotsAllow,
   VISITOR_AGENT,
 } from "./site-look.js";
@@ -221,10 +221,11 @@ export async function themeFrom(
   try {
     const context = await browser.newContext({
       userAgent: VISITOR_AGENT,
+      serviceWorkers: "block",
       viewport: { width: 1280, height: 900 },
     });
-    await guardPrivate(context);
-    const read = await readPage(await context.newPage(), url.href);
+    await guardVisitor(context);
+    const read = await readPageLook(await context.newPage(), url.href, { type: false });
     light = read.light;
     dark = read.dark;
   } catch (error) {

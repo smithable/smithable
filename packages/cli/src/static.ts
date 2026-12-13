@@ -507,23 +507,33 @@ export async function startApp(
   child.stderr?.on("data", (d) => {
     said += String(d);
   });
+  // A program that cannot be started says so here, never as an unhandled error.
+  let failed: Error | undefined;
+  child.on("error", (error) => {
+    failed = error;
+  });
   const kill = () => child.kill();
   process.on("exit", kill);
   const stop = () => {
     kill();
     process.off("exit", kill);
   };
-  for (let waited = 0; ; waited += 500) {
-    const status = await fetch(`${base}/sign-in`).then(
-      (r) => r.status,
-      () => 0,
-    );
-    if (status > 0 && status < 500) return { base, stop };
-    if (waited > 120000 || child.exitCode !== null) {
-      stop();
-      io.err(`The app did not start at ${base}.\n${said}`);
-      return undefined;
+  try {
+    for (let waited = 0; ; waited += 500) {
+      const status = await fetch(`${base}/sign-in`).then(
+        (r) => r.status,
+        () => 0,
+      );
+      if (status > 0 && status < 500 && !failed) return { base, stop };
+      if (waited > 120000 || child.exitCode !== null || failed) {
+        stop();
+        io.err(`The app did not start at ${base}.\n${failed ? failed.message : said}`);
+        return undefined;
+      }
+      await new Promise((done) => setTimeout(done, 500));
     }
-    await new Promise((done) => setTimeout(done, 500));
+  } catch (error) {
+    stop();
+    throw error;
   }
 }

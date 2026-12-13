@@ -71,6 +71,11 @@ test("the sheet is kept in the user's cache, never in the project", () => {
   expect(path.startsWith(dir)).toBe(false);
 });
 
+test("a cache folder set inside the project is not used", () => {
+  process.env.XDG_CACHE_HOME = join(dir, "cache");
+  expect(lookSheetPath(dir).startsWith(dir)).toBe(false);
+});
+
 test("the home first, then pages the app has, three at most", () => {
   const map = [
     { source: "/careers", app: null },
@@ -164,9 +169,8 @@ test("with a browser: the site read as a visitor, robots.txt obeyed, the made ap
   const site0 = visits.filter((v) => v.href.startsWith("https://joinery.example"));
   expect(site0.length).toBeGreaterThan(0);
   expect(site0.every((v) => v.guarded && v.agent?.includes("Smithable"))).toBe(true);
-  expect(
-    visits.filter((v) => v.href.startsWith("http://localhost:5999/")).every((v) => !v.guarded),
-  ).toBe(true);
+  const app0 = visits.filter((v) => v.href.startsWith("http://localhost:5999/"));
+  expect(app0.every((v) => v.guarded && !v.agent)).toBe(true);
   expect(said).toEqual([
     `Measured the look of 1 of the site's pages and the new app's; the sheet is outside the project: ${lookSheetPath(dir)}\n`,
   ]);

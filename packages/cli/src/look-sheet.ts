@@ -3,9 +3,9 @@
 // Nothing in the made app changes, and nothing here fails the build: what cannot be measured is
 // said in one line.
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import type { Io } from "./io.js";
 import type { SiteReadPage } from "./site-bundle.js";
 import { type LookBrowser, type PageLook, readLooks, robotsAllow } from "./site-look.js";
@@ -43,7 +43,10 @@ export interface LookSheet {
 export function lookSheetPath(dir: string): string {
   const project = resolve(dir);
   const id = createHash("sha256").update(project).digest("hex").slice(0, 8);
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
+  // A cache folder set inside the project would put the site's figures in it: the home's then.
+  const set = process.env.XDG_CACHE_HOME ? resolve(process.env.XDG_CACHE_HOME) : undefined;
+  const inside = (folder: string) => folder === project || folder.startsWith(`${project}${sep}`);
+  const cache = set && !inside(set) ? set : join(homedir(), ".cache");
   return join(cache, "smithable", "look-sheets", `${basename(project)}-${id}`, "sheet.json");
 }
 
@@ -83,7 +86,10 @@ export async function measureFromWebsite(
   const path = lookSheetPath(dir);
   const write = () => {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(sheet, null, 2)}\n`);
+    // A new file renamed into place: a link left at the sheet's name is replaced, never followed.
+    const temporary = `${path}.${process.pid}.${Date.now()}`;
+    writeFileSync(temporary, `${JSON.stringify(sheet, null, 2)}\n`, { flag: "wx" });
+    renameSync(temporary, path);
   };
   // The app's Playwright or a global one; its page and context are the ones the reader names.
   const chromium = await (

@@ -2,8 +2,7 @@
 // say, in light and dark, with its type per role. Reads as `theme --from` does: as a visitor,
 // with Smithable's own user agent, robots.txt obeyed, private addresses refused. It needs a
 // browser (Playwright); the caller says what happens without one.
-import { lookup } from "node:dns/promises";
-import { allowedByRobots, get, isPrivate } from "./from-page.js";
+import { allowedByRobots, get } from "./from-page.js";
 import { VERSION } from "./version.js";
 
 /** What a page looks like in one color scheme, as its computed styles say. */
@@ -174,20 +173,35 @@ export const TYPE_SAMPLE = `(() => {
   return out;
 })()`;
 
-/** Whether the site's robots.txt lets a visitor with our agent read this path (none: yes). */
+/**
+ * Whether the site's robots.txt lets a visitor with our agent read this path. A missing file
+ * (4xx) allows; one that cannot be read (5xx, no answer) does not, as RFC 9309 says.
+ */
 export async function robotsAllow(url: URL, agent = VISITOR_AGENT): Promise<boolean> {
   try {
     const { response } = await get(new URL("/robots.txt", url), AbortSignal.timeout(5000), agent);
     if (!response.ok) {
       response.stream.resume();
-      return true;
+      return response.status >= 400 && response.status < 500;
     }
     const chunks: Buffer[] = [];
     for await (const c of response.stream) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
     return allowedByRobots(Buffer.concat(chunks).toString("utf8"), url.pathname);
   } catch {
-    return true;
+    return false;
   }
+}
+
+/** A request as the reader sees it, and what it may answer with. */
+export interface LookRoute {
+  request(): { url(): string; method(): string; isNavigationRequest(): boolean };
+  abort(): Promise<void>;
+  continue(): Promise<void>;
+  fulfill(response: {
+    status: number;
+    headers: Record<string, string>;
+    body: Buffer;
+  }): Promise<void>;
 }
 
 /** What the reader needs of a Playwright browser. */
@@ -196,14 +210,9 @@ export interface LookBrowser {
   close(): Promise<void>;
 }
 export interface LookContext {
-  route(
-    url: string,
-    handler: (route: {
-      request(): { url(): string };
-      abort(): Promise<void>;
-      continue(): Promise<void>;
-    }) => void,
-  ): Promise<void>;
+  route(url: string, handler: (route: LookRoute) => void): Promise<void>;
+  /** Playwright 1.48 and later: WebSockets are not covered by route. */
+  routeWebSocket?(url: RegExp, handler: (ws: { close(): Promise<void> }) => void): Promise<void>;
   newPage(): Promise<LookPage>;
 }
 export interface LookPage {
@@ -213,39 +222,83 @@ export interface LookPage {
   evaluate(script: string): Promise<unknown>;
 }
 
-/** Every request of the page to a public address only: a site cannot make the browser reach ours. */
-export async function guardPrivate(context: LookContext): Promise<void> {
-  const hostAllowed = new Map<string, Promise<boolean>>();
+/** The most a resource read for a look may be. */
+const RESOURCE_CAP = 8 * 1024 * 1024;
+/** Headers that describe the connection, not the resource: not passed on. */
+const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "content-length"]);
+
+/**
+ * Every request of a site's page goes through the CLI's own guarded fetch (`get`): its address is
+ * resolved once, checked to be public and connected to as resolved, on each redirect too, so the
+ * browser never reaches a private address on its own. Only GET; a page itself (a navigation)
+ * only where robots.txt allows it. Service workers are blocked when the context is made, and
+ * WebSockets are closed.
+ */
+export async function guardVisitor(context: LookContext): Promise<void> {
+  await context.routeWebSocket?.(/.*/, (ws) => void ws.close());
   await context.route("**/*", (route) => {
-    let u: URL;
-    try {
-      u = new URL(route.request().url());
-    } catch {
-      void route.abort();
-      return;
-    }
-    if (u.protocol === "data:" || u.protocol === "blob:") {
-      void route.continue();
-      return;
-    }
-    if (u.protocol !== "http:" && u.protocol !== "https:") {
-      void route.abort();
-      return;
-    }
-    const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    let checked = hostAllowed.get(host);
-    if (!checked) {
-      checked = lookup(host, { all: true, verbatim: true })
-        .then((addrs) => addrs.length > 0 && !addrs.some((a) => isPrivate(a.address)))
-        .catch(() => false);
-      hostAllowed.set(host, checked);
-    }
-    void checked.then((ok) => (ok ? route.continue() : route.abort()));
+    void (async () => {
+      const request = route.request();
+      let url: URL;
+      try {
+        url = new URL(request.url());
+      } catch {
+        return route.abort();
+      }
+      if (url.protocol === "data:" || url.protocol === "blob:") return route.continue();
+      if (request.method() !== "GET" || (url.protocol !== "http:" && url.protocol !== "https:"))
+        return route.abort();
+      if (request.isNavigationRequest() && !(await robotsAllow(url))) return route.abort();
+      try {
+        const { response } = await get(url, AbortSignal.timeout(15000), VISITOR_AGENT);
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const c of response.stream) {
+          const chunk = Buffer.isBuffer(c) ? c : Buffer.from(c);
+          size += chunk.length;
+          if (size > RESOURCE_CAP) {
+            response.stream.destroy();
+            return route.abort();
+          }
+          chunks.push(chunk);
+        }
+        const headers: Record<string, string> = {};
+        for (const [name, value] of Object.entries(response.stream.headers))
+          if (value !== undefined && !HOP.has(name))
+            headers[name] = Array.isArray(value) ? value.join(", ") : value;
+        return route.fulfill({ status: response.status, headers, body: Buffer.concat(chunks) });
+      } catch {
+        return route.abort();
+      }
+    })().catch(() => {});
   });
 }
 
-/** A page's look in light and dark (dark by the system setting, else by the usual class switch). */
-export async function readPage(page: LookPage, href: string): Promise<Omit<PageLook, "path">> {
+/** Every request of the made app's page to its own server only. */
+export async function guardOrigin(context: LookContext, origin: string): Promise<void> {
+  await context.routeWebSocket?.(/.*/, (ws) => {
+    void ws.close();
+  });
+  await context.route("**/*", (route) => {
+    let url: URL | undefined;
+    try {
+      url = new URL(route.request().url());
+    } catch {}
+    void (url && (url.origin === origin || url.protocol === "data:" || url.protocol === "blob:")
+      ? route.continue()
+      : route.abort());
+  });
+}
+
+/**
+ * A page's look in light and dark (dark by the system setting, else by the usual class switch);
+ * with `type`, its type per role as well.
+ */
+export async function readPageLook(
+  page: LookPage,
+  href: string,
+  options: { type: boolean },
+): Promise<Omit<PageLook, "path" | "type"> & { type?: TypeSheet }> {
   const read = async (colorScheme: "light" | "dark") => {
     await page.emulateMedia({ colorScheme });
     await page.goto(href, { timeout: 15000, waitUntil: "domcontentloaded" });
@@ -253,20 +306,20 @@ export async function readPage(page: LookPage, href: string): Promise<Omit<PageL
     return (await page.evaluate(LOOK_SAMPLE)) as Look;
   };
   const light = await read("light");
-  const type = (await page.evaluate(TYPE_SAMPLE)) as TypeSheet;
+  const type = options.type ? ((await page.evaluate(TYPE_SAMPLE)) as TypeSheet) : undefined;
   let dark: Look | undefined = await read("dark");
   if (dark.background === light.background) {
     await page.evaluate(DARK_CLASS);
     const switched = (await page.evaluate(LOOK_SAMPLE)) as Look;
     dark = switched.background !== light.background ? switched : undefined;
   }
-  return { light, ...(dark ? { dark } : {}), type };
+  return { light, ...(dark ? { dark } : {}), ...(type ? { type } : {}) };
 }
 
 /**
- * Reads each page in one browser context. `visitor`: a site on the web, read as a visitor with
- * private addresses refused; otherwise the made app on this machine. A page that fails is left
- * out with its reason; the rest are read.
+ * Reads each page in one browser context. `visitor`: a site on the web, every request through the
+ * guarded fetch; otherwise the made app, its requests kept to its own server. A page that fails,
+ * or whose address would leave `base`, is left out with its reason; the rest are read.
  */
 export async function readLooks(
   browser: LookBrowser,
@@ -274,17 +327,26 @@ export async function readLooks(
   paths: string[],
   visitor: boolean,
 ): Promise<{ looks: PageLook[]; failed: { path: string; reason: string }[] }> {
+  const origin = new URL(base).origin;
   const context = await browser.newContext({
     ...(visitor ? { userAgent: VISITOR_AGENT } : {}),
+    serviceWorkers: "block",
     viewport: { width: 1280, height: 900 },
   });
-  if (visitor) await guardPrivate(context);
+  if (visitor) await guardVisitor(context);
+  else await guardOrigin(context, origin);
   const page = await context.newPage();
   const looks: PageLook[] = [];
   const failed: { path: string; reason: string }[] = [];
   for (const path of paths) {
+    const url = new URL(path, base);
+    if (url.origin !== origin) {
+      failed.push({ path, reason: "another address" });
+      continue;
+    }
     try {
-      looks.push({ path, ...(await readPage(page, new URL(path, base).href)) });
+      const read = await readPageLook(page, url.href, { type: true });
+      looks.push({ path, ...read, type: read.type ?? {} });
     } catch (error) {
       failed.push({ path, reason: (error as Error).message.split("\n")[0] ?? "" });
     }
