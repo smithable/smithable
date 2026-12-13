@@ -1609,7 +1609,8 @@ test("changeField mapping three values onto one: the look and the texts have tha
     model: "Order",
     field: "status",
     type: "open | canceled",
-    renames: ["draft=open", "placed=open", "shipped=open"],
+    // Listed in the other order: the file's order decides, not the renames'.
+    renames: ["shipped=open", "placed=open", "draft=open"],
   });
   if (!result.ok) throw new Error(result.message);
   // Each parses (duplicate keys throw) with the new value once, keeping the first mapped value's.
