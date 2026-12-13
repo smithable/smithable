@@ -1,6 +1,6 @@
 // `pnpm test`: Vitest, but a full local run (no path, no filter) is refused outside CI and a gate's
 // units step (T2744): a whole-suite run on the machine overloaded it (2026-12-09). Name a path
-// (`pnpm test <path>`), or run scripts/verify.sh for the touched packages' tests. CI sets CI; the
+// (`pnpm test <path>`), or run scripts/verify.sh for the test files the change touched. CI sets CI; the
 // gate sets SMITHABLE_FULL_UNITS for its own units step (scripts/gate.sh).
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -49,7 +49,7 @@ export function isFull(list) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (isFull(args) && !process.env.CI && !process.env.SMITHABLE_FULL_UNITS) {
     console.error(
-      "A full local unit run is refused: run scripts/verify.sh (the touched packages' tests) or name a path.",
+      "A full local unit run is refused: run scripts/verify.sh (the test files the change touched) or name a path.",
     );
     process.exit(1);
   }

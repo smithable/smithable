@@ -65,7 +65,7 @@ function run(
     );
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
-    write(".gitignore", "calls\npriority\ngate-home\n");
+    write(".gitignore", "calls\npriority\ngate-home\nloadavg\n");
     // biome: the real Biome answers `pnpm exec biome` and `pnpm lint`, over files of the test's own (T2821).
     if (biome) {
       write("biome.json", '{"vcs":{"enabled":true,"clientKind":"git","useIgnoreFile":true}}');
@@ -187,97 +187,145 @@ test("lint and build give way only while a gate is in a browser step", () => {
   assert.deepEqual(of({ step: "studio", held: false }), usual);
 });
 
-test("the unit tests are those of the touched packages, and a shared file runs the lot", () => {
-  const units = (changed, opts) =>
-    run(changed, { args: [], ...opts }).calls.filter((c) => c.startsWith("exec vitest run"));
-  assert.deepEqual(units("packages/cli/src/a.ts"), ["exec vitest run packages/cli/src/"]);
-  // A file outside src in a package, and an app, count too; two packages give two filters.
-  assert.deepEqual(units("packages/cli/package.json"), ["exec vitest run packages/cli/src/"]);
+test("the unit tests are the test files the change touched, never a package's whole tests (T3223)", () => {
+  const vitest = (r) => r.calls.filter((c) => c.startsWith("exec vitest run"));
+  const units = (changed, opts) => vitest(run(changed, { args: [], ...opts }));
+  const snapshotTest = "packages/adapter-tanstack/src/generate.test.ts";
+  // A source file, a package's own file, a shared file, a document: no unit tests. Lint's marker
+  // always; the end marker only outside packages/ and examples/, where the gate's plan does not
+  // ask for the generated-code snapshot.
+  for (const [file, end] of [
+    ["packages/cli/src/a.ts", false],
+    ["packages/cli/package.json", false],
+    ["examples/crm/smithable.yml", false],
+    ["pnpm-lock.yaml", true],
+    ["vitest.config.ts", true],
+    ["docs/a.md", true],
+  ]) {
+    const r = run(file, { args: [] });
+    assert.equal(r.status, 0, file);
+    assert.deepEqual(vitest(r), [], file);
+    assert.match(r.out, /verify: no test file of the change to run: no unit tests/, file);
+    assert.ok(r.calls.includes("marked"), `${file}: ${r.calls.join()}`);
+    assert.equal(r.calls.includes("marked-tests"), end, `${file}: ${r.calls.join()}`);
+    if (!end) assert.match(r.out, /lint's marker is written, the end marker is not/, file);
+  }
+  // A touched test file runs, alone; in an app too, with the caller's workers.
+  const one = run("packages/cli/src/a.test.ts", { args: [] });
+  assert.deepEqual(vitest(one), ["exec vitest run packages/cli/src/a.test.ts"]);
+  assert.ok(!one.calls.includes("marked-tests"), "a package's test is not the snapshot's");
+  const app = run("apps/studio/src/builder/b.test.ts", { args: ["--maxWorkers=4"] });
+  assert.deepEqual(vitest(app), [
+    "exec vitest run --maxWorkers=4 apps/studio/src/builder/b.test.ts",
+  ]);
+  assert.ok(app.calls.includes("marked-tests"), app.calls.join());
+  // A committed change counts as an uncommitted one does.
+  assert.deepEqual(units("packages/cli/src/a.test.ts", { commit: true }), [
+    "exec vitest run packages/cli/src/a.test.ts",
+  ]);
+  // A touched snapshot runs the test beside it; one whose test is not there runs nothing.
+  assert.deepEqual(units("packages/cli/src/__snapshots__/from.test.ts.snap"), [
+    "exec vitest run packages/cli/src/from.test.ts",
+  ]);
+  assert.deepEqual(units("packages/cli/src/__snapshots__/gone.test.ts.snap"), []);
+  // The generated-code snapshot's own test gives the end marker: when the change touched the
+  // snapshot, and when the caller asks for it beside any change.
+  const extra = [[snapshotTest, "// the snapshot's test\n"]];
+  const touched = run("packages/adapter-tanstack/src/__snapshots__/generate.test.ts.snap", {
+    args: [],
+    extra,
+  });
+  assert.deepEqual(vitest(touched), [`exec vitest run ${snapshotTest}`]);
+  assert.ok(touched.calls.includes("marked-tests"), touched.calls.join());
+  const asked = run("packages/cli/src/a.ts", { args: [], extra, envx: { VERIFY_SNAPSHOT: "1" } });
+  assert.deepEqual(vitest(asked), [`exec vitest run ${snapshotTest}`]);
+  assert.ok(asked.calls.includes("marked-tests"), asked.calls.join());
+  // A test on the slow list stays CI's, by its whole path: one only named in a reason runs. A
+  // script's own test is lint's.
+  assert.deepEqual(units("packages/cli/src/slow.test.ts"), []);
   assert.deepEqual(
-    run("packages/cli/src/a.ts", { args: ["--maxWorkers=4"] }).calls.filter((c) =>
-      c.startsWith("exec vitest run"),
-    ),
-    ["exec vitest run --maxWorkers=4 packages/cli/src/"],
+    units("packages/cli/src/a.test.ts", {
+      extra: [
+        [
+          "scripts/slow-tests.txt",
+          "packages/cli/src/slow.test.ts  slower than packages/cli/src/a.test.ts  by far\n",
+        ],
+      ],
+    }),
+    ["exec vitest run packages/cli/src/a.test.ts"],
   );
-  // The root package.json is a shared file only when its dependency fields change (T2744).
-  const base = JSON.stringify({ scripts: { a: "1" }, dependencies: { x: "1" } });
-  const root = (next) =>
-    run("package.json", { args: [], base, text: JSON.stringify(next) }).calls.filter((c) =>
-      c.startsWith("exec vitest run"),
-    );
-  assert.deepEqual(root({ scripts: { a: "2" }, dependencies: { x: "1" } }), []);
-  assert.deepEqual(root({ scripts: { a: "1" }, dependencies: { x: "2" } }), ["exec vitest run"]);
-  assert.deepEqual(
-    root({ scripts: { a: "1" }, dependencies: { x: "1" }, engines: { node: "24" } }),
-    ["exec vitest run"],
-  );
-  assert.deepEqual(units("package.json"), ["exec vitest run"]); // not JSON: counted as changed
-  // Nothing under a package: no unit tests, and the marker is still written.
-  const docs = run("docs/a.md", { args: [] });
-  assert.deepEqual(
-    docs.calls.filter((c) => c.startsWith("exec vitest run")),
-    [],
-  );
-  assert.ok(docs.calls.includes("marked-tests"), docs.calls.join());
-  // A failing unit run gives no test marker.
-  assert.ok(!run("packages/cli/src/a.ts", { args: [], vitest: 1 }).calls.includes("marked-tests"));
-  // No origin/main: the list cannot be trusted as a branch's, but git still lists the working tree.
-  const noMain = run("packages/cli/src/a.ts", { args: [], main: false });
+  assert.deepEqual(units("scripts/x.test.ts"), []);
+  // A failing run gives no end marker.
+  const marks = (opts) => run("apps/studio/src/a.test.ts", opts).calls.includes("marked-tests");
+  assert.ok(marks({ args: [] }));
+  assert.ok(!marks({ args: [], vitest: 1 }));
+  // No origin/main: the changed files cannot be listed, so no unit tests and no end marker; lint
+  // has read the whole tree and its marker is written.
+  const noMain = run("apps/studio/src/a.test.ts", { args: [], main: false });
   assert.equal(noMain.status, 0);
-  assert.ok(noMain.calls.includes("marked-tests"), noMain.calls.join());
-  // A shared file runs every package; a filtering argument gives no test marker.
-  assert.deepEqual(
-    run("pnpm-lock.yaml", { args: [] }).calls.filter((c) => c.startsWith("exec vitest run")),
-    ["exec vitest run"],
+  assert.match(
+    noMain.out,
+    /verify: the changed files cannot be listed: no unit tests and no end marker/,
   );
-  assert.ok(!run("packages/cli/src/a.ts", { args: ["-t", "x"] }).calls.includes("marked-tests"));
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["123.test.ts"] }).calls.includes("marked-tests"),
-  );
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--dir=packages/cli"] }).calls.includes("marked-tests"),
-  );
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--maxWorkers", "4"] }).calls.includes("marked-tests"),
-  );
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["--shard=1/2"] }).calls.includes("marked-tests"),
-  );
-  assert.ok(
-    !run("packages/cli/src/a.ts", { args: ["packages/cli/src/a.test.ts"] }).calls.includes(
-      "marked-tests",
-    ),
-  );
-  assert.ok(
-    run("packages/cli/src/a.ts", { args: ["--maxWorkers=4"] }).calls.includes("marked-tests"),
-  );
-  // A name Git would quote is still read.
-  assert.deepEqual(units("packages/cli/src/café.ts"), ["exec vitest run packages/cli/src/"]);
+  assert.deepEqual(vitest(noMain), []);
+  assert.ok(noMain.calls.includes("lint"), noMain.calls.join());
+  assert.ok(noMain.calls.includes("marked"), noMain.calls.join());
+  assert.ok(!noMain.calls.includes("marked-tests"), noMain.calls.join());
+  // A filtering argument gives no end marker; the = form of the workers keeps it.
+  assert.ok(!marks({ args: ["-t", "x"] }));
+  assert.ok(!marks({ args: ["123.test.ts"] }));
+  assert.ok(!marks({ args: ["--dir=apps/studio"] }));
+  assert.ok(!marks({ args: ["--maxWorkers", "4"] }));
+  assert.ok(!marks({ args: ["--shard=1/2"] }));
+  assert.ok(!marks({ args: ["apps/studio/src/b.test.ts"] }));
+  assert.ok(marks({ args: ["--maxWorkers=4"] }));
+  // A name Git would quote is still read: an accent, a double quote.
+  assert.deepEqual(units("packages/cli/src/café.test.ts"), [
+    "exec vitest run packages/cli/src/café.test.ts",
+  ]);
+  assert.deepEqual(units('packages/cli/src/a"b.test.ts'), [
+    'exec vitest run packages/cli/src/a"b.test.ts',
+  ]);
 });
 
 // A fault Biome finds: a debugger statement.
 const bad = "debugger;\n";
 const lintBase = JSON.stringify({ scripts: { lint: "biome check . && true" } });
 
-test("--lint's Biome reads only the files changed against origin/main (T2821)", () => {
+test("--lint's Biome reads only the files changed against origin/main, committed or not (T2821, T3226)", () => {
   const extra = [["old.js", bad]];
   const opts = { biome: true, extra, base: lintBase, commit: true };
+  const named = "exec biome check --files-ignore-unknown=true --no-errors-on-unmatched ./new.js";
   const clean = run("new.js", { ...opts, text: "export const a = 1;\n" });
   assert.equal(clean.status, 0, "a fault in an unchanged file does not stop it");
-  assert.ok(
-    clean.calls.includes("exec biome check --changed --since=origin/main --no-errors-on-unmatched"),
-    clean.calls.join("|"),
-  );
+  assert.ok(clean.calls.includes(named), clean.calls.join("|"));
+  assert.ok(clean.calls.includes("marked"), clean.calls.join("|"));
   assert.ok(!clean.calls.includes("lint"));
   const faulty = run("new.js", { ...opts, text: bad });
   assert.notEqual(faulty.status, 0, "a fault in a changed file stops it");
+  // The marker is for the working copy: a fault not yet committed stops it too, in a new file and
+  // in a changed one, and writes no marker.
+  const fresh = run("new.js", { ...opts, commit: false, text: bad });
+  assert.notEqual(fresh.status, 0, "a fault in a new file that is not committed stops it");
+  assert.ok(fresh.calls.includes(named), fresh.calls.join("|"));
+  assert.ok(!fresh.calls.includes("marked"), fresh.calls.join("|"));
+  const edited = run("old.js", {
+    ...opts,
+    extra: [["old.js", "export const a = 1;\n"]],
+    commit: false,
+    text: bad,
+  });
+  assert.notEqual(edited.status, 0, "a fault in an edit that is not committed stops it");
+  assert.ok(!edited.calls.includes("marked"), edited.calls.join("|"));
 });
 
 test("--lint passes when no changed file is one Biome reads (T2821)", () => {
   const r = run("docs/a.md", { biome: true, base: lintBase, commit: true, text: "# a\n" });
   assert.equal(r.status, 0);
   assert.ok(
-    r.calls.includes("exec biome check --changed --since=origin/main --no-errors-on-unmatched"),
+    r.calls.includes(
+      "exec biome check --files-ignore-unknown=true --no-errors-on-unmatched ./docs/a.md",
+    ),
     r.calls.join("|"),
   );
 });
