@@ -30,7 +30,7 @@ test("visitors losing a public read is a loss, whatever the request says", () =>
   const after = files([{ op: "setPublic", args: { pages: [], read: [] } }]);
   for (const request of ["add a phone number to customers", "hide customers from the navigation"])
     expect(lostAccess(before, after, request)).toEqual([
-      "visitors can no longer read Customer records",
+      "visitors, and people signed in whose role does not grant it, can no longer read every Customer record",
     ]);
 });
 

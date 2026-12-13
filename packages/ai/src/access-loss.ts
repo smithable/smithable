@@ -91,7 +91,12 @@ export function lostAccess(
       if (was_[op].owner && !now_[op].owner && !now_[op].public && now_[op].roles.length < everyone)
         lines.push(`people can no longer ${op} their own ${name} records`);
       if (was_[op].public && !now_[op].public)
-        lines.push(`visitors can no longer ${op} ${name} records`);
+        // Opened to all, it was everyone's: people signed in without a role that grants it lose it too.
+        lines.push(
+          now.auth.signIn === "none"
+            ? `visitors can no longer ${op} ${name} records`
+            : `visitors, and people signed in whose role does not grant it, can no longer ${op} every ${name} record`,
+        );
     }
   }
   // The person said yes to these very losses: they are theirs.
