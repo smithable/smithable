@@ -8,7 +8,11 @@ import { fileURLToPath } from "node:url";
 
 const verify = readFileSync(fileURLToPath(new URL("./verify.sh", import.meta.url)), "utf8");
 const biomeBin = fileURLToPath(new URL("../node_modules/.bin/biome", import.meta.url));
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+// Without the caller's Git variables, and without verify.sh's own switches: these tests run inside
+// `VERIFY_SNAPSHOT=1 scripts/verify.sh` too, where an inherited switch changed what each run did.
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_") && !k.startsWith("VERIFY_")),
+);
 
 // verify.sh in a repository of its own, with pnpm, the gate and the marker standing in.
 function run(
