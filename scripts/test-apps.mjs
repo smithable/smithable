@@ -10121,9 +10121,11 @@ for (const [index, example] of examples.entries()) {
                       ? html.includes('data-kit="order"') && html.includes('data-part="choice"')
                       : page.pattern.kind === "sections"
                         ? html.includes('data-kit="sections"') && html.includes("<h1")
-                        : // A list, as a table or as cards.
-                          html.includes('data-kit="model-table"') &&
-                          !/>New [a-z ]+<\/a>/.test(html))
+                        : page.pattern.kind === "calculator"
+                          ? html.includes('data-kit="calculator"')
+                          : // A list, as a table or as cards.
+                            html.includes('data-kit="model-table"') &&
+                            !/>New [a-z ]+<\/a>/.test(html))
           : response.status === 307 && response.headers.get("location").includes("/sign-in");
         const what = !isPublic
           ? "needs sign-in"
@@ -10139,7 +10141,9 @@ for (const [index, example] of examples.entries()) {
                     ? "is public: the menu to order from, without sign-in"
                     : page.pattern.kind === "sections"
                       ? "is public: a page of sections opens without sign-in, headed by its title"
-                      : "is public: lists sample data without sign-in, read-only";
+                      : page.pattern.kind === "calculator"
+                        ? "is public: the calculator opens without sign-in"
+                        : "is public: lists sample data without sign-in, read-only";
         console.log(`  ${ok ? "✓" : "✗"} ${path} ${what}`);
         if (!ok) failures.push(`${example} ${path}`);
         // A starter's pictures (its hero) are in the app and served.
