@@ -2,7 +2,7 @@
 // that made everyone's records shared, when its starter was private, goes back to private for
 // members, stays for a team, and is said where the reader cannot tell.
 
-import { applyOperations, validateAuth, validateSpec } from "@smithable/core";
+import { applyOperations, modelAccess, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 
 // T2940: a closing setDefaultAccess that fails, for one test; every other call is core's own.
@@ -340,10 +340,23 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
     accessQuestion("A CRM for a small sales team: companies, contacts, deals.")?.options,
   ).toHaveLength(2);
   expect(accessChoice("it depends on the role, as the description says")).toBe("roles");
-  // Answered per role, a shared draft goes back to each person's own, and the roles' grants stay.
+  // Answered per role, a shared draft goes back to each person's own, and the agent, who may
+  // change everyone's cases (write: all), still reads every one of them.
   const kept = keptOwn(shared(support), both, support, "roles");
   expect(access(kept.files)).toBe("private");
   expect(kept.assumption?.chosen).toBe(
-    "Each person sees their own records, and what a role's grants open to it.",
+    "Per role, as you answered: each person sees their own records, and agent also see every record they may change.",
   );
+  const ir = validateSpec({ path: "smithable.yml", text: kept.files["smithable.yml"] ?? "" }).ir;
+  const auth =
+    ir &&
+    validateAuth({ path: "smithable.auth.yml", text: kept.files["smithable.auth.yml"] ?? "" }, ir)
+      .auth;
+  if (!ir || !auth) throw new Error("the kept files do not validate");
+  for (const model of ir.models) {
+    const read = modelAccess(model, auth).read;
+    expect(read.roles).toContain("agent");
+    // Anyone else: their own only.
+    expect(read.owner).toBe(true);
+  }
 });

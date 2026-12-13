@@ -7,6 +7,7 @@ import {
   starterScore,
 } from "@smithable/ai";
 import {
+  type AuthIR,
   applyOperations,
   pageModel,
   partSections,
@@ -161,8 +162,8 @@ export function keptOwn(
   // records to the others). So a private draft stays private until the person answers, and where
   // the description makes it worth asking (readSharing, the reader's team words: no model, never
   // a field's or a role's name) the question is shown first among the assumptions.
-  // Per role is each person's own, and what a role's grants open to it: the draft's grants stay.
-  const sharing = answered === "roles" ? "own" : (answered ?? readSharing(description));
+  if (answered === "roles") return perRole(files, spec, authText, auth, question);
+  const sharing = answered ?? readSharing(description);
   if (auth.defaultAccess === "private") {
     if (answered === "shared") {
       const opened = applyOperations({ spec, auth: authText }, [
@@ -272,6 +273,54 @@ export function keptOwn(
       question,
       chosen: "Each person sees their own records, and what a role's grants open to it.",
       options: [shared],
+    },
+  };
+}
+
+/**
+ * Answered "it depends on the role" (T3269): each person's records their own, and a role reads
+ * every record it may change for everyone (its write grant), which it could only do while records
+ * were shared. From the grants' shape, never a role's name; other reading stays as granted.
+ */
+function perRole(
+  files: Record<string, string>,
+  spec: string,
+  authText: string,
+  auth: AuthIR,
+  question: string,
+): { files: Record<string, string>; assumption?: Assumption } {
+  const reads = auth.roles.flatMap((role) => {
+    if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
+    const { read = [], write } = role.grants;
+    const names = write === "all" ? ["all"] : [...new Set([...read, ...write])];
+    return names.length > read.length || write === "all"
+      ? [{ op: "grant", args: { role: role.name, what: "read", names } }]
+      : [];
+  });
+  const result = applyOperations({ spec, auth: authText }, [
+    ...(auth.defaultAccess === "private"
+      ? []
+      : [{ op: "setDefaultAccess", args: { access: "private" } }]),
+    ...reads,
+  ]);
+  if (!result.ok || result.files.auth === undefined)
+    return {
+      files,
+      assumption: {
+        part: "signedIn",
+        question,
+        chosen: `As the description says, per role: it could not be set (${result.ok ? "no rules file" : result.message}).`,
+        options: [SHARED_ANSWER, OWN_ANSWER],
+      },
+    };
+  const readers = reads.map((r) => r.args.role).join(", ");
+  return {
+    files: { ...files, "smithable.auth.yml": result.files.auth },
+    assumption: {
+      part: "signedIn",
+      question,
+      chosen: `Per role, as you answered: each person sees their own records${readers ? `, and ${readers} also see every record they may change` : ""}.`,
+      options: [SHARED_ANSWER, OWN_ANSWER],
     },
   };
 }

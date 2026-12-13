@@ -5,8 +5,9 @@
 // and a proposal that still takes it away is put to the person as its own question.
 //
 // Asked for, and so let through: a request that keeps the role out ("customers can no longer open
-// cases", rolesExcluded) or limits the records to other roles ("only staff"), and the person's yes
-// to the question this check asked.
+// cases", rolesExcluded) or limits to other roles ("only staff"), and names the model and the kind
+// of access ("only admins may add customers": create of Customer, nothing else); and the person's
+// yes to the very question this check asked.
 import {
   type AccessOperation,
   type AuthIR,
@@ -46,6 +47,8 @@ export function lostAccess(
   const now = parsed(after);
   if (!was.ir || !now.ir || !was.auth || !now.auth) return [];
   const asked = askedAway(was.auth, request);
+  const named = (model: string, op: AccessOperation) =>
+    namesModel(request, model) && VERBS[op].test(request);
   const lines: string[] = [];
   for (const model of now.ir.models) {
     const old = was.ir.models.find((m) => m.name === model.name);
@@ -54,7 +57,7 @@ export function lostAccess(
     const after = modelAccess(model, now.auth);
     for (const op of OPERATIONS)
       for (const role of before[op].roles)
-        if (!after[op].roles.includes(role) && !asked(role))
+        if (!after[op].roles.includes(role) && !(asked(role) && named(model.name, op)))
           lines.push(`${role} can no longer ${op} ${model.name} records`);
   }
   // The person said yes to this very question: the loss is theirs.
@@ -63,10 +66,27 @@ export function lostAccess(
     lines.length &&
     request.trim().toLowerCase() === LOSS_YES.toLowerCase() &&
     last &&
-    lines.every((line) => last.reply.includes(line))
+    last.reply.includes(lossQuestion(lines).question)
   )
     return [];
   return lines;
+}
+
+/** The words of each kind of access, in English and Swedish. */
+const VERBS: Record<AccessOperation, RegExp> = {
+  create:
+    /\b(?:add|adds|adding|create|creates|creating|make|makes|new|raise|raises|submit|submits|lägga till|skapa|skapar|ny|nya)\b/i,
+  read: /\b(?:see|sees|read|reads|view|views|list|lists|look|looks|se|ser|läsa|läser|visa)\b/i,
+  write:
+    /\b(?:change|changes|edit|edits|update|updates|write|writes|modify|modifies|ändra|ändrar|redigera)\b/i,
+  delete: /\b(?:delete|deletes|remove|removes|ta bort|radera)\b/i,
+};
+
+/** Whether the request names the model: its name or its words, singular or plural ("support cases"). */
+function namesModel(request: string, model: string): boolean {
+  const words = model.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  const form = (w: string) => `${w}(?:s|es)?`;
+  return new RegExp(`\\b(?:${form(model.toLowerCase())}|${form(words)})\\b`, "i").test(request);
 }
 
 /** Whether the request takes something from the role: it keeps the role out, or names only others. */

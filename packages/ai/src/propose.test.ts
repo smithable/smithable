@@ -544,10 +544,37 @@ describe("a create, read or write a role loses", () => {
     expect(yes.kind).toBe("change");
   });
 
+  test("a request that names other roles, but not the model, asks for nothing it loses", async () => {
+    // "Only admins" names a role, not Customer's create: the loss goes back to the model.
+    const model = scripted([narrowed, addPhone]);
+    const result = await ask("hello, only admins may change the order totals", model);
+    expect(model.prompts).toHaveLength(2);
+    expect(result.kind).toBe("change");
+  });
+
+  test("a yes after a reply that only listed the losses lets nothing through", async () => {
+    const model = scripted(Array(5).fill(narrowed));
+    const result = await ask("Yes, take it away", model, [
+      {
+        request: "hello, add a phone number to customers",
+        reply:
+          "Done. sales can no longer create Customer records, and sales can no longer create FollowUp records.",
+      },
+    ]);
+    expect(result.kind).toBe("question");
+  });
+
   test("a request that names only other roles asks for it: no question", async () => {
-    const model = scripted([narrowed]);
+    // Only Customer's create goes, which the request names; FollowUp's stays.
+    const customersOnly = {
+      kind: "operations",
+      operations: [
+        { op: "grant", args: { role: "sales", what: "create", names: ["Order", "FollowUp"] } },
+      ],
+    };
+    const model = scripted([customersOnly]);
     const result = await ask("hello, only admins may add customers", model);
     expect(model.prompts).toHaveLength(1);
-    expect(result).toMatchObject({ kind: "change", operations: narrowed.operations });
+    expect(result).toMatchObject({ kind: "change", operations: customersOnly.operations });
   });
 });
