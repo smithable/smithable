@@ -327,10 +327,9 @@ function perRole(
     if (!unread.length) return [];
     // Every record, said as such only when no model of the app is read some other way.
     const missing = write === "all" && unread.length === models.length ? "all" : unread;
-    const reads = read.length ? `, everyone's only of ${read.join(", ")}` : "";
     return [
       missing === "all"
-        ? `${role.name} may change every record but reads only their own${reads}`
+        ? `${role.name} may change every record but reads only their own`
         : `${role.name} may change every ${missing.join(", ")} record but reads only their own`,
     ];
   });
