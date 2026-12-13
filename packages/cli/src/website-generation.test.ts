@@ -104,9 +104,33 @@ test("website pictures remove unprovenanced logos and use an explicit neutral pl
     factualPhotoReview: false,
     concept: false,
   });
-  const text = new YamlEditor(content["smithable.content.yml"] ?? "").get([]);
+  const text = new YamlEditor(content["smithable.content.yml"] ?? "").get([]) as {
+    pages: { home: { hero: Record<string, unknown>; gallery: { items: unknown[] } } };
+  };
   expect(JSON.stringify(text)).not.toContain("invented");
-  expect(JSON.stringify(text)).toContain("Image placeholder");
+  // The gallery is nothing without a picture and takes the placeholder; the hero is its text.
+  expect(JSON.stringify(text.pages.home.gallery)).toContain("Image placeholder");
+  expect(text.pages.home.hero).toEqual({
+    title: "Harbour",
+    eyebrow: "People and contact details are samples",
+  });
+});
+test("a hero with no picture of the business or of its subject stays plain: no placeholder, its text and the sample notice kept (T3205)", async () => {
+  const context = await prepareWebsiteContext(input(), false, [], () => {}),
+    content = files();
+  const heroOnly = {
+    pages: [
+      { id: "home", pattern: { kind: "landing", sections: [{ kind: "hero", name: "hero" }] } },
+    ],
+  } as SpecIR;
+  const selected = await websitePictures({ context, files: content, ir: heroOnly, io });
+  expect(selected).toEqual({ pictures: [], assets: [] });
+  const text = new YamlEditor(content["smithable.content.yml"] ?? "").get([]);
+  expect(text).toEqual({
+    pages: {
+      home: { hero: { title: "Harbour", eyebrow: "People and contact details are samples" } },
+    },
+  });
 });
 test("a CC0 library photograph remains a visibly labelled concept requiring factual review", async () => {
   library.pictures = [
@@ -989,9 +1013,13 @@ test("new picture content can populate a comment-only YAML document", async () =
   await websitePictures({ context, files: content, ir, io, allowLibrary: false });
   const editor = new YamlEditor(content["smithable.content.yml"]);
   expect(editor.get(["smithableContent"])).toBe(0.1);
-  expect(editor.get(["pages", "home", "hero", "image", "src"])).toMatch(
-    /^images\/library\/.+\.png$/,
-  );
+  // The placeholder fills the gallery; the hero takes none (T3205).
+  const home = editor.get(["pages", "home"]) as {
+    hero?: { image?: unknown };
+    gallery: { items: { image: { src: string } }[] };
+  };
+  expect(home.gallery.items[0]?.image.src).toMatch(/^images\/library\/.+\.png$/);
+  expect(home.hero?.image).toBeUndefined();
   expect(content["smithable.content.yml"]).toContain("# Content will be added here");
 });
 

@@ -132,12 +132,26 @@ else
   echo "verify: the changed files cannot be listed: no unit tests and no end marker (GitHub's units job runs every test)."; skip_units=1
 fi
 rm -f "$list"
+# A workers setting is read only joined to its value with =, and a `--` is refused: apart, a value
+# could be taken for a test filter or take one, and after `--` vitest reads neither the limit nor the
+# touched files as options or filters (T3219). The limit put in goes first.
+unset_workers=()
+for a in "${args[@]}"; do
+  case $a in
+    --maxWorkers=* | --max-workers=*) ;;
+    --maxWorkers | --max-workers | --)
+      echo "verify: give a workers setting as --maxWorkers=N, and no \`--\` ($a): nothing ran." >&2
+      exit 2
+      ;;
+    *) unset_workers+=("$a") ;;
+  esac
+done
 if ! scripts/gate.sh --idle; then
-  given=("${args[@]}")
-  args=()
-  for a in "${given[@]}"; do [[ $a == --maxWorkers* ]] || args+=("$a"); done
-  args+=(--maxWorkers=2)
+  args=(--maxWorkers=2 "${unset_workers[@]}")
   echo "verify: a gate runs or waits: the unit tests take two workers."
+# No unit run takes every core on its own either: four workers unless asked otherwise (T3219).
+elif [ ${#unset_workers[@]} -eq ${#args[@]} ]; then
+  args=(--maxWorkers=4 "${args[@]}")
 fi
 # The slow tests (scripts/slow-tests.txt) are left out and named; CI's units job runs them (T1509).
 while IFS= read -r line; do
@@ -154,7 +168,7 @@ fi
 # file, shard, directory or project filter runs part of what the marker claims.
 for a in "${asked[@]}"; do
   case $a in
-    --maxWorkers=* | --minWorkers=* | --reporter=* | --silent | --no-color | --color) ;;
+    --maxWorkers=* | --max-workers=* | --minWorkers=* | --reporter=* | --silent | --no-color | --color) ;;
     *)
       echo "verify: the unit run was narrowed or changed by an argument ($a): no end marker written." >&2
       exit 0

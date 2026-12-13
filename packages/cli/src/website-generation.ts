@@ -1092,6 +1092,10 @@ export async function websitePictures(options: {
     landing.pattern.sections.some((section) =>
       ["hero", "gallery", "mediaText"].includes(section.kind),
     );
+  // A gallery or a picture beside text is nothing without a picture; a hero is its text (T3205).
+  const needsFilling =
+    landing?.pattern.kind === "landing" &&
+    landing.pattern.sections.some((section) => ["gallery", "mediaText"].includes(section.kind));
   if (!chosen && needsPicture && landing) {
     const library =
       options.allowLibrary === false || process.env.SMITHABLE_NO_PICTURES === "1"
@@ -1150,7 +1154,7 @@ export async function websitePictures(options: {
       assets.push(asset);
       chosen ??= asset;
     }
-    if (!chosen) {
+    if (!chosen && needsFilling) {
       const sha256 = digest(WEBSITE_PLACEHOLDER),
         file = `library/${sha256}.png`;
       pictures.push({
@@ -1181,23 +1185,28 @@ export async function websitePictures(options: {
     return parent[key] as Record<string, unknown>;
   };
   const pages = child(text, "pages");
-  if (landing && hero && chosen) {
+  // The hero shows the business's own picture or one of its subject, or none: its text on the
+  // theme's field. A placeholder is no picture of anything, so the hero never takes it (T3205).
+  const shown = chosen?.source.kind === "placeholder" ? undefined : chosen;
+  const samples =
+    options.context.contentMode === "sample" &&
+    Object.values(options.context.personal.counts).some((count) => count > 0);
+  if (landing && hero && (shown || samples)) {
     const page = child(pages, landing.id);
     const section = child(page, hero.name);
-    const selectedPath = chosen.path;
-    const picture = pictures.find((picture) => `images/${picture.file}` === selectedPath);
-    if (!picture) throw new Error("The hero image has no placed asset.");
-    section.image = {
-      src: chosen.path,
-      alt: picture.alt,
-      ...(picture.generated ? { generated: true } : {}),
-    };
-    if (chosen.concept) section.eyebrow = "Concept image";
-    if (
-      options.context.contentMode === "sample" &&
-      Object.values(options.context.personal.counts).some((count) => count > 0)
-    )
-      section.eyebrow = chosen.concept
+    if (shown) {
+      const selectedPath = shown.path;
+      const picture = pictures.find((picture) => `images/${picture.file}` === selectedPath);
+      if (!picture) throw new Error("The hero image has no placed asset.");
+      section.image = {
+        src: shown.path,
+        alt: picture.alt,
+        ...(picture.generated ? { generated: true } : {}),
+      };
+      if (shown.concept) section.eyebrow = "Concept image";
+    }
+    if (samples)
+      section.eyebrow = shown?.concept
         ? "Concept image · People and contact details are samples"
         : "People and contact details are samples";
   }

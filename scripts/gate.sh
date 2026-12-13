@@ -363,6 +363,13 @@ if [ -z "${TEST_PATIENCE:-}" ]; then
   echo "gate.sh: load $load on $cores cores: the checks wait ${TEST_PATIENCE} times as long (TEST_PATIENCE=$TEST_PATIENCE)."
 fi
 
+# A local gate runs three example apps at once, not half the cores: four put the load at 9 to 14
+# with nothing else running, so any job beside it failed on time limits (T3219). Given, the
+# variable wins; CI's session keeps its own count.
+if [ "${SESSION:-}" != ci ] && [ -z "${TEST_APPS_CONCURRENCY:-}" ]; then
+  export TEST_APPS_CONCURRENCY=3
+fi
+
 # While the checks run, every minute (GATE_LOAD_EVERY seconds), the load and the five busiest
 # processes go into the log (T1522): a check that fails under load then shows whose work loaded the
 # machine. Each row has the process, its user, its command's name and the last folder of its working
