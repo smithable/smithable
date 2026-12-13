@@ -89,7 +89,7 @@ import {
 } from "./shared.js";
 
 export { fieldUi, isMarkdown, refinement, TEXT_MAX, textBounds } from "./data/fields.js";
-export { checksLoaded, hasLocks, systemKeys } from "./data/record-rules.js";
+export { checksLoaded, hasLocks, lockOf, systemKeys } from "./data/record-rules.js";
 export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/server-names.js";
 export { trashModule } from "./data/trash-module.js";
 
@@ -98,7 +98,7 @@ export { trashModule } from "./data/trash-module.js";
 import { rootInTrashFunction, TRASH_CONSTANTS, usedByFunction } from "./data/delete-together.js";
 import { fieldUi, isMarkdown, refinement } from "./data/fields.js";
 import { firstPart, fits, namedThrough, withClause, wordFits } from "./data/helpers.js";
-import { systemKeys, withoutSystem } from "./data/record-rules.js";
+import { lockOf, systemKeys, withoutSystem } from "./data/record-rules.js";
 import {
   cancelNames,
   reserveNames,
@@ -970,12 +970,8 @@ export function dataModule(
   // case is reopened; `frees` lists them), and
   // a value required while the record fits a condition, on any change.
   const label = (f: FieldIR) => JSON.stringify(t.field(model, f).label ?? humanize(f.name));
-  // The reference a record belongs through is locked once the record exists: a message is never
-  // moved to another case (support-portal-path.md §2).
-  const lockOf = (f: FieldIR) =>
-    f.locked ?? (model.ownerKind === "through" && f.name === model.ownedBy ? true : undefined);
   const locks = model.fields.flatMap((f) => {
-    const lock = lockOf(f);
+    const lock = lockOf(model, f);
     return lock
       ? [
           `          if ((what === "changed" || !frees.includes(${JSON.stringify(dataKey(f))})) && ${JSON.stringify(dataKey(f))} in given && JSON.stringify(given.${dataKey(f)} ?? null) !== JSON.stringify(before.${dataKey(f)} ?? null)${lock === true ? "" : ` && fits(${literal(lock)}, was)`}) throw new BadInput(w.cannotChangeNow(${label(f)}));`,

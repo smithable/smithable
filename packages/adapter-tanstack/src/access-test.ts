@@ -20,7 +20,7 @@ import {
   uniqueScope,
 } from "@smithable/core";
 import { askedKeys } from "./actions.js";
-import { looks, systemKeys } from "./data.js";
+import { lockOf, looks, systemKeys } from "./data.js";
 import { aggregatedLists } from "./formulas.js";
 import { isTestLength, TEST_MINUTES, testStart } from "./occupies.js";
 import { settingsModel } from "./pages/document.js";
@@ -65,11 +65,12 @@ function expected(access: ModelAllowed, role: string | null): Expected {
 
 /** A generated test value for a required field; `n` keeps unique values apart. */
 /**
- * A change's values as a test sends them: fresh ones, but a locked field (record-rules.md §2)
- * keeps the record's own, as a form sends it unchanged.
+ * A change's values as a test sends them: fresh ones, but a locked field (record-rules.md §2),
+ * the reference a record belongs through among them, keeps the record's own, as a form sends it
+ * unchanged.
  */
 function keepLocked(model: ModelIR, values: string, record: string): string {
-  const locked = model.fields.filter((f) => f.locked).map(dataKey);
+  const locked = model.fields.filter((f) => lockOf(model, f)).map(dataKey);
   return locked.length
     ? `{ ...${values}, ${locked.map((k) => `${k}: ${record}.${k}`).join(", ")} }`
     : values;
@@ -188,7 +189,8 @@ export function accessTestSource(
   const roles: (string | null)[] = [...(signedIn ? auth.roles.map((r) => r.name) : []), null];
   const hasCompound = ir.models.some((model) => model.unique?.length);
   const helpers = ir.models.map((model) => {
-    // Every stored field: required and unique ones get a value, the rest are left empty.
+    // Every stored field: required ones (on a condition too) and unique ones get a value, the rest
+    // are left empty.
     const fields = model.fields.filter(
       (f) => !f.formula && !(f.type.kind === "relation" && f.type.many),
     );
@@ -214,7 +216,9 @@ export function accessTestSource(
             : f.required
               ? "owner ?? stranger.id"
               : "owner"
-          : f.required || f.unique
+          : // Required only while the record fits a condition (record-rules.md §3): the test's
+            // record may fit it, so it gets a value too.
+            f.required || f.unique || f.requiredWhen
             ? testValue(f, model, ir, "owner", groupedFields.has(key))
             : "null";
       return `${key}: ${value}`;
@@ -911,7 +915,9 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
       const can = expected(access, role);
       const listed = role !== null && allowed.roles.includes(role);
-      const asOwner = role !== null && allowed.owner;
+      // A role whose block writes `actions: none` is left out of `among`: not even as owner.
+      const asOwner =
+        role !== null && allowed.owner && (!allowed.among || allowed.among.includes(role));
       const othersOk = can.readOthers && listed;
       const ownOk = can.readOwn && (listed || asOwner);
       return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {
