@@ -358,6 +358,18 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
     expect(read.roles).toEqual(["admin"]);
     expect(read.owner).toBe(true);
   }
+  // A read grant the draft gave is said, so it is seen before the app is used.
+  const granted = applyOperations(
+    { spec: support["smithable.yml"] ?? "", auth: shared(support)["smithable.auth.yml"] ?? "" },
+    [{ op: "grant", args: { role: "agent", what: "read", names: ["all"] } }],
+  );
+  if (!granted.ok || granted.files.auth === undefined) throw new Error("the grant did not apply");
+  expect(
+    keptOwn({ ...support, "smithable.auth.yml": granted.files.auth }, both, support, "roles")
+      .assumption?.chosen,
+  ).toBe(
+    "Per role, as you answered: each person sees their own records, and what a role's grants open to it; agent reads everyone's records.",
+  );
   // An app with no sign-in cannot keep a per-role answer: nothing is built.
   const product = STARTERS.product as Record<string, string>;
   expect(keptOwn(product, both, product, "roles").refused).toMatch(

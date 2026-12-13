@@ -301,6 +301,16 @@ function perRole(
   auth: AuthIR,
   question: string,
 ): { files: Record<string, string>; assumption?: Assumption; refused?: string } {
+  // Who reads everyone's records by a grant the draft gave: said, so a grant the description
+  // did not mean is seen before the app is used (admin aside: it always does).
+  const readers = auth.roles.flatMap((role) => {
+    if (role.name === "admin") return [];
+    const read = role.grants === "all" ? "all" : role.grants.read;
+    if (!read || (read !== "all" && !read.length)) return [];
+    return [
+      `${role.name} reads everyone's ${read === "all" ? "records" : `${read.join(", ")} records`}`,
+    ];
+  });
   const blind = auth.roles.flatMap((role) => {
     if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
     const read = role.grants.read ?? [];
@@ -335,7 +345,7 @@ function perRole(
     assumption: {
       part: "signedIn",
       question,
-      chosen: `Per role, as you answered: each person sees their own records, and what a role's grants open to it${blind.length ? `; ${blind.join("; ")}: grant read where they should see all` : ""}.`,
+      chosen: `Per role, as you answered: each person sees their own records, and what a role's grants open to it${readers.length ? `; ${readers.join("; ")}` : ""}${blind.length ? `; ${blind.join("; ")}: grant read where they should see all` : ""}.`,
       options: [SHARED_ANSWER, OWN_ANSWER, ROLE_ANSWER],
     },
   };
