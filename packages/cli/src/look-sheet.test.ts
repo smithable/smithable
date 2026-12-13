@@ -13,13 +13,14 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "look-sheet-"));
   cache = mkdtempSync(join(tmpdir(), "look-cache-"));
   process.env.XDG_CACHE_HOME = cache;
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
   writeFileSync(
     join(dir, "smithable.yml"),
     `smithable: 0.1
 app: { name: Joinery }
 pages:
-  home: { route: /, landing: { sections: { hero: {}, features: {} } } }
-  services: { route: /services, landing: { sections: { hero: {} } } }
+  home: { route: /, landing: { hero: {}, features: {} } }
+  services: { route: /services, landing: { hero: {} } }
 `,
   );
 });

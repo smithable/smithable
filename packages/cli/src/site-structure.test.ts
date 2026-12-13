@@ -57,18 +57,18 @@ test("the app's landing pages as the same words, and each source page mapped onc
     text: `smithable: 0.1
 app: { name: Joinery }
 models:
-  Message: { fields: { text: text } }
+  Message:
+    fields: { text: text }
 pages:
   home:
     route: /
     landing:
-      sections:
-        hero: { button: services }
-        features: {}
-        contact: { form: Message }
+      hero: { button: services }
+      features: {}
+      contact: { form: Message }
   services:
     route: /services
-    landing: { sections: { hero: {}, mediaText: {} } }
+    landing: { hero: {}, story: { mediaText: true } }
   messages: { crud: Message }
 `,
   }).ir;
