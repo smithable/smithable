@@ -41,17 +41,14 @@ test("a model renamed and then narrowed is compared with what it was", () => {
     args: { role: "sales", what: "create", names: ["Order", "FollowUp"] },
   };
   expect(
-    lostAccess(
-      { spec, auth },
-      files([rename, narrow]),
-      "rename customers to clients",
-      [],
-      [rename, narrow],
-    ),
+    lostAccess({ spec, auth }, files([rename, narrow]), "rename customers to clients", [
+      rename,
+      narrow,
+    ]),
   ).toEqual(["sales can no longer create Client records"]);
   // Renamed alone: nothing lost.
   expect(
-    lostAccess({ spec, auth }, files([rename]), "rename customers to clients", [], [rename]),
+    lostAccess({ spec, auth }, files([rename]), "rename customers to clients", [rename]),
   ).toEqual([]);
 });
 
@@ -60,9 +57,9 @@ test("a name renamed away and used again names a new model, with nothing lost", 
     { op: "renameModel", args: { from: "Customer", to: "Client" } },
     { op: "addModel", args: { model: "Customer", fields: { name: "string" } } },
   ];
-  expect(
-    lostAccess({ spec, auth }, files(plan), "rename customers, add a new kind", [], plan),
-  ).toEqual([]);
+  expect(lostAccess({ spec, auth }, files(plan), "rename customers, add a new kind", plan)).toEqual(
+    [],
+  );
 });
 
 test("a new model under a reused name, renamed again, stays new", () => {
@@ -71,5 +68,5 @@ test("a new model under a reused name, renamed again, stays new", () => {
     { op: "addModel", args: { model: "Customer", fields: { name: "string" } } },
     { op: "renameModel", args: { from: "Customer", to: "Prospect" } },
   ];
-  expect(lostAccess({ spec, auth }, files(plan), "rename, add, rename", [], plan)).toEqual([]);
+  expect(lostAccess({ spec, auth }, files(plan), "rename, add, rename", plan)).toEqual([]);
 });

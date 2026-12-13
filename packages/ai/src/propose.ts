@@ -480,13 +480,7 @@ export async function proposeChange(options: {
       // once, and when the plan still takes it away, put to the person as its own question.
       const lost =
         checked.ok && !refused && !shut
-          ? lostAccess(
-              files,
-              checked.files,
-              options.request,
-              options.conversation,
-              checked.operations,
-            )
+          ? lostAccess(files, checked.files, options.request, checked.operations)
           : [];
       if (lost.length && (lossTold || attempt === REPAIRS))
         return { kind: "question", ...lossQuestion(lost), usage };

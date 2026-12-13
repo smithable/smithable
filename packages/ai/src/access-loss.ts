@@ -13,9 +13,17 @@ import {
   validateSpec,
 } from "@smithable/core";
 
-/** The answer that lets a loss through, as the question offers it. */
-export const LOSS_YES = "Yes, take it away";
+/** The answer that keeps it, as the question offers it. */
 export const LOSS_NO = "No, keep it";
+
+/**
+ * The answer that lets these losses through, naming them: a yes counts only for the losses it
+ * names, whether sent alone or as Studio sends an option, after the request ("… (Yes, take it
+ * away: …)"), and never for others the next plan might add.
+ */
+export function lossYes(lines: string[]): string {
+  return `Yes, take it away: ${lines.join("; ")}`;
+}
 
 const OPERATIONS: AccessOperation[] = ["create", "read", "write"];
 
@@ -36,7 +44,6 @@ export function lostAccess(
   before: ProjectFiles,
   after: ProjectFiles,
   request: string,
-  conversation: { request: string; reply: string }[] = [],
   operations: readonly { op: string; args: Record<string, unknown> }[] = [],
 ): string[] {
   const was = parsed(before);
@@ -80,16 +87,10 @@ export function lostAccess(
         lines.push(`visitors can no longer ${op} ${model.name} records`);
     }
   }
-  // The person said yes to this very question: the loss is theirs.
-  const last = conversation.at(-1);
-  if (
-    lines.length &&
-    last &&
-    request.trim().toLowerCase() === LOSS_YES.toLowerCase() &&
-    // The reply is that question itself, not one that quotes it and asks another.
-    last.reply.trim().startsWith(lossQuestion(lines).question)
-  )
-    return [];
+  // The person said yes to these very losses: they are theirs.
+  const yes = lossYes(lines).toLowerCase();
+  const said = request.trim().toLowerCase();
+  if (lines.length && (said === yes || said.endsWith(`(${yes})`))) return [];
   return lines;
 }
 
@@ -97,7 +98,7 @@ export function lostAccess(
 export function lossQuestion(lines: string[]): { question: string; options: string[] } {
   return {
     question: `To do this as planned, ${lines.join(", and ")}. Is that what you want?`,
-    options: [LOSS_YES, LOSS_NO],
+    options: [lossYes(lines), LOSS_NO],
   };
 }
 

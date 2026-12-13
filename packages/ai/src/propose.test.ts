@@ -534,14 +534,15 @@ describe("a create, read or write a role loses", () => {
       kind: "question",
       question:
         "To do this as planned, sales can no longer create Customer records, and sales can no longer create FollowUp records. Is that what you want?",
-      options: ["Yes, take it away", "No, keep it"],
+      options: [
+        "Yes, take it away: sales can no longer create Customer records; sales can no longer create FollowUp records",
+        "No, keep it",
+      ],
     });
-    // The question's yes lets that very change through.
-    const question = (result as { question: string }).question;
-    const yes = await ask("Yes, take it away", scripted([narrowed]), [
-      { request: "hello, add a phone number to customers", reply: question },
-    ]);
-    expect(yes.kind).toBe("change");
+    // Its yes, as Studio sends an option after the request, lets that very change through.
+    const yes = (result as { options: string[] }).options[0];
+    const done = await ask(`hello, add a phone number to customers (${yes})`, scripted([narrowed]));
+    expect(done.kind).toBe("change");
   });
 
   test("a loss the request asks for is asked too: no wording lets one through unasked", async () => {
@@ -551,31 +552,15 @@ describe("a create, read or write a role loses", () => {
     expect(result.kind).toBe("question");
   });
 
-  test("a yes after a reply that quotes the question and asks another lets nothing through", async () => {
-    const asked = await ask(
-      "hello, add a phone number to customers",
+  test("a yes counts only for the losses it names", async () => {
+    // Said yes to Customer's create alone; the plan also takes FollowUp's: asked again.
+    const result = await ask(
+      "hello, add a phone number to customers (Yes, take it away: sales can no longer create Customer records)",
       scripted([narrowed, narrowed]),
     );
-    const question = (asked as { question: string }).question;
-    const result = await ask("Yes, take it away", scripted([narrowed, narrowed]), [
-      {
-        request: "hello, add a phone number to customers",
-        reply: `You asked earlier: "${question}" Which page should the phone number show on?`,
-      },
-    ]);
     expect(result.kind).toBe("question");
-  });
-
-  test("a yes after a reply that only listed the losses lets nothing through", async () => {
-    const model = scripted([narrowed, narrowed]);
-    const result = await ask("Yes, take it away", model, [
-      {
-        request: "hello, add a phone number to customers",
-        reply:
-          "Done. sales can no longer create Customer records, and sales can no longer create FollowUp records.",
-      },
-    ]);
-    expect(result.kind).toBe("question");
+    // A bare "yes" names nothing.
+    expect((await ask("Yes, take it away", scripted([narrowed, narrowed]))).kind).toBe("question");
   });
 
   test("opening every record to everyone loses nobody their own", async () => {
