@@ -529,3 +529,17 @@ test("in an app of several languages each person's own is kept, and their mails 
   expect(one.find((f) => f.path === "src/db/schema.ts")?.content).not.toContain("language: text()");
   expect(one.some((f) => f.path === "src/generated/my-language.ts")).toBe(false);
 });
+
+// T3261: a list's person filter reads the people from the model's data, behind its rule, so the
+// route imports neither the database nor asc for it (they were left unused, and type-check failed).
+test("a list's person filter takes the people from its model, importing nothing for them", () => {
+  const path = "../../../examples/support/smithable.yml";
+  const spec = ir(path, examples[path] as string);
+  const auth = authOf(authFiles["../../../examples/support/smithable.auth.yml"] as string);
+  const route =
+    generateApp(spec, { ...options, auth }).find((f) => f.path === "src/routes/cases/index.tsx")
+      ?.content ?? "";
+  expect(route).toContain("assignee: supportCaseData.people(viewer) ?? []");
+  expect(route).not.toMatch(/import \{ db \} from "#\/db"/);
+  expect(route).not.toMatch(/import \{[^}]*\basc\b[^}]*\} from "drizzle-orm"/);
+});
