@@ -284,6 +284,60 @@ test("an app whose records have no pictures gets no sample pictures, only its he
   expect(written.map((w) => w.file)).toEqual(["hero.webp"]);
 });
 
+test("a site's hero is a picture whose tags show its subject, or none: the calm fallback is an app's only (T3205)", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Harbour }\nmodels:\n  Visit: { fields: { name: string! } }\npages:\n  home: { route: /, landing: { hero: { button: visits } } }\n  visits: { crud: Visit }\n",
+  }).ir;
+  if (!ir) throw new Error("invalid");
+  const calm = {
+    id: "hero-abstract-calm-b",
+    kind: "hero",
+    url: "https://x/hero/hero-abstract-calm-b.webp",
+    alt: "Soft light through curtains",
+    tags: ["hero", "abstract", "calm"],
+  };
+  const place = async (options: {
+    description: string;
+    website?: boolean;
+    heroSubject?: string;
+  }) => {
+    const files = { "smithable.content.yml": "smithableContent: 0.1\n" };
+    const out: string[] = [];
+    const written = await addLibraryPictures({
+      ...options,
+      ir,
+      files,
+      io: { out: (s: string) => out.push(s), err: (s: string) => out.push(s) } as never,
+      fetchFn: fakeFetch,
+      index: [...index, calm],
+    });
+    return { written, content: files["smithable.content.yml"], out: out.join("") };
+  };
+  // A sample site whose subject no picture's tags say, and one with no subject at all: plain.
+  for (const heroSubject of ["Haircut", ""]) {
+    const plain = await place({ description: "Book a haircut", website: true, heroSubject });
+    expect(plain.written).toEqual([]);
+    expect(plain.content).toBe("smithableContent: 0.1\n");
+    expect(plain.out).toContain("none that shows this site's subject");
+    expect(calls.filter((u) => u.endsWith(".webp"))).toEqual([]);
+  }
+  // A subject a picture's own tags say: that picture, with its own alt.
+  const fits = await place({ description: "Book a table", website: true, heroSubject: "Café" });
+  expect(fits.written.map((w) => [w.file, w.alt])).toEqual([["hero.webp", "A café"]]);
+  expect(fits.content).toContain("alt: A café");
+  // A full import ranks by the site's own words; with none that fits it is plain too.
+  const full = await place({ description: "Quarterly compliance filings", website: true });
+  expect(full.written).toEqual([]);
+  expect(full.content).not.toContain("curtains");
+  expect((await place({ description: "Our café", website: true })).written[0]?.alt).toBe("A café");
+  // An app from a starter or from free text keeps the calm picture when nothing fits.
+  const app = await place({ description: "Quarterly compliance filings" });
+  expect(app.written.map((w) => [w.file, w.alt])).toEqual([
+    ["hero.webp", "Soft light through curtains"],
+  ]);
+});
+
 test("an app with no picture fields and no hero wants no pictures, and the line says so", async () => {
   const ir = validateSpec({
     path: "smithable.yml",
