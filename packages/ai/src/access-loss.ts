@@ -49,11 +49,17 @@ export function lostAccess(
   const gone = new Set<string>();
   for (const { op, args } of operations)
     if (op === "renameModel" && typeof args.from === "string" && typeof args.to === "string") {
-      const first = named.get(args.from) ?? args.from;
+      // A new model renamed stays new: it had nothing before the plan.
+      const first = named.get(args.from) ?? (gone.has(args.from) ? undefined : args.from);
       named.delete(args.from);
       gone.add(args.from);
-      gone.delete(args.to);
-      named.set(args.to, first);
+      if (first === undefined) {
+        named.delete(args.to);
+        gone.add(args.to);
+      } else {
+        gone.delete(args.to);
+        named.set(args.to, first);
+      }
     }
   const everyone = now.auth.roles.length;
   const lines: string[] = [];

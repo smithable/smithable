@@ -64,3 +64,12 @@ test("a name renamed away and used again names a new model, with nothing lost", 
     lostAccess({ spec, auth }, files(plan), "rename customers, add a new kind", [], plan),
   ).toEqual([]);
 });
+
+test("a new model under a reused name, renamed again, stays new", () => {
+  const plan = [
+    { op: "renameModel", args: { from: "Customer", to: "Client" } },
+    { op: "addModel", args: { model: "Customer", fields: { name: "string" } } },
+    { op: "renameModel", args: { from: "Customer", to: "Prospect" } },
+  ];
+  expect(lostAccess({ spec, auth }, files(plan), "rename, add, rename", [], plan)).toEqual([]);
+});
