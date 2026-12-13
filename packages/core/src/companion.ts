@@ -43,6 +43,9 @@ const fieldPath = (m: string, f: string) => ["models", m, "fields", f];
  * A map keyed by a choice field's values (their texts, their tones) after the field changed: a
  * renamed value's entry moves to its new name, and entries of values that are gone are removed.
  * A value that became one the field already had brings nothing along: that one keeps its own.
+ * Several values mapped onto one new value: the first in the map moves, the rest go (T3262: each
+ * name was checked against the keys as they were before, so each moved and the key was written
+ * once per value, which no longer parses).
  */
 function followValueKeys(
   editor: YamlEditor,
@@ -55,11 +58,14 @@ function followValueKeys(
     ?.fields.find((f) => f.name === effect.field)?.type;
   const had = before?.kind === "choice" ? before.values : [];
   const keys = Object.keys(editor.get(path) as object);
+  const taken = new Set(keys);
   for (const value of keys) {
     if (effect.choices.includes(value)) continue;
     const to = effect.renamed?.[value];
-    if (to && !had.includes(to) && !keys.includes(to)) editor.renameKey([...path, value], to);
-    else editor.removeAndPrune([...path, value], 0);
+    if (to && !had.includes(to) && !taken.has(to)) {
+      editor.renameKey([...path, value], to);
+      taken.add(to);
+    } else editor.removeAndPrune([...path, value], 0);
   }
 }
 
