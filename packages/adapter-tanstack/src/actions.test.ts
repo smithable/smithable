@@ -187,7 +187,9 @@ test("a standard action asks for app-filled values with the same field validator
   }
   expect(action).toContain('"title": taskSchema.shape.title,');
   expect(action).toContain('byApp: false, text: "models.Task.fields.assignee.label"');
-  expect(action).toContain('"assigneeId": await userOptions()');
+  // The people only for who may change everyone's tasks (T3261).
+  expect(action).toContain('"assigneeId": await taskUserOptions()');
+  expect(action).toContain('import { taskUserOptions } from "#/generated/task";');
   const schema = file("src/generated/task.schema.ts");
   expect(schema).toContain("amount: (s) => s.min(1).max(9),");
   expect(schema).toContain(
@@ -446,4 +448,33 @@ test("a locked field an action asks for only because its change makes it require
   expect(server).toContain('"close", ["status"]');
   expect(close("src/generated/actions/close.ts")).toContain('f.name === "note"');
   expect(close("src/generated/actions/close.ts")).not.toContain("locked: undefined");
+});
+
+// T3261: the people a User field can hold go only to a role that may change everyone's records;
+// a customer gets none from the server, as page, filter, form or action input.
+test("a role that may not change everyone's records gets no names for a User field", () => {
+  const file = generate(
+    "assign",
+    "{ on: Task, set: { assignee: } }",
+    undefined,
+    "assignee: User",
+    `roles:\n  staff: { pages: all, create: all, write: all, actions: all }\n  customer: { pages: all, create: [Task], actions: [assign] }\ndefaultRole: customer\n`,
+  );
+  const data = file("src/generated/task.server.ts");
+  expect(data).toContain(
+    "return allows(taskAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;",
+  );
+  expect(file("src/generated/task.ts")).toContain(
+    "export const taskUserOptions = createServerFn().handler(async () => taskData.people(await currentViewer()));",
+  );
+  expect(file("src/generated/actions/assign.ts")).toContain(
+    '"assigneeId": await taskUserOptions()',
+  );
+  const test = file("src/generated/access.test.ts");
+  expect(test).toContain('expect(taskData.people(signedIn("customer"))).toBeNull();');
+  expect(test).toContain(
+    'expect(taskData.people(signedIn("staff"))?.map((p) => p.value)).toContain(stranger.id);',
+  );
+  expect(test).toContain("expect(taskData.people(null)).toBeNull();");
+  expect(file("src/generated/users.ts")).toBe("");
 });

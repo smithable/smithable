@@ -30,7 +30,6 @@ import {
   SIGN_IN_KIT,
   signInRoute,
   userChoicesModule,
-  usersModule,
   viewerModule,
 } from "./auth.js";
 import { calculatorFiles } from "./calculators.js";
@@ -711,12 +710,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/routes/sign-in.tsx",
           signInRoute(auth, onboarding?.route, hasInvitations(ir, auth), people.length > 0),
         ),
-        ...(users
-          ? [
-              generated("src/generated/users.ts", usersModule()),
-              generated("src/generated/user-choices.server.ts", userChoicesModule()),
-            ]
-          : []),
+        ...(users ? [generated("src/generated/user-choices.server.ts", userChoicesModule())] : []),
         // Invitations and user management, for the users page (see users.ts).
         ...(hasInvitations(ir, auth)
           ? [

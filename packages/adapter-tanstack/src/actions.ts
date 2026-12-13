@@ -122,6 +122,8 @@ export function actionNames(action: ActionIR) {
     many: `${action.name}Many`,
     askUi: `${action.name}AskUi`,
     askOptions: `${action.name}AskOptions`,
+    /** A custom action's people to choose from, for who may run it (T3261). */
+    userOptions: `${action.name}UserOptions`,
     run: `run${type}`,
     /** A standard action that asks first (record-documents.md §6): its question, on the server and as the page calls it. */
     question: `question${type}`,
@@ -342,12 +344,15 @@ export function actionModule(action: ActionIR, ir: SpecIR, auth: AuthIR, t: Text
   const rows = action.custom ? action.rows : undefined;
   const asksMore = Boolean(rows && action.input.length > 1);
   const fence = touchesParts(action, ir, t);
+  const people = action.input.some(
+    (f) => f.type.kind === "relation" && f.type.model === USER_MODEL,
+  );
   return `${HEADER}${fence ? `${fence.typeImports}${fence.type.includes("viewer: Viewer") ? 'import type { Viewer } from "#/kit/access";\n' : ""}` : ""}import { createServerFn } from "@tanstack/react-start";
 import { w } from "#/kit/words";
 import { check, type Rule } from "#/kit/access";
 import { writeAllowed } from "#/kit/limit";
 import type { ModelUi } from "#/kit/model";
-import { currentViewer } from "#/lib/viewer.server";
+import { currentViewer } from "#/lib/viewer.server";${people ? '\nimport { userChoices } from "#/generated/user-choices.server";' : ""}
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { ${a.input} } from "./${kebab(action.name)}.input";
 import { ${a.run} } from "./${kebab(action.name)}.server";
@@ -357,7 +362,18 @@ export type { ${a.inputType} } from "./${kebab(action.name)}.input";
 /** Who may run the "${action.name}" action. */
 export const ${a.access}: Rule = ${literal(actionAccess(action, auth))};
 
-/** What the "${action.name}" action returns. */
+${
+  people
+    ? `/** The people the "${action.name}" action may be given: only for who may run it (T3261). */
+export const ${a.userOptions} = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  check(${a.access}, viewer);
+  return viewer?.system || viewer?.proven ? userChoices() : [];
+});
+
+`
+    : ""
+}/** What the "${action.name}" action returns. */
 export type ${a.outputType} = ${output};
 ${fence ? `\n${fence.type}` : ""}
 
@@ -490,8 +506,10 @@ export function askOptions(action: StandardActionIR, ir: SpecIR, t: Texts) {
     const field = x.fieldSpec;
     if (field.type.kind !== "relation") return [];
     if (field.type.model === USER_MODEL) {
-      imports.set("userOptions", "#/generated/users");
-      return [`${JSON.stringify(x.key)}: await userOptions()`];
+      // The people only for who may change everyone's records of the field's model (T3261).
+      const own = names(modelNamed(ir, x.model), t);
+      imports.set(own.userOptions, own.module);
+      return [`${JSON.stringify(x.key)}: await ${own.userOptions}()`];
     }
     const target = names(modelNamed(ir, field.type.model), t);
     imports.set(target.options, target.module);
@@ -1009,7 +1027,8 @@ export function actionRoute(page: PageIR, action: ActionIR, ir: SpecIR, t: Texts
   const optionFns = new Map<string, string>();
   const optionsFn = (f: FieldIR) => {
     const model = (f.type as { model: string }).model;
-    if (model === USER_MODEL) return ["userOptions", "#/generated/users"];
+    // The people, for who may run it (T3261): its own server function.
+    if (model === USER_MODEL) return [a.userOptions, a.module];
     const target = names(modelNamed(ir, model), t);
     return [target.options, target.module];
   };

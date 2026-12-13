@@ -207,10 +207,18 @@ test("whose record it is is chosen only by a role that may change everyone's", (
   expect(file("src/generated/user-choices.server.ts")).toContain(
     "export const userChoices = () =>",
   );
-  // The owner's choices come from it; another User field still lists everyone signed in.
+  // The owner's choices come from it, and another User field's by the same test (T3261): nobody
+  // else gets names from the server, and the open list of everyone is gone.
   expect(file("src/routes/tools/new.tsx")).toContain(
-    "keeperId: await userOptions(), lenderId: await toolOwnerOptions()",
+    "keeperId: await toolUserOptions(), lenderId: await toolOwnerOptions()",
   );
+  expect(file("src/generated/tool.server.ts")).toContain(
+    "return allows(toolAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;",
+  );
+  expect(file("src/generated/tool.ts")).toContain(
+    "export const toolUserOptions = createServerFn().handler(async () => toolData.people(await currentViewer()));",
+  );
+  expect(files.some((f) => f.path === "src/generated/users.ts")).toBe(false);
 });
 
 // With `server.watch` named in the app's vite.config, Studio's preview went on answering Not found
