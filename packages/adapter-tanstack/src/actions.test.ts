@@ -478,3 +478,16 @@ test("a role that may not change everyone's records gets no names for a User fie
   expect(test).toContain("expect(taskData.people(null)).toBeNull();");
   expect(file("src/generated/users.ts")).toBe("");
 });
+
+// A form's own model may give both a reference's choices and the people: one import holds both.
+test("a form that refers to its own model and to a person imports both choices", () => {
+  const file = generate(
+    "close",
+    "{ on: Task, set: { status: done } }",
+    undefined,
+    "status: open | done\n      parent: Task\n      assignee: User",
+  );
+  const form = file("src/routes/tasks/new.tsx");
+  expect(form).toContain('import { taskOptions, taskUserOptions } from "#/generated/task";');
+  expect(form).toContain("parentId: await taskOptions(), assigneeId: await taskUserOptions()");
+});

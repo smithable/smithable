@@ -349,7 +349,7 @@ export function actionModule(action: ActionIR, ir: SpecIR, auth: AuthIR, t: Text
   );
   return `${HEADER}${fence ? `${fence.typeImports}${fence.type.includes("viewer: Viewer") ? 'import type { Viewer } from "#/kit/access";\n' : ""}` : ""}import { createServerFn } from "@tanstack/react-start";
 import { w } from "#/kit/words";
-import { check, type Rule } from "#/kit/access";
+import { ${people ? "allows, " : ""}check, type Rule } from "#/kit/access";
 import { writeAllowed } from "#/kit/limit";
 import type { ModelUi } from "#/kit/model";
 import { currentViewer } from "#/lib/viewer.server";${people ? '\nimport { userChoices } from "#/generated/user-choices.server";' : ""}
@@ -367,8 +367,7 @@ ${
     ? `/** The people the "${action.name}" action may be given: only for who may run it (T3261). */
 export const ${a.userOptions} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  check(${a.access}, viewer);
-  return viewer?.system || viewer?.proven ? userChoices() : [];
+  return allows(${a.access}, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : [];
 });
 
 `

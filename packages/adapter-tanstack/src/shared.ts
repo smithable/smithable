@@ -734,7 +734,7 @@ export function optionsFor(
   const users = userFields(model).filter((f) => f.name !== model.ownedBy);
   if (users.length) {
     const n = names(model, t);
-    modules.set(n.module, [n.userOptions]);
+    modules.set(n.module, [...(modules.get(n.module) ?? []), n.userOptions]);
     for (const f of users) entries.push(`${dataKey(f)}: await ${n.userOptions}()`);
   }
   const owner =
