@@ -90,13 +90,16 @@ export function lostAccess(
       // Each person's own: lost where it was and is not now, unless everyone now has every record.
       if (was_[op].owner && !now_[op].owner && !now_[op].public && now_[op].roles.length < everyone)
         lines.push(`people can no longer ${op} their own ${name} records`);
-      if (was_[op].public && !now_[op].public)
-        // Opened to all, it was everyone's: people signed in without a role that grants it lose it too.
-        lines.push(
-          now.auth.signIn === "none"
-            ? `visitors can no longer ${op} ${name} records`
-            : `visitors, and people signed in whose role does not grant it, can no longer ${op} every ${name} record`,
-        );
+      if (was_[op].public && !now_[op].public) {
+        lines.push(`visitors can no longer ${op} ${name} records`);
+        // Opened to all, every role had it: each role left without it now is named, so a yes
+        // names who loses it (T3269).
+        for (const role of now.auth.roles.map((r) => r.name))
+          if (!was_[op].roles.includes(role) && !now_[op].roles.includes(role))
+            lines.push(
+              `${role} can no longer ${op} ${name} records${now_[op].owner ? " other than their own" : ""}`,
+            );
+      }
     }
   }
   // The person said yes to these very losses: they are theirs.

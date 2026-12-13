@@ -30,7 +30,7 @@ test("visitors losing a public read is a loss, whatever the request says", () =>
   const after = files([{ op: "setPublic", args: { pages: [], read: [] } }]);
   for (const request of ["add a phone number to customers", "hide customers from the navigation"])
     expect(lostAccess(before, after, request)).toEqual([
-      "visitors, and people signed in whose role does not grant it, can no longer read every Customer record",
+      "visitors can no longer read Customer records",
     ]);
 });
 
@@ -110,5 +110,28 @@ test("a role's read given to everyone instead is no loss for that role", () => {
   if (!closed.ok) throw new Error(closed.message);
   expect(lostAccess(before, closed.files, "", taken)).toEqual([
     "sales can no longer read Order records other than their own",
+  ]);
+});
+
+test("a public read withdrawn names each role left without it, so two plans read differently", () => {
+  // Each person's own records; everyone reads Customer only because it is public.
+  const before = files([
+    { op: "setDefaultAccess", args: { access: "private" } },
+    { op: "setPublic", args: { pages: [], read: ["Customer"] } },
+  ]);
+  const plan = (ops: { op: string; args: Record<string, unknown> }[]) => {
+    const after = applyOperations(before, ops);
+    if (!after.ok) throw new Error(after.message);
+    return lostAccess(before, after.files, "", ops);
+  };
+  const closed = { op: "setPublic", args: { pages: [], read: [] } };
+  // Sales keeps it by a grant: only visitors lose it.
+  expect(
+    plan([closed, { op: "grant", args: { role: "sales", what: "read", names: ["Customer"] } }]),
+  ).toEqual(["visitors can no longer read Customer records"]);
+  // Without the grant sales is named too: the earlier yes does not fit.
+  expect(plan([closed])).toEqual([
+    "visitors can no longer read Customer records",
+    "sales can no longer read Customer records other than their own",
   ]);
 });
