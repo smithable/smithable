@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test } from "vitest";
 import { guardOrigin, guardVisitor, type LookContext, type LookRoute } from "./site-look.js";
 
@@ -23,29 +25,47 @@ function fake() {
           url: () => url,
           method: () => method,
           isNavigationRequest: () => navigation,
+          headers: () => ({}),
+          postDataBuffer: () => null,
         }),
         abort: async () => done("abort"),
         continue: async () => done("continue"),
-        fulfill: async () => done("fulfill"),
-        fetch: async () => ({
-          status: () => (url.endsWith("/moved") ? 302 : 200),
-          body: async () => Buffer.from("x"),
-          dispose: async () => {},
-        }),
+        fulfill: async (response) => done(`fulfill ${response.status} ${response.body.length}`),
       });
     });
   return { context, send, sockets };
 }
 
-test("the made app's page reaches its own server only, and no WebSocket", async () => {
-  const { context, send, sockets } = fake();
-  await guardOrigin(context, "http://localhost:5999");
-  expect(sockets).toHaveLength(1);
-  expect(await send("http://localhost:5999/assets/app.css")).toBe("fulfill");
-  expect(await send("http://localhost:5999/moved")).toBe("abort");
-  expect(await send("data:image/png;base64,AA==")).toBe("continue");
-  expect(await send("http://localhost:6000/")).toBe("abort");
-  expect(await send("https://cdn.example.test/font.woff2")).toBe("abort");
+test("the made app's page reaches its own server only: no redirect, nothing over the cap, no WebSocket", async () => {
+  const server = createServer((request, response) => {
+    if (request.url === "/moved") {
+      response.writeHead(302, { location: "https://elsewhere.example.test/" });
+      response.end();
+    } else if (request.url === "/big") {
+      response.writeHead(200);
+      const chunk = Buffer.alloc(1024 * 1024);
+      for (let i = 0; i < 9; i++) response.write(chunk);
+      response.end();
+    } else {
+      response.writeHead(200, { "content-type": "text/css" });
+      response.end("body{}");
+    }
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const { context, send, sockets } = fake();
+    await guardOrigin(context, origin);
+    expect(sockets).toHaveLength(1);
+    expect(await send(`${origin}/assets/app.css`)).toBe("fulfill 200 6");
+    expect(await send(`${origin}/moved`)).toBe("abort");
+    expect(await send(`${origin}/big`)).toBe("abort");
+    expect(await send("data:image/png;base64,AA==")).toBe("continue");
+    expect(await send("http://127.0.0.1:1/")).toBe("abort");
+    expect(await send("https://cdn.example.test/font.woff2")).toBe("abort");
+  } finally {
+    server.close();
+  }
 });
 
 test("a site's page: only GET, never another scheme, never a private or local address", async () => {

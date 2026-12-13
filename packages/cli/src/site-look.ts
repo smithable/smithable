@@ -208,23 +208,20 @@ export async function robotsAllow(url: URL, agent = VISITOR_AGENT): Promise<bool
 
 /** A request as the reader sees it, and what it may answer with. */
 export interface LookRoute {
-  request(): { url(): string; method(): string; isNavigationRequest(): boolean };
+  request(): {
+    url(): string;
+    method(): string;
+    isNavigationRequest(): boolean;
+    headers(): Record<string, string>;
+    postDataBuffer(): Buffer | null;
+  };
   abort(): Promise<void>;
   continue(): Promise<void>;
-  fulfill(
-    response:
-      | { status: number; headers: Record<string, string>; body: Buffer }
-      | { response: unknown },
-  ): Promise<void>;
-  /** The request made by Playwright itself, its redirects not followed. */
-  fetch(options: { maxRedirects: number }): Promise<LookResponse>;
-}
-
-/** What the reader needs of a response Playwright fetched for a route. */
-export interface LookResponse {
-  status(): number;
-  body(): Promise<Buffer>;
-  dispose(): Promise<void>;
+  fulfill(response: {
+    status: number;
+    headers: Record<string, string>;
+    body: Buffer;
+  }): Promise<void>;
 }
 
 /** What the reader needs of a Playwright browser. */
@@ -292,7 +289,7 @@ export async function guardVisitor(context: LookContext): Promise<void> {
           false,
         );
         if (response.status >= 300 && response.status < 400) {
-          response.stream.resume();
+          response.stream.destroy();
           return route.abort();
         }
         const chunks: Buffer[] = [];
@@ -329,16 +326,36 @@ export async function guardOrigin(context: LookContext, origin: string): Promise
       } catch {}
       if (url && (url.protocol === "data:" || url.protocol === "blob:")) return route.continue();
       if (!url || url.origin !== origin) return route.abort();
-      // Fetched here with no redirect followed; a redirect is not handed to the browser at all.
-      const response = await route.fetch({ maxRedirects: 0 });
-      try {
-        const status = response.status();
-        if (status >= 300 && status < 400) return route.abort();
-        if ((await response.body()).length > RESOURCE_CAP) return route.abort();
-        return await route.fulfill({ response });
-      } finally {
-        await response.dispose().catch(() => {});
+      // Fetched here with no redirect followed (a redirect is not handed to the browser at all),
+      // read only up to the cap.
+      const request = route.request();
+      const body = request.postDataBuffer();
+      const response = await fetch(url, {
+        method: request.method(),
+        headers: request.headers(),
+        ...(body ? { body } : {}),
+        redirect: "manual",
+        signal: AbortSignal.timeout(15000),
+      });
+      if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel();
+        return route.abort();
       }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of response.body ?? []) {
+        size += chunk.length;
+        if (size > RESOURCE_CAP) {
+          await response.body?.cancel().catch(() => {});
+          return route.abort();
+        }
+        chunks.push(Buffer.from(chunk));
+      }
+      const headers: Record<string, string> = {};
+      response.headers.forEach((value, name) => {
+        if (!HOP.has(name) && name !== "content-encoding") headers[name] = value;
+      });
+      return route.fulfill({ status: response.status, headers, body: Buffer.concat(chunks) });
     })().catch(() => route.abort().catch(() => {}));
   });
 }
@@ -353,7 +370,8 @@ export async function resolveAddress(start: URL): Promise<URL | undefined> {
   for (let hop = 0; hop <= 3; hop++) {
     if (!(await robotsAllow(at))) return undefined;
     const { response } = await get(at, AbortSignal.timeout(15000), VISITOR_AGENT, false, false);
-    response.stream.resume();
+    // Only the status and the next address are needed: the body is not read.
+    response.stream.destroy();
     const location = response.headers.get("location");
     if (response.status < 300 || response.status >= 400 || !location) return at;
     const next = new URL(location, at);
