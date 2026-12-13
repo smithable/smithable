@@ -196,12 +196,7 @@ export function AssumptionLine({
     return (
       <div data-assumption={a.part} data-answered className={cx(SMITHS, "space-y-1.5")}>
         <p>{a.question}</p>
-        {/* Who reads everyone's records stays in view once kept (T3269); another answer is the tag. */}
-        {a.pinned && answered === a.chosen && (
-          <p className="text-muted">
-            I went with: <strong className="font-medium text-fg">{a.chosen}</strong>
-          </p>
-        )}
+        {/* The answer, whole: kept, it is what the draft went with (who reads all stays seen, T3269). */}
         <span className="inline-block rounded-full bg-accent-soft px-2.5 py-0.5 text-xs text-accent">
           {answered}
         </span>
