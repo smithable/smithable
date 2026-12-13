@@ -43,19 +43,42 @@ export async function checkStudioSelection(browser, base) {
     // loaded is told of select mode a moment after it shows; one marked before that takes a click it
     // ignores and then never counts as new, so nothing opens and no new page comes (T3244). The
     // wait and the mark are therefore one look at one document, tried again after a reload between,
-    // inside the one wait a reload gets. For a second click the page must also be unmarked.
+    // inside the one wait a reload gets. For a second click the page must also be unmarked, and
+    // the form showing (`unless`) ends the wait with nothing: no page is marked for a click that
+    // will not come.
     const SELECTING = "html[data-sm-selecting]";
     const UNCLICKED = `${SELECTING}:not([data-sm-clicked])`;
-    const markSelecting = async (target, root = SELECTING) => {
+    const markSelecting = async (target, root = SELECTING, unless) => {
       const until = Date.now() + 60000;
       const left = () => {
         const ms = until - Date.now();
         assert.ok(ms > 0, `No page in select mode stayed to be clicked: ${target}`);
         return ms;
       };
+      const or = (wait, ms) =>
+        unless
+          ? Promise.race([
+              wait,
+              unless.waitFor({ timeout: ms }).then(
+                () => null,
+                () => wait,
+              ),
+            ])
+          : wait;
       for (;;) {
-        await frame.locator(root).waitFor({ timeout: left() });
-        const element = await target.elementHandle({ timeout: left() });
+        // Each wait takes what is left of the one deadline, read once.
+        let ms = left();
+        const there = frame.locator(root).waitFor({ timeout: ms });
+        if (
+          !(await or(
+            there.then(() => true),
+            ms,
+          ))
+        )
+          return null;
+        ms = left();
+        const element = await or(target.elementHandle({ timeout: ms }), ms);
+        if (!element || (await unless?.isVisible())) return null;
         const marked = await element
           .evaluate((node, selector) => {
             const html = node.ownerDocument.documentElement;
@@ -66,6 +89,7 @@ export async function checkStudioSelection(browser, base) {
           // Gone with its page: the next page is looked at.
           .catch(() => false);
         if (marked) return element;
+        await new Promise((resolve) => setTimeout(resolve, 100));
       }
     };
     // After a change the preview reloads, and the outgoing page can still show Select on (T1767):
@@ -76,16 +100,10 @@ export async function checkStudioSelection(browser, base) {
       // the element is gone and the click fails, so the retry still goes to an unmarked page (T1778).
       const element = await markSelecting(target);
       let failed;
-      await element.click(options).catch(async (error) => {
+      // A click that failed is named when nothing opens: its element was gone, with its page (a
+      // new page is then clicked) or drawn again in the same page (which fails, as a lost click).
+      await element.click(options).catch((error) => {
         failed = error;
-        // Drawn again in the same page (no reload), the element is gone and nothing was clicked:
-        // the page is unmarked, so it is clicked once more below, as a new page is (T3244).
-        await element
-          .evaluate((node) => {
-            if (!node.isConnected)
-              node.ownerDocument.documentElement.removeAttribute("data-sm-clicked");
-          })
-          .catch(() => {});
       });
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
@@ -111,15 +129,8 @@ export async function checkStudioSelection(browser, base) {
       // The form can still come while the second click waits to act: it is not clicked over
       // (T1778), and it ends the wait for a page to click.
       if (await opened.isVisible()) return;
-      const marking = markSelecting(target, UNCLICKED);
-      const again = await Promise.race([
-        marking,
-        opened.waitFor({ timeout: 60000 }).then(
-          () => null,
-          () => marking,
-        ),
-      ]);
-      if (!again) return void marking.catch(() => {});
+      const again = await markSelecting(target, UNCLICKED, opened);
+      if (!again) return;
       // The wait for the element to be clickable is a trial; the form is looked for after it.
       // A form over the target fails the trial; it is then found by the look below.
       await again.click({ ...options, trial: true, timeout: 10000 }).catch(() => {});
