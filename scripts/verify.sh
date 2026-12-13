@@ -132,14 +132,23 @@ else
   echo "verify: the changed files cannot be listed: no unit tests and no end marker (GitHub's units job runs every test)."; skip_units=1
 fi
 rm -f "$list"
+# The arguments without a workers setting, in vitest's two spellings, either joined to its value
+# with = or followed by it (that value is no test filter).
+unset_workers=()
+skip=
+for a in "${args[@]}"; do
+  if [ -n "$skip" ]; then skip=; continue; fi
+  case $a in
+    --maxWorkers=* | --max-workers=*) ;;
+    --maxWorkers | --max-workers) skip=1 ;;
+    *) unset_workers+=("$a") ;;
+  esac
+done
 if ! scripts/gate.sh --idle; then
-  given=("${args[@]}")
-  args=()
-  for a in "${given[@]}"; do [[ $a == --maxWorkers* ]] || args+=("$a"); done
-  args+=(--maxWorkers=2)
+  args=("${unset_workers[@]}" --maxWorkers=2)
   echo "verify: a gate runs or waits: the unit tests take two workers."
 # No unit run takes every core on its own either: four workers unless asked otherwise (T3219).
-elif ! printf '%s\n' "${args[@]}" | grep -q '^--maxWorkers'; then
+elif [ ${#unset_workers[@]} -eq ${#args[@]} ]; then
   args+=(--maxWorkers=4)
 fi
 # The slow tests (scripts/slow-tests.txt) are left out and named; CI's units job runs them (T1509).
@@ -157,7 +166,7 @@ fi
 # file, shard, directory or project filter runs part of what the marker claims.
 for a in "${asked[@]}"; do
   case $a in
-    --maxWorkers=* | --minWorkers=* | --reporter=* | --silent | --no-color | --color) ;;
+    --maxWorkers=* | --max-workers=* | --minWorkers=* | --reporter=* | --silent | --no-color | --color) ;;
     *)
       echo "verify: the unit run was narrowed or changed by an argument ($a): no end marker written." >&2
       exit 0
