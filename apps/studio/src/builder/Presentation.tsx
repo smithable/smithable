@@ -196,6 +196,12 @@ export function AssumptionLine({
     return (
       <div data-assumption={a.part} data-answered className={cx(SMITHS, "space-y-1.5")}>
         <p>{a.question}</p>
+        {/* Who reads everyone's records stays in view once answered (T3269). */}
+        {a.pinned && (
+          <p className="text-muted">
+            I went with: <strong className="font-medium text-fg">{a.chosen}</strong>
+          </p>
+        )}
         <span className="inline-block rounded-full bg-accent-soft px-2.5 py-0.5 text-xs text-accent">
           {answered}
         </span>
@@ -245,8 +251,12 @@ export function answerOf(a: Assumption, text: string): string | undefined {
 }
 
 /** Whether a part asks a question of the draft: its own part's, or those of the parts it covers. */
-export const asksIn = (part: Part | undefined, a: Assumption) =>
-  !!part && (part.covers ?? [part.part]).includes(a.part);
+/**
+ * Whether a part asks the assumption: the part it is about, or, for one pinned (who reads
+ * everyone's records, T3269), the first part, so it is seen on the first screen.
+ */
+export const asksIn = (part: Part | undefined, a: Assumption, first?: Part) =>
+  !!part && (a.pinned === true ? part === first : (part.covers ?? [part.part]).includes(a.part));
 
 /** Smith's word when what was said answers nothing: the answer first, and the question again. */
 export const answerFirst = (question: string) => `Please answer my question first. ${question}`;
@@ -294,7 +304,7 @@ export function usePresentation(parts: Part[], assumptions: Assumption[], hold: 
     else setGoing(false);
   };
   const current = parts[said - 1];
-  const open = assumptions.some((a) => asksIn(current, a) && !settled.has(a.question));
+  const open = assumptions.some((a) => asksIn(current, a, parts[0]) && !settled.has(a.question));
   // Smith says each part aloud (where sound is on): the next one waits until he has finished it,
   // then a moment; unspoken, a moment to read it.
   // The part the voice was given, and whether it has finished (or never started) saying it.

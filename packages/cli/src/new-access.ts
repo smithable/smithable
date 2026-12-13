@@ -354,6 +354,8 @@ function perRole(
       question,
       chosen: `Per role, as you answered: each person sees their own records, and what a role's grants open to it${readers.length ? `; ${readers.join("; ")}` : ""}${blind.length ? `; ${blind.join("; ")}: grant read where they should see all` : ""}.`,
       options: [SHARED_ANSWER, OWN_ANSWER, ROLE_ANSWER],
+      // Who reads everyone's records is seen first and stays (Fable M13133).
+      ...(readers.length ? { pinned: true as const } : {}),
     },
   };
 }
