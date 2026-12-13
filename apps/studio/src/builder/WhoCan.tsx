@@ -41,6 +41,7 @@ const GRID_CODES = [
   "role-opens-nothing",
   "public-personal-data",
   "public-page-closed-records",
+  "open-shared-access",
 ];
 
 const PROVIDER_NAMES: Record<(typeof PROVIDERS)[number], string> = {
@@ -91,12 +92,22 @@ export function WhoCan({
             <span className="font-medium">Visitors</span>: {visitorSentence(auth)}
           </li>
           {auth.signIn !== "none" &&
-            auth.roles.map((r) => (
-              <li key={r.name}>
-                <span className="font-medium">{humanize(plural(r.name))}</span>:{" "}
-                {roleSentence(ir, r.grants)}
-              </li>
-            ))}
+            auth.roles.map((r) => {
+              const open = gridWarnings(ir, auth).find(
+                (w) => w.kind === "open-sign-up-reads-all" && w.role === r.name,
+              );
+              return (
+                <li key={r.name}>
+                  <span className="font-medium">{humanize(plural(r.name))}</span>:{" "}
+                  {roleSentence(ir, r.grants, auth.defaultAccess === "shared")}
+                  {open && (
+                    <span role="note" className="block text-xs text-warning">
+                      {warningText(open)}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
         </ul>
         <p className="text-xs text-muted">
           To change one, tick it in Advanced, or ask Smith ("sales may delete orders").
@@ -344,6 +355,8 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
     label?: string;
   }) => {
     const on = granted(ir, grants, k, name);
+    // What the role has, the record rule included: the same as its sentence in the summary.
+    const has = granted(ir, grants, k, name, shared);
     const fixed = grants === "all" || (k === "read" && shared);
     const warning =
       (k === "write" || k === "delete") &&
@@ -363,7 +376,7 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
         <input
           type="checkbox"
           aria-label={cellSentence(role, k, name, true)}
-          checked={on || (k === "read" && shared)}
+          checked={has}
           disabled={fixed}
           onChange={() =>
             grant(role, k, ticked(ir, grants === "all" ? "all" : grants[k], k, name, !on))
@@ -447,13 +460,23 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
               <th className="sticky left-0 bg-panel px-2 py-1" />
               {roles.map((r) => {
                 const empty = markOf((w) => w.kind === "role-opens-nothing" && w.role === r.name);
+                const open = markOf(
+                  (w) => w.kind === "open-sign-up-reads-all" && w.role === r.name,
+                );
                 return (
                   <th key={r.name} data-column={r.name} className={column(r.name)}>
                     {humanize(r.name)}
-                    {empty && (
-                      <p role="note" className="max-w-40 text-xs font-normal text-warning">
-                        {warningText(empty)}
-                      </p>
+                    {[empty, open].map(
+                      (w) =>
+                        w && (
+                          <p
+                            key={w.kind}
+                            role="note"
+                            className="max-w-40 text-xs font-normal text-warning"
+                          >
+                            {warningText(w)}
+                          </p>
+                        ),
                     )}
                   </th>
                 );
