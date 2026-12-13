@@ -36,8 +36,8 @@
 # what all-apps runs); the pre-push lint and build stay.
 #
 # The gate runs what the change needs (plan below; Johan, 2026-10-22: speed first): lint, build,
-# the units and the site always (a change of test files alone: those tests and no site); the
-# example apps and Studio's check by what changed, every app
+# the units and the site always (a change of test files alone, without GATE_ALL_APPS=1: those
+# tests and no site); the example apps and Studio's check by what changed, every app
 # unless the change is only Studio's web app, only examples or only the adapter's page patterns;
 # the visual matrix (pnpm test:visual, fourteen cases in a browser, three to four minutes) only
 # when the kit's templates, the adapter's page patterns or themes, the look editor or the visual
@@ -283,7 +283,8 @@ if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
   cat >&2 <<MSG
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
 Let CI run the full check instead: run scripts/verify.sh here (lint and the build among its steps; no
-lock needed), commit, push, and open the pull request with the label full-ci
+lock needed; refused beside a heavy job or Studio's walk: run it when that ends), commit, push, and
+open the pull request with the label full-ci
 (gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci); a change to generated
 apps' migrations, sign-in, sessions or access rules takes the label all-apps as well.
 scripts/merge-green.sh merges it when every job of that check has passed on the exact head; a red
