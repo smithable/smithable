@@ -138,6 +138,9 @@ if ! scripts/gate.sh --idle; then
   for a in "${given[@]}"; do [[ $a == --maxWorkers* ]] || args+=("$a"); done
   args+=(--maxWorkers=2)
   echo "verify: a gate runs or waits: the unit tests take two workers."
+# No unit run takes every core on its own either: four workers unless asked otherwise (T3219).
+elif ! printf '%s\n' "${args[@]}" | grep -q '^--maxWorkers'; then
+  args+=(--maxWorkers=4)
 fi
 # The slow tests (scripts/slow-tests.txt) are left out and named; CI's units job runs them (T1509).
 while IFS= read -r line; do

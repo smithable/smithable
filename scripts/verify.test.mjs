@@ -212,20 +212,27 @@ test("the unit tests are the test files the change touched, never a package's wh
   }
   // A touched test file runs, alone; in an app too, with the caller's workers.
   const one = run("packages/cli/src/a.test.ts", { args: [] });
-  assert.deepEqual(vitest(one), ["exec vitest run packages/cli/src/a.test.ts"]);
+  assert.deepEqual(vitest(one), ["exec vitest run --maxWorkers=4 packages/cli/src/a.test.ts"]);
   assert.ok(!one.calls.includes("marked-tests"), "a package's test is not the snapshot's");
   const app = run("apps/studio/src/builder/b.test.ts", { args: ["--maxWorkers=4"] });
   assert.deepEqual(vitest(app), [
     "exec vitest run --maxWorkers=4 apps/studio/src/builder/b.test.ts",
   ]);
   assert.ok(app.calls.includes("marked-tests"), app.calls.join());
+  // Four workers unless asked (T3219), two beside a running or waiting gate whatever was asked.
+  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--maxWorkers=1"] })), [
+    "exec vitest run --maxWorkers=1 packages/cli/src/a.test.ts",
+  ]);
+  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: [], gate: 1 })), [
+    "exec vitest run --maxWorkers=2 packages/cli/src/a.test.ts",
+  ]);
   // A committed change counts as an uncommitted one does.
   assert.deepEqual(units("packages/cli/src/a.test.ts", { commit: true }), [
-    "exec vitest run packages/cli/src/a.test.ts",
+    "exec vitest run --maxWorkers=4 packages/cli/src/a.test.ts",
   ]);
   // A touched snapshot runs the test beside it; one whose test is not there runs nothing.
   assert.deepEqual(units("packages/cli/src/__snapshots__/from.test.ts.snap"), [
-    "exec vitest run packages/cli/src/from.test.ts",
+    "exec vitest run --maxWorkers=4 packages/cli/src/from.test.ts",
   ]);
   assert.deepEqual(units("packages/cli/src/__snapshots__/gone.test.ts.snap"), []);
   // The generated-code snapshot's own test gives the end marker: when the change touched the
@@ -235,10 +242,10 @@ test("the unit tests are the test files the change touched, never a package's wh
     args: [],
     extra,
   });
-  assert.deepEqual(vitest(touched), [`exec vitest run ${snapshotTest}`]);
+  assert.deepEqual(vitest(touched), [`exec vitest run --maxWorkers=4 ${snapshotTest}`]);
   assert.ok(touched.calls.includes("marked-tests"), touched.calls.join());
   const asked = run("packages/cli/src/a.ts", { args: [], extra, envx: { VERIFY_SNAPSHOT: "1" } });
-  assert.deepEqual(vitest(asked), [`exec vitest run ${snapshotTest}`]);
+  assert.deepEqual(vitest(asked), [`exec vitest run --maxWorkers=4 ${snapshotTest}`]);
   assert.ok(asked.calls.includes("marked-tests"), asked.calls.join());
   // A test on the slow list stays CI's, by its whole path: one only named in a reason runs. A
   // script's own test is lint's.
@@ -252,7 +259,7 @@ test("the unit tests are the test files the change touched, never a package's wh
         ],
       ],
     }),
-    ["exec vitest run packages/cli/src/a.test.ts"],
+    ["exec vitest run --maxWorkers=4 packages/cli/src/a.test.ts"],
   );
   assert.deepEqual(units("scripts/x.test.ts"), []);
   // A failing run gives no end marker.
@@ -281,10 +288,10 @@ test("the unit tests are the test files the change touched, never a package's wh
   assert.ok(marks({ args: ["--maxWorkers=4"] }));
   // A name Git would quote is still read: an accent, a double quote.
   assert.deepEqual(units("packages/cli/src/café.test.ts"), [
-    "exec vitest run packages/cli/src/café.test.ts",
+    "exec vitest run --maxWorkers=4 packages/cli/src/café.test.ts",
   ]);
   assert.deepEqual(units('packages/cli/src/a"b.test.ts'), [
-    'exec vitest run packages/cli/src/a"b.test.ts',
+    'exec vitest run --maxWorkers=4 packages/cli/src/a"b.test.ts',
   ]);
 });
 
