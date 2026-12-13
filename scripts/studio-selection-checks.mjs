@@ -1,7 +1,35 @@
 import assert from "node:assert/strict";
 import { openSmith } from "./studio-form-checks.mjs";
 
-export async function checkStudioSelection(browser, base) {
+// Studio's answer to a change (POST to `url`, the operation `name` when given), read in Node as it
+// passes. Read back from the browser after the fact, a body can be gone: "Request content was
+// evicted from inspector cache" (T3283). Resolves to { request(), json() }, like a response.
+const answerTo = async (page, url, name) => {
+  let settle;
+  const answer = new Promise((resolve, reject) => {
+    settle = { resolve, reject };
+  });
+  const handler = async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST" || (name && request.postDataJSON()?.name !== name))
+      return route.fallback();
+    await page.unroute(url, handler);
+    try {
+      const response = await route.fetch();
+      const body = await response.text();
+      await route.fulfill({ response, body });
+      settle.resolve({ request: () => request, json: async () => JSON.parse(body) });
+    } catch (error) {
+      settle.reject(error);
+      await route.abort().catch(() => {});
+    }
+  };
+  await page.route(url, handler);
+  return { answer };
+};
+
+/** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
+export async function checkStudioSelection(browser, base, shot) {
   // The first open waits long: on a loaded runner the preview's first build takes minutes (T1491).
   let opened = false;
   const open = async (phone = false) => {
@@ -122,7 +150,8 @@ export async function checkStudioSelection(browser, base) {
         next,
         "nothing",
         `A click opened nothing, and the preview did not reload: ${opened}${
-          failed ? ` (the click failed: ${String(failed.message).split("\n")[0]})` : ""
+          // Playwright's call log says why the click could not land (T3283): kept whole.
+          failed ? ` (the click failed: ${String(failed.message)})` : ""
         }`,
       );
       if (next === "opened") return;
@@ -172,12 +201,7 @@ export async function checkStudioSelection(browser, base) {
     const cancel = form.getByRole("button", { name: "Cancel", exact: true });
     const apply = form.getByRole("button", { name: "Apply", exact: true });
     const applyOperation = async (name) => {
-      const operation = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/op` &&
-          response.request().method() === "POST" &&
-          response.request().postDataJSON()?.name === name,
-      );
+      const { answer: operation } = await answerTo(page, `${base}/api/op`, name);
       await apply.click();
       assert.equal((await (await operation).json()).ok, true);
       await form.waitFor({ state: "hidden" });
@@ -253,12 +277,7 @@ export async function checkStudioSelection(browser, base) {
       `a section's form is off the screen: ${JSON.stringify(formBox)}`,
     );
     const choose = async (name) => {
-      const operation = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/op` &&
-          response.request().method() === "POST" &&
-          response.request().postDataJSON()?.name === "setSectionLook",
-      );
+      const { answer: operation } = await answerTo(page, `${base}/api/op`, "setSectionLook");
       // Together, so a click that cannot land says why rather than the wait for its answer.
       const [response] = await Promise.all([
         operation,
@@ -301,11 +320,7 @@ export async function checkStudioSelection(browser, base) {
     await heroPicture.waitFor();
     await selectOn();
     await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
-    const removed = page.waitForResponse(
-      (response) =>
-        response.url() === `${base}/api/op` &&
-        response.request().postDataJSON()?.name === "setSectionPicture",
-    );
+    const { answer: removed } = await answerTo(page, `${base}/api/op`, "setSectionPicture");
     await sectionForm
       .locator("[data-section-picture]")
       .getByRole("button", { name: "Remove", exact: true })
@@ -356,11 +371,7 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.waitFor();
     await chooseMedia.click();
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
-    const chosen = page.waitForResponse(
-      (response) =>
-        response.url() === `${base}/api/op` &&
-        response.request().postDataJSON()?.name === "setSectionPicture",
-    );
+    const { answer: chosen } = await answerTo(page, `${base}/api/op`, "setSectionPicture");
     await library.getByRole("button", { name: "Use picture: logo.webp", exact: true }).click();
     const op = await chosen;
     assert.equal(op.request().postDataJSON()?.args?.src, "images/logo.webp");
@@ -476,10 +487,7 @@ export async function checkStudioSelection(browser, base) {
     await several.getByText("Say first what each picture shows.", { exact: true }).waitFor();
     for (const name of ["gallery/coast.webp", "gallery/studio.webp"])
       await several.getByLabel(`What ${name} shows`, { exact: true }).fill(`The ${name}`);
-    const placed = page.waitForResponse(
-      (response) =>
-        response.url() === `${base}/api/op` && response.request().postDataJSON()?.name === "batch",
-    );
+    const { answer: placed } = await answerTo(page, `${base}/api/op`, "batch");
     await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
     const batch = await placed;
     const sent = batch.request().postDataJSON().args;
@@ -506,11 +514,7 @@ export async function checkStudioSelection(browser, base) {
     const sendFilm = async (buffer) => {
       // The form is busy until the last change is read back: a file chosen then is not taken.
       await filmRow.locator('input[type="file"]:enabled').waitFor({ state: "attached" });
-      const sent = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/op` &&
-          response.request().postDataJSON()?.name === "setSectionFilm",
-      );
+      const { answer: sent } = await answerTo(page, `${base}/api/op`, "setSectionFilm");
       await filmRow
         .locator('input[type="file"]')
         .setInputFiles({ name: "loop.mp4", mimeType: "video/mp4", buffer });
@@ -546,7 +550,7 @@ export async function checkStudioSelection(browser, base) {
     assert.equal(await filmServed(again.src), true, "the second film is not in the app");
     // Remove is tried on too: with a film tried on, it undoes that change (the section had none),
     // and the row says there is none.
-    const filmUndone = page.waitForResponse((response) => response.url() === `${base}/api/undo`);
+    const { answer: filmUndone } = await answerTo(page, `${base}/api/undo`);
     await filmRow.getByRole("button", { name: "Remove", exact: true }).click();
     const filmAnswer = await (await filmUndone).json();
     assert.equal(
@@ -569,6 +573,9 @@ export async function checkStudioSelection(browser, base) {
     await frame.locator("html[data-sm-selecting]").waitFor({ state: "hidden" });
     await renamed.click();
     await hero.waitFor({ state: "hidden" });
+  } catch (error) {
+    if (shot) await wide.page.screenshot({ path: shot }).catch(() => {});
+    throw error;
   } finally {
     await wide.context.close();
   }
@@ -597,6 +604,9 @@ export async function checkStudioSelection(browser, base) {
     await sheet.getByRole("button", { name: "Close selection", exact: true }).tap();
     await sheet.waitFor({ state: "hidden" });
     await renamed.waitFor();
+  } catch (error) {
+    if (shot) await phone.page.screenshot({ path: shot }).catch(() => {});
+    throw error;
   } finally {
     await phone.context.close();
   }
