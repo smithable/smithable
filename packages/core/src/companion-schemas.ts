@@ -1004,6 +1004,23 @@ export const CONTENT_SCHEMA: JsonSchema = {
               "A privacy page: what your own functions (custom code and custom actions) do with people's details, in your words. Elsewhere, a section named custom.",
             oneOf: [{ type: "string" }, section],
           },
+          document: {
+            type: "object",
+            description:
+              "A list page's document (document: in smithable.yml): its title, its blocks' headings and the button that prints it. Elsewhere, a section named document.",
+            additionalProperties: false,
+            properties: {
+              // A section of that name on a landing page keeps its own keys.
+              ...(section.properties as Record<string, JsonSchema>),
+              title: text("The document's title; a section's heading."),
+              from: text("The heading over who it is from."),
+              to: text("The heading over who it is for."),
+              lines: text("The heading over its lines."),
+              totals: text("The heading over its totals."),
+              note: text("The heading over its note."),
+              print: text("The button that prints it."),
+            },
+          },
           form: {
             type: "object",
             description:
