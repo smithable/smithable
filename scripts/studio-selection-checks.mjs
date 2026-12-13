@@ -39,17 +39,34 @@ export async function checkStudioSelection(browser, base) {
     const selectOn = async () => {
       if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
     };
+    // The target's element in a page that is in select mode as it is marked. A page that has just
+    // loaded is told of select mode a moment after it shows; one marked before that takes a click it
+    // ignores and then never counts as new, so nothing opens and no new page comes (T3244). The
+    // wait and the mark are therefore one look at one document, tried again after a reload between.
+    const markSelecting = async (target) => {
+      for (let reloads = 0; ; reloads++) {
+        await frame.locator("html[data-sm-selecting]").waitFor();
+        const element = await target.elementHandle();
+        const marked = await element
+          .evaluate((node) => {
+            const root = node.ownerDocument.documentElement;
+            if (!root.hasAttribute("data-sm-selecting")) return false;
+            root.setAttribute("data-sm-clicked", "");
+            return true;
+          })
+          // Gone with its page: the next page is looked at.
+          .catch(() => false);
+        if (marked) return element;
+        assert.ok(reloads < 10, `The preview kept loading again before ${target} could be clicked`);
+      }
+    };
     // After a change the preview reloads, and the outgoing page can still show Select on (T1767):
     // a click on it opens nothing. The clicked page is marked, so a second click goes only to a
     // new page; a click lost on the same page, or on the new one, fails.
     const pickAfterChange = async (target, opened, options) => {
-      await frame.locator("html[data-sm-selecting]").waitFor();
       // The click is bound to the element of the document it marks: after a reload in between,
       // the element is gone and the click fails, so the retry still goes to an unmarked page (T1778).
-      const element = await target.elementHandle();
-      await element.evaluate((node) =>
-        node.ownerDocument.documentElement.setAttribute("data-sm-clicked", ""),
-      );
+      const element = await markSelecting(target);
       await element.click(options).catch(() => {});
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
@@ -71,7 +88,8 @@ export async function checkStudioSelection(browser, base) {
       );
       if (next === "opened") return;
       // The form can still come while the second click waits to act: it is not clicked over (T1778).
-      const again = await target.elementHandle();
+      if (await opened.isVisible()) return;
+      const again = await markSelecting(target);
       // The wait for the element to be clickable is a trial; the form is looked for after it.
       // A form over the target fails the trial; it is then found by the look below.
       await again.click({ ...options, trial: true, timeout: 10000 }).catch(() => {});
