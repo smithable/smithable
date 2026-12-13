@@ -67,6 +67,16 @@ export function lostAccess(
         for (const role of before[op].roles)
           if (!after[op].roles.includes(role) && !asked(role, model.name, op))
             lines.push(`${role} can no longer ${op} ${model.name} records`);
+      // Each person's own: lost where it was and is not now, unless everyone now has every record.
+      const everyone = now.auth.roles.length;
+      for (const op of OPERATIONS)
+        if (
+          before[op].owner &&
+          !after[op].owner &&
+          !after[op].public &&
+          after[op].roles.length < everyone
+        )
+          lines.push(`people can no longer ${op} their own ${model.name} records`);
     }
     return lines;
   };
@@ -98,10 +108,13 @@ function actsOn(words: string, model: string, op: AccessOperation): boolean {
   const spaced = model.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   const form = (w: string) => (w.endsWith("y") ? `${w.slice(0, -1)}(?:y|ies)` : `${w}(?:s|es)?`);
   const name = `(?:${form(model.toLowerCase())}|${form(spaced)})`;
-  return new RegExp(`(?:${VERBS[op].source})\\s+(?:[\\p{L}']+\\s+){0,2}${name}\\b`, "iu").test(
-    words,
-  );
+  // Up to two words between, none of them a preposition: "add notes to customers" acts on notes.
+  const gap = `(?:(?!(?:${PREPOSITIONS})\\s)[\\p{L}']+\\s+){0,2}`;
+  return new RegExp(`(?:${VERBS[op].source})\\s+${gap}${name}\\b`, "iu").test(words);
 }
+
+const PREPOSITIONS =
+  "to|for|on|of|in|at|from|with|about|into|onto|under|by|till|för|på|av|i|med|om|hos|åt";
 
 /** Whether the request takes something from the role: it keeps the role out, or names only others. */
 function askedAway(auth: AuthIR, request: string): (role: string) => boolean {

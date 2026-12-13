@@ -147,7 +147,7 @@ export function keptOwn(
   description: string,
   starter?: Record<string, string>,
   answered?: AccessChoice,
-): { files: Record<string, string>; assumption?: Assumption } {
+): { files: Record<string, string>; assumption?: Assumption; refused?: string } {
   const spec = files["smithable.yml"];
   const authText = files["smithable.auth.yml"];
   if (!spec || !authText) return { files };
@@ -291,7 +291,7 @@ function perRole(
   authText: string,
   auth: AuthIR,
   question: string,
-): { files: Record<string, string>; assumption?: Assumption } {
+): { files: Record<string, string>; assumption?: Assumption; refused?: string } {
   const blind = auth.roles.flatMap((role) => {
     if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
     const read = role.grants.read ?? [];
@@ -308,16 +308,12 @@ function perRole(
       : applyOperations({ spec, auth: authText }, [
           { op: "setDefaultAccess", args: { access: "private" } },
         ]);
-  // Not made private: said, as for the other answers (T2940), never kept shared quietly.
+  // Not made private: the build stops. The person chose each their own; a shared app on a note
+  // would show one person's records to the others.
   if (closed && (!closed.ok || closed.files.auth === undefined))
     return {
       files,
-      assumption: {
-        part: "signedIn",
-        question,
-        chosen: `${SHARED_ANSWER}: it could not be made private (${closed.ok ? "no rules file" : closed.message}).`,
-        options: [OWN_ANSWER],
-      },
+      refused: `Each person's records could not be made their own (${closed.ok ? "no rules file" : closed.message}), so nothing was built. Run it again, or answer "${SHARED_ANSWER}" if that is what you want.`,
     };
   return {
     files:

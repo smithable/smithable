@@ -363,9 +363,10 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
   failing.on = true;
   try {
     const refused = keptOwn(draft, both, support, "roles");
-    expect(refused.assumption?.chosen).toBe(
-      "Everyone who signs in sees all of these: it could not be made private (refused for the test).",
+    expect(refused.refused).toMatch(
+      /^Each person's records could not be made their own \(refused for the test\), so nothing was built\./,
     );
+    expect(refused.assumption).toBeUndefined();
   } finally {
     failing.on = false;
   }

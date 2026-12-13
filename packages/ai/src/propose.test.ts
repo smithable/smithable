@@ -574,6 +574,10 @@ describe("a create, read or write a role loses", () => {
     const model = scripted([customersOnly, addPhone]);
     await ask("hello, only admins may add a phone number to existing customers", model);
     expect(model.prompts).toHaveLength(2);
+    // Two words between, one a preposition: notes are added, not customers.
+    const notes = scripted([customersOnly, addPhone]);
+    await ask("hello, only admins may add notes to customers", notes);
+    expect(notes.prompts).toHaveLength(2);
     // One instruction with two models: both asked for, no repair.
     const both = scripted([narrowed]);
     const result = await ask("hello, only admins may add customers and follow ups", both);
@@ -605,6 +609,23 @@ describe("a create, read or write a role loses", () => {
       },
     ]);
     expect(result.kind).toBe("question");
+  });
+
+  test("opening every record to everyone loses nobody their own", async () => {
+    const opened = {
+      kind: "operations",
+      operations: [{ op: "setDefaultAccess", args: { access: "shared" } }],
+    };
+    const privateAuth = auth.replace(/^defaultAccess: shared/m, "defaultAccess: private");
+    const model = scripted([opened]);
+    const result = await proposeChange({
+      request: "hello, let everyone see all records",
+      files: { spec, auth: privateAuth },
+      context: buildContext(index, "hello, let everyone see all records"),
+      providers: [model],
+    });
+    expect(model.prompts).toHaveLength(1);
+    expect(result.kind).toBe("change");
   });
 
   test("a request that names only other roles asks for it: no question", async () => {
