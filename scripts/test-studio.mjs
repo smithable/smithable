@@ -4896,7 +4896,7 @@ try {
   }
   // The first-look picker last: it keeps a theme and leaves its lines in Smith's thread, which
   // the checks before it do not expect; its own fresh browser shows it whatever ran before.
-  await checkFirstLook(browser, base);
+  await checkFirstLook(browser, base, join(root, "failure.png"));
 } catch (error) {
   // A failed step has said so above; anything else (a check outside the steps, the site not
   // built) is said here, and fails the run rather than skipping the steps after it.
