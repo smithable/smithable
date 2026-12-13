@@ -20,7 +20,7 @@ import {
   uniqueScope,
 } from "@smithable/core";
 import { askedKeys } from "./actions.js";
-import { looks, systemKeys } from "./data.js";
+import { lockOf, looks, systemKeys } from "./data.js";
 import { aggregatedLists } from "./formulas.js";
 import { isTestLength, TEST_MINUTES, testStart } from "./occupies.js";
 import { settingsModel } from "./pages/document.js";
@@ -65,14 +65,51 @@ function expected(access: ModelAllowed, role: string | null): Expected {
 
 /** A generated test value for a required field; `n` keeps unique values apart. */
 /**
- * A change's values as a test sends them: fresh ones, but a locked field (record-rules.md §2)
- * keeps the record's own, as a form sends it unchanged.
+ * A change's values as a test sends them: fresh ones, but a locked field (record-rules.md §2),
+ * the reference a record belongs through among them, keeps the record's own, as a form sends it
+ * unchanged.
  */
 function keepLocked(model: ModelIR, values: string, record: string): string {
-  const locked = model.fields.filter((f) => f.locked).map(dataKey);
+  const locked = model.fields.filter((f) => lockOf(model, f)).map(dataKey);
   return locked.length
     ? `{ ...${values}, ${locked.map((k) => `${k}: ${record}.${k}`).join(", ")} }`
     : values;
+}
+
+/**
+ * The fields required on a condition (record-rules.md §3) that the test's record fits, so they get
+ * a value: its conditions name choices, which the record has at their first value when they get
+ * one (required, unique, or one of these) and empty otherwise. Grown until nothing changes, once
+ * per model; a value only ever makes more conditions fit, and conditions naming each other in a
+ * loop give neither a value. Given a value only then, the record stays as a test of the rest
+ * expects it (an action whose condition reads the field, support's "assignee: not ME()").
+ */
+const requiredOnTests = new WeakMap<ModelIR, Set<string>>();
+function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
+  let given = requiredOnTests.get(model);
+  if (!given) {
+    const found = new Set<string>();
+    const valued = (g: FieldIR) => g.required || g.unique || found.has(g.name);
+    const fits = (field: FieldIR) =>
+      Object.entries(field.requiredWhen ?? {}).every(([name, wanted]) => {
+        const on = model.fields.find((g) => g.name === name);
+        if (on?.type.kind !== "choice") return true;
+        const value = valued(on) ? on.type.values[0] : undefined;
+        if (value === undefined) return false;
+        return Array.isArray(wanted) ? wanted.includes(value) : wanted === value;
+      });
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const field of model.fields)
+        if (field.requiredWhen && !found.has(field.name) && fits(field)) {
+          found.add(field.name);
+          grew = true;
+        }
+    }
+    given = found;
+    requiredOnTests.set(model, given);
+  }
+  return given.has(f.name);
 }
 
 function testValue(
@@ -188,7 +225,8 @@ export function accessTestSource(
   const roles: (string | null)[] = [...(signedIn ? auth.roles.map((r) => r.name) : []), null];
   const hasCompound = ir.models.some((model) => model.unique?.length);
   const helpers = ir.models.map((model) => {
-    // Every stored field: required and unique ones get a value, the rest are left empty.
+    // Every stored field: required ones (on a condition the record fits too) and unique ones get a
+    // value, the rest are left empty.
     const fields = model.fields.filter(
       (f) => !f.formula && !(f.type.kind === "relation" && f.type.many),
     );
@@ -203,18 +241,20 @@ export function accessTestSource(
     const groupedFields = new Set(groups.flat());
     const entries = fields.map((f) => {
       const key = f.type.kind === "relation" ? `${f.name}Id` : f.name;
-      // A required owner still needs a user when the test acts as a visitor (owner null).
+      // A required owner (on a condition too) still needs a user when the test acts as a visitor
+      // (owner null).
       const value =
         f.name === model.ownedBy && !creatorOwned(model)
           ? model.ownerKind === "address"
             ? // The owner's address, as the test's users have them (mailOf).
-              f.required
+              f.required || requiredOnTest(model, f)
               ? "mailOf(owner ?? stranger.id)"
               : "owner === null ? null : mailOf(owner)"
-            : f.required
+            : f.required || requiredOnTest(model, f)
               ? "owner ?? stranger.id"
               : "owner"
-          : f.required || f.unique
+          : // Required only while the record fits a condition: a value when the test's record fits it.
+            f.required || f.unique || requiredOnTest(model, f)
             ? testValue(f, model, ir, "owner", groupedFields.has(key))
             : "null";
       return `${key}: ${value}`;
@@ -911,7 +951,9 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
       const can = expected(access, role);
       const listed = role !== null && allowed.roles.includes(role);
-      const asOwner = role !== null && allowed.owner;
+      // A role whose block writes `actions: none` is left out of `among`: not even as owner.
+      const asOwner =
+        role !== null && allowed.owner && (!allowed.among || allowed.among.includes(role));
       const othersOk = can.readOthers && listed;
       const ownOk = can.readOwn && (listed || asOwner);
       return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {
