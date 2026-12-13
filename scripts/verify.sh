@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Lint, build and unit tests, then the markers the pre-push hook reads (scripts/mark-verified.sh): the
-# lint marker as soon as lint passes (the hook refuses without it), the test marker at the end (the hook
-# asks for it on a branch with an open pull request). scripts/verify.sh --lint runs lint alone and writes its marker. Other
+# Lint, the build and the tests of the test files the change itself touched, then the markers
+# (scripts/mark-verified.sh): the lint marker as soon as lint passes (the pre-push hook refuses without
+# it), the other at the end. The hook no longer asks for that one (T3223); the gate's plan reads it
+# before it trusts the generated-code snapshot (scripts/gate-plan.mjs), so it is written only when that
+# snapshot's test ran here, or the change is outside packages/ and examples/, where the plan does not
+# ask. VERIFY_SNAPSHOT=1 adds that one test. scripts/verify.sh --lint runs lint alone and writes its marker. Other
 # arguments go to the unit tests (scripts/verify.sh --maxWorkers=4). The tests in
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
-# The unit tests are those of the packages the change touches (packages/<name>/ and
-# apps/<name>/, from the same changed list as changed_checks; a change only under scripts/, docs/ or
-# the like selects none, scripts' own tests being part of lint); a list that cannot be made runs every
-# package. GitHub's units job decides the rest (T2743). There is no full local run: pnpm test with no
+# The unit tests are the test files the change touched (src/**/*.test.ts under packages/<name>/ and
+# apps/<name>/, from the same changed list as changed_checks) and the test beside a snapshot it touched.
+# A change that touched none runs none (the scripts' own tests are part of lint), and so does a list
+# that cannot be made, which gets no end marker either. No package's whole tests run here (Johan, 2026-12-13, T3223): GitHub's units job
+# runs every test and decides the pull request. There is no full local run: pnpm test with no
 # path is refused outside CI and a gate (scripts/test.mjs, T2744).
 # --lint runs, when the change touches packages/core, the one test that compares the committed JSON
 # Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957).
@@ -40,11 +44,12 @@ gently() {
   fi
 }
 # The files the change touches; a list that cannot be made (no origin/main) names the places every check looks at.
-changed_files() {
-  # NUL-delimited, so that a name Git would quote (an accent, a quote) is listed as it is.
-  { git diff -z --no-renames --name-only origin/main...HEAD && git diff -z --no-renames --name-only HEAD &&
-    git ls-files -z --others --exclude-standard; } | tr '\0' '\n'
+# NUL-delimited, so that a name Git would quote (an accent, a quote) is listed as it is.
+changed_files_z() {
+  git diff -z --no-renames --name-only origin/main...HEAD && git diff -z --no-renames --name-only HEAD &&
+    git ls-files -z --others --exclude-standard
 }
+changed_files() { changed_files_z | tr '\0' '\n'; }
 changed_checks() {
   local changed idle=0 tests
   changed=$(changed_files) || changed=$'apps/studio/\nexamples/\npackages/core/'
@@ -73,15 +78,26 @@ changed_checks() {
 # T2821: the lint of a local run. Biome (about six cores over the whole tree) reads only the files changed against
 # origin/main; the rest of package.json's lint line runs as it is. CI and `pnpm lint` itself keep the whole tree. When
 # origin/main, its merge base or the lint line's shape cannot be read, the whole of `pnpm lint` runs, and one line says so.
+# The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
+# that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
 lint() {
-  local rest
+  local rest base list files=()
   rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
-  if [ -z "$rest" ] || ! git rev-parse -q --verify origin/main > /dev/null 2>&1 || ! git merge-base origin/main HEAD > /dev/null 2>&1; then
-    echo "verify: lint on the whole tree (origin/main, its merge base or the lint script could not be read)."
+  base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
+  list=$(mktemp) || return 1
+  # A list Git could not make in full is no list: the whole tree is read then, never a part of the change.
+  if [ -z "$rest" ] || [ -z "$base" ] ||
+    ! { git diff -z --name-only --no-renames --diff-filter=d "$base" && git ls-files -z --others --exclude-standard; } > "$list" 2>/dev/null; then
+    rm -f "$list"
+    echo "verify: lint on the whole tree (origin/main, its merge base, the changed files or the lint script could not be read)."
     gently pnpm lint
     return
   fi
-  gently pnpm exec biome check --changed --since=origin/main --no-errors-on-unmatched && gently sh -c "$rest"
+  mapfile -d '' -t files < "$list"
+  rm -f "$list"
+  # "./" before each name: one that starts with a dash is a file, not an option.
+  { [ ${#files[@]} -eq 0 ] || gently pnpm exec biome check --files-ignore-unknown=true --no-errors-on-unmatched "${files[@]/#/./}"; } &&
+    gently sh -c "$rest"
 }
 if [ "${1:-}" = --lint ]; then lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
@@ -96,32 +112,26 @@ printf '%s\t%s\n' "${SESSION:-?}" "$PWD" > "$note" 2>/dev/null && trap 'rm -f "$
 # suite beside a gate's browser phase slows both.
 args=("$@")
 asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclude are added
-filters=() skip_units=
-if files=$(changed_files); then
-  # A file every package's tests read (dependencies, the Vitest or TypeScript config) runs every package.
-  # The root package.json counts only when what it installs or runs on changes, not its scripts (T2744).
-  root_deps_changed() {
-    { git show origin/main:package.json 2>/dev/null || true; } | node -e '
-      const k = ["dependencies", "devDependencies", "pnpm", "packageManager", "engines"];
-      let a = "";
-      process.stdin.on("data", (d) => (a += d)).on("end", () => {
-        try {
-          const o = JSON.parse(a), n = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
-          process.exit(k.some((x) => !require("util").isDeepStrictEqual(o[x], n[x])) ? 0 : 1);
-        } catch { process.exit(0); }
-      });'
-  }
-  if grep -qE '^(pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|tsconfig[^/]*\.json|scripts/(walk-guard\.mjs|slow-tests\.txt))$' <<<"$files" ||
-    { grep -qx 'package\.json' <<<"$files" && root_deps_changed; }; then
-    echo "verify: a shared file changed: every package's unit tests."
-  else
-  mapfile -t filters < <(sed -nE 's#^((packages|apps)/[^/]+)/.*#\1/src/#p' <<<"$files" | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done)
-  if [ ${#filters[@]} -gt 0 ]; then echo "verify: unit tests of the touched packages only: ${filters[*]}"
-  else echo "verify: no package touched: no unit tests."; skip_units=1; fi
-  fi
+filters=() skip_units= proof=
+# The generated-code snapshot's test (scripts/gate-plan.mjs SNAPSHOT): the gate's plan trusts the snapshot on its word.
+snapshot_test=packages/adapter-tanstack/src/generate.test.ts
+# Whether a test is on the slow list: its path is the line up to the two spaces, whole.
+slow() { awk -v f="$1" 'BEGIN { s = 1 } { i = index($0, "  "); if ((i ? substr($0, 1, i - 1) : $0) == f) s = 0 } END { exit s }' scripts/slow-tests.txt; }
+# The test files the change touched, and the test beside a snapshot it touched. One that is gone, or on
+# the slow list, is left out. NUL-delimited to the end: a name with a newline in it is one name.
+list=$(mktemp) || exit 1
+if changed_files_z > "$list" 2>/dev/null; then
+  mapfile -d '' -t filters < <(sed -z -nE 's#^((packages|apps)/[^/]+/src/(.*/)?)__snapshots__/([^/]+\.test\.ts)\.snap$#\1\4#p; /^(packages|apps)\/[^/]+\/src\/.*\.test\.ts$/p' "$list" | sort -zu |
+    while IFS= read -r -d '' f; do [ -f "$f" ] && ! slow "$f" && printf '%s\0' "$f"; done)
+  if [ -n "${VERIFY_SNAPSHOT:-}" ] && ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test"; then filters+=("$snapshot_test"); fi
+  # The end marker's claim: the snapshot's test ran, or the plan does not ask (nothing under packages/ or examples/).
+  if printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test" || ! grep -zqE '^(packages|examples)/' "$list"; then proof=1; fi
+  if [ ${#filters[@]} -gt 0 ]; then echo "verify: the test files the change touched: ${filters[*]}"
+  else echo "verify: no test file of the change to run: no unit tests (GitHub's units job runs every test)."; skip_units=1; fi
 else
-  echo "verify: the changed files cannot be listed: every package's unit tests."
+  echo "verify: the changed files cannot be listed: no unit tests and no end marker (GitHub's units job runs every test)."; skip_units=1
 fi
+rm -f "$list"
 if ! scripts/gate.sh --idle; then
   given=("${args[@]}")
   args=()
@@ -140,15 +150,19 @@ if ! { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } 
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi
-# Only arguments known to leave the coverage alone (the = forms of workers and reporter, colour) keep the test marker: a name,
+# Only arguments known to leave the coverage alone (the = forms of workers and reporter, colour) keep the end marker: a name,
 # file, shard, directory or project filter runs part of what the marker claims.
 for a in "${asked[@]}"; do
   case $a in
     --maxWorkers=* | --minWorkers=* | --reporter=* | --silent | --no-color | --color) ;;
     *)
-      echo "verify: the unit run was narrowed or changed by an argument ($a): no test marker written." >&2
+      echo "verify: the unit run was narrowed or changed by an argument ($a): no end marker written." >&2
       exit 0
       ;;
   esac
 done
+if [ -z "$proof" ]; then
+  echo "verify: lint's marker is written, the end marker is not: the generated-code snapshot's test did not run here, and scripts/gate.sh --plan reads that marker before it trusts the snapshot (VERIFY_SNAPSHOT=1 scripts/verify.sh runs it)."
+  exit 0
+fi
 scripts/mark-verified.sh "$before"

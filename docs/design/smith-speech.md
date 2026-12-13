@@ -28,7 +28,7 @@ playing, the speaker icon pulses until pressed.
   the call has not started yet and offer to cancel. Once both are ready, Smith greets the person,
   then listens while he is silent. During the call the phone icon fills. Press it again to end the call.
 - **Speaker** turns Smith's voice on or off. It needs no microphone.
-- **Voice settings** opens a small panel for the voice and speed.
+- **Voice settings** opens a small panel for the voice and speed. The speeds read 1.0x, 1.5x and 2.0x; Smith's voice is a little faster than the browser's at 1.0x and 1.5x (times 1.15), and 2.0x stays at twice the browser's speed, where voices start to slur (Johan, 2026-12-05). There is no Stop button: the speaker stops him at once.
 
 The browser remembers sound, voice, speed, and microphone preferences. Each call starts with
 a press of the phone icon. Only one Studio tab listens at a time. Starting in another ends the
@@ -128,7 +128,7 @@ at once, and that utterance is transcribed from its onset like any other.
 This works only if the echo canceller knows what Smith says. Sound the page plays (`<audio>`, Web
 Audio) is in its reference, so `service` voices play that way. `speechSynthesis` is
 played by the operating system, and whether it is cancelled is unverified, so with a `browser`
-voice barge-in is off and Stop or Esc stops him. **Step 2 starts with the test:** through laptop
+voice barge-in is off and the speaker or Esc stops him. **Step 2 starts with the test:** through laptop
 speakers in Chrome, Edge, Safari and Firefox, with each kind of voice, Smith must never stop
 himself, and a person talking over him must stop him within half a second; barge-in is on only
 where both hold. Automatic mode suggests a headset.
@@ -139,7 +139,7 @@ where both hold. Automatic mode suggests a headset.
   summary, the guide's cards), sentence by sentence, a long one split at a comma, so speech
   starts at once and Chrome's cut-off of long network utterances is avoided. Code, links and
   tables are not read; a list is read to five items and "and N more".
-- Sending a message, Stop, Esc, a barge-in or sound off stops speech and drops the queue. A
+- Sending a message, Esc, a barge-in or sound off stops speech and drops the queue. A
   hidden tab keeps speaking; it only stops listening.
 
 ## 6. The transcript

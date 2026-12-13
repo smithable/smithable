@@ -110,7 +110,8 @@ export async function checkStudioGuideSpeech(browser, base) {
     );
     assert.equal(preview.length, 1);
     assert.equal(preview[0].voice, "Google UK English Male");
-    assert.equal(preview[0].rate, 1.5);
+    // The saved 1.5x, times Smith's pace (T2349).
+    assert.ok(Math.abs(preview[0].rate - 1.725) < 0.001, `spoken at ${preview[0].rate}`);
     await page.keyboard.press("Control+Shift+Space");
     assert.equal(await page.evaluate(() => window.guideFixture.starts), 0);
     await card("preview").getByRole("button", { name: "Next", exact: true }).click();
