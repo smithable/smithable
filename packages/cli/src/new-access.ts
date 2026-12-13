@@ -150,10 +150,19 @@ export function keptOwn(
 ): { files: Record<string, string>; assumption?: Assumption; refused?: string } {
   const spec = files["smithable.yml"];
   const authText = files["smithable.auth.yml"];
-  if (!spec || !authText) return { files };
-  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
-  const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  if (!ir || !auth || auth.signIn === "none") return { files };
+  const ir = spec ? validateSpec({ path: "smithable.yml", text: spec }).ir : undefined;
+  const auth =
+    ir && authText !== undefined
+      ? validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth
+      : undefined;
+  if (!spec || !authText || !ir || !auth || auth.signIn === "none")
+    // A per-role answer needs sign-in and rules to keep: without them nothing is built (T3269).
+    return answered === "roles"
+      ? {
+          files,
+          refused: `Each role's access, as you answered, needs sign-in and access rules, and this draft has ${auth?.signIn === "none" ? "no sign-in" : "no valid access rules"}, so nothing was built. Run it again, or answer "${SHARED_ANSWER}".`,
+        }
+      : { files };
   const kinds = ir.models.map((m) => m.name).join(", ");
   const question = `Should everyone who signs in see all the ${kinds} records, or each person only their own?`;
   const shared = SHARED_ANSWER;
@@ -327,7 +336,7 @@ function perRole(
       part: "signedIn",
       question,
       chosen: `Per role, as you answered: each person sees their own records, and what a role's grants open to it${blind.length ? `; ${blind.join("; ")}: grant read where they should see all` : ""}.`,
-      options: [SHARED_ANSWER, OWN_ANSWER],
+      options: [SHARED_ANSWER, OWN_ANSWER, ROLE_ANSWER],
     },
   };
 }

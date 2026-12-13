@@ -344,8 +344,6 @@ export async function proposeChange(options: {
     };
   let problem = "";
   let none: string | undefined;
-  // Whether a model was already told its plan takes access away (T3269): the next one is asked.
-  let lossTold = false;
   const said = (options.conversation ?? [])
     .map((turn) => `Person: ${turn.request}\nSmith: ${turn.reply}`)
     .join("\n");
@@ -389,6 +387,8 @@ export async function proposeChange(options: {
     }
   }
   for (const [index, provider] of providers.entries()) {
+    // Whether this model was told its plan takes access away (T3269): its next such plan is asked.
+    let lossTold = false;
     const prompted = promptFor(provider, context, files.plugins, options.kit);
     const { system, operations } = prompted;
     const user = prompted.user + aroundChange;

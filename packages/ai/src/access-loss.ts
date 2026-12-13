@@ -45,15 +45,21 @@ export function lostAccess(
   // Each model's name before the plan, through its renames (renameModel carries the grants, and a
   // grant changed after a rename is compared with the model it was). No operation removes a model.
   const named = new Map<string, string>();
+  // A name renamed away and then used again names a new model, with nothing before it.
+  const gone = new Set<string>();
   for (const { op, args } of operations)
     if (op === "renameModel" && typeof args.from === "string" && typeof args.to === "string") {
-      named.set(args.to, named.get(args.from) ?? args.from);
+      const first = named.get(args.from) ?? args.from;
       named.delete(args.from);
+      gone.add(args.from);
+      gone.delete(args.to);
+      named.set(args.to, first);
     }
   const everyone = now.auth.roles.length;
   const lines: string[] = [];
   for (const model of now.ir.models) {
-    const old = was.ir.models.find((m) => m.name === (named.get(model.name) ?? model.name));
+    const first = named.get(model.name) ?? (gone.has(model.name) ? undefined : model.name);
+    const old = was.ir.models.find((m) => m.name === first);
     if (!old) continue;
     const was_ = modelAccess(old, was.auth);
     const now_ = modelAccess(model, now.auth);

@@ -358,6 +358,14 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
     expect(read.roles).toEqual(["admin"]);
     expect(read.owner).toBe(true);
   }
+  // An app with no sign-in cannot keep a per-role answer: nothing is built.
+  const product = STARTERS.product as Record<string, string>;
+  expect(keptOwn(product, both, product, "roles").refused).toMatch(
+    /needs sign-in and access rules, and this draft has no sign-in/,
+  );
+  expect(keptOwn({ ...support, "smithable.auth.yml": "" }, both, support, "roles").refused).toMatch(
+    /needs sign-in and access rules/,
+  );
   // Nothing could be written: said, never quietly kept shared as the answer's doing.
   const draft = shared(support);
   failing.on = true;

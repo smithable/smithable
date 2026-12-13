@@ -54,3 +54,13 @@ test("a model renamed and then narrowed is compared with what it was", () => {
     lostAccess({ spec, auth }, files([rename]), "rename customers to clients", [], [rename]),
   ).toEqual([]);
 });
+
+test("a name renamed away and used again names a new model, with nothing lost", () => {
+  const plan = [
+    { op: "renameModel", args: { from: "Customer", to: "Client" } },
+    { op: "addModel", args: { model: "Customer", fields: { name: "string" } } },
+  ];
+  expect(
+    lostAccess({ spec, auth }, files(plan), "rename customers, add a new kind", [], plan),
+  ).toEqual([]);
+});
