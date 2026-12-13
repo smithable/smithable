@@ -1,5 +1,415 @@
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseExpression, parse as parseProgram } from "@babel/parser";
+import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";
+import { cardFiles } from "./card.js";
+import { templateKitRevision } from "./maintenance.js";
+import { treeText } from "./secrets.js";
+import { replaceSitePersonalText } from "./site-personal.js";
+import { loadSpec } from "./validate.js";
+import { VERSION } from "./version.js";
+import { digest } from "./website-input.js";
+
 export { prepareWebsiteContext, type WebsiteContext } from "./website-context.js";
-export { replaceWebsitePersonalArtifacts } from "./website-personal-artifacts.js";
 export { replaceWebsitePersonalFiles } from "./website-personal-files.js";
 export { websitePictures } from "./website-pictures.js";
 export { websitePrivateProviders } from "./website-providers.js";
+
+import type { WebsiteContext } from "./website-context.js";
+import {
+  fileMatchContext,
+  inertSampleContactText,
+  personalReplacer,
+  replaceWebsitePersonalFiles,
+} from "./website-personal-files.js";
+
+/** Two pure compiler passes prove which output bytes depend only on the typed identity. */
+function compilerIdentity(
+  dir: string,
+  context: WebsiteContext,
+): Map<string, { actual: string; neutral: string }> {
+  const { ir, auth, content, ux, themes, plugins, samples, people } = loadSpec(dir, {
+    out: () => {},
+    err: () => {},
+  });
+  if (!ir || !auth)
+    throw new Error("The website source could not be checked for identity provenance.");
+  const first = ["Q", "Z", "K", "V", "J", "X"].find(
+    (letter) => replaceSitePersonalText(letter, context.personalMap) === letter,
+  );
+  if (!first) throw new Error("A neutral website identity could not be chosen.");
+  const neutralName = `${first}${digest(context.personalMap.entries.map((entry) => entry.id).join(":"))}`;
+  if (replaceSitePersonalText(neutralName, context.personalMap) !== neutralName)
+    throw new Error("A neutral website identity could not be chosen.");
+  // create() admits only the four drafting DSL files and optional content translations.
+  // There are no context packages/analytics or pre-existing custom pages at this first build.
+  const options = {
+    smithableVersion: VERSION,
+    kitRevision: templateKitRevision,
+    auth,
+    // The same spec files generate() passes, so the app card's facts match the written ones.
+    cardFiles: cardFiles(dir, content ?? {}),
+    ...(content ? { content } : {}),
+    ...(ux ? { ux } : {}),
+    ...(themes ? { themes } : {}),
+    ...(plugins?.length ? { plugins } : {}),
+    ...(samples ? { samples } : {}),
+    ...(people?.length ? { people } : {}),
+  };
+  const neutralAdmin = `${neutralName.toLowerCase()}@example.com`;
+  if (replaceSitePersonalText(neutralAdmin, context.personalMap) !== neutralAdmin)
+    throw new Error("A neutral administrator identity could not be chosen.");
+  const neutralAuth = {
+    ...auth,
+    admins: auth.admins.map((address) =>
+      context.authoritativeAdmin && address.toLowerCase() === context.authoritativeAdmin
+        ? neutralAdmin
+        : address,
+    ),
+  };
+  const actual = generateApp(ir, options);
+  const neutral = new Map(
+    generateApp(
+      { ...ir, app: { ...ir.app, name: neutralName } },
+      { ...options, auth: neutralAuth },
+    ).map((file) => [file.path, file]),
+  );
+  if (actual.length > 10000) throw new Error("Too many generated website files to check.");
+  return new Map(
+    actual.flatMap((file) => {
+      const other = neutral.get(file.path);
+      return other
+        ? [
+            [
+              file.path,
+              {
+                actual: file.content,
+                neutral:
+                  file.zone === "generated" && other.zone === "generated"
+                    ? other.content
+                    : file.content,
+              },
+            ] as const,
+          ]
+        : [];
+    }),
+  );
+}
+
+/**
+ * A migration snapshot's names, by the kind of object that holds them (T2561); a check's
+ * expression is not among them, so it is read as text.
+ */
+const SNAPSHOT_FIELDS: Record<string, string[]> = {
+  indexes: ["name", "columns"],
+  foreignKeys: ["name", "tableFrom", "tableTo", "columnsFrom", "columnsTo"],
+  compositePrimaryKeys: ["name", "columns"],
+  uniqueConstraints: ["name", "columns"],
+  checkConstraints: ["name"],
+};
+
+/** Inspect data text separately from identifiers; parsing failure never echoes source. */
+function programHasPersonalText(
+  source: string,
+  file: string,
+  replace: ReturnType<typeof personalReplacer>,
+  inspectActions: boolean,
+): boolean {
+  const changed = (value: string, context: "text" | "name" | "key" | "code" = "text") => {
+    // Decoded program literals may legitimately contain code-unit sentinels.
+    const text = [...value.toWellFormed()]
+      .map((char) => {
+        const code = char.charCodeAt(0);
+        return (code < 32 && ![9, 10, 13].includes(code)) ||
+          (code >= 127 && code <= 159) ||
+          code === 0xfffd
+          ? " "
+          : char;
+      })
+      .join("");
+    return (
+      replace(text, context) !== text ||
+      (inspectActions &&
+        context !== "key" &&
+        context !== "code" &&
+        inertSampleContactText(text) !== text)
+    );
+  };
+  if (file.endsWith(".json")) {
+    let value: unknown;
+    try {
+      if (/^(?:.*\/)?(?:tsconfig|jsconfig)(?:\.[^/]*)?\.json$/i.test(file)) {
+        const convert = (node: unknown): unknown => {
+          const n = node as Record<string, unknown>;
+          if (n.type === "ObjectExpression") {
+            const data: Record<string, unknown> = Object.create(null);
+            for (const property of n.properties as Record<string, unknown>[]) {
+              const key = property.key as Record<string, unknown>;
+              if (
+                property.type !== "ObjectProperty" ||
+                property.computed ||
+                property.shorthand ||
+                key.type !== "StringLiteral"
+              )
+                throw new Error();
+              data[String(convert(key))] = convert(property.value);
+            }
+            return data;
+          }
+          if (n.type === "ArrayExpression") return (n.elements as unknown[]).map(convert);
+          if (n.type === "NullLiteral") return null;
+          if (n.type === "BooleanLiteral") return n.value;
+          if (
+            n.type === "StringLiteral" &&
+            source.slice(Number(n.start), Number(n.start) + 1) === '"'
+          )
+            return n.value;
+          if (
+            n.type === "NumericLiteral" &&
+            /^(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(
+              source.slice(Number(n.start), Number(n.end)),
+            )
+          )
+            return n.value;
+          if (
+            n.type === "UnaryExpression" &&
+            n.operator === "-" &&
+            (n.argument as Record<string, unknown>)?.type === "NumericLiteral"
+          )
+            return -Number(convert(n.argument));
+          throw new Error();
+        };
+        const expression = parseExpression(source);
+        const nodes: unknown[] = [expression];
+        const seen = new Set<object>();
+        while (nodes.length) {
+          const node = nodes.pop();
+          if (!node || typeof node !== "object" || seen.has(node)) continue;
+          seen.add(node);
+          const data = node as Record<string, unknown>;
+          if (
+            ["CommentBlock", "CommentLine"].includes(String(data.type)) &&
+            changed(String(data.value ?? ""))
+          )
+            return true;
+          for (const [key, child] of Object.entries(data)) {
+            if (["loc", "extra"].includes(key)) continue;
+            if (Array.isArray(child)) nodes.push(...child);
+            else if (child && typeof child === "object") nodes.push(child);
+          }
+        }
+        value = convert(expression);
+      } else value = JSON.parse(source);
+    } catch {
+      throw new Error("Generated website data could not be checked.");
+    }
+    // A migration snapshot holds the database's names (tables, columns, indexes), as its SQL does:
+    // they are names in code, so one word of a source person's name in them is not that person
+    // (T2561); a contact value still stops, as in code.
+    // A migration snapshot's identifiers (snake_case names under the keys that hold a table's,
+    // column's or index's name) are code; any other string there (a comment, a default) is
+    // still read as text.
+    // Only at the places Drizzle keeps a name: a table's, a column's, an index's or a key's, never
+    // inside a default or a check.
+    const snapshot = /^drizzle\/meta\/\d{4}_snapshot\.json$/.test(file);
+    const identifier = (path: string[]) =>
+      path[0] === "tables" &&
+      ((path.length === 3 && ["name", "schema"].includes(path[2] as string)) ||
+        (path.length === 5 &&
+          path[2] === "columns" &&
+          ["name", "type"].includes(path[4] as string)) ||
+        (path.length === 5 &&
+          (SNAPSHOT_FIELDS[path[2] as string] ?? []).includes(path[4] as string)));
+    const values = (item: unknown, path: string[]) =>
+      snapshot && identifier(path) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
+    const pending: { value: unknown; name: boolean; path: string[] }[] = [
+      { value, name: false, path: [] },
+    ];
+    while (pending.length) {
+      const { value: item, name, path } = pending.pop() as (typeof pending)[number];
+      if (typeof item === "string" || typeof item === "number") {
+        if (changed(String(item), name ? "name" : values(item, path))) return true;
+      } else if (Array.isArray(item)) {
+        for (const child of item) pending.push({ value: child, name, path });
+      } else if (item && typeof item === "object")
+        for (const [key, child] of Object.entries(item)) {
+          if (changed(key, "key")) return true;
+          pending.push({
+            value: child,
+            name: /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(key),
+            path: [...path, key],
+          });
+        }
+    }
+    return false;
+  }
+  let root: unknown;
+  try {
+    root = parseProgram(source, {
+      sourceType: /\.[cm][jt]s$/.test(file)
+        ? /\.c[jt]s$/.test(file)
+          ? "script"
+          : "module"
+        : "unambiguous",
+      allowReturnOutsideFunction: /\.c[jt]s$/.test(file),
+      plugins: [
+        ...(/\.[cm]?tsx?$/.test(file) ? ["typescript" as const] : []),
+        ...(/\.[jt]sx$/.test(file) ? ["jsx" as const] : []),
+      ],
+    });
+  } catch {
+    throw new Error("Generated website code could not be checked.");
+  }
+  const spans: { start: number; end: number }[] = [];
+  type Frame = { value: unknown; parent?: Record<string, unknown>; context?: "key" | "name" };
+  const pending: Frame[] = [{ value: root }];
+  while (pending.length) {
+    const { value, parent, context } = pending.pop() as Frame;
+    if (!value || typeof value !== "object") continue;
+    const node = value as Record<string, unknown>;
+    const key =
+      context === "key" || parent?.key === value || (parent?.property === value && parent.computed);
+    let text: string | undefined;
+    if (
+      ["StringLiteral", "DirectiveLiteral", "JSXText", "CommentBlock", "CommentLine"].includes(
+        String(node.type),
+      )
+    )
+      text = String(node.value ?? "");
+    else if (node.type === "TemplateElement") {
+      const part = node.value as { cooked?: string | null; raw?: string };
+      text = part.cooked ?? part.raw ?? "";
+    } else if (node.type === "NumericLiteral" || node.type === "BigIntLiteral")
+      text = String(node.value);
+    if (text !== undefined) {
+      const property = parent?.key as Record<string, unknown> | undefined;
+      const attribute = parent?.name as Record<string, unknown> | undefined;
+      const slot = property?.name ?? property?.value ?? attribute?.name;
+      const named =
+        parent?.value === value &&
+        /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(String(slot));
+      if (changed(text, key ? "key" : named || context === "name" ? "name" : "text")) return true;
+      if (typeof node.start === "number" && typeof node.end === "number")
+        spans.push({ start: node.start, end: node.end });
+      continue;
+    }
+    for (const [field, child] of Object.entries(node)) {
+      if (["loc", "extra", "start", "end"].includes(field)) continue;
+      const slot =
+        (node.key as Record<string, unknown> | undefined)?.name ??
+        (node.key as Record<string, unknown> | undefined)?.value ??
+        (node.name as Record<string, unknown> | undefined)?.name;
+      const childContext =
+        field === "key" || (field === "property" && node.computed)
+          ? "key"
+          : field === "value" &&
+              /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(String(slot))
+            ? "name"
+            : ["TemplateLiteral", "JSXExpressionContainer"].includes(String(node.type))
+              ? context
+              : undefined;
+      if (Array.isArray(child)) {
+        for (const item of child)
+          pending.push({ value: item, parent: node, context: childContext });
+      } else if (child && typeof child === "object")
+        pending.push({ value: child, parent: node, context: childContext });
+    }
+  }
+  const code: string[] = [];
+  let at = 0;
+  for (const span of spans.sort((a, b) => a.start - b.start)) {
+    if (span.end <= at) continue;
+    code.push(source.slice(at, Math.max(at, span.start)), " ");
+    at = span.end;
+  }
+  code.push(source.slice(at));
+  return changed(code.join(""), "code");
+}
+
+/** Generated source can repeat content through templates: check the final written artifacts too. */
+export function replaceWebsitePersonalArtifacts(
+  dir: string,
+  context: WebsiteContext,
+  trustedCompilerOutput = false,
+): void {
+  if (context.contentMode === "full") return;
+  const compiler = trustedCompilerOutput
+    ? compilerIdentity(dir, context)
+    : new Map<string, { actual: string; neutral: string }>();
+  const replacePersonal = personalReplacer(context.personalMap);
+  let count = 0;
+  const visit = (path: string, relative: string) => {
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      if (
+        !relative &&
+        ["node_modules", ".git", ".smithable", ".smithable-site-inputs"].includes(entry.name)
+      )
+        continue;
+      const name = relative ? `${relative}/${entry.name}` : entry.name;
+      const target = join(path, entry.name);
+      if (entry.isDirectory()) visit(target, name);
+      else if (
+        entry.isFile() &&
+        /\.(?:[cm]?[jt]sx?|json|ya?ml|html|css|md|txt|xml|svg|webmanifest|toml|csv|vue|astro|env(?:\.[a-z0-9_-]+)?)$/i.test(
+          entry.name,
+        )
+      ) {
+        if (++count > 10_000) throw new Error("Too many generated website files to check.");
+        const source = treeText(target);
+        if (Buffer.byteLength(source) > 8 * 1024 * 1024)
+          throw new Error("A generated website file is too large to check.");
+        const primary =
+          ["smithable.yml", "smithable.auth.yml", "smithable.ux.yml"].includes(name) ||
+          /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(name) ||
+          /^samples\/.*\.(?:ya?ml|json)$/.test(name);
+        if (primary) {
+          const metadata = join(dir, "smithable.website.json");
+          const checked = replaceWebsitePersonalFiles(
+            {
+              [name]: source,
+              ...(existsSync(metadata) ? { "smithable.website.json": treeText(metadata) } : {}),
+            },
+            context,
+          );
+          const next = checked[name];
+          if (trustedCompilerOutput && next !== undefined && next !== source)
+            throw new Error(
+              "Generated website content still contains source contact details or changed after compiling; rebuild required.",
+            );
+          if (!trustedCompilerOutput && next !== source && next !== undefined)
+            writeFileSync(target, next);
+          if (!trustedCompilerOutput && checked["smithable.website.json"])
+            writeFileSync(metadata, checked["smithable.website.json"]);
+        } else if (
+          !["smithable.assets.json", "smithable.website.json"].includes(name) &&
+          // A kit file written exactly as the engine ships it is the engine's own text, never the
+          // source's: its fixed words are not people (T2561, server.mjs).
+          (kitSources as Record<string, string>)[name] !== source &&
+          // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
+          starterSources()[name] !== source
+        ) {
+          const expected = compiler.get(name);
+          const checkedSource = expected?.actual === source ? expected.neutral : source;
+          const matchContext = expected?.actual !== source ? fileMatchContext(name) : "code";
+          const personal = /\.(?:[cm]?[jt]sx?|json)$/i.test(name)
+            ? programHasPersonalText(
+                checkedSource,
+                name,
+                replacePersonal,
+                expected?.actual !== source,
+              )
+            : replacePersonal(checkedSource, matchContext) !== checkedSource;
+          if (
+            personal ||
+            (expected?.actual !== source && inertSampleContactText(checkedSource) !== checkedSource)
+          )
+            throw new Error(
+              `Generated website code still contains source contact details (${name}); generation stopped.`,
+            );
+        }
+      }
+    }
+  };
+  visit(dir, "");
+}
