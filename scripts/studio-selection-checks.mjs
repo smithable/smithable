@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { openSmith } from "./studio-form-checks.mjs";
 
-// Studio's answers to changes, kept in the page as they come: each POST to /api/op or /api/undo
-// with its request and a copy of its body. Read back from the browser after the fact, a response's
-// body can be gone ("Request content was evicted from inspector cache", T3283); a route that takes
-// the request over to keep its body changed how the page's requests ran, and lost some.
+// Studio's answers to changes, kept in the page: each POST to /api/op or /api/undo, numbered as it
+// is sent, with its request and a copy of its body. Read back from the browser after the fact, a
+// response's body can be gone ("Request content was evicted from inspector cache", T3283); a route
+// that takes the request over to keep its body changed how the page's requests ran, and lost some.
 const keepAnswers = () => {
-  const answers = [];
-  window.__smithableAnswers = answers;
+  const kept = { document: Math.random(), sent: 0, answers: [] };
+  window.__smithableAnswers = kept;
   const send = window.fetch;
   window.fetch = async (input, init) => {
-    const response = await send(input, init);
     const path = new URL(typeof input === "string" ? input : input.url, location.href).pathname;
-    if (init?.method === "POST" && (path === "/api/op" || path === "/api/undo")) {
+    const counted = init?.method === "POST" && (path === "/api/op" || path === "/api/undo");
+    // Numbered when sent: an earlier request answered late is not taken for a later one.
+    const number = counted ? ++kept.sent : 0;
+    const response = await send(input, init);
+    if (counted) {
       let request = null;
       try {
         request = JSON.parse(init.body);
@@ -20,28 +23,35 @@ const keepAnswers = () => {
       response
         .clone()
         .text()
-        .then((body) => answers.push({ path, request, body }));
+        .then(
+          (body) => kept.answers.push({ number, path, request, body }),
+          () => {},
+        );
     }
     return response;
   };
 };
 
-// The next answer to a POST to `url` (the operation `name` when given), as kept by keepAnswers:
+// The answer to the next POST to `url` (the operation `name` when given), as kept by keepAnswers:
 // { answer } resolves to { request(), json() }, like a response. As long a wait as
 // waitForResponse's (the page's default).
 const answerTo = async (page, url, name) => {
   const path = new URL(url).pathname;
-  const from = await page.evaluate(() => window.__smithableAnswers.length);
+  const { document, sent } = await page.evaluate(() => window.__smithableAnswers);
   const answer = page
     .waitForFunction(
-      ({ from, path, name }) => {
-        const all = window.__smithableAnswers;
-        // A Studio loaded again starts a new list.
-        return (all.length < from ? all : all.slice(from)).find(
-          (kept) => kept.path === path && (!name || kept.request?.name === name),
+      ({ document, sent, path, name }) => {
+        const kept = window.__smithableAnswers;
+        // A Studio loaded again numbers its requests from the start.
+        const after = kept.document === document ? sent : 0;
+        return kept.answers.find(
+          (answer) =>
+            answer.number > after &&
+            answer.path === path &&
+            (!name || answer.request?.name === name),
         );
       },
-      { from, path, name },
+      { document, sent, path, name },
     )
     .then((handle) => handle.jsonValue())
     .then(({ request, body }) => ({
@@ -51,7 +61,6 @@ const answerTo = async (page, url, name) => {
   return { answer };
 };
 
-/** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
 // In the page: the element's top a third of the way down the view.
 const toThird = (node) => {
   const view = node.ownerDocument.defaultView;
@@ -59,6 +68,7 @@ const toThird = (node) => {
   view.scrollTo(0, Math.max(0, top - view.innerHeight / 3));
 };
 
+/** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
 export async function checkStudioSelection(browser, base, shot) {
   // The first open waits long: on a loaded runner the preview's first build takes minutes (T1491).
   let opened = false;
@@ -151,6 +161,29 @@ export async function checkStudioSelection(browser, base, shot) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     };
+    // The click lands near the target's top. On a page scrolled down (a reload puts its place back,
+    // a change is brought into view), the hero's top sits under the app's sticky header, and
+    // Playwright, the hero being partly in view, scrolls no further: every try hit the header
+    // (T3283). The target's top is brought a third of the way down the view, and again after a try
+    // the header took, since the page can scroll back after it loads (its place, a change shown).
+    // A try is tried again only when its log shows it never clicked (the header took it, and no
+    // "performing click action"): nothing is clicked twice. The form showing (`unless`) ends the
+    // tries. Six tries of 5 s; the error of the last, or nothing when the click was made.
+    const clickBelowHeader = async (element, options, unless) => {
+      let failed;
+      for (let tries = 1; tries <= 6; tries++) {
+        await element.evaluate(toThird).catch(() => {});
+        failed = await element.click({ ...options, timeout: 5000 }).then(
+          () => undefined,
+          (error) => error,
+        );
+        const log = String(failed?.message ?? "");
+        if (!failed || !log.includes("intercepts pointer events")) return failed;
+        if (log.includes("performing click action")) return failed;
+        if (await unless?.isVisible()) return failed;
+      }
+      return failed;
+    };
     // After a change the preview reloads, and the outgoing page can still show Select on (T1767):
     // a click on it opens nothing. The clicked page is marked, so a second click goes only to a
     // new page; a click lost on the same page, or on the new one, fails.
@@ -158,24 +191,9 @@ export async function checkStudioSelection(browser, base, shot) {
       // The click is bound to the element of the document it marks: after a reload in between,
       // the element is gone and the click fails, so the retry still goes to an unmarked page (T1778).
       const element = await markSelecting(target);
-      let failed;
       // A click that failed is named when nothing opens: its element was gone, with its page (a
       // new page is then clicked) or drawn again in the same page (which fails, as a lost click).
-      // The click lands near the target's top. On a page scrolled down (a reload puts its place
-      // back, a change is brought into view), the hero's top sits under the app's sticky header,
-      // and Playwright, the hero being partly in view, scrolls no further: every try hit the
-      // header (T3283). The target's top is brought a third of the way down the view, and again
-      // after a try the header took, since the page can scroll once more after it loads. A try
-      // that fails clicks nothing; the four take the one click's 20 s.
-      for (let tries = 1; ; tries++) {
-        await element.evaluate(toThird).catch(() => {});
-        failed = await element.click({ ...options, timeout: 5000 }).then(
-          () => undefined,
-          (error) => error,
-        );
-        if (!failed || tries === 4 || !String(failed.message).includes("intercepts pointer events"))
-          break;
-      }
+      const failed = await clickBelowHeader(element, options);
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
           () => true,
@@ -203,11 +221,11 @@ export async function checkStudioSelection(browser, base, shot) {
       if (await opened.isVisible()) return;
       const again = await markSelecting(target, UNCLICKED, opened);
       if (!again) return;
-      // The wait for the element to be clickable is a trial; the form is looked for after it.
-      // A form over the target fails the trial; it is then found by the look below.
-      await again.click({ ...options, trial: true, timeout: 10000 }).catch(() => {});
+      // A form come over the target takes the click instead (nothing is clicked), and ends the
+      // tries; it is then found by the look below.
+      const missed = await clickBelowHeader(again, options, opened);
       if (await opened.isVisible()) return;
-      await again.click(options);
+      if (missed) throw missed;
       await opened.waitFor({ timeout: 60000 }).catch(() => {
         throw new Error(`A click on the reloaded preview opened nothing either: ${opened}`);
       });
