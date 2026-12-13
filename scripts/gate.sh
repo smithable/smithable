@@ -32,11 +32,12 @@
 # script this gate runs (T2449; the table in docs/development.md), and its Studio walk decides
 # the check (T2637 is fixed). Read that check on the exact head that is merged. A change to
 # generated apps' database migrations, sign-in, sessions or access rules carries all-apps too, so
-# that every example app runs. A gate here is for when GitHub cannot run; the pre-push lint and
-# build stay.
+# that every example app runs. A gate here is for when GitHub cannot run (GATE_ALL_APPS=1 for
+# what all-apps runs); the pre-push lint and build stay.
 #
 # The gate runs what the change needs (plan below; Johan, 2026-10-22: speed first): lint, build,
-# the units and the site always; the example apps and Studio's check by what changed, every app
+# the units and the site always (a change of test files alone: those tests and no site); the
+# example apps and Studio's check by what changed, every app
 # unless the change is only Studio's web app, only examples or only the adapter's page patterns;
 # the visual matrix (pnpm test:visual, fourteen cases in a browser, three to four minutes) only
 # when the kit's templates, the adapter's page patterns or themes, the look editor or the visual
