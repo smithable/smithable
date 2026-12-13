@@ -31,4 +31,8 @@ test("visitors losing a public read is a loss, unless the request makes those re
     "visitors can no longer read Customer records",
   );
   expect(lostAccess(before, after, "make customers private")).toEqual([]);
+  // The private word on something else: still a loss.
+  expect(lostAccess(before, after, "keep customers public and hide the signup button")).toContain(
+    "visitors can no longer read Customer records",
+  );
 });

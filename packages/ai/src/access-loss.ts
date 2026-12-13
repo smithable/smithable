@@ -57,11 +57,19 @@ export function lostAccess(
     );
     const asked = (role: string, model: string, op: AccessOperation) =>
       clauses.some((c) => askedAway(auth, c)(role) && actsOn(c, model, op));
-    const privated = (model: string) =>
-      clauses.some(
-        (c) => PRIVATE.test(c) && new RegExp(`\\b${nameOf(model)}${NOUN_END}`, "iu").test(c),
+    // The private words on the model itself, within two words either way ("make customers
+    // private", "hide customers"); "keep customers public and hide the button" privates nothing.
+    const privated = (model: string) => {
+      const name = `${nameOf(model)}${NOUN_END}`;
+      const gap = `(?:\\s+(?!(?:and|or|but|public|och|eller|men|offentliga?)\\b)[\\p{L}'-]+){0,2}\\s+`;
+      const near = new RegExp(
+        `\\b(?:${PRIVATE.source})${gap}${name}|\\b${name}${gap}(?:${PRIVATE.source})`,
+        "iu",
       );
+      return clauses.some((c) => near.test(c));
+    };
     const lines: string[] = [];
+    // Models compared by name: no operation removes a model, and renameModel carries its grants.
     for (const model of now.ir?.models ?? []) {
       const old = was.ir?.models.find((m) => m.name === model.name);
       if (!old || !now.auth) continue;

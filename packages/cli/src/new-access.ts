@@ -298,8 +298,11 @@ function perRole(
     const write = role.grants.write;
     const missing = write === "all" ? "all" : write.filter((m) => !read.includes(m));
     if (missing !== "all" && !missing.length) return [];
+    const reads = read.length ? `, everyone's only of ${read.join(", ")}` : "";
     return [
-      `${role.name} may change ${missing === "all" ? "every record" : `every ${missing.join(", ")} record`} but reads only their own`,
+      missing === "all"
+        ? `${role.name} may change every record but reads only their own${reads}`
+        : `${role.name} may change every ${missing.join(", ")} record but reads only their own`,
     ];
   });
   const closed =
