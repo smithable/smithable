@@ -618,7 +618,7 @@ Models are poor judges of their own confidence, so Smithable does not rely on se
 - Proposed operations are shown in readable form ("Add field `mobilePhone` (phone) to Customer") before they apply. The user can enable auto-apply for non-destructive operations.
 - If the model returns several candidate interpretations, or none validate, Smithable asks the user or escalates.
 - Low-certainty inference never mutates the app silently.
-- A model's plan that takes away a create, read or write a role had, which the request did not ask for (it keeps that role out, or names only others), goes back to the model to keep it; still taken away after the repairs, it is put to the person as its own question, never only listed with what else the change touches (`lostAccess` in `@smithable/ai`, T3269).
+- A model's plan that takes away a create, read or write a role, each person (their own records) or visitors had goes back to the model once; still taken away, it is put to the person as its own question, never only listed with what else the change touches. The request's words are not read to excuse a loss: a loss asked for costs one click (`lostAccess` in `@smithable/ai`, T3269).
 
 ### 9.5 Providers and policy
 

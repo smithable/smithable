@@ -344,6 +344,8 @@ export async function proposeChange(options: {
     };
   let problem = "";
   let none: string | undefined;
+  // Whether a model was already told its plan takes access away (T3269): the next one is asked.
+  let lossTold = false;
   const said = (options.conversation ?? [])
     .map((turn) => `Person: ${turn.request}\nSmith: ${turn.reply}`)
     .join("\n");
@@ -474,8 +476,8 @@ export async function proposeChange(options: {
           generator: "same page",
         };
       const shut = audience && "problem" in audience ? audience.problem : undefined;
-      // A create, read or write a role loses that the request did not ask for (T3269): back to the
-      // model, and when it still takes it away, put to the person as its own question.
+      // A create, read or write a role, each person or visitors lose (T3269): back to the model
+      // once, and when the plan still takes it away, put to the person as its own question.
       const lost =
         checked.ok && !refused && !shut
           ? lostAccess(
@@ -486,8 +488,9 @@ export async function proposeChange(options: {
               checked.operations,
             )
           : [];
-      if (lost.length && attempt === REPAIRS)
+      if (lost.length && (lossTold || attempt === REPAIRS))
         return { kind: "question", ...lossQuestion(lost), usage };
+      if (lost.length) lossTold = true;
       const note = [
         typeof answer.note === "string" ? answer.note.trim() : undefined,
         audience && "note" in audience ? audience.note : undefined,

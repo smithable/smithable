@@ -517,23 +517,23 @@ describe("a create, read or write a role loses", () => {
       ...(conversation ? { conversation } : {}),
     });
 
-  test("goes back to the model, which keeps the access on the next round", async () => {
+  test("goes back to the model once, which keeps the access on the next round", async () => {
     const model = scripted([narrowed, addPhone]);
     const result = await ask("hello, add a phone number to customers", model);
     expect(result.kind).toBe("change");
     expect(model.prompts[1]).toContain(
-      "It takes away what the request did not ask to take away: sales can no longer create Customer records",
+      "It takes away: sales can no longer create Customer records",
     );
   });
 
-  test("still taken away after the repairs, it is put to the person as its own question", async () => {
-    const model = scripted(Array(5).fill(narrowed));
+  test("still taken away on the second round, it is put to the person as its own question", async () => {
+    const model = scripted([narrowed, narrowed]);
     const result = await ask("hello, add a phone number to customers", model);
+    expect(model.prompts).toHaveLength(2);
     expect(result).toMatchObject({
       kind: "question",
-      question: expect.stringMatching(
-        /^To do this as planned, sales can no longer create Customer records.*\. Is that what you want\?$/,
-      ),
+      question:
+        "To do this as planned, sales can no longer create Customer records, and sales can no longer create FollowUp records. Is that what you want?",
       options: ["Yes, take it away", "No, keep it"],
     });
     // The question's yes lets that very change through.
@@ -544,67 +544,15 @@ describe("a create, read or write a role loses", () => {
     expect(yes.kind).toBe("change");
   });
 
-  test("a request that names other roles, but not the model, asks for nothing it loses", async () => {
-    // "Only admins" names a role, not Customer's create: the loss goes back to the model.
-    const model = scripted([narrowed, addPhone]);
-    const result = await ask("hello, only admins may change the order totals", model);
-    expect(model.prompts).toHaveLength(2);
-    expect(result.kind).toBe("change");
-  });
-
-  test("one clause names the role, the model and the access; another clause excuses nothing", async () => {
-    const customersOnly = {
-      kind: "operations",
-      operations: [
-        { op: "grant", args: { role: "sales", what: "create", names: ["Order", "FollowUp"] } },
-      ],
-    };
-    const model = scripted([customersOnly, addPhone]);
-    await ask("hello, only admins may add orders, and sales may add customers", model);
-    expect(model.prompts).toHaveLength(2);
-  });
-
-  test("the access must be on the records: adding a field to customers excuses no create", async () => {
-    const customersOnly = {
-      kind: "operations",
-      operations: [
-        { op: "grant", args: { role: "sales", what: "create", names: ["Order", "FollowUp"] } },
-      ],
-    };
-    const model = scripted([customersOnly, addPhone]);
-    await ask("hello, only admins may add a phone number to existing customers", model);
-    expect(model.prompts).toHaveLength(2);
-    // The name is the first word of another: customer notes are added, not customers.
-    const compound = scripted([customersOnly, addPhone]);
-    await ask("hello, only admins may add customer notes", compound);
-    expect(compound.prompts).toHaveLength(2);
-    // Two words between, one a preposition: notes are added, not customers.
-    const notes = scripted([customersOnly, addPhone]);
-    await ask("hello, only admins may add notes to customers", notes);
-    expect(notes.prompts).toHaveLength(2);
-    // One instruction with two models: both asked for, no repair.
-    const both = scripted([narrowed]);
-    const result = await ask("hello, only admins may add customers and follow ups", both);
-    expect(both.prompts).toHaveLength(1);
-    expect(result.kind).toBe("change");
-  });
-
-  test("a yes to a question about part of the losses lets that change through", async () => {
-    // Customer's create is asked for; FollowUp's is the question.
-    const request = "hello, only admins may add customers";
-    const first = await ask(request, scripted(Array(5).fill(narrowed)));
-    expect(first).toMatchObject({
-      kind: "question",
-      question:
-        "To do this as planned, sales can no longer create FollowUp records. Is that what you want?",
-    });
-    const reply = (first as { question: string }).question;
-    const yes = await ask("Yes, take it away", scripted([narrowed]), [{ request, reply }]);
-    expect(yes.kind).toBe("change");
+  test("a loss the request asks for is asked too: no wording lets one through unasked", async () => {
+    // The model sends the same plan again, as it is told to when the request asks for it.
+    const model = scripted([narrowed, narrowed]);
+    const result = await ask("hello, only admins may add customers", model);
+    expect(result.kind).toBe("question");
   });
 
   test("a yes after a reply that only listed the losses lets nothing through", async () => {
-    const model = scripted(Array(5).fill(narrowed));
+    const model = scripted([narrowed, narrowed]);
     const result = await ask("Yes, take it away", model, [
       {
         request: "hello, add a phone number to customers",
@@ -630,19 +578,5 @@ describe("a create, read or write a role loses", () => {
     });
     expect(model.prompts).toHaveLength(1);
     expect(result.kind).toBe("change");
-  });
-
-  test("a request that names only other roles asks for it: no question", async () => {
-    // Only Customer's create goes, which the request names; FollowUp's stays.
-    const customersOnly = {
-      kind: "operations",
-      operations: [
-        { op: "grant", args: { role: "sales", what: "create", names: ["Order", "FollowUp"] } },
-      ],
-    };
-    const model = scripted([customersOnly]);
-    const result = await ask("hello, only admins may add customers", model);
-    expect(model.prompts).toHaveLength(1);
-    expect(result).toMatchObject({ kind: "change", operations: customersOnly.operations });
   });
 });

@@ -1,5 +1,6 @@
-// What a plan takes away from visitors (T3269): a public read gone is a loss like a role's, unless
-// the request makes those records private.
+// What a plan takes away (T3269): a role's, each person's own and visitors' access, compared by
+// rule; never excused by the request's words, and a model renamed in the plan is compared with what
+// it was.
 import { applyOperations } from "@smithable/core";
 import { expect, test } from "vitest";
 import { lostAccess } from "./access-loss.js";
@@ -24,26 +25,13 @@ const files = (ops: { op: string; args: Record<string, unknown> }[]) => {
   return result.files;
 };
 
-test("visitors losing a public read is a loss, unless the request makes those records private", () => {
+test("visitors losing a public read is a loss, whatever the request says", () => {
   const before = files([{ op: "setPublic", args: { pages: [], read: ["Customer"] } }]);
   const after = files([{ op: "setPublic", args: { pages: [], read: [] } }]);
-  expect(lostAccess(before, after, "add a phone number to customers")).toContain(
-    "visitors can no longer read Customer records",
-  );
-  expect(lostAccess(before, after, "make customers private")).toEqual([]);
-  // The private word on something else: still a loss.
-  expect(lostAccess(before, after, "keep customers public and hide the signup button")).toContain(
-    "visitors can no longer read Customer records",
-  );
-});
-
-test("a negated private word keeps the records public: their loss is still asked", () => {
-  const before = files([{ op: "setPublic", args: { pages: [], read: ["Customer"] } }]);
-  const after = files([{ op: "setPublic", args: { pages: [], read: [] } }]);
-  for (const request of ["do not hide customers", "customers must not be hidden"])
-    expect(lostAccess(before, after, request)).toContain(
+  for (const request of ["add a phone number to customers", "hide customers from the navigation"])
+    expect(lostAccess(before, after, request)).toEqual([
       "visitors can no longer read Customer records",
-    );
+    ]);
 });
 
 test("a model renamed and then narrowed is compared with what it was", () => {
@@ -52,18 +40,17 @@ test("a model renamed and then narrowed is compared with what it was", () => {
     op: "grant",
     args: { role: "sales", what: "create", names: ["Order", "FollowUp"] },
   };
-  const before = { spec, auth };
   expect(
     lostAccess(
-      before,
+      { spec, auth },
       files([rename, narrow]),
       "rename customers to clients",
       [],
       [rename, narrow],
     ),
-  ).toContain("sales can no longer create Client records");
+  ).toEqual(["sales can no longer create Client records"]);
   // Renamed alone: nothing lost.
-  expect(lostAccess(before, files([rename]), "rename customers to clients", [], [rename])).toEqual(
-    [],
-  );
+  expect(
+    lostAccess({ spec, auth }, files([rename]), "rename customers to clients", [], [rename]),
+  ).toEqual([]);
 });
