@@ -28,7 +28,7 @@ playing, the speaker icon pulses until pressed.
   the call has not started yet and offer to cancel. Once both are ready, Smith greets the person,
   then listens while he is silent. During the call the phone icon fills. Press it again to end the call.
 - **Speaker** turns Smith's voice on or off. It needs no microphone.
-- **Voice settings** opens a small panel for the voice and speed. The speeds read 1.0x, 1.5x and 2.0x; Smith's voice is a little faster than the browser's at each (times 1.15, at most twice the browser's speed; Johan, 2026-12-05). There is no Stop button: the speaker stops him at once.
+- **Voice settings** opens a small panel for the voice and speed. The speeds read 1.0x, 1.5x and 2.0x; Smith's voice is a little faster than the browser's at 1.0x and 1.5x (times 1.15), and 2.0x stays at twice the browser's speed, where voices start to slur (Johan, 2026-12-05). There is no Stop button: the speaker stops him at once.
 
 The browser remembers sound, voice, speed, and microphone preferences. Each call starts with
 a press of the phone icon. Only one Studio tab listens at a time. Starting in another ends the

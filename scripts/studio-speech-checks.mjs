@@ -372,10 +372,11 @@ export async function checkStudioSpeech(
         await page
           .getByRole("textbox", { name: "Describe a change, or ask a question" })
           .fill("Hi");
+        const heard = await page.evaluate(() => window.speechFixture.rates.length);
         await page.getByRole("button", { name: "Send", exact: true }).click();
-        await page.waitForFunction(() =>
-          window.speechFixture.rates.some((rate) => Math.abs(rate - 1.725) < 0.001),
-        );
+        await page.waitForFunction((from) => window.speechFixture.rates.length > from, heard);
+        const rate = await page.evaluate((from) => window.speechFixture.rates[from], heard);
+        assert.ok(Math.abs(rate - 1.725) < 0.001, `the reply was spoken at ${rate}, not 1.725`);
         const before = await page.evaluate(() => window.speechFixture.utterances.length);
         const pauses = await page.evaluate(() => window.speechFixture.pauses);
         await page.getByRole("button", { name: "Turn Smith's voice off", exact: true }).click();
