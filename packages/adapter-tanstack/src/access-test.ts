@@ -33,6 +33,7 @@ import {
   ownerKey,
   references,
   threadLists,
+  userFields,
 } from "./shared.js";
 
 const HEADER =
@@ -379,6 +380,21 @@ ${expectedRows}
     insert${model.name}(viewer.id);
     for (const row of await ${data}.list(viewer)) expect(Object.keys(row)).not.toContain(${JSON.stringify(lists[0])});
   });`);
+    // The people a User field can hold (an assignee): their names only for a role that may change
+    // everyone's records, with a proven address; nobody else gets a name from the server (T3261).
+    if (signedIn && userFields(model).some((f) => f.name !== model.ownedBy)) {
+      const checks = roles.map((role) => {
+        if (role === null) return `    expect(${data}.people(null)).toBeNull();`;
+        const named = access.write.roles.includes(role);
+        return named
+          ? `    expect(${data}.people(signedIn(${JSON.stringify(role)}))?.map((p) => p.value)).toContain(stranger.id);
+    expect(${data}.people({ ...signedIn(${JSON.stringify(role)}), proven: false })).toBeNull();`
+          : `    expect(${data}.people(signedIn(${JSON.stringify(role)}))).toBeNull();`;
+      });
+      tests.push(`  test("only who may change everyone's ${humanize(plural(model.name)).toLowerCase()} is given the people's names", () => {
+${checks.join("\n")}
+  });`);
+    }
     // A record's page carries its related records as their own model shows them: a visitor is
     // not told who added them.
     // Both records fit their public conditions (a list of values with its first one).

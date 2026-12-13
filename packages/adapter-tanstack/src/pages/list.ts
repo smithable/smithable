@@ -365,10 +365,9 @@ const ${v} = createServerFn()
       conditions.push(
         `${value} ? or(...${value}.split(",").map((v) => (v === "me" ? eq(${column}, viewer?.id ?? "") : v === "none" ? isNull(${column}) : eq(${column}, v)))) : undefined`,
       );
-      // The people by name, for those signed in (a user's name is shown anyway).
-      options.push(
-        `${name}: viewer ? db.select({ value: schema.user.id, label: schema.user.name }).from(schema.user).orderBy(asc(schema.user.name)).all() : []`,
-      );
+      // The people by name, only for a role that may change everyone's (T3261): anyone else
+      // gets Mine and Unassigned.
+      options.push(`${name}: ${n.data}.people(viewer) ?? []`);
       controls.push({
         name,
         label,
@@ -754,8 +753,8 @@ export function listParts(
     if (filtering?.imports.subSelects) route.add("#/db", "db");
     if (filtering?.imports.liveThrough) route.add("drizzle-orm", "isNull");
     if (filtering?.imports.own) route.add("drizzle-orm", "sql");
-    if (filtering?.imports.people)
-      route.add("drizzle-orm", "or", "isNull", "asc").add("#/db", "db");
+    // The people themselves come from the model's data, behind its rule (T3261).
+    if (filtering?.imports.people) route.add("drizzle-orm", "or", "isNull");
     if (filtering?.imports.ranges) route.add("#/kit/filter", "inRange");
     if (filtering?.picks.length) route.add("#/kit/person-time.server", "asPerson");
     if (filtering?.imports.dated)

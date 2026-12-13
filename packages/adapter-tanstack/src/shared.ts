@@ -279,6 +279,8 @@ export function names(model: ModelIR, t: Texts) {
     module: `#/generated/${kebab(model.name)}`,
     options: `${own}Options`,
     ownerOptions: `${own}OwnerOptions`,
+    /** The people its User fields can hold, for whom may see them (T3261). */
+    userOptions: `${own}UserOptions`,
     windowOptions: `${own}WindowOptions`,
     access: `${own}Access`,
     /** The roles that write on our side of a conversation of its records (support-portal-path.md §4). */
@@ -727,10 +729,14 @@ export function optionsFor(
   const entries = refs.map(
     (ref) => `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}()`,
   );
-  // Whose record it is (ownedBy): chosen only by a role that may change everyone's.
+  // The people a User field can hold, only for a role that may change everyone's (null leaves
+  // the field out of anyone else's form; whose record it is is chosen the same way, below).
   const users = userFields(model).filter((f) => f.name !== model.ownedBy);
-  if (users.length) modules.set("#/generated/users", ["userOptions"]);
-  for (const f of users) entries.push(`${dataKey(f)}: await userOptions()`);
+  if (users.length) {
+    const n = names(model, t);
+    modules.set(n.module, [...(modules.get(n.module) ?? []), n.userOptions]);
+    for (const f of users) entries.push(`${dataKey(f)}: await ${n.userOptions}()`);
+  }
   const owner =
     (model.ownedBy && userFields(model).find((f) => f.name === model.ownedBy)) ||
     (auth && addressOwnedForm(model, auth));
