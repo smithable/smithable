@@ -1,7 +1,75 @@
 import assert from "node:assert/strict";
 import { openSmith } from "./studio-form-checks.mjs";
 
-export async function checkStudioSelection(browser, base) {
+// Studio's answers to changes, kept in the page: each POST to /api/op or /api/undo, numbered as it
+// is sent, with its request and a copy of its body. Read back from the browser after the fact, a
+// response's body can be gone ("Request content was evicted from inspector cache", T3283); a route
+// that takes the request over to keep its body changed how the page's requests ran, and lost some.
+const keepAnswers = () => {
+  const kept = { document: Math.random(), sent: 0, answers: [] };
+  window.__smithableAnswers = kept;
+  const send = window.fetch;
+  window.fetch = async (input, init) => {
+    const path = new URL(typeof input === "string" ? input : input.url, location.href).pathname;
+    const counted = init?.method === "POST" && (path === "/api/op" || path === "/api/undo");
+    // Numbered when sent: an earlier request answered late is not taken for a later one.
+    const number = counted ? ++kept.sent : 0;
+    const response = await send(input, init);
+    if (counted) {
+      let request = null;
+      try {
+        request = JSON.parse(init.body);
+      } catch {}
+      response
+        .clone()
+        .text()
+        .then(
+          (body) => kept.answers.push({ number, path, request, body }),
+          () => {},
+        );
+    }
+    return response;
+  };
+};
+
+// The answer to the next POST to `url` (the operation `name` when given), as kept by keepAnswers:
+// { answer } resolves to { request(), json() }, like a response. As long a wait as
+// waitForResponse's (the page's default).
+const answerTo = async (page, url, name) => {
+  const path = new URL(url).pathname;
+  const { document, sent } = await page.evaluate(() => window.__smithableAnswers);
+  const answer = page
+    .waitForFunction(
+      ({ document, sent, path, name }) => {
+        const kept = window.__smithableAnswers;
+        // A Studio loaded again numbers its requests from the start.
+        const after = kept.document === document ? sent : 0;
+        return kept.answers.find(
+          (answer) =>
+            answer.number > after &&
+            answer.path === path &&
+            (!name || answer.request?.name === name),
+        );
+      },
+      { document, sent, path, name },
+    )
+    .then((handle) => handle.jsonValue())
+    .then(({ request, body }) => ({
+      request: () => ({ postDataJSON: () => request }),
+      json: async () => JSON.parse(body),
+    }));
+  return { answer };
+};
+
+// In the page: the element's top a third of the way down the view.
+const toThird = (node) => {
+  const view = node.ownerDocument.defaultView;
+  const top = node.getBoundingClientRect().top + view.scrollY;
+  view.scrollTo(0, Math.max(0, top - view.innerHeight / 3));
+};
+
+/** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
+export async function checkStudioSelection(browser, base, shot) {
   // The first open waits long: on a loaded runner the preview's first build takes minutes (T1491).
   let opened = false;
   const open = async (phone = false) => {
@@ -11,6 +79,7 @@ export async function checkStudioSelection(browser, base) {
       viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       hasTouch: phone,
     });
+    await context.addInitScript(keepAnswers);
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
     await page.goto(`${base}/?guide=off`, { timeout: wait });
@@ -92,6 +161,29 @@ export async function checkStudioSelection(browser, base) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     };
+    // The click lands near the target's top. On a page scrolled down (a reload puts its place back,
+    // a change is brought into view), the hero's top sits under the app's sticky header, and
+    // Playwright, the hero being partly in view, scrolls no further: every try hit the header
+    // (T3283). The target's top is brought a third of the way down the view, and again after a try
+    // the header took, since the page can scroll back after it loads (its place, a change shown).
+    // A try is tried again only when its log shows it never clicked (the header took it, and no
+    // "performing click action"): nothing is clicked twice. The form showing (`unless`) ends the
+    // tries. Six tries of 5 s; the error of the last, or nothing when the click was made.
+    const clickBelowHeader = async (element, options, unless) => {
+      let failed;
+      for (let tries = 1; tries <= 6; tries++) {
+        await element.evaluate(toThird).catch(() => {});
+        failed = await element.click({ ...options, timeout: 5000 }).then(
+          () => undefined,
+          (error) => error,
+        );
+        const log = String(failed?.message ?? "");
+        if (!failed || !log.includes("intercepts pointer events")) return failed;
+        if (log.includes("performing click action")) return failed;
+        if (await unless?.isVisible()) return failed;
+      }
+      return failed;
+    };
     // After a change the preview reloads, and the outgoing page can still show Select on (T1767):
     // a click on it opens nothing. The clicked page is marked, so a second click goes only to a
     // new page; a click lost on the same page, or on the new one, fails.
@@ -99,12 +191,9 @@ export async function checkStudioSelection(browser, base) {
       // The click is bound to the element of the document it marks: after a reload in between,
       // the element is gone and the click fails, so the retry still goes to an unmarked page (T1778).
       const element = await markSelecting(target);
-      let failed;
       // A click that failed is named when nothing opens: its element was gone, with its page (a
       // new page is then clicked) or drawn again in the same page (which fails, as a lost click).
-      await element.click(options).catch((error) => {
-        failed = error;
-      });
+      const failed = await clickBelowHeader(element, options);
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
           () => true,
@@ -122,7 +211,8 @@ export async function checkStudioSelection(browser, base) {
         next,
         "nothing",
         `A click opened nothing, and the preview did not reload: ${opened}${
-          failed ? ` (the click failed: ${String(failed.message).split("\n")[0]})` : ""
+          // Playwright's call log says why the click could not land (T3283): kept whole.
+          failed ? ` (the click failed: ${String(failed.message)})` : ""
         }`,
       );
       if (next === "opened") return;
@@ -131,11 +221,11 @@ export async function checkStudioSelection(browser, base) {
       if (await opened.isVisible()) return;
       const again = await markSelecting(target, UNCLICKED, opened);
       if (!again) return;
-      // The wait for the element to be clickable is a trial; the form is looked for after it.
-      // A form over the target fails the trial; it is then found by the look below.
-      await again.click({ ...options, trial: true, timeout: 10000 }).catch(() => {});
+      // A form come over the target takes the click instead (nothing is clicked), and ends the
+      // tries; it is then found by the look below.
+      const missed = await clickBelowHeader(again, options, opened);
       if (await opened.isVisible()) return;
-      await again.click(options);
+      if (missed) throw missed;
       await opened.waitFor({ timeout: 60000 }).catch(() => {
         throw new Error(`A click on the reloaded preview opened nothing either: ${opened}`);
       });
@@ -172,12 +262,7 @@ export async function checkStudioSelection(browser, base) {
     const cancel = form.getByRole("button", { name: "Cancel", exact: true });
     const apply = form.getByRole("button", { name: "Apply", exact: true });
     const applyOperation = async (name) => {
-      const operation = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/op` &&
-          response.request().method() === "POST" &&
-          response.request().postDataJSON()?.name === name,
-      );
+      const { answer: operation } = await answerTo(page, `${base}/api/op`, name);
       await apply.click();
       assert.equal((await (await operation).json()).ok, true);
       await form.waitFor({ state: "hidden" });
@@ -253,12 +338,7 @@ export async function checkStudioSelection(browser, base) {
       `a section's form is off the screen: ${JSON.stringify(formBox)}`,
     );
     const choose = async (name) => {
-      const operation = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/op` &&
-          response.request().method() === "POST" &&
-          response.request().postDataJSON()?.name === "setSectionLook",
-      );
+      const { answer: operation } = await answerTo(page, `${base}/api/op`, "setSectionLook");
       // Together, so a click that cannot land says why rather than the wait for its answer.
       const [response] = await Promise.all([
         operation,
@@ -301,11 +381,7 @@ export async function checkStudioSelection(browser, base) {
     await heroPicture.waitFor();
     await selectOn();
     await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
-    const removed = page.waitForResponse(
-      (response) =>
-        response.url() === `${base}/api/op` &&
-        response.request().postDataJSON()?.name === "setSectionPicture",
-    );
+    const { answer: removed } = await answerTo(page, `${base}/api/op`, "setSectionPicture");
     await sectionForm
       .locator("[data-section-picture]")
       .getByRole("button", { name: "Remove", exact: true })
@@ -356,11 +432,7 @@ export async function checkStudioSelection(browser, base) {
     await sectionForm.waitFor();
     await chooseMedia.click();
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
-    const chosen = page.waitForResponse(
-      (response) =>
-        response.url() === `${base}/api/op` &&
-        response.request().postDataJSON()?.name === "setSectionPicture",
-    );
+    const { answer: chosen } = await answerTo(page, `${base}/api/op`, "setSectionPicture");
     await library.getByRole("button", { name: "Use picture: logo.webp", exact: true }).click();
     const op = await chosen;
     assert.equal(op.request().postDataJSON()?.args?.src, "images/logo.webp");
@@ -476,10 +548,7 @@ export async function checkStudioSelection(browser, base) {
     await several.getByText("Say first what each picture shows.", { exact: true }).waitFor();
     for (const name of ["gallery/coast.webp", "gallery/studio.webp"])
       await several.getByLabel(`What ${name} shows`, { exact: true }).fill(`The ${name}`);
-    const placed = page.waitForResponse(
-      (response) =>
-        response.url() === `${base}/api/op` && response.request().postDataJSON()?.name === "batch",
-    );
+    const { answer: placed } = await answerTo(page, `${base}/api/op`, "batch");
     await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
     const batch = await placed;
     const sent = batch.request().postDataJSON().args;
@@ -506,11 +575,7 @@ export async function checkStudioSelection(browser, base) {
     const sendFilm = async (buffer) => {
       // The form is busy until the last change is read back: a file chosen then is not taken.
       await filmRow.locator('input[type="file"]:enabled').waitFor({ state: "attached" });
-      const sent = page.waitForResponse(
-        (response) =>
-          response.url() === `${base}/api/op` &&
-          response.request().postDataJSON()?.name === "setSectionFilm",
-      );
+      const { answer: sent } = await answerTo(page, `${base}/api/op`, "setSectionFilm");
       await filmRow
         .locator('input[type="file"]')
         .setInputFiles({ name: "loop.mp4", mimeType: "video/mp4", buffer });
@@ -546,7 +611,7 @@ export async function checkStudioSelection(browser, base) {
     assert.equal(await filmServed(again.src), true, "the second film is not in the app");
     // Remove is tried on too: with a film tried on, it undoes that change (the section had none),
     // and the row says there is none.
-    const filmUndone = page.waitForResponse((response) => response.url() === `${base}/api/undo`);
+    const { answer: filmUndone } = await answerTo(page, `${base}/api/undo`);
     await filmRow.getByRole("button", { name: "Remove", exact: true }).click();
     const filmAnswer = await (await filmUndone).json();
     assert.equal(
@@ -569,6 +634,9 @@ export async function checkStudioSelection(browser, base) {
     await frame.locator("html[data-sm-selecting]").waitFor({ state: "hidden" });
     await renamed.click();
     await hero.waitFor({ state: "hidden" });
+  } catch (error) {
+    if (shot) await wide.page.screenshot({ path: shot }).catch(() => {});
+    throw error;
   } finally {
     await wide.context.close();
   }
@@ -597,6 +665,9 @@ export async function checkStudioSelection(browser, base) {
     await sheet.getByRole("button", { name: "Close selection", exact: true }).tap();
     await sheet.waitFor({ state: "hidden" });
     await renamed.waitFor();
+  } catch (error) {
+    if (shot) await phone.page.screenshot({ path: shot }).catch(() => {});
+    throw error;
   } finally {
     await phone.context.close();
   }
