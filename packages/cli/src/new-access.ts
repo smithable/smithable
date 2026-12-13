@@ -281,8 +281,9 @@ export function keptOwn(
 
 /**
  * Answered "it depends on the role" (T3269): each person's records their own, and a role reads
- * every record it may change for everyone (its write grant), which it could only do while records
- * were shared. From the grants' shape, never a role's name; other reading stays as granted.
+ * everyone's only where its grants already say so. No read is added here: private by mistake is
+ * one grant, shared by mistake shows one person's records to others (as keptOwn). A role that may
+ * change everyone's records of a model but not read them is named, for the person to grant.
  */
 function perRole(
   files: Record<string, string>,
@@ -291,56 +292,42 @@ function perRole(
   auth: AuthIR,
   question: string,
 ): { files: Record<string, string>; assumption?: Assumption } {
-  const reads = auth.roles.flatMap((role) => {
+  const blind = auth.roles.flatMap((role) => {
     if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
-    const { read = [], write } = role.grants;
-    const names = write === "all" ? ["all"] : [...new Set([...read, ...write])];
-    return names.length > read.length || write === "all"
-      ? [{ op: "grant", args: { role: role.name, what: "read", names } }]
-      : [];
+    const read = role.grants.read ?? [];
+    const write = role.grants.write;
+    const missing = write === "all" ? "all" : write.filter((m) => !read.includes(m));
+    if (missing !== "all" && !missing.length) return [];
+    return [
+      `${role.name} may change ${missing === "all" ? "every record" : `every ${missing.join(", ")} record`} but reads only their own`,
+    ];
   });
-  const result = applyOperations({ spec, auth: authText }, [
-    ...(auth.defaultAccess === "private"
-      ? []
-      : [{ op: "setDefaultAccess", args: { access: "private" } }]),
-    ...reads,
-  ]);
-  if (!result.ok || result.files.auth === undefined) {
-    // The grants refused: each person's own at least, never left shared on a per-role answer.
-    const closed =
-      auth.defaultAccess === "private"
-        ? undefined
-        : applyOperations({ spec, auth: authText }, [
-            { op: "setDefaultAccess", args: { access: "private" } },
-          ]);
-    const why = result.ok ? "no rules file" : result.message;
-    return closed?.ok && closed.files.auth !== undefined
-      ? {
-          files: { ...files, "smithable.auth.yml": closed.files.auth },
-          assumption: {
-            part: "signedIn",
-            question,
-            chosen: `${OWN_ANSWER}: the roles' reading could not be set (${why}).`,
-            options: [SHARED_ANSWER],
-          },
-        }
-      : {
-          files,
-          assumption: {
-            part: "signedIn",
-            question,
-            chosen: `As the draft has it: per role could not be set (${closed && !closed.ok ? closed.message : why}).`,
-            options: [SHARED_ANSWER, OWN_ANSWER],
-          },
-        };
-  }
-  const readers = reads.map((r) => r.args.role).join(", ");
+  const closed =
+    auth.defaultAccess === "private"
+      ? undefined
+      : applyOperations({ spec, auth: authText }, [
+          { op: "setDefaultAccess", args: { access: "private" } },
+        ]);
+  // Not made private: said, as for the other answers (T2940), never kept shared quietly.
+  if (closed && (!closed.ok || closed.files.auth === undefined))
+    return {
+      files,
+      assumption: {
+        part: "signedIn",
+        question,
+        chosen: `${SHARED_ANSWER}: it could not be made private (${closed.ok ? "no rules file" : closed.message}).`,
+        options: [OWN_ANSWER],
+      },
+    };
   return {
-    files: { ...files, "smithable.auth.yml": result.files.auth },
+    files:
+      closed?.files.auth !== undefined
+        ? { ...files, "smithable.auth.yml": closed.files.auth }
+        : files,
     assumption: {
       part: "signedIn",
       question,
-      chosen: `Per role, as you answered: each person sees their own records${readers ? `, and ${readers} also see every record they may change` : ""}.`,
+      chosen: `Per role, as you answered: each person sees their own records, and what a role's grants open to it${blind.length ? `; ${blind.join("; ")}: grant read where they should see all` : ""}.`,
       options: [SHARED_ANSWER, OWN_ANSWER],
     },
   };

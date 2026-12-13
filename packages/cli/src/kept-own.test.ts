@@ -340,12 +340,12 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
     accessQuestion("A CRM for a small sales team: companies, contacts, deals.")?.options,
   ).toHaveLength(2);
   expect(accessChoice("it depends on the role, as the description says")).toBe("roles");
-  // Answered per role, a shared draft goes back to each person's own, and the agent, who may
-  // change everyone's cases (write: all), still reads every one of them.
+  // Answered per role, a shared draft goes back to each person's own; nothing is opened by the
+  // answer, and the agent, who may change everyone's records but not read them, is named.
   const kept = keptOwn(shared(support), both, support, "roles");
   expect(access(kept.files)).toBe("private");
   expect(kept.assumption?.chosen).toBe(
-    "Per role, as you answered: each person sees their own records, and agent also see every record they may change.",
+    "Per role, as you answered: each person sees their own records, and what a role's grants open to it; agent may change every record but reads only their own: grant read where they should see all.",
   );
   const ir = validateSpec({ path: "smithable.yml", text: kept.files["smithable.yml"] ?? "" }).ir;
   const auth =
@@ -355,8 +355,7 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
   if (!ir || !auth) throw new Error("the kept files do not validate");
   for (const model of ir.models) {
     const read = modelAccess(model, auth).read;
-    expect(read.roles).toContain("agent");
-    // Anyone else: their own only.
+    expect(read.roles).toEqual(["admin"]);
     expect(read.owner).toBe(true);
   }
   // Nothing could be written: said, never quietly kept shared as the answer's doing.
@@ -365,7 +364,7 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
   try {
     const refused = keptOwn(draft, both, support, "roles");
     expect(refused.assumption?.chosen).toBe(
-      "As the draft has it: per role could not be set (refused for the test).",
+      "Everyone who signs in sees all of these: it could not be made private (refused for the test).",
     );
   } finally {
     failing.on = false;

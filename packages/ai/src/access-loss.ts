@@ -50,9 +50,13 @@ export function lostAccess(
   const losses = (words: string) => {
     // Asked for only where one clause names the role kept out, the model and the kind of access
     // ("only admins may add customers, and staff may edit orders" excuses no loss of orders).
-    const clauses = words.split(/[.;:!?\n]|,|\b(?:and|but|while|whereas|och|men)\b/i);
+    // Split where a new instruction starts: a sentence, or a comma before and/but; a bare "and"
+    // joins roles, verbs or models of one ("only admins and managers may add customers").
+    const clauses = words.split(
+      /[.;:!?\n]|,\s*(?:and|but|while|whereas|och|men)\b|\b(?:but|while|whereas|men)\b/i,
+    );
     const asked = (role: string, model: string, op: AccessOperation) =>
-      clauses.some((c) => askedAway(auth, c)(role) && namesModel(c, model) && VERBS[op].test(c));
+      clauses.some((c) => askedAway(auth, c)(role) && actsOn(c, model, op));
     const lines: string[] = [];
     for (const model of now.ir?.models ?? []) {
       const old = was.ir?.models.find((m) => m.name === model.name);
@@ -85,11 +89,18 @@ const VERBS: Record<AccessOperation, RegExp> = {
   delete: /\b(?:delete|deletes|remove|removes|ta bort|radera)\b/i,
 };
 
-/** Whether the request names the model: its name or its words, singular or plural ("support cases"). */
-function namesModel(request: string, model: string): boolean {
-  const words = model.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  const form = (w: string) => `${w}(?:s|es)?`;
-  return new RegExp(`\\b(?:${form(model.toLowerCase())}|${form(words)})\\b`, "i").test(request);
+/**
+ * Whether the words do this kind of access to the model's records: the verb, then the model within
+ * two words ("add customers", "create and edit support cases", "add new companies"); never a verb
+ * on something of the record ("add a phone number to customers").
+ */
+function actsOn(words: string, model: string, op: AccessOperation): boolean {
+  const spaced = model.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  const form = (w: string) => (w.endsWith("y") ? `${w.slice(0, -1)}(?:y|ies)` : `${w}(?:s|es)?`);
+  const name = `(?:${form(model.toLowerCase())}|${form(spaced)})`;
+  return new RegExp(`(?:${VERBS[op].source})\\s+(?:[\\p{L}']+\\s+){0,2}${name}\\b`, "iu").test(
+    words,
+  );
 }
 
 /** Whether the request takes something from the role: it keeps the role out, or names only others. */

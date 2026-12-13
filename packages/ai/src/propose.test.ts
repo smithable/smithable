@@ -564,6 +564,23 @@ describe("a create, read or write a role loses", () => {
     expect(model.prompts).toHaveLength(2);
   });
 
+  test("the access must be on the records: adding a field to customers excuses no create", async () => {
+    const customersOnly = {
+      kind: "operations",
+      operations: [
+        { op: "grant", args: { role: "sales", what: "create", names: ["Order", "FollowUp"] } },
+      ],
+    };
+    const model = scripted([customersOnly, addPhone]);
+    await ask("hello, only admins may add a phone number to existing customers", model);
+    expect(model.prompts).toHaveLength(2);
+    // One instruction with two models: both asked for, no repair.
+    const both = scripted([narrowed]);
+    const result = await ask("hello, only admins may add customers and follow ups", both);
+    expect(both.prompts).toHaveLength(1);
+    expect(result.kind).toBe("change");
+  });
+
   test("a yes to a question about part of the losses lets that change through", async () => {
     // Customer's create is asked for; FollowUp's is the question.
     const request = "hello, only admins may add customers";
