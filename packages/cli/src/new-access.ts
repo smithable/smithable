@@ -318,7 +318,11 @@ function perRole(
     if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
     const read = role.grants.read ?? [];
     const write = role.grants.write;
-    const missing = write === "all" ? "all" : write.filter((m) => !read.includes(m));
+    // A model visitors read is read by everyone: no read missing there.
+    const missing =
+      write === "all"
+        ? "all"
+        : write.filter((m) => !read.includes(m) && !auth.public.read.includes(m));
     if (missing !== "all" && !missing.length) return [];
     const reads = read.length ? `, everyone's only of ${read.join(", ")}` : "";
     return [
