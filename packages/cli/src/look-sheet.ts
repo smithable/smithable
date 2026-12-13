@@ -3,7 +3,7 @@
 // Nothing in the made app changes, and nothing here fails the build: what cannot be measured is
 // said in one line.
 import { createHash } from "node:crypto";
-import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import type { Io } from "./io.js";
@@ -69,6 +69,7 @@ export async function measureFromWebsite(
     browser?: () => Promise<{ launch(): Promise<LookBrowser> } | undefined>;
     start?: typeof startApp;
     robots?: (url: URL) => Promise<boolean>;
+    resolve?: (url: URL) => Promise<URL | undefined>;
   } = {},
 ): Promise<LookSheet | undefined> {
   const quiet: Io = { ...io, out: () => {}, err: () => {} };
@@ -85,12 +86,19 @@ export async function measureFromWebsite(
   };
   const path = lookSheetPath(dir);
   const write = () => {
-    mkdirSync(dirname(path), { recursive: true });
-    // Checked on the real folders once made: a link on the way must not lead into the project.
+    // Checked on the real folders: a link on the way must not lead into the project, before any
+    // folder is made (the nearest that exists) and after.
     const project = realpathSync(resolve(dir));
-    const folder = realpathSync(dirname(path));
-    if (folder === project || folder.startsWith(`${project}${sep}`))
-      throw new Error("the cache folder leads into the project");
+    const into = (folder: string) => {
+      const real = realpathSync(folder);
+      if (real === project || real.startsWith(`${project}${sep}`))
+        throw new Error("the cache folder leads into the project");
+    };
+    let existing = dirname(path);
+    while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+    into(existing);
+    mkdirSync(dirname(path), { recursive: true });
+    into(dirname(path));
     // A new file renamed into place: a link left at the sheet's name is replaced, never followed.
     const temporary = `${path}.${process.pid}.${Date.now()}`;
     writeFileSync(temporary, `${JSON.stringify(sheet, null, 2)}\n`, { flag: "wx" });
@@ -121,6 +129,7 @@ export async function measureFromWebsite(
       start.origin,
       allowed.map((entry) => entry.source),
       true,
+      ...(deps.resolve ? [deps.resolve] : []),
     );
     sheet.source.looks = read.looks;
     sheet.source.skipped.push(...read.failed);

@@ -522,7 +522,10 @@ export async function startApp(
     // Two minutes by the clock, each probe five seconds at most, and the server still running.
     const deadline = Date.now() + 120000;
     for (;;) {
-      const status = await fetch(`${base}/sign-in`, { signal: AbortSignal.timeout(5000) }).then(
+      const status = await fetch(`${base}/sign-in`, {
+        signal: AbortSignal.timeout(5000),
+        redirect: "manual",
+      }).then(
         (r) => r.status,
         () => 0,
       );

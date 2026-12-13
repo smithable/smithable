@@ -3,6 +3,7 @@
 // with Smithable's own user agent, robots.txt obeyed, private addresses refused. It needs a
 // browser (Playwright); the caller says what happens without one.
 import { allowedByRobots, get } from "./from-page.js";
+import { sameSiteAddress } from "./site-bundle.js";
 import { VERSION } from "./version.js";
 
 /** What a page looks like in one color scheme, as its computed styles say. */
@@ -216,7 +217,14 @@ export interface LookRoute {
       | { response: unknown },
   ): Promise<void>;
   /** The request made by Playwright itself, its redirects not followed. */
-  fetch(options: { maxRedirects: number }): Promise<unknown>;
+  fetch(options: { maxRedirects: number }): Promise<LookResponse>;
+}
+
+/** What the reader needs of a response Playwright fetched for a route. */
+export interface LookResponse {
+  status(): number;
+  body(): Promise<Buffer>;
+  dispose(): Promise<void>;
 }
 
 /** What the reader needs of a Playwright browser. */
@@ -274,8 +282,8 @@ export async function guardVisitor(context: LookContext): Promise<void> {
         return route.abort();
       if (request.isNavigationRequest() && !(await robotsAllow(url))) return route.abort();
       try {
-        // A redirect goes back to the browser as it is: its next address comes here again, checked
-        // as this one was (and against robots.txt when it is a page), never served under this one.
+        // No redirect is handed to the browser: its next hop might not come through here again.
+        // The pages read are resolved beforehand (resolveAddress); a resource that moves is lost.
         const { response } = await get(
           url,
           AbortSignal.timeout(15000),
@@ -283,6 +291,10 @@ export async function guardVisitor(context: LookContext): Promise<void> {
           false,
           false,
         );
+        if (response.status >= 300 && response.status < 400) {
+          response.stream.resume();
+          return route.abort();
+        }
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const c of response.stream) {
@@ -317,10 +329,39 @@ export async function guardOrigin(context: LookContext, origin: string): Promise
       } catch {}
       if (url && (url.protocol === "data:" || url.protocol === "blob:")) return route.continue();
       if (!url || url.origin !== origin) return route.abort();
-      // Fetched here with no redirect followed, so a redirect away comes back through this check.
-      return route.fulfill({ response: await route.fetch({ maxRedirects: 0 }) });
+      // Fetched here with no redirect followed; a redirect is not handed to the browser at all.
+      const response = await route.fetch({ maxRedirects: 0 });
+      try {
+        const status = response.status();
+        if (status >= 300 && status < 400) return route.abort();
+        if ((await response.body()).length > RESOURCE_CAP) return route.abort();
+        return await route.fulfill({ response });
+      } finally {
+        await response.dispose().catch(() => {});
+      }
     })().catch(() => route.abort().catch(() => {}));
   });
+}
+
+/**
+ * Where a page of a site ends up, its redirects followed here at most three times: each hop
+ * through the guarded fetch, on the same site, and allowed by robots.txt. Undefined when one is
+ * not, so the page is not read.
+ */
+export async function resolveAddress(start: URL): Promise<URL | undefined> {
+  let at = start;
+  for (let hop = 0; hop <= 3; hop++) {
+    if (!(await robotsAllow(at))) return undefined;
+    const { response } = await get(at, AbortSignal.timeout(15000), VISITOR_AGENT, false, false);
+    response.stream.resume();
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || !location) return at;
+    const next = new URL(location, at);
+    if (!["http:", "https:"].includes(next.protocol) || !sameSiteAddress(next.href, start.href))
+      return undefined;
+    at = next;
+  }
+  return undefined;
 }
 
 /**
@@ -359,6 +400,8 @@ export async function readLooks(
   base: string,
   paths: string[],
   visitor: boolean,
+  /** Where a site's page ends up (a test's own); the guarded resolution otherwise. */
+  resolve: (url: URL) => Promise<URL | undefined> = resolveAddress,
 ): Promise<{ looks: PageLook[]; failed: { path: string; reason: string }[] }> {
   const origin = new URL(base).origin;
   const context = await browser.newContext({
@@ -378,7 +421,13 @@ export async function readLooks(
         failed.push({ path, reason: "another address" });
         continue;
       }
-      const read = await readPageLook(page, url.href, { type: true });
+      // A site's page is read where its redirects lead, each checked; the app's as it is.
+      const target = visitor ? await resolve(url) : url;
+      if (!target) {
+        failed.push({ path, reason: "a redirect or robots.txt" });
+        continue;
+      }
+      const read = await readPageLook(page, target.href, { type: true });
       looks.push({ path, ...read, type: read.type ?? {} });
     } catch (error) {
       failed.push({ path, reason: (error as Error).message.split("\n")[0] ?? "" });

@@ -153,6 +153,7 @@ test("with a browser: the site read as a visitor, robots.txt obeyed, the made ap
   const sheet = await measureFromWebsite(dir, out, site, {
     browser: async () => ({ launch: async () => browser }),
     robots: async (url) => url.pathname !== "/services",
+    resolve: async (url) => url,
     start: async () => ({
       base: "http://localhost:5999",
       stop: () => {

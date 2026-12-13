@@ -27,7 +27,11 @@ function fake() {
         abort: async () => done("abort"),
         continue: async () => done("continue"),
         fulfill: async () => done("fulfill"),
-        fetch: async () => ({}),
+        fetch: async () => ({
+          status: () => (url.endsWith("/moved") ? 302 : 200),
+          body: async () => Buffer.from("x"),
+          dispose: async () => {},
+        }),
       });
     });
   return { context, send, sockets };
@@ -38,6 +42,7 @@ test("the made app's page reaches its own server only, and no WebSocket", async 
   await guardOrigin(context, "http://localhost:5999");
   expect(sockets).toHaveLength(1);
   expect(await send("http://localhost:5999/assets/app.css")).toBe("fulfill");
+  expect(await send("http://localhost:5999/moved")).toBe("abort");
   expect(await send("data:image/png;base64,AA==")).toBe("continue");
   expect(await send("http://localhost:6000/")).toBe("abort");
   expect(await send("https://cdn.example.test/font.woff2")).toBe("abort");
