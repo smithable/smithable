@@ -32,11 +32,16 @@ Builder's tabs become **What it does · Look · Who can · Changes** (Changes fr
    up": anyone, or only people who are invited (`setSignUp`, moved here from Details, which
    keeps a "Change it in Who can" line like the theme's); "Only these email domains" as a text
    field (a new operation `setDomains <domain…>`, none to lift it, core). The
-   `open-shared-access` warning shows under this block when it applies.
+   `open-shared-access` warning shows under this block when it applies, and at the role anyone
+   may sign up as (the default role), beside its sentence in the summary and under its column in
+   the grid, as `open-sign-up-reads-all` (T3260).
 2. **Records.** One control with two choices, each with its sentence from the summary: "Everyone
    who signs in sees all records, and changes and deletes the ones they own" (`shared`) and
    "Everyone sees, changes and deletes only their own records" (`private`); `setDefaultAccess`.
-   The choice changes what the grid's "see" column means, so it sits right above it.
+   The choice changes what the grid's "see" column means, so it sits right above it. A role's
+   sentence in the summary says what the grid ticks, the record rule included: under `shared`
+   it says the role sees everyone's records of every kind, never "nothing beyond their own
+   records" (one function, `granted` with the record rule, for both; T3260).
 3. **The grid** (§3): what each role may do, and what anyone may do without signing in.
 4. **Roles.** Each role's name, description (an input; `setRoles` with the same roles and the
    new text) and a Remove; "Add a role" (name and description; `setRoles` with the roles plus

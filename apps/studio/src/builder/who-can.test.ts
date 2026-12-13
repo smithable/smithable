@@ -81,3 +81,41 @@ test("the simple view's sentences: each role and visitors in one line (A 166)", 
   expect(Object.values(lines).every((l) => /^May .+\.$/.test(l))).toBe(true);
   expect(visitorSentence(auth)).toMatch(/^May open the .+ page/);
 });
+
+test("under shared access a role's sentence says every record it sees, as the grid ticks (T3260)", () => {
+  const { ir, auth } = read("booking", (t) =>
+    t.replace("defaultAccess: private", "defaultAccess: shared"),
+  );
+  const member = auth.roles.find((r) => r.name === "member")?.grants;
+  if (!member || member === "all") throw new Error("member has no grants");
+  // The member's own grants read nothing: the record rule alone shows them every record.
+  expect(roleSentence(ir, member)).not.toMatch(/see everyone's/);
+  expect(roleSentence(ir, member, true)).toMatch(/see everyone's .*bookings/);
+  expect(roleSentence(ir, member, true)).not.toBe("May do nothing beyond their own records.");
+  for (const model of ir.models.map((m) => m.name))
+    expect(granted(ir, member, "read", model, true)).toBe(true);
+  expect(granted(ir, member, "write", "Session", true)).toBe(false);
+});
+
+test("anyone may sign up as the default role and see every record: a warning at that role (T3260)", () => {
+  const shared = (t: string) => t.replace("defaultAccess: private", "defaultAccess: shared");
+  const open = read("booking", shared);
+  expect(gridWarnings(open.ir, open.auth)).toContainEqual({
+    kind: "open-sign-up-reads-all",
+    role: "member",
+  });
+  const none = (edit: (text: string) => string) => {
+    const { ir, auth } = read("booking", edit);
+    return gridWarnings(ir, auth).filter((w) => w.kind === "open-sign-up-reads-all");
+  };
+  // Not with an email domain, or under private access.
+  expect(
+    none((t) =>
+      shared(t).replace(
+        "providers: [email]",
+        "providers: [email]\n  allowedDomains: [stillwater.example]",
+      ),
+    ),
+  ).toEqual([]);
+  expect(none((t) => t)).toEqual([]);
+});

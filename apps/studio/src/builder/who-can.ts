@@ -37,14 +37,18 @@ const isAdminPage = (ir: SpecIR, id: string) => {
   return page ? adminPage(page) : false;
 };
 
-/** Whether a role's grants include this name. */
+/**
+ * Whether a role's grants include this name; with shared, whether the role has it at all, the
+ * record rule included: under shared access everyone who signs in sees every record (T3260).
+ */
 export function granted(
   ir: SpecIR,
   grants: "all" | RoleGrants,
   key: GrantKey,
   name: string,
+  shared = false,
 ): boolean {
-  if (grants === "all") return true;
+  if (grants === "all" || (shared && key === "read")) return true;
   const names = grants[key];
   if (names === "all") return key !== "pages" || !isAdminPage(ir, name);
   return names?.includes(name) ?? false;
@@ -104,6 +108,7 @@ export function cellSentence(who: string, key: GrantKey, name: string, on: boole
 export type GridWarning =
   | { kind: "write-without-read"; role: string; key: "write" | "delete"; model: string }
   | { kind: "role-opens-nothing"; role: string }
+  | { kind: "open-sign-up-reads-all"; role: string }
   | { kind: "public-personal-data"; model: string; fields: string[] }
   | { kind: "public-page-closed-records"; page: string; models: string[] };
 
@@ -118,8 +123,9 @@ const personalFields = (ir: SpecIR, model: string) =>
     .map((f) => f.name);
 
 /**
- * The four warnings the grid shows beside its cells (the validator's write-without-read,
- * role-opens-nothing, public-personal-data and public-page-closed-records), read from the files.
+ * The warnings the grid shows beside its cells (the validator's write-without-read,
+ * role-opens-nothing, public-personal-data, public-page-closed-records and open-shared-access,
+ * the last at the role anyone may sign up as), read from the files.
  */
 export function gridWarnings(ir: SpecIR, auth: AuthIR): GridWarning[] {
   const warnings: GridWarning[] = [];
@@ -146,6 +152,18 @@ export function gridWarnings(ir: SpecIR, auth: AuthIR): GridWarning[] {
     if (auth.signIn !== "none" && closed && !opens && !keyed)
       warnings.push({ kind: "role-opens-nothing", role: role.name });
   }
+  // Anyone may sign up, as the default role, and shared access shows them every record: the
+  // validator's open-shared-access, said at the role it concerns (T3260).
+  const signIn = auth.signIn;
+  if (
+    signIn !== "none" &&
+    signIn.selfSignUp &&
+    !signIn.allowedDomains &&
+    auth.defaultAccess === "shared" &&
+    auth.defaultRole !== "admin" &&
+    auth.roles.some((r) => r.name === auth.defaultRole)
+  )
+    warnings.push({ kind: "open-sign-up-reads-all", role: auth.defaultRole });
   for (const model of auth.public.read) {
     const fields = personalFields(ir, model);
     if (fields.length) warnings.push({ kind: "public-personal-data", model, fields });
@@ -168,6 +186,8 @@ export function warningText(w: GridWarning): string {
       return `Tick See too, or ${w.role} cannot open the ${humanize(plural(w.model)).toLowerCase()} they may ${w.key === "write" ? "change" : "delete"}.`;
     case "role-opens-nothing":
       return `${w.role} opens no page yet: tick the pages they use.`;
+    case "open-sign-up-reads-all":
+      return `Anyone may sign up as ${w.role} and see every record: choose who may sign up, the email domains, or that everyone sees only their own records.`;
     case "public-personal-data":
       return `Anyone on the internet can read ${w.fields.join(", ")}.`;
     case "public-page-closed-records":
@@ -189,11 +209,14 @@ const things = (key: GrantKey, names: string[]) =>
         ),
       );
 
-/** What a role may do, in one sentence: Who can's simple view (A 166). */
-export function roleSentence(ir: SpecIR, grants: "all" | RoleGrants): string {
+/**
+ * What a role may do, in one sentence: Who can's simple view (A 166). With shared access it says
+ * what the grid ticks: every record the role sees, by the record rule too (T3260).
+ */
+export function roleSentence(ir: SpecIR, grants: "all" | RoleGrants, shared = false): string {
   if (grants === "all") return "May do everything.";
   const parts = GRANT_KEYS.flatMap((key) => {
-    const names = grantChoices(ir, key).filter((n) => granted(ir, grants, key, n));
+    const names = grantChoices(ir, key).filter((n) => granted(ir, grants, key, n, shared));
     return names.length ? [`${VERBS[key]} ${things(key, names)}`] : [];
   });
   return parts.length ? `May ${parts.join("; ")}.` : "May do nothing beyond their own records.";
