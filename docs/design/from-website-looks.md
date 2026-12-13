@@ -98,10 +98,11 @@ action, the trade, an unknown font's class, a picture's description. Each has an
 of what is trusted, and a stated default when nothing matches, reported as "kept the default":
 
 - *Brand colour*: the `theme-color` meta tag, else the logo's dominant saturated colour, else
-  the background of the most used button, else the most used saturated colour of the page.
+  the background of the most used button, else the most used saturated colour of the page; a
+  site with none of these (all grey) keeps the starter's primary, reported as such.
 - *Main action*: the button that appears in the header or the first block and leads to a form
-  page, a booking, or a phone link; with several, the one on the most pages; with none, the
-  starter's.
+  page, a booking, or a phone link; with several, the one on the most pages, and on a tie the
+  first in the home page's document order; with none, the starter's.
 - *Trade*: matched by a table of trade words against the site facts' fields and navigation labels
   (`SiteFacts`, `packages/cli/src/site-facts.ts` 34-43); with no match, or two trades tied, the
   library's general pictures, said as such.
@@ -217,9 +218,10 @@ operation makes it better. Today it judges "better" by eye. With this note:
    (the source failed, the app passes), *regressed* (the source passed, the app fails), *still
    failing* (both fail). A check that does not apply is left out.
 3. **The day's result** is three counts, never one share: improved, regressed, still failing.
-   Any regression makes the day a gap whatever the rest says. The run stops improving with
-   operations when the last operation raised no count of *improved* and lowered none of
-   *regressed* or *still failing*.
+   Any regression makes the day a gap whatever the rest says. An operation that leaves any check
+   *regressed* that was not before is undone (`smithable undo`) and written down as a gap, even
+   when it also improved another; the run then tries the next operation. The run stops when the
+   last operation kept raised no count of *improved* and lowered none of *still failing*.
 4. **Identity kept**: the brand hue within a small distance, the logo, the section order. A fail
    here is a gap even when the counts are good.
 5. **The list of §3 is checked** against the sheets: every line is an *improved* check with its
@@ -242,8 +244,10 @@ The three gaps of the run of 2026-12-13, and where they land:
 
 ## 5. Order
 
-1. Run both readers of §2 inside `new --from` (both tracks), the look reader on the source and
-   on the made app, and keep the sheets outside the project; nothing changes in the made app yet.
+1. Run both readers of §2 inside `new --from` (both tracks), on the source and on the made app,
+   and keep the sheets outside the project; nothing changes in the made app yet. On the made app
+   the structure reader reads every page of the app, and the sheet maps each source page to the
+   app page made from it (or to none), so §4's page check sees a page that was dropped.
 2. Colours (§2.1) and type (§2.2) from the sheet, each check marked from the two sheets (§4's
    four marks) and recorded as §3's data.
 3. The list on Studio's first screen and the CLI's last lines (§3), from the measured marks only.
