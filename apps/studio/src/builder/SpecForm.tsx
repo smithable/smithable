@@ -65,10 +65,10 @@ import {
   numberLimits,
   PAGE_KINDS,
   semanticDraftReady,
-  valuesFor,
   wordOrList,
 } from "./spec-form";
 import { choicesOf, type Path, read, renamerOf, writeKey } from "./spec-keys";
+import { narrowedOf } from "./spec-narrowed";
 import { schemaAt, specSchema } from "./spec-schema";
 import { box, TextBox } from "./TextBox";
 import { TimerForm } from "./TimerForm";
@@ -262,10 +262,6 @@ const Renamer = createContext<(path: Path) => ((to: string) => Promise<boolean>)
 const Choices = createContext<(path: Path) => string[]>(() => []);
 /** A fixed choice's values at a path, narrowed by the file around it (a chart's view). */
 const Narrowed = createContext<(path: Path, values: string[]) => string[]>((_, values) => values);
-const narrowedOf = (files: Project["files"], file: EditableFile) => {
-  const spec = read(files.spec);
-  return (path: Path, values: string[]) => valuesFor(file, path, values, spec);
-};
 
 /** An area's own way of adding (the creation wizard), by its path; the plain name box for most. */
 const Adder = createContext<(path: Path) => React.ReactNode>(() => undefined);
