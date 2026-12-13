@@ -370,6 +370,16 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
   ).toBe(
     "Per role, as you answered: each person sees their own records, and what a role's grants open to it; agent reads everyone's records.",
   );
+  // What visitors read is said too.
+  const visible = applyOperations(
+    { spec: support["smithable.yml"] ?? "", auth: shared(support)["smithable.auth.yml"] ?? "" },
+    [{ op: "setPublic", args: { pages: [], read: ["SupportCase"] } }],
+  );
+  if (!visible.ok || visible.files.auth === undefined) throw new Error("setPublic did not apply");
+  expect(
+    keptOwn({ ...support, "smithable.auth.yml": visible.files.auth }, both, support, "roles")
+      .assumption?.chosen,
+  ).toContain("visitors read every SupportCase record without signing in");
   // An app with no sign-in cannot keep a per-role answer: nothing is built.
   const product = STARTERS.product as Record<string, string>;
   expect(keptOwn(product, both, product, "roles").refused).toMatch(

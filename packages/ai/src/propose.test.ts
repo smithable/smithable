@@ -551,6 +551,21 @@ describe("a create, read or write a role loses", () => {
     expect(result.kind).toBe("question");
   });
 
+  test("a yes after a reply that quotes the question and asks another lets nothing through", async () => {
+    const asked = await ask(
+      "hello, add a phone number to customers",
+      scripted([narrowed, narrowed]),
+    );
+    const question = (asked as { question: string }).question;
+    const result = await ask("Yes, take it away", scripted([narrowed, narrowed]), [
+      {
+        request: "hello, add a phone number to customers",
+        reply: `You asked earlier: "${question}" Which page should the phone number show on?`,
+      },
+    ]);
+    expect(result.kind).toBe("question");
+  });
+
   test("a yes after a reply that only listed the losses lets nothing through", async () => {
     const model = scripted([narrowed, narrowed]);
     const result = await ask("Yes, take it away", model, [

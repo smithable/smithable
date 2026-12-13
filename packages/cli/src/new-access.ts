@@ -311,6 +311,9 @@ function perRole(
       `${role.name} reads everyone's ${read === "all" ? "records" : `${read.join(", ")} records`}`,
     ];
   });
+  // What visitors read without signing in: said as well, since it is no role's grant.
+  if (auth.public.read.length)
+    readers.push(`visitors read every ${auth.public.read.join(", ")} record without signing in`);
   const blind = auth.roles.flatMap((role) => {
     if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
     const read = role.grants.read ?? [];

@@ -86,7 +86,8 @@ export function lostAccess(
     lines.length &&
     last &&
     request.trim().toLowerCase() === LOSS_YES.toLowerCase() &&
-    last.reply.includes(lossQuestion(lines).question)
+    // The reply is that question itself, not one that quotes it and asks another.
+    last.reply.trim().startsWith(lossQuestion(lines).question)
   )
     return [];
   return lines;
