@@ -43,8 +43,8 @@ test("a sample website hero needs a subject tag from the primary offering", () =
     "hero-tyre",
   );
   expect(
-    pickPictures([...index, incidental], { description, heroSubject: "Bicycle repair" }).hero?.id,
-  ).toBe("hero-abstract-calm");
+    pickPictures([...index, incidental], { description, heroSubject: "Bicycle repair" }).hero,
+  ).toBeUndefined();
   expect(pickPictures([incidental], { description, heroSubject: "" }).hero).toBeUndefined();
 });
 
@@ -134,14 +134,15 @@ pages:
   expect(turned.models.Item?.map((s) => s.id)).toEqual(["sofa-grey", "bike-red"]);
 });
 
-test("nothing fits: the calm abstract hero and no samples, deterministically", () => {
+test("nothing fits: no hero and no samples, deterministically (T3238)", () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: "smithable: 0.1\napp: { name: Filings }\nmodels:\n  Filing:\n    fields: { title: string!, scan: picture }\npages:\n  filings: { crud: Filing }\n",
   }).ir;
   const a = pickPictures(index, { description: "Quarterly compliance filings", ir });
   const b = pickPictures(index, { description: "Quarterly compliance filings", ir });
-  expect(a.hero?.id).toBe("hero-abstract-calm");
+  expect(a.hero).toBeUndefined();
+  expect(a.misses.hero).toBe(true);
   expect(a.models).toEqual({ Filing: [] });
   expect(a.misses.models).toEqual(["Filing"]);
   expect(a).toEqual(b);
@@ -236,11 +237,10 @@ test("a starter's tag and a model's name do not make a subject; what the person 
     pickPictures(heroes, { description: "Bokning för min frisörsalong, a hair salon", ir: booking })
       .hero?.id,
   ).toBe("hero-salon");
-  // Nothing the description says fits: the calm one, not the starter's.
+  // Nothing the description says fits: none, not the starter's and not a calm stand-in.
   expect(
-    pickPictures(heroes, { description: "Appointments for my dental practice", ir: booking }).hero
-      ?.id,
-  ).toBe("hero-abstract-calm");
+    pickPictures(heroes, { description: "Appointments for my dental practice", ir: booking }).hero,
+  ).toBeUndefined();
   // "A tool library … tools" is about tools.
   expect(
     pickPictures(heroes, {
@@ -292,8 +292,8 @@ test("among heroes that fit as well, the description and the app's name choose: 
   expect(pickPictures(plural, { description: "Lend a tool to a neighbor" }).hero?.id).toBe(
     "hero-shed",
   );
-  // Nothing fits: the calm abstract one, under the name its remake has.
-  expect(pick("Quarterly compliance filings", "Alpha")).toBe("hero-abstract-calm-b");
+  // Nothing fits: none, whatever an entry is called or tagged.
+  expect(pick("Quarterly compliance filings", "Alpha")).toBeUndefined();
 });
 
 const marks: PictureEntry[] = [
@@ -350,7 +350,7 @@ test("says what no picture fitted", () => {
   expect(fits.misses).toEqual({ hero: false, logo: false, models: [] });
   const none = pickPictures(library, { description: "Quarterly compliance filings" });
   expect(none.misses).toMatchObject({ hero: true, logo: true });
-  expect(none.hero?.id).toBe("hero-abstract-calm");
+  expect(none.hero).toBeUndefined();
 });
 
 test("each pick says which of its tags the app's words said (T2340)", () => {

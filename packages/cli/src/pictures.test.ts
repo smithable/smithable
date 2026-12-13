@@ -284,7 +284,7 @@ test("an app whose records have no pictures gets no sample pictures, only its he
   expect(written.map((w) => w.file)).toEqual(["hero.webp"]);
 });
 
-test("a site's hero is a picture whose tags show its subject, or none: the calm fallback is an app's only (T3205)", async () => {
+test("a hero is a picture that fits, or none: no picture stands in, for a site or an app (T3205, T3238)", async () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: "smithable: 0.1\napp: { name: Harbour }\nmodels:\n  Visit: { fields: { name: string! } }\npages:\n  home: { route: /, landing: { hero: { button: visits } } }\n  visits: { crud: Visit }\n",
@@ -331,11 +331,12 @@ test("a site's hero is a picture whose tags show its subject, or none: the calm 
   expect(full.written).toEqual([]);
   expect(full.content).not.toContain("curtains");
   expect((await place({ description: "Our café", website: true })).written[0]?.alt).toBe("A café");
-  // An app from a starter or from free text keeps the calm picture when nothing fits.
+  // An app from a starter or from free text: plain too when nothing fits, and the line says why.
   const app = await place({ description: "Quarterly compliance filings" });
-  expect(app.written.map((w) => [w.file, w.alt])).toEqual([
-    ["hero.webp", "Soft light through curtains"],
-  ]);
+  expect(app.written).toEqual([]);
+  expect(app.content).toBe("smithableContent: 0.1\n");
+  expect(app.out).toContain("none that shows this app's subject");
+  expect((await place({ description: "Our café" })).written[0]?.alt).toBe("A café");
 });
 
 test("an app with no picture fields and no hero wants no pictures, and the line says so", async () => {

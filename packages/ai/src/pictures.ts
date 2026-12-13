@@ -46,7 +46,7 @@ export interface PickedPictures {
    * model nothing in the library fits has none (no picture is better than a bicycle for a dish).
    */
   models: Record<string, PictureEntry[]>;
-  /** What no picture fitted: the hero or mark that is a fallback, the models that have none. */
+  /** What no picture fitted: the hero, the mark, the models that have none. */
   misses: { hero: boolean; logo: boolean; models: string[] };
   /** Why each picked entry (by id): the tags of it that the app's words or a model's own say. */
   why?: Record<string, string[]>;
@@ -215,8 +215,8 @@ const modelWords = (model: ModelIR, content?: ContentIR) => {
  * The hero and up to `count` sample pictures for each model with pictures that fit best;
  * deterministic for the same index and words. Among the heroes that are as good a choice as
  * the best one, the description and the app's name choose, so two yoga studios do not get the
- * same picture while the same app always gets the same. Without a fitting hero, a calm abstract
- * one.
+ * same picture while the same app always gets the same. Without a fitting hero, none: the
+ * landing page shows its plain hero (T3238; before, one picture stood in for every such app).
  */
 export function pickPictures(
   index: readonly PictureEntry[],
@@ -225,7 +225,7 @@ export function pickPictures(
     ir?: SpecIR;
     content?: ContentIR;
     count?: number;
-    /** A sample website's observed offering. Empty asks for an abstract hero. */
+    /** A sample website's observed offering: only its words choose the hero. Empty: no hero. */
     heroSubject?: string;
     /**
      * A reload's number (Studio's content view, T2344): each one steps to the next picture that
@@ -282,7 +282,6 @@ export function pickPictures(
   const primaryWords = new Set(
     words(heroSubject ?? "").filter((word) => subject(word) && !GENERIC_OFFERING.has(word)),
   );
-  const abstract = (e: PictureEntry) => e.id.startsWith("hero-abstract-calm");
   const heroes = fitting(
     "hero",
     hash(text),
@@ -294,12 +293,9 @@ export function pickPictures(
           spec: new Set<string>(),
         },
   );
-  const hero =
-    heroes.chosen ??
-    // The calm abstract one, whatever its file is called after a remake (hero-abstract-calm-b).
-    (heroSubject === undefined
-      ? (heroes.all.find(abstract) ?? heroes.all[0])
-      : index.find(abstract));
+  // No hero fits: none. A picture that stands in for every such app shows a subject that is
+  // not the app's (the library has no abstract one, T3238).
+  const hero = heroes.chosen;
   // The mark's tie-break is salted and stirred, so it does not follow the hero's. No mark fits:
   // none (2026-11-20; before, an abstract one).
   const n = stir(hash(`logo\n${text}`));
