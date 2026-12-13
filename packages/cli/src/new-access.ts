@@ -160,7 +160,7 @@ export function keptOwn(
     return answered === "roles"
       ? {
           files,
-          refused: `Each role's access, as you answered, needs sign-in and access rules, and this draft has ${auth?.signIn === "none" ? "no sign-in" : "no valid access rules"}, so nothing was built. Run it again, or answer "${SHARED_ANSWER}".`,
+          refused: `Each role's access, as you answered, needs sign-in and access rules, and this draft has ${auth?.signIn === "none" ? "no sign-in" : "no valid access rules"}, so nothing was built. Say in the description how people sign in, and run it again.`,
         }
       : { files };
   const kinds = ir.models.map((m) => m.name).join(", ");

@@ -394,7 +394,7 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
   // An app with no sign-in cannot keep a per-role answer: nothing is built.
   const product = STARTERS.product as Record<string, string>;
   expect(keptOwn(product, both, product, "roles").refused).toMatch(
-    /needs sign-in and access rules, and this draft has no sign-in/,
+    /needs sign-in and access rules, and this draft has no sign-in, so nothing was built\. Say in the description how people sign in, and run it again\./,
   );
   expect(keptOwn({ ...support, "smithable.auth.yml": "" }, both, support, "roles").refused).toMatch(
     /needs sign-in and access rules/,
