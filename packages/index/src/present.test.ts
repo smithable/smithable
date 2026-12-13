@@ -277,3 +277,21 @@ navigation: [orders, returns]
   expect(stops.map((s) => s.path)).toEqual(["/orders", "/returns"]);
   expect(new Set(stops.map((s) => s.name)).size).toBe(2);
 });
+
+test("the walk tells apart pages whose names read alike once written out", () => {
+  const twins = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    fields: { number: string! }
+pages:
+  orders: { crud: Order }
+  ordersPage: { crud: Order }
+navigation: [orders, ordersPage]
+`,
+  }).ir as SpecIR;
+  const stops = walk(twins);
+  expect(new Set(stops.map((s) => s.name)).size).toBe(stops.length);
+});

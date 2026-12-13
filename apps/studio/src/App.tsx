@@ -1154,12 +1154,9 @@ export function App() {
   // The walk's end, run out or stopped: Behavior opens, where the guide goes on (T3184).
   const endWalk = () => {
     setWalkAt(undefined);
-    walkPath.current = undefined;
     live.current.nocodePlace({ sub: "behavior" });
     live.current.workIn("nocode");
   };
-  // Where the walk took the preview last: a page the preview reports elsewhere was the person's.
-  const walkPath = useRef<string>(undefined);
   // Each stop once the preview is up: the preview opens its page, and the walk goes on when his
   // line has had time to be said or read.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each stop once
@@ -1168,7 +1165,6 @@ export function App() {
     const stop = walkStops[walkAt];
     if (!stop) return endWalk();
     if (slotOf("preview") === undefined) workIn("preview");
-    walkPath.current = stop.path;
     setGo((previous) => ({ path: stop.path, key: (previous?.key ?? 0) + 1 }));
     const timer = setTimeout(
       () => setWalkAt((at) => (at === undefined ? at : at + 1)),
@@ -1177,7 +1173,9 @@ export function App() {
     return () => clearTimeout(timer);
   }, [walkAt, previewUp]);
   // Any act of the person stops the walk: a click or a key in Studio (not on the walk's line or
-  // Smith's voice), or a click into the preview, which takes the focus from Studio.
+  // Smith's voice), or a click into the preview, which takes the focus from Studio (a link or a
+  // key there needs that focus first). The preview's own reports of where it is are not used:
+  // the walk's navigation and the app's redirects report pages too.
   // biome-ignore lint/correctness/useExhaustiveDependencies: listeners live only during the walk
   useEffect(() => {
     if (!walking) return;
@@ -1193,22 +1191,14 @@ export function App() {
         if (document.activeElement instanceof HTMLIFrameElement) endWalk();
       }, 0);
     };
-    // A page the person went to in the preview (a link, the back button) is an act too.
-    const moved = (e: MessageEvent) => {
-      if (!isPreviewMessage(e) || e.data.type !== "navigated" || !walkPath.current) return;
-      const at = new URL(e.data.path, "http://preview").pathname.replace(/(.)\/$/, "$1");
-      if (at !== walkPath.current) endWalk();
-    };
     document.addEventListener("pointerdown", act, true);
     document.addEventListener("keydown", act, true);
     window.addEventListener("blur", left);
-    window.addEventListener("message", moved);
     return () => {
       clearTimeout(late);
       document.removeEventListener("pointerdown", act, true);
       document.removeEventListener("keydown", act, true);
       window.removeEventListener("blur", left);
-      window.removeEventListener("message", moved);
     };
   }, [walking]);
   // A preview that stops running ends the walk: there is nothing to show (the guide waits too).

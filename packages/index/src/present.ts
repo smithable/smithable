@@ -301,7 +301,7 @@ export function walk(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConten
     .filter((p): p is SpecIR["pages"][number] => p !== undefined && !p.route.includes("$"))
     .sort((a, b) => rank(b) - rank(a));
   const said = pageNames(ir, content, order);
-  return order.slice(0, WALK_PAGES).map((page, at) => {
+  const stops = order.slice(0, WALK_PAGES).map((page, at) => {
     // A page with a title of its own is named by it, as written, unless another page has it too.
     const own = content.pages[page.id]?.title;
     const title =
@@ -330,6 +330,11 @@ export function walk(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConten
             : roles.length
               ? `, for those who sign in as ${list(roles, "or")}`
               : ", for admins";
-    return { path: page.route, name, text: `This is ${name}${tail}.` };
+    return { path: page.route, name, tail };
+  });
+  // Names that still read alike once written out are told apart by their addresses.
+  return stops.map(({ path, name, tail }) => {
+    const named = stops.filter((o) => o.name === name).length > 1 ? `the page at ${path}` : name;
+    return { path, name: named, text: `This is ${named}${tail}.` };
   });
 }

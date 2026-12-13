@@ -1190,6 +1190,8 @@ try {
         await fresh.locator('[data-walk-card="1"]').waitFor();
         await stop.getByText(`This is ${name}`, { exact: false }).waitFor();
         await on("/customers");
+        // Still at that stop when the preview is clicked: the click is what stops it.
+        await fresh.locator('[data-walk-card="1"]').waitFor();
         // Any act stops it, a click inside the preview too. Behavior opens, then the picker, then
         // the guide.
         await fresh
