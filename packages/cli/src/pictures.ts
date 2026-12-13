@@ -152,8 +152,8 @@ export async function addLibraryPictures(options: {
   cacheDir?: string;
   /**
    * A business import uses library illustrations without replacing its identity. Its hero is a
-   * picture the library's own tags say shows the subject, or none: the calm one an app gets when
-   * nothing fits is no picture of this business (T3205).
+   * picture the library's own tags say shows the subject, or none (T3205), as for any app since
+   * T3238.
    */
   website?: boolean;
   /** Only the records' pictures: a site's start, whose hero and mark are its own (T2340). */
@@ -186,8 +186,6 @@ export async function addLibraryPictures(options: {
     ...(options.heroSubject === undefined ? {} : { heroSubject: options.heroSubject }),
     ...(options.seed ? { seed: options.seed } : {}),
   });
-  // A site's hero that only the fallback gave: not placed, and nothing of it (its alt) is kept.
-  if (options.website && picked.misses.hero) picked.hero = undefined;
   if (options.website) {
     picked.logo = undefined;
     picked.models = {};
@@ -336,8 +334,8 @@ export async function addLibraryPictures(options: {
       ? `Pictures from the Smithable image library: ${written.map((w) => w.file).join(", ")}.\n`
       : wanted
         ? "No pictures: none of the library's files could be fetched.\n"
-        : options.website && picked.misses.hero && landing && hero
-          ? "No pictures: the Smithable image library has none that shows this site's subject.\n"
+        : picked.misses.hero && landing && hero
+          ? `No pictures: the Smithable image library has none that shows this ${options.website ? "site" : "app"}'s subject.\n`
           : "No pictures: the app has no picture fields and no landing page with a hero.\n",
   );
   return written;
