@@ -574,6 +574,10 @@ describe("a create, read or write a role loses", () => {
     const model = scripted([customersOnly, addPhone]);
     await ask("hello, only admins may add a phone number to existing customers", model);
     expect(model.prompts).toHaveLength(2);
+    // The name is the first word of another: customer notes are added, not customers.
+    const compound = scripted([customersOnly, addPhone]);
+    await ask("hello, only admins may add customer notes", compound);
+    expect(compound.prompts).toHaveLength(2);
     // Two words between, one a preposition: notes are added, not customers.
     const notes = scripted([customersOnly, addPhone]);
     await ask("hello, only admins may add notes to customers", notes);

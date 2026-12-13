@@ -57,6 +57,10 @@ export function lostAccess(
     );
     const asked = (role: string, model: string, op: AccessOperation) =>
       clauses.some((c) => askedAway(auth, c)(role) && actsOn(c, model, op));
+    const privated = (model: string) =>
+      clauses.some(
+        (c) => PRIVATE.test(c) && new RegExp(`\\b${nameOf(model)}${NOUN_END}`, "iu").test(c),
+      );
     const lines: string[] = [];
     for (const model of now.ir?.models ?? []) {
       const old = was.ir?.models.find((m) => m.name === model.name);
@@ -77,6 +81,10 @@ export function lostAccess(
           after[op].roles.length < everyone
         )
           lines.push(`people can no longer ${op} their own ${model.name} records`);
+      // Visitors: a public read or create gone, unless a clause makes those records private.
+      for (const op of OPERATIONS)
+        if (before[op].public && !after[op].public && !privated(model.name))
+          lines.push(`visitors can no longer ${op} ${model.name} records`);
     }
     return lines;
   };
@@ -105,13 +113,31 @@ const VERBS: Record<AccessOperation, RegExp> = {
  * on something of the record ("add a phone number to customers").
  */
 function actsOn(words: string, model: string, op: AccessOperation): boolean {
-  const spaced = model.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  const form = (w: string) => (w.endsWith("y") ? `${w.slice(0, -1)}(?:y|ies)` : `${w}(?:s|es)?`);
-  const name = `(?:${form(model.toLowerCase())}|${form(spaced)})`;
+  const name = nameOf(model);
   // Up to two words between, none of them a preposition: "add notes to customers" acts on notes.
   const gap = `(?:(?!(?:${PREPOSITIONS})\\s)[\\p{L}']+\\s+){0,2}`;
-  return new RegExp(`(?:${VERBS[op].source})\\s+${gap}${name}\\b`, "iu").test(words);
+  return new RegExp(`(?:${VERBS[op].source})\\s+${gap}${name}${NOUN_END}`, "iu").test(words);
 }
+
+/** The model's name as a request writes it: its words, singular or plural ("support cases", "keys", "companies"). */
+function nameOf(model: string): string {
+  const literal = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const spaced = model.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  const form = (w: string) =>
+    w.endsWith("y") ? `${literal(w.slice(0, -1))}(?:y|ys|ies)` : `${literal(w)}(?:s|es)?`;
+  return `(?:${form(model.toLowerCase())}|${form(spaced)})`;
+}
+
+/**
+ * The name ends there: not the first word of a longer one ("customer notes" names notes). A word
+ * after it may only be one that ends a noun's phrase (and, or, to, any, anymore …).
+ */
+const NOUN_END =
+  "(?![\\p{L}'])(?!\\s+(?!(?:and|or|to|for|in|on|with|that|who|which|any|anymore|now|again|from|by|at|without|unless|records?|private|public|only|hidden|visible|och|eller|för|till|i|på|med|som|längre|privata?|synliga?)\\b)\\p{L})";
+
+/** Words that make records private: sign-in only, hidden from visitors. */
+const PRIVATE =
+  /\b(?:private|not public|no longer public|sign(?:ed)?[- ]in|log(?:ged)?[- ]in|members? only|hide|hidden|privat|privata|inloggade?)\b/i;
 
 const PREPOSITIONS =
   "to|for|on|of|in|at|from|with|about|into|onto|under|by|till|för|på|av|i|med|om|hos|åt";
