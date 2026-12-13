@@ -5,7 +5,8 @@ import type { FieldIR, ModelIR } from "@smithable/core";
 
 /** Whether a field of the model is locked, so its change checks take what changes it (A 153). */
 export function hasLocks(model: ModelIR): boolean {
-  return model.fields.some((f) => lockOf(model, f));
+  // The reference a record belongs through is locked too (support-portal-path.md §2).
+  return model.fields.some((f) => f.locked) || model.ownerKind === "through";
 }
 
 /**

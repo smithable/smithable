@@ -205,15 +205,16 @@ export function accessTestSource(
     const groupedFields = new Set(groups.flat());
     const entries = fields.map((f) => {
       const key = f.type.kind === "relation" ? `${f.name}Id` : f.name;
-      // A required owner still needs a user when the test acts as a visitor (owner null).
+      // A required owner (on a condition too) still needs a user when the test acts as a visitor
+      // (owner null).
       const value =
         f.name === model.ownedBy && !creatorOwned(model)
           ? model.ownerKind === "address"
             ? // The owner's address, as the test's users have them (mailOf).
-              f.required
+              f.required || f.requiredWhen
               ? "mailOf(owner ?? stranger.id)"
               : "owner === null ? null : mailOf(owner)"
-            : f.required
+            : f.required || f.requiredWhen
               ? "owner ?? stranger.id"
               : "owner"
           : // Required only while the record fits a condition (record-rules.md §3): the test's

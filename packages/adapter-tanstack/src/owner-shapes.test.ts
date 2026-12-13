@@ -494,6 +494,11 @@ models:
       startsAt: datetime!
       status: { type: booked | canceled, default: booked, by: app }
       project: { type: string, required: { status: booked } }
+  Ticket:
+    ownedBy: holder
+    fields:
+      holder: { type: User, required: { status: open } }
+      status: { type: open | closed, default: open, by: app }
 actions:
   beginRepair:
     on: Repair
@@ -522,4 +527,6 @@ defaultRole: member
   const member = action.slice(from, action.indexOf("\n  });", from));
   expect(member).toContain("}).toEqual({ others: false, own: false });");
   expect(test).toMatch(/project: `Appointment project \$\{n\}`/);
+  // An owner required on a condition is a user even when the test acts as a visitor.
+  expect(test).toContain("holderId: owner ?? stranger.id");
 });
