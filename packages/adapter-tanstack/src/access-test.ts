@@ -77,28 +77,39 @@ function keepLocked(model: ModelIR, values: string, record: string): string {
 }
 
 /**
- * Whether a field required on a condition (record-rules.md §3) is required on the test's record:
- * its condition names choices, which the record has at their first value when they get one
- * (required, unique, or required on a condition the record fits) and empty otherwise. Given a value
- * only then, the record stays as a test of the rest expects it (an action whose condition reads the
- * field, support's "assignee: not ME()"). `seen` stops a loop of conditions naming each other.
+ * The fields required on a condition (record-rules.md §3) that the test's record fits, so they get
+ * a value: its conditions name choices, which the record has at their first value when they get
+ * one (required, unique, or one of these) and empty otherwise. Grown until nothing changes, once
+ * per model; a value only ever makes more conditions fit, and conditions naming each other in a
+ * loop give neither a value. Given a value only then, the record stays as a test of the rest
+ * expects it (an action whose condition reads the field, support's "assignee: not ME()").
  */
-function requiredOnTest(
-  model: ModelIR,
-  f: FieldIR,
-  seen: ReadonlySet<string> = new Set(),
-): boolean {
-  if (!f.requiredWhen || seen.has(f.name)) return false;
-  const next = new Set([...seen, f.name]);
-  return Object.entries(f.requiredWhen).every(([name, wanted]) => {
-    const on = model.fields.find((g) => g.name === name);
-    if (on?.type.kind !== "choice") return true;
-    const given = on.required || on.unique || requiredOnTest(model, on, next);
-    const value = given ? on.type.values[0] : undefined;
-    return (
-      value !== undefined && (Array.isArray(wanted) ? wanted.includes(value) : wanted === value)
-    );
-  });
+const requiredOnTests = new WeakMap<ModelIR, Set<string>>();
+function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
+  let given = requiredOnTests.get(model);
+  if (!given) {
+    const found = new Set<string>();
+    const valued = (g: FieldIR) => g.required || g.unique || found.has(g.name);
+    const fits = (field: FieldIR) =>
+      Object.entries(field.requiredWhen ?? {}).every(([name, wanted]) => {
+        const on = model.fields.find((g) => g.name === name);
+        if (on?.type.kind !== "choice") return true;
+        const value = valued(on) ? on.type.values[0] : undefined;
+        if (value === undefined) return false;
+        return Array.isArray(wanted) ? wanted.includes(value) : wanted === value;
+      });
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const field of model.fields)
+        if (field.requiredWhen && !found.has(field.name) && fits(field)) {
+          found.add(field.name);
+          grew = true;
+        }
+    }
+    given = found;
+    requiredOnTests.set(model, given);
+  }
+  return given.has(f.name);
 }
 
 function testValue(
