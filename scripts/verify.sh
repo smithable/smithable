@@ -132,20 +132,17 @@ else
   echo "verify: the changed files cannot be listed: no unit tests and no end marker (GitHub's units job runs every test)."; skip_units=1
 fi
 rm -f "$list"
-# The arguments without a workers setting, in vitest's two spellings, either joined to its value
-# with = or followed by it (that value is no test filter). The limit put in goes first: after a
-# caller's `--` vitest would not read it as an option.
-# Everything from a caller's `--` on is passed as it is: vitest reads no option there.
+# A workers setting is read only joined to its value with =, and a `--` is refused: apart, a value
+# could be taken for a test filter or take one, and after `--` vitest reads neither the limit nor the
+# touched files as options or filters (T3219). The limit put in goes first.
 unset_workers=()
-skip= ended=
 for a in "${args[@]}"; do
-  if [ -n "$ended" ]; then unset_workers+=("$a"); continue; fi
-  # A workers option with no value before `--` takes nothing from it.
-  if [ "$a" = -- ]; then ended=1 skip= unset_workers+=("$a"); continue; fi
-  if [ -n "$skip" ]; then skip=; continue; fi
   case $a in
     --maxWorkers=* | --max-workers=*) ;;
-    --maxWorkers | --max-workers) skip=1 ;;
+    --maxWorkers | --max-workers | --)
+      echo "verify: give a workers setting as --maxWorkers=N, and no \`--\` ($a): nothing ran." >&2
+      exit 2
+      ;;
     *) unset_workers+=("$a") ;;
   esac
 done

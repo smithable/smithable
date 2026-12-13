@@ -226,46 +226,23 @@ test("the unit tests are the test files the change touched, never a package's wh
   assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: [], gate: 1 })), [
     "exec vitest run --maxWorkers=2 packages/cli/src/a.test.ts",
   ]);
-  // Either spelling, joined or apart: its value is no test filter, and no second limit is added.
-  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--maxWorkers", "3"] })), [
-    "exec vitest run --maxWorkers 3 packages/cli/src/a.test.ts",
-  ]);
+  // The kebab spelling joined with = is a workers setting too: no second limit is added.
   assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--max-workers=1"] })), [
     "exec vitest run --max-workers=1 packages/cli/src/a.test.ts",
   ]);
   assert.deepEqual(
-    vitest(run("packages/cli/src/a.test.ts", { args: ["--maxWorkers", "3"], gate: 1 })),
-    ["exec vitest run --maxWorkers=2 packages/cli/src/a.test.ts"],
+    vitest(run("packages/cli/src/a.test.ts", { args: ["--max-workers=8", "-t", "x"], gate: 1 })),
+    ["exec vitest run --maxWorkers=2 -t x packages/cli/src/a.test.ts"],
   );
-  assert.deepEqual(
-    vitest(run("packages/cli/src/a.test.ts", { args: ["--max-workers", "3"], gate: 1 })),
-    ["exec vitest run --maxWorkers=2 packages/cli/src/a.test.ts"],
-  );
-  // The limit goes before the caller's arguments: after a `--` it would be no option.
-  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--"], gate: 1 })), [
-    "exec vitest run --maxWorkers=2 -- packages/cli/src/a.test.ts",
-  ]);
-  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--"] })), [
-    "exec vitest run --maxWorkers=4 -- packages/cli/src/a.test.ts",
-  ]);
-  // After `--` nothing is read as a workers setting: it is passed as it is, and the limit still goes in.
-  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--", "--max-workers=1"] })), [
-    "exec vitest run --maxWorkers=4 -- --max-workers=1 packages/cli/src/a.test.ts",
-  ]);
-  assert.deepEqual(
-    vitest(run("packages/cli/src/a.test.ts", { args: ["--", "--max-workers=1"], gate: 1 })),
-    ["exec vitest run --maxWorkers=2 -- --max-workers=1 packages/cli/src/a.test.ts"],
-  );
-  // A workers option with no value does not take the caller's `--` as its value.
-  assert.deepEqual(
-    vitest(
-      run("packages/cli/src/a.test.ts", {
-        args: ["--maxWorkers", "--", "--max-workers=1"],
-        gate: 1,
-      }),
-    ),
-    ["exec vitest run --maxWorkers=2 -- --max-workers=1 packages/cli/src/a.test.ts"],
-  );
+  // A workers setting apart from its value, and a `--`, are refused before anything runs (exit 2).
+  for (const args of [["--maxWorkers", "3"], ["--max-workers", "3"], ["--"], ["--maxWorkers"]]) {
+    for (const gate of [0, 1]) {
+      const r = run("packages/cli/src/a.test.ts", { args, gate });
+      assert.equal(r.status, 2, `${args.join(" ")} gate ${gate}`);
+      assert.deepEqual(vitest(r), [], args.join(" "));
+      assert.ok(!r.calls.includes("marked-tests"), args.join(" "));
+    }
+  }
   // A committed change counts as an uncommitted one does.
   assert.deepEqual(units("packages/cli/src/a.test.ts", { commit: true }), [
     "exec vitest run --maxWorkers=4 packages/cli/src/a.test.ts",
