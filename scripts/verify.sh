@@ -135,11 +135,14 @@ rm -f "$list"
 # The arguments without a workers setting, in vitest's two spellings, either joined to its value
 # with = or followed by it (that value is no test filter). The limit put in goes first: after a
 # caller's `--` vitest would not read it as an option.
+# Everything from a caller's `--` on is passed as it is: vitest reads no option there.
 unset_workers=()
-skip=
+skip= ended=
 for a in "${args[@]}"; do
+  if [ -n "$ended" ]; then unset_workers+=("$a"); continue; fi
   if [ -n "$skip" ]; then skip=; continue; fi
   case $a in
+    --) ended=1 unset_workers+=("$a") ;;
     --maxWorkers=* | --max-workers=*) ;;
     --maxWorkers | --max-workers) skip=1 ;;
     *) unset_workers+=("$a") ;;

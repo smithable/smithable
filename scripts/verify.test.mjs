@@ -248,6 +248,14 @@ test("the unit tests are the test files the change touched, never a package's wh
   assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--"] })), [
     "exec vitest run --maxWorkers=4 -- packages/cli/src/a.test.ts",
   ]);
+  // After `--` nothing is read as a workers setting: it is passed as it is, and the limit still goes in.
+  assert.deepEqual(vitest(run("packages/cli/src/a.test.ts", { args: ["--", "--max-workers=1"] })), [
+    "exec vitest run --maxWorkers=4 -- --max-workers=1 packages/cli/src/a.test.ts",
+  ]);
+  assert.deepEqual(
+    vitest(run("packages/cli/src/a.test.ts", { args: ["--", "--max-workers=1"], gate: 1 })),
+    ["exec vitest run --maxWorkers=2 -- --max-workers=1 packages/cli/src/a.test.ts"],
+  );
   // A committed change counts as an uncommitted one does.
   assert.deepEqual(units("packages/cli/src/a.test.ts", { commit: true }), [
     "exec vitest run --maxWorkers=4 packages/cli/src/a.test.ts",
