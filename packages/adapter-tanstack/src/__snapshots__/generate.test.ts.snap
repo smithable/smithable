@@ -104474,7 +104474,7 @@ async function reads(
 
 function menuValues(_owner: string | null) {
   const n = next();
-  return { name: \`Menu name \${n}\`, kind: "regular", startsOn: null, endsOn: null, status: "draft" } as const;
+  return { name: \`Menu name \${n}\`, kind: "regular", startsOn: "2099-01-15", endsOn: "2099-01-15", status: "draft" } as const;
 }
 
 function insertMenu(owner: string | null, values: Record<string, unknown> = {}) {
@@ -111360,7 +111360,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "97d5231d generated",
   "src/db/seed.ts": "5c4bd419 generated",
-  "src/generated/access.test.ts": "ba79057d generated",
+  "src/generated/access.test.ts": "d0a39281 generated",
   "src/generated/activity.server.ts": "1c3531e4 generated",
   "src/generated/app.ts": "460919da generated",
   "src/generated/custom.ts": "5801b2b0 generated",
@@ -126984,9 +126984,9 @@ async function reads(
   return listed && (await data.get(viewer as never, id)) !== null;
 }
 
-function supportCaseValues(_owner: string | null) {
+function supportCaseValues(owner: string | null) {
   const n = next();
-  return { subject: \`SupportCase subject \${n}\`, customerEmail: \`supportCase\${n}@example.com\`, status: "open", priority: 1, assigneeId: null, body: null, attachments: null } as const;
+  return { subject: \`SupportCase subject \${n}\`, customerEmail: \`supportCase\${n}@example.com\`, status: "open", priority: 1, assigneeId: owner ?? stranger.id, body: null, attachments: null } as const;
 }
 
 function insertSupportCase(owner: string | null, values: Record<string, unknown> = {}) {
@@ -134717,7 +134717,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
-  "src/generated/access.test.ts": "f5a7206f generated",
+  "src/generated/access.test.ts": "55ea1a0d generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
   "src/generated/actions/assign-to.server.ts": "af50fb9b generated",
