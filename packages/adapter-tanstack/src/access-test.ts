@@ -103,12 +103,12 @@ function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
     const readers = new Map<string, FieldIR[]>();
     for (const field of model.fields)
       for (const name of Object.keys(field.requiredWhen ?? {}))
-        readers.set(name, [...(readers.get(name) ?? []), field]);
+        readers.get(name)?.push(field) ?? readers.set(name, [field]);
     const todo = model.fields.filter((field) => field.requiredWhen);
     for (let field = todo.pop(); field; field = todo.pop())
       if (!found.has(field.name) && fits(field)) {
         found.add(field.name);
-        todo.push(...(readers.get(field.name) ?? []));
+        for (const reader of readers.get(field.name) ?? []) todo.push(reader);
       }
     given = found;
     requiredOnTests.set(model, given);

@@ -539,9 +539,10 @@ defaultRole: member
   expect(test).toContain("holderId: owner ?? stranger.id");
 });
 
-// A chain written in reverse order, each link required on the one after it, gets every value, as
-// one in order does (T3251), and a loop gives neither field a value.
-test("conditional fields the test's record fills: a reverse-ordered chain all filled, a loop not (T3251)", () => {
+// A chain each link of which is checked before the one it reads (the worklist takes the last
+// field first), so it fits only when that one is added, gets every value (T3251); a loop gives
+// neither field a value.
+test("conditional fields the test's record fills: a chain checked link before link all filled, a loop not (T3251)", () => {
   const app = generate(
     `smithable: 0.1
 app: { name: Chain }
@@ -549,10 +550,10 @@ models:
   Visit:
     fields:
       when: datetime!
-      gate: { type: string, required: { door: front } }
-      door: { type: front | back, default: none, required: { kind: walk } }
-      kind: { type: walk | ride, default: none, required: { status: open } }
       status: { type: open | shut, default: open, by: app }
+      kind: { type: walk | ride, default: none, required: { status: open } }
+      door: { type: front | back, default: none, required: { kind: walk } }
+      gate: { type: string, required: { door: front } }
       ping: { type: yes | no, default: none, required: { pong: yes } }
       pong: { type: yes | no, default: none, required: { ping: yes } }
 `,
