@@ -93,6 +93,15 @@ Two readers, on both tracks:
   prose, cards, a form, a list) and each button's target (a page of the site, a form, a phone or
   mail link). Its words are not kept; the sample track writes its own, as today.
 
+**How the look reader reads, and when it cannot.** It reads as `theme --from` does: as a
+visitor, with Smithable's own user agent, after robots.txt allows the page, and it stops at a
+refusal (`packages/cli/src/theme-from.ts` 315-333). It needs a browser, which the CLI has only
+where Playwright is installed (334-340). Where none is, `new --from` does what it does today,
+says in one line that the look was not measured and how to install the browser, and lists no
+improvements (§3 claims nothing unmeasured). The structure reader needs no browser and runs
+either way. Whether the hosted service runs a browser for this, and where, is a separate
+decision, outside this note; §5's order is for the local CLI first.
+
 **Where a figure cannot decide.** Some choices are not figures: the brand colour, the main
 action, the trade, an unknown font's class, a picture's description. Each has an explicit order
 of what is trusted, and a stated default when nothing matches, reported as "kept the default":
