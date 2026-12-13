@@ -83,7 +83,10 @@ export function lostAccess(
       if (!now_[op].public)
         for (const role of was_[op].roles)
           if (!now_[op].roles.includes(role))
-            lines.push(`${role} can no longer ${op} ${name} records`);
+            // Each person's own stays theirs: said, so the loss reads as it is.
+            lines.push(
+              `${role} can no longer ${op} ${name} records${now_[op].owner ? " other than their own" : ""}`,
+            );
       // Each person's own: lost where it was and is not now, unless everyone now has every record.
       if (was_[op].owner && !now_[op].owner && !now_[op].public && now_[op].roles.length < everyone)
         lines.push(`people can no longer ${op} their own ${name} records`);

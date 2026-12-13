@@ -109,6 +109,6 @@ test("a role's read given to everyone instead is no loss for that role", () => {
   const closed = applyOperations(before, taken);
   if (!closed.ok) throw new Error(closed.message);
   expect(lostAccess(before, closed.files, "", taken)).toEqual([
-    "sales can no longer read Order records",
+    "sales can no longer read Order records other than their own",
   ]);
 });
