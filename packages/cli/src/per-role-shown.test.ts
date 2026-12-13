@@ -1,5 +1,5 @@
-// The per-role answer's assumption is printed whole among the build's last lines (T3269, Fable
-// M13133): who reads everyone's records and what visitors read is never cut or folded away.
+// The per-role answer's assumption is printed whole among the build's last lines (T3269):
+// who reads everyone's records and what visitors read is never cut or folded away.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";

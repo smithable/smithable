@@ -1,4 +1,4 @@
-// Who reads everyone's records, under a per-role answer (T3269, Fable M13133): asked on the first
+// Who reads everyone's records, under a per-role answer (T3269): asked on the first
 // screen, whatever part it is about, only there, and its choice stays in view once answered.
 import type { Part } from "@smithable/index";
 import { renderToStaticMarkup } from "react-dom/server";

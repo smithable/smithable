@@ -173,7 +173,7 @@ export function keptOwn(
   // records to the others). So a private draft stays private until the person answers, and where
   // the description makes it worth asking (readSharing, the reader's team words: no model, never
   // a field's or a role's name) the question is shown first among the assumptions.
-  if (answered === "roles") return perRole(files, spec, authText, auth, question);
+  if (answered === "roles") return perRole(files, spec, authText, auth, ir.models, question);
   const sharing = answered ?? readSharing(description);
   if (auth.defaultAccess === "private") {
     if (answered === "shared") {
@@ -299,6 +299,7 @@ function perRole(
   spec: string,
   authText: string,
   auth: AuthIR,
+  modelsOf: { name: string }[],
   question: string,
 ): { files: Record<string, string>; assumption?: Assumption; refused?: string } {
   // Who reads everyone's records by a grant the draft gave: said, so a grant the description
@@ -314,8 +315,7 @@ function perRole(
   // What visitors read without signing in: said as well, since it is no role's grant.
   if (auth.public.read.length)
     readers.push(`visitors read every ${auth.public.read.join(", ")} record without signing in`);
-  const models =
-    validateSpec({ path: "smithable.yml", text: spec }).ir?.models.map((m) => m.name) ?? [];
+  const models = modelsOf.map((m) => m.name);
   const blind = auth.roles.flatMap((role) => {
     if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
     const read = role.grants.read ?? [];
@@ -357,7 +357,7 @@ function perRole(
       question,
       chosen: `Per role, as you answered: each person sees their own records, and what a role's grants open to it${readers.length ? `; ${readers.join("; ")}` : ""}${blind.length ? `; ${blind.join("; ")}: grant read where they should see all` : ""}.`,
       options: [SHARED_ANSWER, OWN_ANSWER, ROLE_ANSWER],
-      // Who reads everyone's records is seen first and stays (Fable M13133).
+      // Who reads everyone's records is seen first and stays (T3269).
       ...(readers.length ? { pinned: true as const } : {}),
     },
   };
