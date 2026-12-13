@@ -194,7 +194,8 @@ export async function checkStudioQuestions(browser, base) {
     const spoken = await spokenZones();
     assert.equal(spoken.length, 1);
     assert.equal(spoken[0].voice, "Google UK English Male");
-    assert.equal(spoken[0].rate, 1.5);
+    // The saved 1.5x, times Smith's pace (T2349).
+    assert.ok(Math.abs(spoken[0].rate - 1.725) < 0.001, `spoken at ${spoken[0].rate}`);
     const cancels = await page.evaluate(() => window.questionFixture.cancels);
     await page.getByRole("button", { name: "Turn Smith's voice off", exact: true }).click();
     await page.getByRole("button", { name: "Turn Smith's voice on", exact: true }).waitFor();
