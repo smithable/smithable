@@ -336,10 +336,9 @@ const ${v} = createServerFn()
       conditions.push(
         `${value} ? or(...${value}.split(",").map((v) => (v === "me" ? eq(${column}, viewer?.id ?? "") : v === "none" ? isNull(${column}) : eq(${column}, v)))) : undefined`,
       );
-      // The people by name, for those signed in (a user's name is shown anyway).
-      options.push(
-        `${name}: viewer ? db.select({ value: schema.user.id, label: schema.user.name }).from(schema.user).orderBy(asc(schema.user.name)).all() : []`,
-      );
+      // The people by name, only for a role that may change everyone's (T3261): anyone else
+      // gets Mine and Unassigned.
+      options.push(`${name}: ${n.data}.people(viewer) ?? []`);
       controls.push({
         name,
         label,

@@ -29,6 +29,11 @@ export interface Assumption {
   chosen: string;
   /** The other answers, each one a change the person can pick instead. */
   options: string[];
+  /**
+   * Shown from the first part on and never folded away, answered or not (T3269): who reads
+   * everyone's records under a per-role answer.
+   */
+  pinned?: true;
 }
 
 export type Draft =

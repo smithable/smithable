@@ -546,7 +546,8 @@ export function Ask({
   // unanswered and lets a request through, so the box stays beside it.
   const shown = presenting ? parts[partsSaid - 1] : undefined;
   const assumed =
-    (shown && assumptions.find((a) => asksIn(shown, a) && !show?.settled.has(a.question))) ||
+    (shown &&
+      assumptions.find((a) => asksIn(shown, a, parts[0]) && !show?.settled.has(a.question))) ||
     reasked;
   const asking: { line: string; take: (text: string) => boolean } | undefined = assumed
     ? {
@@ -885,6 +886,7 @@ export function Ask({
                 asksIn(
                   parts.find((p) => p.part === part),
                   a,
+                  parts[0],
                 ),
               )
             }

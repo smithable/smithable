@@ -82,6 +82,8 @@ export function actionNames(action: ActionIR) {
     many: `${action.name}Many`,
     askUi: `${action.name}AskUi`,
     askOptions: `${action.name}AskOptions`,
+    /** A custom action's people to choose from, for who may run it (T3261). */
+    userOptions: `${action.name}UserOptions`,
     run: `run${type}`,
     /** A standard action that asks first (record-documents.md §6): its question, on the server and as the page calls it. */
     question: `question${type}`,

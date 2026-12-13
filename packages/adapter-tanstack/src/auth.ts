@@ -381,31 +381,10 @@ export async function currentViewer(): Promise<Viewer | null> {
 `;
 }
 
-/** Everyone who can be chosen in a User field, e.g. an account manager. */
-export function usersModule(): string {
-  return `${HEADER}import { createServerFn } from "@tanstack/react-start";
-import { AccessDenied, personOf } from "#/kit/access";
-import { currentViewer } from "#/lib/viewer.server";
-import { userChoices } from "./user-choices.server";
-
 /**
- * Choices for fields that refer to a user: everyone's name, for a person whose address is proven
- * (any role that adds such a record may also change its own, so the role does not narrow it);
- * anyone else signed in gets none.
- */
-export const userOptions = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
-  if (!viewer) throw new AccessDenied(false);
-  if (!personOf(viewer) || !viewer.proven) return [];
-  return userChoices();
-});
-`;
-}
-
-/**
- * The same choices for the server's own code: a server function calls this, never userOptions,
- * which in a production build only a page may call (one server function calling another is
- * looked up as a request and not found).
+ * The people a User field can hold, for the server's own code: each model's and custom action's
+ * options call it behind their access check (T3261); a server function calls it directly, never
+ * those, which in a production build only a page may call.
  */
 export function userChoicesModule(): string {
   return `${HEADER}import { asc, eq } from "drizzle-orm";

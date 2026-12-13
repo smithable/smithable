@@ -2357,7 +2357,9 @@ export function App() {
                   ? // An open question of the last part is answered before the app is shown.
                     previewRuns &&
                     !assumptions.some(
-                      (a) => asksIn(briefParts.at(-1), a) && !show.settled.has(a.question),
+                      (a) =>
+                        asksIn(briefParts.at(-1), a, briefParts[0]) &&
+                        !show.settled.has(a.question),
                     ) &&
                     closeOverlay(true)
                   : show.next()

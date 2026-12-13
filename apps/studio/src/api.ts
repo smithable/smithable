@@ -50,6 +50,8 @@ export interface Assumption {
   question: string;
   chosen: string;
   options: string[];
+  /** Shown on the first screen and never folded away (T3269): who reads everyone's records. */
+  pinned?: true;
 }
 
 /** A described app being made (docs/design/while-it-is-made.md). */

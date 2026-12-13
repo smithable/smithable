@@ -2,7 +2,7 @@
 // that made everyone's records shared, when its starter was private, goes back to private for
 // members, stays for a team, and is said where the reader cannot tell.
 
-import { applyOperations, validateAuth, validateSpec } from "@smithable/core";
+import { applyOperations, modelAccess, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 
 // T2940: a closing setDefaultAccess that fails, for one test; every other call is core's own.
@@ -323,4 +323,97 @@ test("words alone never keep an outside audience's records shared (Fable M10942)
     "shared",
   );
   expect(access(answered.files)).toBe("shared");
+});
+
+// T3269 (T2085 finding 5): a description that says both, each their own and some seeing all, is
+// asked with a third answer, per role; neither of the two fits it.
+test("a description that says both is offered 'it depends on the role' (T3269)", () => {
+  const both =
+    "A support desk for our coffee machines. Customers should only see their own requests. Staff see all requests and answer them.";
+  expect(accessQuestion(both)?.options).toEqual([
+    "Everyone who signs in sees all of these",
+    "Each person sees only their own",
+    "It depends on the role, as the description says",
+  ]);
+  // Said one way only: the two answers, as before.
+  expect(
+    accessQuestion("A CRM for a small sales team: companies, contacts, deals.")?.options,
+  ).toHaveLength(2);
+  expect(accessChoice("it depends on the role, as the description says")).toBe("roles");
+  // Answered per role, a shared draft goes back to each person's own; nothing is opened by the
+  // answer, and the agent, who may change everyone's records but not read them, is named.
+  const kept = keptOwn(shared(support), both, support, "roles");
+  expect(access(kept.files)).toBe("private");
+  expect(kept.assumption?.chosen).toBe(
+    "Per role, as you answered: each person sees their own records, and what a role's grants open to it; agent may change every record but reads only their own: grant read where they should see all.",
+  );
+  // The per-role answer is not offered again: picked again, its tag would hide the list.
+  expect(kept.assumption?.options).toEqual([
+    "Everyone who signs in sees all of these",
+    "Each person sees only their own",
+  ]);
+  const ir = validateSpec({ path: "smithable.yml", text: kept.files["smithable.yml"] ?? "" }).ir;
+  const auth =
+    ir &&
+    validateAuth({ path: "smithable.auth.yml", text: kept.files["smithable.auth.yml"] ?? "" }, ir)
+      .auth;
+  if (!ir || !auth) throw new Error("the kept files do not validate");
+  for (const model of ir.models) {
+    const read = modelAccess(model, auth).read;
+    expect(read.roles).toEqual(["admin"]);
+    expect(read.owner).toBe(true);
+  }
+  // A read grant the draft gave is said, so it is seen before the app is used.
+  const granted = applyOperations(
+    { spec: support["smithable.yml"] ?? "", auth: shared(support)["smithable.auth.yml"] ?? "" },
+    [{ op: "grant", args: { role: "agent", what: "read", names: ["all"] } }],
+  );
+  if (!granted.ok || granted.files.auth === undefined) throw new Error("the grant did not apply");
+  expect(
+    keptOwn({ ...support, "smithable.auth.yml": granted.files.auth }, both, support, "roles")
+      .assumption?.chosen,
+  ).toBe(
+    "Per role, as you answered: each person sees their own records, and what a role's grants open to it; agent reads everyone's records.",
+  );
+  // What visitors read is said too.
+  const visible = applyOperations(
+    { spec: support["smithable.yml"] ?? "", auth: shared(support)["smithable.auth.yml"] ?? "" },
+    [{ op: "setPublic", args: { pages: [], read: ["SupportCase"] } }],
+  );
+  if (!visible.ok || visible.files.auth === undefined) throw new Error("setPublic did not apply");
+  expect(
+    keptOwn({ ...support, "smithable.auth.yml": visible.files.auth }, both, support, "roles")
+      .assumption?.chosen,
+  ).toContain("visitors read every SupportCase record without signing in");
+  // The agent changes every record and reads every SupportCase as anyone does: only the rest is
+  // said to be read as their own.
+  const agent = keptOwn(
+    { ...support, "smithable.auth.yml": visible.files.auth },
+    both,
+    support,
+    "roles",
+  ).assumption?.chosen;
+  expect(agent).not.toContain("may change every record");
+  expect(agent).toMatch(/agent may change every (?!SupportCase)\w+/);
+  expect(agent).not.toMatch(/may change every[^;:]*SupportCase/);
+  // An app with no sign-in cannot keep a per-role answer: nothing is built.
+  const product = STARTERS.product as Record<string, string>;
+  expect(keptOwn(product, both, product, "roles").refused).toMatch(
+    /needs sign-in and access rules, and this draft has no sign-in, so nothing was built\. Say in the description how people sign in, and run it again\./,
+  );
+  expect(keptOwn({ ...support, "smithable.auth.yml": "" }, both, support, "roles").refused).toMatch(
+    /needs sign-in and access rules/,
+  );
+  // Nothing could be written: said, never quietly kept shared as the answer's doing.
+  const draft = shared(support);
+  failing.on = true;
+  try {
+    const refused = keptOwn(draft, both, support, "roles");
+    expect(refused.refused).toMatch(
+      /^Each person's records could not be made their own \(refused for the test\), so nothing was built\./,
+    );
+    expect(refused.assumption).toBeUndefined();
+  } finally {
+    failing.on = false;
+  }
 });

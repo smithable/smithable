@@ -91,8 +91,10 @@ export function askOptions(action: StandardActionIR, ir: SpecIR, t: Texts) {
     const field = x.fieldSpec;
     if (field.type.kind !== "relation") return [];
     if (field.type.model === USER_MODEL) {
-      imports.set("userOptions", "#/generated/users");
-      return [`${JSON.stringify(x.key)}: await userOptions()`];
+      // The people only for who may change everyone's records of the field's model (T3261).
+      const own = names(modelNamed(ir, x.model), t);
+      imports.set(own.userOptions, own.module);
+      return [`${JSON.stringify(x.key)}: await ${own.userOptions}()`];
     }
     const target = names(modelNamed(ir, field.type.model), t);
     imports.set(target.options, target.module);

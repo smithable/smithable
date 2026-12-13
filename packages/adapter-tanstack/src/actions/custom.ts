@@ -195,12 +195,15 @@ export function actionModule(action: ActionIR, ir: SpecIR, auth: AuthIR, t: Text
   const rows = action.custom ? action.rows : undefined;
   const asksMore = Boolean(rows && action.input.length > 1);
   const fence = touchesParts(action, ir, t);
+  const people = action.input.some(
+    (f) => f.type.kind === "relation" && f.type.model === USER_MODEL,
+  );
   return `${HEADER}${fence ? `${fence.typeImports}${fence.type.includes("viewer: Viewer") ? 'import type { Viewer } from "#/kit/access";\n' : ""}` : ""}import { createServerFn } from "@tanstack/react-start";
 import { w } from "#/kit/words";
-import { check, type Rule } from "#/kit/access";
+import { ${people ? "allows, " : ""}check, type Rule } from "#/kit/access";
 import { writeAllowed } from "#/kit/limit";
 import type { ModelUi } from "#/kit/model";
-import { currentViewer } from "#/lib/viewer.server";
+import { currentViewer } from "#/lib/viewer.server";${people ? '\nimport { userChoices } from "#/generated/user-choices.server";' : ""}
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { ${a.input} } from "./${kebab(action.name)}.input";
 import { ${a.run} } from "./${kebab(action.name)}.server";
@@ -210,7 +213,17 @@ export type { ${a.inputType} } from "./${kebab(action.name)}.input";
 /** Who may run the "${action.name}" action. */
 export const ${a.access}: Rule = ${literal(actionAccess(action, auth))};
 
-/** What the "${action.name}" action returns. */
+${
+  people
+    ? `/** The people the "${action.name}" action may be given: only for who may run it (T3261). */
+export const ${a.userOptions} = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return allows(${a.access}, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : [];
+});
+
+`
+    : ""
+}/** What the "${action.name}" action returns. */
 export type ${a.outputType} = ${output};
 ${fence ? `\n${fence.type}` : ""}
 

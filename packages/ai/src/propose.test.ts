@@ -489,3 +489,103 @@ test("a look no setting gives comes back as a checked style rule; one naming a p
   expect(model.prompts[2]).toContain("color: red");
   expect(model.systems[0]).toContain('"kind":"style"');
 });
+
+// T3269 (T2085 finding 2): a proposal that takes away what a role could do is never a side line.
+describe("a create, read or write a role loses", () => {
+  const auth = Object.values(
+    import.meta.glob("../../../examples/crm/smithable.auth.yml", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  )[0] as string;
+  // sales may create every model; this takes it down to orders, so sales loses Customer and more.
+  const narrowed = {
+    kind: "operations",
+    operations: [{ op: "grant", args: { role: "sales", what: "create", names: ["Order"] } }],
+  };
+  const ask = (
+    request: string,
+    model: Provider,
+    conversation?: { request: string; reply: string }[],
+  ) =>
+    proposeChange({
+      request,
+      files: { spec, auth },
+      context: buildContext(index, request),
+      providers: [model],
+      ...(conversation ? { conversation } : {}),
+    });
+
+  test("goes back to the model once, which keeps the access on the next round", async () => {
+    const model = scripted([narrowed, addPhone]);
+    const result = await ask("hello, add a phone number to customers", model);
+    expect(result.kind).toBe("change");
+    expect(model.prompts[1]).toContain(
+      "It takes away: sales can no longer create Customer records",
+    );
+  });
+
+  test("still taken away on the second round, it is put to the person as its own question", async () => {
+    const model = scripted([narrowed, narrowed]);
+    const result = await ask("hello, add a phone number to customers", model);
+    expect(model.prompts).toHaveLength(2);
+    expect(result).toMatchObject({
+      kind: "question",
+      question:
+        "To do this as planned, sales can no longer create Customer records, and sales can no longer create FollowUp records. Is that what you want?",
+      options: [
+        "Yes, take it away: sales can no longer create Customer records; sales can no longer create FollowUp records",
+        "No, keep it",
+      ],
+    });
+    // Its yes, as Studio sends an option after the request, lets that very change through.
+    const yes = (result as { options: string[] }).options[0];
+    const done = await ask(`hello, add a phone number to customers (${yes})`, scripted([narrowed]));
+    expect(done.kind).toBe("change");
+  });
+
+  test("a loss the request asks for is asked too: no wording lets one through unasked", async () => {
+    // The model sends the same plan again, as it is told to when the request asks for it.
+    const model = scripted([narrowed, narrowed]);
+    const result = await ask("hello, only admins may add customers", model);
+    expect(result.kind).toBe("question");
+  });
+
+  test("a yes counts only for the losses it names", async () => {
+    // Said yes to Customer's create alone; the plan also takes FollowUp's: asked again.
+    const result = await ask(
+      "hello, add a phone number to customers (Yes, take it away: sales can no longer create Customer records)",
+      scripted([narrowed, narrowed]),
+    );
+    expect(result.kind).toBe("question");
+    // Model names keep their case: CUSTOMER is not Customer.
+    expect(
+      (
+        await ask(
+          "hello, add a phone number to customers (Yes, take it away: sales can no longer create CUSTOMER records; sales can no longer create FOLLOWUP records)",
+          scripted([narrowed, narrowed]),
+        )
+      ).kind,
+    ).toBe("question");
+    // A bare "yes" names nothing.
+    expect((await ask("Yes, take it away", scripted([narrowed, narrowed]))).kind).toBe("question");
+  });
+
+  test("opening every record to everyone loses nobody their own", async () => {
+    const opened = {
+      kind: "operations",
+      operations: [{ op: "setDefaultAccess", args: { access: "shared" } }],
+    };
+    const privateAuth = auth.replace(/^defaultAccess: shared/m, "defaultAccess: private");
+    const model = scripted([opened]);
+    const result = await proposeChange({
+      request: "hello, let everyone see all records",
+      files: { spec, auth: privateAuth },
+      context: buildContext(index, "hello, let everyone see all records"),
+      providers: [model],
+    });
+    expect(model.prompts).toHaveLength(1);
+    expect(result.kind).toBe("change");
+  });
+});

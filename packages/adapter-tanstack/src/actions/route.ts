@@ -20,7 +20,8 @@ export function actionRoute(page: PageIR, action: ActionIR, ir: SpecIR, t: Texts
   const optionFns = new Map<string, string>();
   const optionsFn = (f: FieldIR) => {
     const model = (f.type as { model: string }).model;
-    if (model === USER_MODEL) return ["userOptions", "#/generated/users"];
+    // The people, for who may run it (T3261): its own server function.
+    if (model === USER_MODEL) return [a.userOptions, a.module];
     const target = names(modelNamed(ir, model), t);
     return [target.options, target.module];
   };

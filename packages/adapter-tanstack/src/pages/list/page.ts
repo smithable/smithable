@@ -178,8 +178,8 @@ export function listParts(
     if (filtering?.imports.subSelects) route.add("#/db", "db");
     if (filtering?.imports.liveThrough) route.add("drizzle-orm", "isNull");
     if (filtering?.imports.own) route.add("drizzle-orm", "sql");
-    if (filtering?.imports.people)
-      route.add("drizzle-orm", "or", "isNull", "asc").add("#/db", "db");
+    // The people themselves come from the model's data, behind its rule (T3261).
+    if (filtering?.imports.people) route.add("drizzle-orm", "or", "isNull");
     if (filtering?.imports.ranges) route.add("#/kit/filter", "inRange");
     if (filtering?.picks.length) route.add("#/kit/person-time.server", "asPerson");
     if (filtering?.imports.dated)

@@ -1,0 +1,278 @@
+// A website's personal text replaced in the generated files.
+
+import { YamlEditor } from "@smithable/core";
+import {
+  replaceSitePersonalText,
+  type SitePersonalMap,
+  sitePersonalReplacer,
+} from "./site-personal.js";
+import type { WebsiteContext } from "./website-context.js";
+import { writeWebsiteValues } from "./website-copy.js";
+
+export const inertSampleContactText = (text: string) =>
+  text
+    .replace(
+      /(?<![\p{L}\p{N}_])(?:mailto|tel|sms|geo)(?::|&#0*58;|&#x0*3a;|%3a)[^\s<>"'\])}]+/giu,
+      "#",
+    )
+    .replace(
+      /(?<![\p{L}\p{N}_])https?:\/\/(?:[^/\s<>"']*\.)?(?:maps\.google\.[^/\s<>"']+|google\.[^/\s<>"']+\/maps|maps\.apple\.com|openstreetmap\.org|waze\.com|bing\.com\/maps)(?:[/?#][^\s<>"'\])}]*)?/giu,
+      "#",
+    );
+
+export const fileMatchContext = (file: string): "text" | "code" =>
+  /\.(?:md|html|txt|csv)$/i.test(file) ? "text" : "code";
+const visibleKeys = new Set([
+  "description",
+  "label",
+  "title",
+  "help",
+  "placeholder",
+  "empty",
+  "intent",
+  "text",
+  "body",
+  "subject",
+  "default",
+  "options",
+]);
+
+function replaceYamlComments(source: string, map: SitePersonalMap): string {
+  let output = source;
+  for (const { start, end } of new YamlEditor(source).commentRanges().reverse())
+    output =
+      output.slice(0, start) +
+      replaceSitePersonalText(output.slice(start, end), map, { context: "text" }) +
+      output.slice(end);
+  return output;
+}
+
+/** replaceSitePersonalText for many texts against one map, its patterns built once per context
+ * (built for each text, they made checking a generated app take seconds). */
+export function personalReplacer(map: SitePersonalMap) {
+  const built = new Map<string, (value: string) => string>();
+  return (value: string, context: "text" | "name" | "key" | "code") => {
+    let replace = built.get(context);
+    if (!replace) {
+      replace = sitePersonalReplacer(map, { context });
+      built.set(context, replace);
+    }
+    return replace(value);
+  };
+}
+
+/** Local-only known-set pass; only the typed specification name may retain business identity. */
+export function replaceWebsitePersonalFiles(
+  files: Record<string, string>,
+  context: WebsiteContext,
+): Record<string, string> {
+  if (context.contentMode === "full")
+    return {
+      ...files,
+      "smithable.website.json": `${JSON.stringify({ version: 1, contentMode: "full", personal: context.personal, sampleFields: [] }, null, 2)}\n`,
+    };
+  const businessName = context.businessName;
+  const replacePersonal = personalReplacer(context.personalMap);
+  const output: Record<string, string> = {};
+  const previous = files["smithable.website.json"]
+    ? (JSON.parse(files["smithable.website.json"]) as {
+        sampleFields?: { file: string; path: (string | number)[] }[];
+      })
+    : {};
+  if (!previous || typeof previous !== "object" || Array.isArray(previous))
+    throw new Error("The website sample metadata is invalid.");
+  const sampleFields: { file: string; path: (string | number)[] }[] = [];
+  if (previous.sampleFields !== undefined) {
+    if (!Array.isArray(previous.sampleFields) || previous.sampleFields.length > 1000)
+      throw new Error("The website sample metadata is invalid.");
+    for (const field of previous.sampleFields) {
+      if (
+        !field ||
+        typeof field.file !== "string" ||
+        field.file.length > 500 ||
+        !Array.isArray(field.path) ||
+        field.path.length > 40 ||
+        field.path.some(
+          (part) =>
+            typeof part !== "string" &&
+            !(typeof part === "number" && Number.isSafeInteger(part) && part >= 0),
+        )
+      )
+        throw new Error("The website sample metadata is invalid.");
+      if (
+        field.file === "smithable.auth.yml" &&
+        field.path[0] === "admins" &&
+        context.authoritativeAdmin
+      )
+        continue;
+      sampleFields.push({
+        file: replacePersonal(field.file, "key"),
+        path: field.path.map((part) =>
+          typeof part === "string" ? replacePersonal(part, "key") : part,
+        ),
+      });
+    }
+  }
+  for (const [file, source] of Object.entries(files)) {
+    if (file === "smithable.assets.json" || file === "smithable.website.json") {
+      output[file] = source;
+      continue;
+    }
+    let text: string;
+    if (
+      ["smithable.yml", "smithable.auth.yml", "smithable.ux.yml"].includes(file) ||
+      /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(file) ||
+      /^samples\/.*\.(?:ya?ml|json)$/.test(file)
+    ) {
+      const edits: { path: (string | number)[]; value: string }[] = [];
+      const renames: { path: (string | number)[]; key: string }[] = [];
+      // A link the scrub left as "#…" is refused by the content: the item keeps its text
+      // and loses the link (T2629).
+      const unlinked: (string | number)[][] = [];
+      const clean = (value: unknown, path: (string | number)[] = []): unknown => {
+        if (typeof value === "string" || typeof value === "number") {
+          const original = String(value);
+          if (
+            file === "smithable.yml" &&
+            path.length === 2 &&
+            path[0] === "app" &&
+            path[1] === "name" &&
+            value === businessName
+          )
+            return value;
+          if (
+            file === "smithable.auth.yml" &&
+            path.length === 2 &&
+            path[0] === "admins" &&
+            typeof path[1] === "number" &&
+            context.authoritativeAdmin &&
+            original.toLowerCase() === context.authoritativeAdmin
+          )
+            return value;
+          const referenceArray =
+            typeof path.at(-1) === "number" &&
+            ((file === "smithable.yml" &&
+              (path[0] === "navigation" ||
+                (path[0] === "models" &&
+                  ["unique", "review", "namedBy"].includes(String(path[2]))) ||
+                (path[0] === "pages" &&
+                  ["actions", "search", "filters", "sortable"].includes(String(path[2]))) ||
+                (path[0] === "actions" &&
+                  (["with", "copy", "triggers"].includes(String(path[2])) ||
+                    path[2] === "touches")))) ||
+              (file === "smithable.ux.yml" &&
+                path[0] === "pages" &&
+                ((path.length === 5 &&
+                  ((path[2] === "table" && ["columns", "totals"].includes(String(path[3]))) ||
+                    (path[2] === "filters" && path[3] === "shown") ||
+                    (path[2] === "record" && path[3] === "detail") ||
+                    (path[2] === "form" && path[3] === "fieldOrder"))) ||
+                  (path.length === 6 &&
+                    path[2] === "record" &&
+                    path[3] === "summary" &&
+                    ["status", "amount", "dates"].includes(String(path[4]))) ||
+                  (path.length === 7 &&
+                    path[2] === "form" &&
+                    path[3] === "sections" &&
+                    typeof path[4] === "number" &&
+                    path[5] === "fields"))) ||
+              (file === "smithable.auth.yml" &&
+                path[0] === "roles" &&
+                ["pages", "read", "create", "write", "delete", "actions"].includes(
+                  String(path[2]),
+                )));
+          const human =
+            !referenceArray &&
+            (file.startsWith("smithable.content") ||
+              file.startsWith("samples/") ||
+              visibleKeys.has(String(path.at(-1))) ||
+              path.some((part) => part === "default" || part === "options") ||
+              typeof path.at(-1) === "number" ||
+              (path.length === 2 && path[0] === "app" && path[1] === "name"));
+          const templated =
+            file.startsWith("smithable.content") &&
+            path[0] === "outgoing" &&
+            ["subject", "text"].includes(String(path.at(-1)));
+          const scrubbed = templated
+            ? original
+                .split(/(\{[^{}]+\})/g)
+                .map((part, index) => replacePersonal(part, index % 2 ? "code" : "text"))
+                .join("")
+            : replacePersonal(
+                original,
+                /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(String(path.at(-1)))
+                  ? "name"
+                  : human
+                    ? "text"
+                    : "code",
+              );
+          const replaced = inertSampleContactText(scrubbed);
+          const containsSample = context.personalMap.entries.some((entry) =>
+            original
+              .normalize("NFKC")
+              .toLocaleLowerCase()
+              .includes(entry.replacement.normalize("NFKC").toLocaleLowerCase()),
+          );
+          if (replaced !== original && path.at(-1) === "link" && replaced.trim().startsWith("#"))
+            unlinked.push(path);
+          else if (replaced !== original) edits.push({ path, value: replaced });
+          if (replaced !== original || containsSample) {
+            const field = {
+              file,
+              path: path.map((part) =>
+                typeof part === "string" ? replacePersonal(part, "key") : part,
+              ),
+            };
+            if (
+              !sampleFields.some((existing) => JSON.stringify(existing) === JSON.stringify(field))
+            ) {
+              if (sampleFields.length >= 1000)
+                throw new Error("Too many website sample fields to record.");
+              sampleFields.push(field);
+            }
+          }
+          return replaced === original ? value : replaced;
+        }
+        if (Array.isArray(value)) return value.map((child, i) => clean(child, [...path, i]));
+        if (!value || typeof value !== "object") return value;
+        const result: Record<string, unknown> = Object.create(null);
+        for (const [key, child] of Object.entries(value)) {
+          const target = replacePersonal(key, "key");
+          if (
+            ["__proto__", "prototype", "constructor"].includes(target) ||
+            Object.hasOwn(result, target)
+          )
+            throw new Error("The sanitized website has conflicting content keys.");
+          if (target !== key) renames.push({ path: [...path, key], key: target });
+          const before = unlinked.length;
+          result[target] = clean(child, [...path, key]);
+          if (unlinked.length > before && key === "link") delete result[target];
+        }
+        return result;
+      };
+      try {
+        const parsed = file.endsWith(".json") ? JSON.parse(source) : new YamlEditor(source).get([]);
+        const cleaned = clean(parsed);
+        if (file.endsWith(".json"))
+          text =
+            edits.length || renames.length || unlinked.length
+              ? `${JSON.stringify(cleaned, null, 2)}${source.endsWith("\n") ? "\n" : ""}`
+              : source;
+        else {
+          const editor = new YamlEditor(writeWebsiteValues(source, edits));
+          for (const path of unlinked) editor.remove(path.map(String));
+          for (const rename of renames.sort((a, b) => b.path.length - a.path.length))
+            editor.renameKey(rename.path.map(String), JSON.stringify(rename.key));
+          text = replaceYamlComments(editor.text, context.personalMap);
+        }
+      } catch {
+        throw new Error("Generated website content could not be checked.");
+      }
+    } else text = replacePersonal(source, fileMatchContext(file));
+    output[file] = text;
+  }
+  if (sampleFields.length || Object.values(context.personal.counts).some((count) => count > 0))
+    output["smithable.website.json"] =
+      `${JSON.stringify({ version: 1, contentMode: "sample", personal: context.personal, sampleFields: Array.from(new Map(sampleFields.map((field) => [JSON.stringify(field), field])).values()) }, null, 2)}\n`;
+  return output;
+}
