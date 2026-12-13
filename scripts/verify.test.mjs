@@ -65,7 +65,7 @@ function run(
     );
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
-    write(".gitignore", "calls\npriority\ngate-home\n");
+    write(".gitignore", "calls\npriority\ngate-home\nloadavg\n");
     // biome: the real Biome answers `pnpm exec biome` and `pnpm lint`, over files of the test's own (T2821).
     if (biome) {
       write("biome.json", '{"vcs":{"enabled":true,"clientKind":"git","useIgnoreFile":true}}');
@@ -252,25 +252,40 @@ test("the unit tests are the test files the change touched, never a package's wh
 const bad = "debugger;\n";
 const lintBase = JSON.stringify({ scripts: { lint: "biome check . && true" } });
 
-test("--lint's Biome reads only the files changed against origin/main (T2821)", () => {
+test("--lint's Biome reads only the files changed against origin/main, committed or not (T2821, T3226)", () => {
   const extra = [["old.js", bad]];
   const opts = { biome: true, extra, base: lintBase, commit: true };
+  const named = "exec biome check --files-ignore-unknown=true --no-errors-on-unmatched new.js";
   const clean = run("new.js", { ...opts, text: "export const a = 1;\n" });
   assert.equal(clean.status, 0, "a fault in an unchanged file does not stop it");
-  assert.ok(
-    clean.calls.includes("exec biome check --changed --since=origin/main --no-errors-on-unmatched"),
-    clean.calls.join("|"),
-  );
+  assert.ok(clean.calls.includes(named), clean.calls.join("|"));
+  assert.ok(clean.calls.includes("marked"), clean.calls.join("|"));
   assert.ok(!clean.calls.includes("lint"));
   const faulty = run("new.js", { ...opts, text: bad });
   assert.notEqual(faulty.status, 0, "a fault in a changed file stops it");
+  // The marker is for the working copy: a fault not yet committed stops it too, in a new file and
+  // in a changed one, and writes no marker.
+  const fresh = run("new.js", { ...opts, commit: false, text: bad });
+  assert.notEqual(fresh.status, 0, "a fault in a new file that is not committed stops it");
+  assert.ok(fresh.calls.includes(named), fresh.calls.join("|"));
+  assert.ok(!fresh.calls.includes("marked"), fresh.calls.join("|"));
+  const edited = run("old.js", {
+    ...opts,
+    extra: [["old.js", "export const a = 1;\n"]],
+    commit: false,
+    text: bad,
+  });
+  assert.notEqual(edited.status, 0, "a fault in an edit that is not committed stops it");
+  assert.ok(!edited.calls.includes("marked"), edited.calls.join("|"));
 });
 
 test("--lint passes when no changed file is one Biome reads (T2821)", () => {
   const r = run("docs/a.md", { biome: true, base: lintBase, commit: true, text: "# a\n" });
   assert.equal(r.status, 0);
   assert.ok(
-    r.calls.includes("exec biome check --changed --since=origin/main --no-errors-on-unmatched"),
+    r.calls.includes(
+      "exec biome check --files-ignore-unknown=true --no-errors-on-unmatched docs/a.md",
+    ),
     r.calls.join("|"),
   );
 });

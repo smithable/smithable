@@ -75,15 +75,20 @@ changed_checks() {
 # T2821: the lint of a local run. Biome (about six cores over the whole tree) reads only the files changed against
 # origin/main; the rest of package.json's lint line runs as it is. CI and `pnpm lint` itself keep the whole tree. When
 # origin/main, its merge base or the lint line's shape cannot be read, the whole of `pnpm lint` runs, and one line says so.
+# The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
+# that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
 lint() {
-  local rest
+  local rest base files=()
   rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
-  if [ -z "$rest" ] || ! git rev-parse -q --verify origin/main > /dev/null 2>&1 || ! git merge-base origin/main HEAD > /dev/null 2>&1; then
+  base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
+  if [ -z "$rest" ] || [ -z "$base" ]; then
     echo "verify: lint on the whole tree (origin/main, its merge base or the lint script could not be read)."
     gently pnpm lint
     return
   fi
-  gently pnpm exec biome check --changed --since=origin/main --no-errors-on-unmatched && gently sh -c "$rest"
+  mapfile -d '' -t files < <(git diff -z --name-only --no-renames --diff-filter=d "$base" && git ls-files -z --others --exclude-standard)
+  { [ ${#files[@]} -eq 0 ] || gently pnpm exec biome check --files-ignore-unknown=true --no-errors-on-unmatched "${files[@]}"; } &&
+    gently sh -c "$rest"
 }
 if [ "${1:-}" = --lint ]; then lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
