@@ -14,6 +14,13 @@ import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./proje
 import { treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
+import {
+  assetReview,
+  parseAssetManifest,
+  WEBSITE_ASSETS,
+  type WebsiteAsset,
+} from "./website-assets.js";
+import { libraryHero } from "./website-pictures.js";
 
 /**
  * What Studio's content view shows of a project's proposal (T2344): each placed picture with its
@@ -30,6 +37,38 @@ export interface Proposal {
 }
 
 const SLOT = /^(hero|logo)\.webp$|^samples\/[a-z0-9-]+-\d+\.webp$/;
+
+const WEBSITE_PICTURE = /^library\/[a-f0-9]{64}\.(?:webp|jpg|png)$/;
+function websiteHero(dir: string, file: string) {
+  if (!WEBSITE_PICTURE.test(file)) return undefined;
+  const review = assetReview(dir);
+  if (
+    review.diagnostics.length ||
+    !review.assets.some(
+      (a) =>
+        a.path === `images/${file}` &&
+        a.role === "hero" &&
+        a.source.kind === "library" &&
+        a.concept &&
+        file.startsWith(`library/${a.sha256}.`),
+    )
+  )
+    return undefined;
+  const { ir, content } = loadSpec(dir, { out: () => {}, err: () => {} });
+  if (
+    !ir?.pages.some(
+      (page) =>
+        page.pattern.kind === "landing" &&
+        page.pattern.sections.some(
+          (section) =>
+            section.kind === "hero" &&
+            content?.pages[page.id]?.sections?.[section.name]?.image?.src === `images/${file}`,
+        ),
+    )
+  )
+    return undefined;
+  return review.assets.map(({ actualSha256: _, ...asset }) => asset);
+}
 
 /** A path of the project, or a folder on the way to it, that is a link: a write would leave the tree. */
 function linked(dir: string, path: string): boolean {
@@ -125,7 +164,10 @@ export function proposalOf(dir: string): Proposal {
   const draft = readDraft(dir);
   const records = readRecords(dir);
   const why = new Map(typeof draft === "string" ? [] : draft.picks.map((p) => [p.file, p]));
-  const files = Object.keys(records).filter((f) => SLOT.test(f));
+  const files = Object.keys(records).filter(
+    (f) =>
+      SLOT.test(f) || (records[f]?.role === "hero" && records[f]?.entry && websiteHero(dir, f)),
+  );
   const samples = existsSync(join(dir, "samples"))
     ? readdirSync(join(dir, "samples"))
         .filter((f) => /^[A-Z][A-Za-z0-9]*\.yml$/.test(f))
@@ -137,14 +179,17 @@ export function proposalOf(dir: string): Proposal {
     pictures: files.sort().map((file) => ({
       file,
       // A reloaded picture is another one than the draft's pick: its words are the record's.
-      ...(records[file]?.seed
+      ...(records[file]?.seed || WEBSITE_PICTURE.test(file)
         ? records[file]?.alt
           ? { alt: records[file]?.alt }
           : {}
         : why.get(file)?.alt
           ? { alt: why.get(file)?.alt }
           : {}),
-      why: records[file]?.seed ? (records[file]?.why ?? []) : (why.get(file)?.why ?? []),
+      why:
+        records[file]?.seed || WEBSITE_PICTURE.test(file)
+          ? (records[file]?.why ?? [])
+          : (why.get(file)?.why ?? []),
       ...(records[file]?.entry ? { entry: records[file]?.entry } : {}),
       ...(records[file]?.seed ? { seed: records[file]?.seed } : {}),
     })),
@@ -164,7 +209,8 @@ export async function reloadPicture(
   file: string,
   deps: { fetchFn?: Fetch; regenerate?: (dir: string, io: Io) => Promise<number> } = {},
 ): Promise<number> {
-  if (!SLOT.test(file)) {
+  const managed = websiteHero(dir, file);
+  if (!SLOT.test(file) && !managed) {
     io.err(`${file} is not a picture the library placed.\n`);
     return 1;
   }
@@ -183,7 +229,7 @@ export async function reloadPicture(
   const head = headOf(dir);
   const records = readRecords(dir);
   const before = records[file];
-  if (!before?.entry) {
+  if (!before?.entry || (managed && before.role !== "hero")) {
     io.err(`${file} has no library record, so there is nothing to step from.\n`);
     return 1;
   }
@@ -200,6 +246,12 @@ export async function reloadPicture(
     seed += 1;
     const placed = await addLibraryPictures({
       description: ir.app.description ?? ir.app.name,
+      ...(managed
+        ? {
+            website: true,
+            heroSubject: before.why?.join(" ") || [ir.app.name, ir.app.description].join(" "),
+          }
+        : {}),
       ir,
       ...(content ? { content } : {}),
       drafted: new Set(Object.keys(samples ?? {})),
@@ -208,7 +260,7 @@ export async function reloadPicture(
       fetchFn: deps.fetchFn ?? fetch,
       seed,
     });
-    next = placed.find((p) => p.file === file);
+    next = placed.find((p) => p.file === (managed ? "hero.webp" : file));
     if (!next?.record?.entry || next.record.entry !== before.entry) break;
   }
   if (!next?.record?.entry) {
@@ -221,6 +273,19 @@ export async function reloadPicture(
   }
   const images = (name: string) => `public/images/${name}`;
   const chosen = next;
+  let replacement: WebsiteAsset | undefined;
+  if (managed) {
+    replacement = libraryHero(chosen);
+    if (
+      !replacement ||
+      replacement.sha256 !== chosen.record?.sha256 ||
+      managed.some((a) => a.path === replacement?.path)
+    ) {
+      io.err("The replacement has no distinct verified library asset. Nothing was changed.\n");
+      return 1;
+    }
+  }
+  const target = replacement?.path.slice("images/".length) ?? file;
   // The files that name the slot: the content (the hero, the mark), or the sample records.
   const sampleFilesNow = existsSync(join(dir, "samples"))
     ? readdirSync(join(dir, "samples"))
@@ -229,10 +294,14 @@ export async function reloadPicture(
     : [];
   const named: [string, "src" | "file", string][] = file.startsWith("samples/")
     ? sampleFilesNow.map((p) => [p, "file", file.slice("samples/".length)])
-    : [["smithable.content.yml", "src", `images/${file}`]];
+    : (managed
+        ? readdirSync(dir).filter((p) => /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(p))
+        : ["smithable.content.yml"]
+      ).map((path) => [path, "src", `images/${file}`]);
+  if (managed) delete records[file];
   const updated = {
     ...records,
-    [file]: {
+    [target]: {
       generated: next.generated ?? true,
       ...next.record,
       ...(next.credit ? { credit: next.credit } : {}),
@@ -244,11 +313,27 @@ export async function reloadPicture(
   const description = `Reload the picture ${file}`;
   const done = await oneChange(dir, io, {
     head,
-    paths: [images(file), images("pictures.json"), images("CREDITS.md"), ...named.map((n) => n[0])],
+    paths: [
+      images(file),
+      ...(managed ? [images(target), WEBSITE_ASSETS] : []),
+      images("pictures.json"),
+      images("CREDITS.md"),
+      ...named.map((n) => n[0]),
+    ],
     description,
     ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
     write: () => {
-      writeTreeFile(join(dir, images(file)), chosen.bytes);
+      if (managed && replacement) {
+        const manifest = parseAssetManifest({
+          version: 1,
+          assets: [...managed.filter((a) => a.path !== `images/${file}`), replacement],
+        });
+        changeTree([
+          { path: join(dir, images(target)), data: chosen.bytes, fresh: true },
+          { path: join(dir, images(file)), data: null },
+        ]);
+        writeTreeFile(join(dir, WEBSITE_ASSETS), `${JSON.stringify(manifest, null, 2)}\n`);
+      } else writeTreeFile(join(dir, images(file)), chosen.bytes);
       writeTreeFile(join(dir, images("pictures.json")), recordsText(updated));
       // The last credited picture replaced: its credit goes with it.
       const credits = creditsText(updated);
@@ -258,7 +343,7 @@ export async function reloadPicture(
       // Every file naming the old picture describes the new one: its words and provenance.
       const entry = { alt: chosen.alt, generated: chosen.generated ?? true };
       for (const [path, key, name] of named) {
-        const words = pictureWords(join(dir, path), key, name, entry);
+        const words = pictureWords(join(dir, path), key, name, entry, replacement?.path);
         if (words !== undefined) writeTreeFile(join(dir, path), words);
       }
     },
@@ -415,7 +500,7 @@ export interface Lab {
 /** Where a placed picture is, in words: "every page, the mark", "Incident records, picture 2". */
 export const placeOf = (file: string): string => {
   if (file === "logo.webp") return "every page, the mark";
-  if (file === "hero.webp") return "the landing page, at the top";
+  if (file === "hero.webp" || WEBSITE_PICTURE.test(file)) return "the landing page, at the top";
   const [, name, n] = /^samples\/([a-z0-9-]+)-(\d+)\.webp$/.exec(file) ?? [];
   return `${(name ?? file).replace(/-/g, " ")} records, picture ${n ?? "?"}`;
 };
