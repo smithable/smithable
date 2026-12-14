@@ -9,10 +9,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { STARTER_TEXTS } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
+import { run } from "./cli.js";
 import { DRAFT_DIR, readDraft, writeDraft } from "./content-draft.js";
 import { buildDraft, create } from "./new.js";
 import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
 
 // The stash's way through the temporary folder: a parent that cannot be written, another disk.
 const fsFails = vi.hoisted(() => ({ on: false, removal: false, made: [] as string[] }));
@@ -104,12 +107,50 @@ vi.mock("./git.js", async (original) => ({
     committed.draft.push(existsSync(`${dir}/.smithable/content`));
   },
 }));
+const seed = vi.hoisted(() => vi.fn(() => 0));
 vi.mock("./io.js", async (original) => ({
   ...(await original<object>()),
-  exec: () => 0,
+  exec: seed,
 }));
 
 const quiet = { out: () => {}, err: () => {} };
+
+test.each([true, false])(
+  "new writes and seeds sample data only when enabled (%s)",
+  async (samples) => {
+    const dir = join(tempDir(), "project");
+    const io = captureIo();
+    seed.mockClear();
+    vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+    try {
+      const flags = samples ? [] : ["--no-sample-data"];
+      expect(await run(["new", dir, "--starter", "crm", ...flags], io), io.stderr).toBe(0);
+      expect(existsSync(join(dir, "samples"))).toBe(samples);
+      expect(seed).toHaveBeenCalledTimes(samples ? 1 : 0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+test("content --no-sample-data keeps samples disabled when the draft is built", async () => {
+  const dir = join(tempDir(), "project");
+  const io = captureIo();
+  seed.mockClear();
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  try {
+    const description = STARTER_TEXTS.crm?.text ?? "";
+    expect(await run(["content", description, dir, "--no-sample-data"], io), io.stderr).toBe(0);
+    expect(readDraft(dir)).toMatchObject({ sampleData: false });
+    expect(existsSync(join(dir, "samples"))).toBe(false);
+    expect(await run(["new", "--from-draft", dir], io), io.stderr).toBe(0);
+    expect(existsSync(join(dir, "samples"))).toBe(false);
+    expect(seed).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 const tree = (dir: string): Record<string, string> => {
   const files: Record<string, string> = {};
   const walk = (at: string) => {
