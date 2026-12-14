@@ -163,7 +163,8 @@ after_merge() { retarget_stacked; start_full; }
 # A merge is reported only for the head that was read: auto-merge checks --match-head-commit when armed, so a push
 # can be merged before any look (T2240).
 done_merged() {
-  local now; now=$(head_sha 2>/dev/null || true)
+  # Once merged, the branch can be deleted. The REST pull record retains its head SHA.
+  local now; now=$(gh api "repos/$nwo/pulls/$pr" --jq 'select(.merged == true) | .head.sha // empty' 2>/dev/null) || now=""
   { [ -n "$now" ] && [ "$now" = "$read_head" ]; } || { after_merge; refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."; }
   echo "Merged #$pr."; after_merge; exit 0
 }
