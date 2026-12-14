@@ -48,8 +48,8 @@ import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
 import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
-import { type LookSession, lookSeenKey, seenLook } from "./first-look";
-import { guideOff, presentedKey, TOURS } from "./guide";
+import type { LookSession } from "./first-look";
+import { guideOff, TOURS } from "./guide";
 import { grouped, line } from "./history";
 import { InkWashNotice } from "./InkWashNotice";
 import { keepWaiting } from "./keep-waiting";
@@ -83,7 +83,12 @@ import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from 
 import { StudioHelp } from "./StudioHelp";
 import { type Hint, StudioHint, useStudioHint } from "./StudioHints";
 import { StudioOverlay } from "./StudioOverlay";
-import { seenGuide, seenOverlay } from "./seen";
+import {
+  finishOnboarding,
+  onboardingProject,
+  restoreLocalOnboarding,
+  seenOnboarding,
+} from "./seen";
 import { keptPage, Preview, Trace } from "./shared";
 import { area, windowsIn } from "./slots";
 import { useStudioQuestion } from "./studio-questions";
@@ -169,6 +174,7 @@ export function App() {
   }, []);
   const noticed = useCallback(
     (next: Project) => {
+      restoreLocalOnboarding(next);
       const { notice, noticeId } = next;
       const step = notice ? noticeStep(noticesSeen.current, noticeId) : "none";
       if (step === "show" && notice && noticeId) {
@@ -728,10 +734,13 @@ export function App() {
   }, [clearSelection, stopSelecting, reveal, selectingCode]);
   // Smith presents a new app first, on the overlay; the look picker comes once it is closed,
   // then the guide (T2465: the picker came first, with the overlay waiting behind it).
-  const firstVisit = project && !project.making && !guideOff() && !seenGuide(project.name);
+  const projectKey = project ? onboardingProject(project) : "";
+  const firstVisit =
+    project && !project.making && !guideOff() && !seenOnboarding("guide", projectKey);
   const [layer, setLayer] = useState<LayerMode>();
   const overlaid = layer === "overlay" || layer === "closing";
-  const [presented, setPresented] = useState(false);
+  const [presentedProject, setPresented] = useState<string>();
+  const presented = presentedProject === projectKey;
   // Smith's walk through the preview after Show me the app (T3184): the stop he is at, until it
   // ends or the person acts; the look picker and the guide wait for it.
   const [walkAt, setWalkAt] = useState<number>();
@@ -739,7 +748,6 @@ export function App() {
   const walkWanted = useRef(false);
   // The walk ran: the guide opens Behavior as it starts, after the look picker if that comes.
   const walked = useRef(false);
-  const lookApp = project?.localDir ?? project?.name ?? "";
   const initialLook = Boolean(
     project &&
       !project.making &&
@@ -751,8 +759,8 @@ export function App() {
       // Only a new app, read from its history: never an app changed since it was made (T1163).
       project.asMade &&
       !guideOff() &&
-      !seenLook(lookApp) &&
-      lookFinished !== lookApp,
+      !seenOnboarding("look", projectKey) &&
+      lookFinished !== projectKey,
   );
   const showLookPreview = useRef(showWindow);
   showLookPreview.current = showWindow;
@@ -961,10 +969,25 @@ export function App() {
   const [guideLine, setGuideLine] = useState<GuideLine>();
   // The lit place of the guide's stop, which the floating panel moves off (smith-first.md §12.3).
   const [lit, setLit] = useState<{ anchor: string; box: DOMRect }>();
+  const skipGuide = useRef<() => void>(null);
   const pauseGuide = () => {
     setGuiding(false);
     setGuideLine(undefined);
     setLit(undefined);
+  };
+  const endGuide = () => {
+    finishOnboarding("guide", projectKey);
+    pauseGuide();
+    setGuideStarted(false);
+    setGuided(true);
+    if (beforeGuide.current) {
+      setSettingsOpen(beforeGuide.current.settingsOpen);
+      setLeftClosed(beforeGuide.current.leftClosed);
+      setChangesBeside(beforeGuide.current.changesBeside);
+      setManual(beforeGuide.current.manual);
+    }
+    beforeGuide.current = undefined;
+    if (narrow) showWindow("smith");
   };
   // Close before an editor's click is handled, keeping Guide mounted with its current stop.
   // Programmatic focus during a tour is not editing; Tab into a control or typing is.
@@ -1092,15 +1115,16 @@ export function App() {
     guideStarted,
     reveal,
   ]);
-  const decided = useRef(false);
+  const decided = useRef<string>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the app is read
   useEffect(() => {
-    if (!firstVisit || pickingLook || decided.current || !spec.ir) return;
-    decided.current = true;
-    if (!briefParts.length || seenOverlay(project?.name ?? "")) return setPresented(true);
+    if (!firstVisit || pickingLook || decided.current === projectKey || !spec.ir) return;
+    decided.current = projectKey;
+    if (!briefParts.length || seenOnboarding("welcome", projectKey))
+      return setPresented(projectKey);
     setLayer("overlay");
     show.start();
-  }, [firstVisit, spec.ir, pickingLook]);
+  }, [firstVisit, spec.ir, pickingLook, projectKey]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the preview is up, the overlay is closed and Smith's walk is over
   useEffect(() => {
     if (!firstVisit || !previewUp || !presented || walking || initialLook || pickingLook) return;
@@ -1122,9 +1146,7 @@ export function App() {
   const closeOverlay = (walkAfter = false) => {
     if (layer !== "overlay") return;
     walkWanted.current = walkAfter && !narrow;
-    try {
-      if (project) localStorage.setItem(presentedKey(project.name), "1");
-    } catch {}
+    if (project) finishOnboarding("welcome", projectKey);
     show.stop();
     setPanelOpen(true);
     setLayer("closing");
@@ -1303,6 +1325,7 @@ export function App() {
         />
       )}
       <Ask
+        key={projectKey}
         {...(project.ai ? { ai: project.ai } : {})}
         {...(project.aiEu ? { aiEu: true } : {})}
         {...(project.aiPrivacy ? { aiPrivacy: project.aiPrivacy } : {})}
@@ -1312,6 +1335,10 @@ export function App() {
         onClose={() => closeOverlay(true)}
         peopleRunning={people?.running}
         guiding={guiding && !guideBlocked}
+        onSkipGuide={() => {
+          if (skipGuide.current) skipGuide.current();
+          else endGuide();
+        }}
         guide={
           guiding && !guideBlocked && guideInSmith && (!narrow || phoneWindow === "smith")
             ? guideLine
@@ -1894,24 +1921,11 @@ export function App() {
             // Made again for the other way's tour, which finds its own places.
             <Suspense fallback={null}>
               <Guide
-                key={touring}
-                app={project.name}
+                key={`${projectKey}:${touring}`}
+                skipRef={skipGuide}
                 active={guiding && !guideBlocked}
                 stops={TOURS[touring]}
-                onEnd={() => {
-                  setGuiding(false);
-                  setGuideStarted(false);
-                  setGuided(true);
-                  if (beforeGuide.current) {
-                    setSettingsOpen(beforeGuide.current.settingsOpen);
-                    setLeftClosed(beforeGuide.current.leftClosed);
-                    setChangesBeside(beforeGuide.current.changesBeside);
-                    setManual(beforeGuide.current.manual);
-                  }
-                  beforeGuide.current = undefined;
-                  setLit(undefined);
-                  if (narrow) showWindow("smith");
-                }}
+                onEnd={endGuide}
                 onStop={guideStop}
                 onPlace={(anchor, box) => setLit({ anchor, box })}
                 cards={!guideInSmith}
@@ -2286,10 +2300,8 @@ export function App() {
             aiBadge={spec.ux?.aiBadge}
             onRefresh={refreshLook}
             onClose={({ error, kept }) => {
-              const finishedApp = pickingLook.project.localDir ?? pickingLook.project.name;
-              try {
-                localStorage.setItem(lookSeenKey(finishedApp), "1");
-              } catch {}
+              const finishedApp = onboardingProject(pickingLook.project);
+              finishOnboarding("look", finishedApp);
               setLookFinished(finishedApp);
               setPickingLook(undefined);
               if (kept) setLookWasKept(true);
@@ -2367,7 +2379,7 @@ export function App() {
               onSkip={() => closeOverlay()}
               onClosed={() => {
                 setLayer(floating ? "panel" : undefined);
-                setPresented(true);
+                setPresented(projectKey);
                 if (walkWanted.current && walkStops.length) setWalkAt(0);
                 walkWanted.current = false;
                 if (narrow) showWindow("smith");

@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { PictureCredit, PictureEntry } from "@smithable/ai";
+import { type PictureCredit, type PictureEntry, pickPictures } from "@smithable/ai";
 import { badgedByDefault, mediaPlaces, type PictureKind, YamlEditor } from "@smithable/core";
 import { asProject } from "./as-project.js";
 import { databasePath } from "./database.js";
@@ -477,6 +477,54 @@ export async function libraryVersion(fetchFn: Fetch): Promise<LibraryVersion | s
   } catch {
     return "the image library could not be reached";
   }
+}
+
+/** Prepare one section picture and its records for the operation's own write and undo. */
+export async function sectionLibraryPicture(dir: string, selector: string, fetchFn: Fetch) {
+  const linked = linkedRecordPath(dir);
+  if (linked) return `${linked} is a link or is not a plain file or folder.`;
+  const version = await libraryVersion(fetchFn);
+  if (typeof version === "string") return version;
+  const concept = selector.trim().toLowerCase();
+  const entries = version.entries.filter(
+    (entry) => entry.kind === "hero" || entry.kind === "sample",
+  );
+  const named =
+    entries.find((entry) => entry.id === selector) ??
+    entries.find((entry) => entry.subject?.toLowerCase() === concept);
+  const picked = named ? undefined : pickPictures(entries, { description: concept }).hero;
+  const match = named ?? entries.find((entry) => entry.id === picked?.id);
+  if (!match) return `The image library has no section picture for "${selector}".`;
+  const url = atLibrary(match.url);
+  const ext = /\.(webp|avif|jpe?g|png)$/i.exec(url)?.[1]?.toLowerCase();
+  if (!ext || !url.startsWith(`${libraryBase()}/`))
+    return `The library has no usable file for "${selector}".`;
+  const bytes = await fetchChecked(match, fetchFn);
+  if (typeof bytes === "string") return bytes;
+  const hash = sha256(bytes);
+  const file = `section-${hash}.${ext}`;
+  const path = `public/images/${file}`;
+  const local = join(dir, path);
+  const there = lstatSync(local, { throwIfNoEntry: false });
+  const old = there?.isFile() ? readTreeOrNone(local, MAX_PICTURE) : undefined;
+  if (there && (!old || sha256(old) !== hash))
+    return `The project already has a different file at ${path}.`;
+  const generated = match.generated ?? true;
+  const records = readRecords(dir);
+  records[file] = {
+    generated,
+    entry: match.id,
+    version: version.version,
+    sha256: hash,
+    ...(match.credit ? { credit: match.credit } : {}),
+  };
+  const files: { path: string; bytes: Uint8Array; fresh?: boolean }[] = [
+    { path: "public/images/pictures.json", bytes: Buffer.from(recordsText(records)) },
+  ];
+  if (!there) files.push({ path, bytes, fresh: true });
+  if (match.credit)
+    files.push({ path: "public/images/CREDITS.md", bytes: Buffer.from(creditsText(records)) });
+  return { src: `images/${file}`, alt: match.alt, generated, files };
 }
 
 /** What placing a style writes, every file fetched and checked; or why nothing is. */

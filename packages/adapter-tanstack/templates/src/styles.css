@@ -455,6 +455,12 @@
     padding-bottom: var(--ask-lane);
   }
 }
+/* The named round button takes the least room on a phone. */
+@media screen and (width < 40rem) {
+  [data-chat="corner"]:has(> [data-kit="ask-launch"]) > [data-chat="hint"] {
+    display: none;
+  }
+}
 @media print {
   [data-kit="ask-launch"] {
     display: none !important;

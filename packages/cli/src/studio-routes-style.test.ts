@@ -70,6 +70,7 @@ function studio(dir: string) {
     let answer: unknown;
     const x = {
       req: { method },
+      res: { setHeader: vi.fn() },
       url: new URL(`http://studio${path}`),
       json: (value: unknown) => {
         answer = value;
@@ -106,6 +107,48 @@ test("where a style rule applies is asked each time, with the page and section t
   });
   expect(styleWhere("In this section (hero)", { page: "home" })).toBeUndefined();
   expect(styleWhere("somewhere", place)).toBeUndefined();
+});
+
+test("Studio restores a waiting question until it is dismissed or answered", async () => {
+  const { ctx, call } = studio(project());
+  const request = "grey card text";
+  const first = await call("POST", "/api/ask", { request });
+  expect(await call("GET", "/api/ask/question")).toEqual({ request, question: first });
+
+  const other = await call("POST", "/api/ask", { request, scope: "reference-help" });
+  await call("POST", "/api/ask/question", { id: other.id });
+  expect(await call("GET", "/api/ask/question")).toEqual({ request, question: first });
+
+  await call("POST", "/api/ask/question", { id: first.id });
+  expect(await call("GET", "/api/ask/question")).toEqual({});
+
+  const second = await call("POST", "/api/ask", { request });
+  await call("POST", "/api/ask/question", { id: first.id });
+  expect(await call("GET", "/api/ask/question")).toEqual({ request, question: second });
+  await call("POST", "/api/style/place", { id: second.id, answer: "Everywhere" });
+  expect(await call("GET", "/api/ask/question")).toEqual({});
+  await call("POST", "/api/ask/question", { id: second.id });
+  expect(ctx.pending.standard?.placed).toBeDefined();
+});
+
+test("restoring a regular question carries its request and choices", async () => {
+  const { ctx, call } = studio(project());
+  const request = "add a date";
+  const question = {
+    kind: "question",
+    question: "On what?",
+    options: ["Order"],
+    usage: [],
+  } as const;
+  ctx.pending.standard = {
+    id: "question",
+    request,
+    proposal: { ...question, options: [...question.options], usage: [] },
+  };
+  expect(await call("GET", "/api/ask/question")).toEqual({
+    request,
+    question: { ...question, usage: "", id: "question" },
+  });
 });
 
 test("the answer places the rule there, with its selector and warnings; an old id is refused", async () => {

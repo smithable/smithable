@@ -10,6 +10,33 @@ import { styleQuestion } from "./studio-routes-style.js";
 export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
   const { req, url, json, body } = x;
   const { dir, log, pending, proposalVerification, capture, changed } = ctx;
+  if (url.pathname === "/api/ask/question") {
+    const current = pending.standard;
+    const proposal = current?.proposal;
+    const open =
+      current && (proposal?.kind === "question" || (proposal?.kind === "style" && !current.placed));
+    if (req.method === "GET") {
+      x.res.setHeader("Cache-Control", "no-store");
+      if (!current || !open || !proposal) return json({});
+      return json({
+        request: current.request,
+        question: {
+          kind: "question",
+          id: current.id,
+          usage: usageLine(proposal.usage),
+          ...(proposal.kind === "question"
+            ? { question: proposal.question, options: proposal.options }
+            : { ...styleQuestion(current.place ?? {}), style: true }),
+        },
+      });
+    }
+    if (req.method === "POST") {
+      const { id } = await body();
+      // A stale dismissal cannot remove a newer question or a placed style.
+      if (open && current?.id === id && pending.standard === current) delete pending.standard;
+      return json({ ok: true });
+    }
+  }
   // Search phrases for a question (T755): the page searches the docs with them beside the
   // question. The cheapest model the AI policy allows; with none, the question alone.
   if (req.method === "POST" && url.pathname === "/api/docs-phrases") {
