@@ -10,6 +10,7 @@ import {
   type OperationResult,
   operationsFor,
   parseOperationArgs,
+  refusedArgs,
 } from "@smithable/core";
 import "./database.js";
 import "./generate.js";
@@ -19,7 +20,7 @@ import "./io.js";
 import type { Io } from "./io.js";
 import "./managed.js";
 import "./op-recovery.js";
-import "./picture-style.js";
+import { sectionLibraryPicture } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -86,6 +87,35 @@ export function op(
       return 1;
     }
     args = { ...args, text: readFileSync(file, "utf8") };
+  }
+  if (
+    operation.name === "setSectionPicture" &&
+    typeof args.src === "string" &&
+    args.src.startsWith("library:")
+  ) {
+    const refusal = refusedArgs(operation, args, "person");
+    const selector = args.src.slice("library:".length).trim();
+    if (refusal || !selector) {
+      io.err(`${refusal ?? "Give a picture id or concept after library:."}\n`);
+      return 2;
+    }
+    return withOperationMutation(dir, io, async (root, run) => {
+      const picture = await sectionLibraryPicture(root, selector, flags.fetch ?? fetch);
+      if (typeof picture === "string") {
+        io.err(`${picture}\n`);
+        return 1;
+      }
+      const { files, ...placed } = picture;
+      return run(
+        operation.name,
+        { ...args, ...placed, alt: args.alt ?? placed.alt },
+        {
+          ...flags,
+          from: "host",
+          files: [...(flags.files ?? []), ...files],
+        },
+      );
+    });
   }
   return runOperation(dir, io, operation.name, args, flags);
 }
