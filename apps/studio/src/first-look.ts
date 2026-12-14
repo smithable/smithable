@@ -154,10 +154,3 @@ export async function keepLook(
 
 /** Separate from the presentation and guide marks, scoped to this browser and app. */
 export const lookSeenKey = (app: string) => `lookPickerSeen:${app}`;
-export function seenLook(app: string): boolean {
-  try {
-    return localStorage.getItem(lookSeenKey(app)) === "1";
-  } catch {
-    return false;
-  }
-}

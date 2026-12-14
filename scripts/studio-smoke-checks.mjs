@@ -7,6 +7,7 @@ import {
   openFormEntry,
   openPreviewAddress,
   openSettings,
+  openSmith,
   openStudioGuide,
   toolbarAction,
 } from "./studio-form-checks.mjs";
@@ -141,6 +142,32 @@ async function checkPreviewRange(page) {
   assert.ok(passedArrow, "Shift+Arrow is available to the app outside explicit Select mode");
 }
 
+async function checkChatReload(page, base) {
+  const post = (path, data) =>
+    page.request.post(`${base}${path}`, { headers: { "X-Smithable": "1" }, data });
+  const kept = await post("/api/said", {
+    request: "What is here?",
+    reply: "Your conversation is still here.",
+  });
+  assert.ok(kept.ok());
+  const asked = await post("/api/ask", { request: "Add a date" });
+  assert.equal((await asked.json()).kind, "question");
+  const question = page.getByText("A date on what?", { exact: true });
+  for (let turn = 0; turn < 2; turn++) {
+    await page.reload();
+    await openSmith(page);
+    await page.getByText("Your conversation is still here.", { exact: true }).waitFor();
+    await page.getByText("Add a date", { exact: true }).waitFor();
+    await question.waitFor();
+    await page.getByRole("button", { name: "Orders", exact: true }).waitFor();
+  }
+  const followUp = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/api/ask" && request.method() === "POST",
+  );
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  assert.equal((await followUp).postDataJSON().request, "Add a date (Orders)");
+}
+
 export async function checkStudioSmoke(browser, base, evidence, asMade) {
   for (const [phone, choice] of [
     [false, "Keep this look"],
@@ -185,8 +212,17 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       });
       // On a cold runner the guide waits for the preview or its own 20-second fallback.
       await page.locator("[data-guide-card]").waitFor({ timeout: 45000 });
-      await page.getByRole("button", { name: "Skip guide", exact: true }).click();
-      await page.locator("[data-guide-card]").waitFor({ state: "detached" });
+      if (phone) {
+        const hidden = await page.addStyleTag({
+          content: '[data-guide="preview"] { display: none; }',
+        });
+        await page.locator("[data-guide-card]").waitFor({ state: "detached" });
+        await hidden.evaluate((style) => style.remove());
+      } else {
+        await openSmith(page);
+        await page.getByRole("button", { name: "Skip the guide", exact: true }).click();
+        await page.locator("[data-guide-card]").waitFor({ state: "detached" });
+      }
       if (choice === "Keep this look") await lookHint.click();
       else assert.equal(await lookHint.count(), 0);
       // Skipping the guide after its fallback can still precede a cold preview's startup.
@@ -224,6 +260,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       await checkBuilder(page, phone);
       assert.equal(await look.count(), 0);
       assert.equal(await presentation.count(), 0);
+      assert.equal(await page.locator("[data-guide-card]").count(), 0);
       await checkStudioHistory(page, phone, evidence);
       if (phone) await checkAppOwnsPhoneSwipe(page);
       else {
@@ -245,6 +282,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
           if (await hide.isVisible()) await hide.click();
         }
         await checkPreviewRange(page);
+        await checkChatReload(page, base);
       }
     } catch (error) {
       await page
