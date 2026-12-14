@@ -18,23 +18,6 @@ const steps = [
 export function ReleasePlan({ name, texts, title, text }: CustomSectionProps) {
   return (
     <Section id={name} texts={texts} title={title} text={text}>
-      <style>{`
-        @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
-          @supports (animation-timeline: view()) {
-            @keyframes release-focus {
-              40%, 60% {
-                border-inline-start-color: var(--primary);
-                background-color: color-mix(in oklch, var(--primary) 8%, var(--card));
-              }
-            }
-            .release-plan > li > div {
-              animation: release-focus auto linear both;
-              animation-timeline: view();
-              animation-range: cover 38% cover 62%;
-            }
-          }
-        }
-      `}</style>
       <ol className="release-plan divide-y divide-border rounded-lg border border-border bg-card text-card-foreground">
         {steps.map(([label, status, detail], index) => (
           <li key={label}>
