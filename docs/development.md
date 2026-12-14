@@ -16,7 +16,7 @@ From a fresh Linux worktree, use a checkout on the same machine with a working i
     pnpm lint
     pnpm build
 
-Run the touched tests with `pnpm test <path>` in the same shell. The script copies the dependency directories into the worktree and leaves pnpm and Vite run caches to be created locally. The export keeps pnpm from trying to refresh the copied installation. Use a matching prepared checkout again if the lockfile changes.
+Run the touched tests with `pnpm test <path>` in the same shell. The script copies the dependency directories into the worktree, checks that each workspace package's required dependencies are present, and leaves pnpm and Vite run caches to be created locally. If a package is missing from the source checkout, use a prepared checkout at current main. The export keeps pnpm from trying to refresh the copied installation. Use a matching prepared checkout again if the lockfile changes.
 
 ## Everyday
 
