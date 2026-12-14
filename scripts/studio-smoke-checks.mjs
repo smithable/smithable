@@ -142,6 +142,58 @@ async function checkPreviewRange(page) {
   assert.ok(passedArrow, "Shift+Arrow is available to the app outside explicit Select mode");
 }
 
+async function checkMobileAsk(page) {
+  const iframe = page.locator('iframe[title="App preview"]');
+  const src = await iframe.getAttribute("src");
+  assert.ok(src, "The CRM preview needs an address");
+  const customers = new URL("/customers", new URL(src, page.url()));
+  const customerPage = await page.context().newPage();
+  try {
+    await customerPage.setViewportSize({ width: 390, height: 844 });
+    await customerPage.goto(customers.href);
+    const launcher = customerPage.getByRole("button", { name: "Ask", exact: true });
+    await launcher.waitFor();
+    await customerPage.locator("body[data-hydrated=true]").waitFor();
+    const mobileAsk = await launcher.evaluate((button) => {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+      const box = button.getBoundingClientRect();
+      const list = document.querySelector('[data-kit="model-table"]');
+      const walker = list && document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let lines = 0;
+      const overlaps = [];
+      while (walker?.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.textContent?.trim()) continue;
+        range.selectNodeContents(node);
+        for (const text of range.getClientRects()) {
+          if (!text.width || !text.height || text.bottom <= 0 || text.top >= innerHeight) continue;
+          lines++;
+          if (
+            text.left < box.right &&
+            text.right > box.left &&
+            text.top < box.bottom &&
+            text.bottom > box.top
+          )
+            overlaps.push(node.textContent.trim());
+        }
+      }
+      const hint = button.parentElement?.querySelector('[data-chat="hint"]');
+      return {
+        round: box.width > 0 && box.width === box.height,
+        hintVisible: !!hint?.getClientRects().length,
+        lines,
+        overlaps,
+      };
+    });
+    if (!mobileAsk.round || mobileAsk.hintVisible || !mobileAsk.lines || mobileAsk.overlaps.length)
+      throw new Error(`Ask at the end of the phone's Customers list: ${JSON.stringify(mobileAsk)}`);
+    console.log("  ✓ The round Ask button leaves customer text clear at 390px");
+  } finally {
+    await customerPage.close();
+  }
+}
+
 async function checkChatReload(page, base) {
   const post = (path, data) =>
     page.request.post(`${base}${path}`, { headers: { "X-Smithable": "1" }, data });
@@ -262,8 +314,10 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       assert.equal(await presentation.count(), 0);
       assert.equal(await page.locator("[data-guide-card]").count(), 0);
       await checkStudioHistory(page, phone, evidence);
-      if (phone) await checkAppOwnsPhoneSwipe(page);
-      else {
+      if (phone) {
+        await checkMobileAsk(page);
+        await checkAppOwnsPhoneSwipe(page);
+      } else {
         await codeModeOn(page);
         await page.getByRole("tab", { name: "Code", exact: true }).click();
         await page.getByRole("region", { name: "Code", exact: true }).waitFor();
