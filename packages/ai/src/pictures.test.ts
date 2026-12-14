@@ -1,7 +1,7 @@
 import { validateContent, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import libraryText from "./library-samples.test.json?raw";
-import { type PictureEntry, pickPictures, words } from "./pictures.js";
+import { eligiblePictures, type PictureEntry, pickPictures, words } from "./pictures.js";
 
 const entry = (id: string, kind: string, tags: string[]): PictureEntry => ({
   id,
@@ -385,4 +385,17 @@ test("a reload passes the tied best heroes, then reaches the others that fit (T2
   expect(new Set(seen.slice(0, 2))).toEqual(new Set(["hero-yoga-a", "hero-yoga-b"]));
   expect(seen[2]).toBe("hero-yoga-class");
   expect(seen[3]).toBe(seen[0]);
+});
+
+test("hero eligibility includes both tied choices before the draw, never an unrelated subject", () => {
+  const a = entry("a", "hero", ["canoe"]);
+  const b = entry("b", "hero", ["canoe"]);
+  const index = [a, b, entry("c", "hero", ["clock"])];
+  const options = { description: "Canoe rentals" };
+  const eligible = eligiblePictures(index, options).heroes.good;
+  expect(eligible.map((e) => e.id).sort()).toEqual(["a", "b"]);
+  const first = pickPictures(index, options).hero;
+  expect(eligible).toContain(first);
+  expect(pickPictures(index, options).hero).toBe(first);
+  expect(eligiblePictures(index, { description: "Kayaks" }).heroes.good).toEqual([]);
 });

@@ -7,6 +7,7 @@ import {
   formatDiagnostic,
   type Language,
   sectionImages,
+  themeCharacters,
   validateAuth,
   validateContent,
   validateSpec,
@@ -16,6 +17,16 @@ import {
 import { completeDraftJson } from "./draft-json.js";
 import { languageNote } from "./language.js";
 import { type Provider, REPAIRS, type Usage } from "./provider.js";
+
+/** Same cached guidance for both draft formats. Imports keep the source site's look. */
+export function themeGuidance() {
+  const lines = themeCharacters().map(
+    ({ preset, character, avoid }) =>
+      `${preset}: ${character}.${avoid.length ? ` Avoid ${avoid.join(", ")}.` : ""}`,
+  );
+  return `Keep the starter's theme unless the description calls for another. Choose by the requested look. Built-in presets:
+${lines.join("\n")}`;
+}
 
 export type SpecFiles = Record<string, string>;
 
@@ -226,12 +237,14 @@ export async function draftProject(options: {
   language?: Language;
   preserveSourceCopy?: boolean;
   starter: SpecFiles;
+  fromWebsite?: boolean;
   /** Allowed by the AI policy, cheapest first (see `route`); the strongest is tried first. */
   providers: Provider[];
 }): Promise<Draft> {
   const usage: Usage[] = [];
   if (options.providers.length === 0)
     return { kind: "failed", message: "No model is available under the AI policy.", usage };
+  const system = options.fromWebsite ? SYSTEM : `${SYSTEM}\n\n${themeGuidance()}`;
   const example = FILES.filter((f) => options.starter[f])
     .map((f) => `${f}:\n${fenced(options.starter[f] as string)}`)
     .join("\n\n");
@@ -245,7 +258,7 @@ export async function draftProject(options: {
       try {
         files = (await completeDraftJson(
           provider,
-          { system: SYSTEM, user: prompt, schema: answerSchema() },
+          { system, user: prompt, schema: answerSchema() },
           usage,
         )) as SpecFiles;
       } catch (error) {

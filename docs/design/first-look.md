@@ -216,10 +216,11 @@ type.” Keep the lines beside the theme definitions, keyed by preset, and prese
 the same. No new project setting.
 
 Both draft prompts share that list and the instruction to keep the nearest starter’s effective
-preset unless the description calls for another. The file draft can retain it. The operations
-draft starts empty, so give it the same starting preset through `setTheme` before applying its
-operations. A later explicit choice wins. Test both prompts and a draft that omits the theme.
-Leave existing projects and imported website looks alone.
+app preset unless the description calls for another. With no match, the usual neutral
+`records` starter supplies its app preset (currently `minimal`). Without a starter, seed nothing.
+The file draft can retain the preset. The operations draft starts empty, so make `setTheme`
+its first ordinary operation. Undo sees the same history and a later explicit choice wins.
+Test both prompts, both fallbacks and an explicit change. Skip this step for website imports.
 
 ### What the files must pass
 
@@ -228,15 +229,15 @@ landing-page overrides. Use the same checks as creation. Report the starter, pag
 choice. Three examples show where the checks belong.
 
 - **Theme.** Record concrete exclusions alongside the character and use them to render its
-  “avoid” phrase. Compare them with observable layout requirements or a reviewed visual
-  brief kept with the starter test data (for example, “bold poster type”). Briefs describe
-  intent without naming presets. Test an incompatible pair. Leave subjective fit to review.
+  “avoid” phrase. Check only concrete exclusions against the actual sections, such as a
+  card grid on a theme whose flat cards blend into the page. Test an incompatible pair.
+  Leave subjective fit to review.
 - **Hero.** Run the UX checks with the actual sections and content. For example, a header over
   a hero needs a layout that supports it. A starter with no hero needs no hero picture.
   Keep rendering and contrast rules in the kit and validators.
 - **Pictures.** Use the starter description, parsed records and content with the same creation
   styles and `pickPictures`. Keep a versioned offline index fixture and identify fixed library
-  assets by source ID. Share the picker’s eligible choices before tie-breaking, so another
+  assets by source ID. Export the picker’s own eligible choices before tie-breaking, so another
   equally good hero passes and an unrelated one fails. Check the mark and samples in their
   own slots. A missing match leaves a plain hero. Test a miss, a tie and a wrong subject.
 

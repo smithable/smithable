@@ -32,6 +32,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- New drafts start with the chosen starter’s theme. Both draft formats describe the built-in presets in gallery order and can change the look when the description calls for it. Website imports retain their own styling path.
+
 - Field contrast checks skip a call to action’s hidden field when it has a background picture. The dark aurora check includes the extra streaks only on pages that can show the site frame.
 
 - The Product starter’s release plan now loads its row highlight from the app stylesheet so it works under the production content policy.
