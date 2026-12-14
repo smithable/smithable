@@ -7,6 +7,7 @@ import { isSitePersonNameShape, replaceSitePersonalText } from "./site-personal.
 import { WEBSITE_PLACEHOLDER, type WebsiteAsset } from "./website-assets.js";
 import type { WebsiteContext } from "./website-context.js";
 import { digest, rasterType } from "./website-input.js";
+import { websiteWidths } from "./website-widths.js";
 
 /** Apply image selection through the same YAML operation layer as owner edits. */
 function writeWebsiteContent(source: string, value: unknown): string {
@@ -41,6 +42,33 @@ function writeWebsiteContent(source: string, value: unknown): string {
 
 const extension = (type: string) =>
   type === "image/jpeg" ? "jpg" : type === "image/png" ? "png" : "webp";
+// Only observed facts and navigation vote. A tie is not evidence for either trade.
+export function tradeSubject(context: WebsiteContext) {
+  const { fields, navigation } = context.input.facts;
+  const words = [...fields, ...navigation]
+    .filter(
+      (f) =>
+        f.basis === "observed" && ["name", "service", "product", "navigation"].includes(f.kind),
+    )
+    .map((f) => f.value);
+  const trades = [
+    ["plumbing plumber pipes", /plumb|rörmok|putki/i],
+    ["electrician electrical wiring", /electric|elektr|sähkö/i],
+    ["construction builder carpentry renovation", /construct|build|carpent|renovat|bygg|rakenn/i],
+    ["painting painter decorating", /paint|målare|maalaus/i],
+    ["garden landscaping", /garden|landscap|trädgård|puutarha/i],
+    ["restaurant cafe food", /restaurant|café|cafe|baker|restaurang|ravintola|kahvila/i],
+    ["haircut barber salon", /hair|barber|salon|frisör|kampaamo/i],
+    ["accounting bookkeeping", /accounting|bookkeep|bokför|kirjanpit/i],
+    ["car repair mechanic garage", /mechanic|garage|auto repair|bilverkstad/i],
+  ] as const;
+  const scores = trades
+    .map(([subject, pattern]) => ({ subject, count: words.filter((w) => pattern.test(w)).length }))
+    .sort((a, b) => b.count - a.count);
+  if (scores[0]?.count) return scores[0].count === scores[1]?.count ? undefined : scores[0].subject;
+  return context.heroSubject;
+}
+
 /** Purely selected illustrations, authorized originals, or a placeholder; never a new image backend. */
 export async function websitePictures(options: {
   context: WebsiteContext;
@@ -161,24 +189,21 @@ export async function websitePictures(options: {
       factualPhotoReview: true,
     });
   }
-  const landing = options.ir.pages.find((page) => page.pattern.kind === "landing");
+  const landings = options.ir.pages.filter((page) => page.pattern.kind === "landing");
+  const landing = landings.find((page) => page.route === "/") ?? landings[0];
   const hero =
     landing?.pattern.kind === "landing"
       ? landing.pattern.sections.find((section) => section.kind === "hero")
       : undefined;
-  let chosen =
-    assets.find((asset) => asset.role === "hero") ??
-    assets.find((asset) => !["logo", "icon"].includes(asset.role));
-  const needsPicture =
-    landing?.pattern.kind === "landing" &&
-    landing.pattern.sections.some((section) =>
-      ["hero", "gallery", "mediaText"].includes(section.kind),
-    );
-  // A gallery or a picture beside text is nothing without a picture; a hero is its text (T3205).
-  const needsFilling =
-    landing?.pattern.kind === "landing" &&
-    landing.pattern.sections.some((section) => ["gallery", "mediaText"].includes(section.kind));
-  if (!chosen && needsPicture && landing) {
+  let chosen = assets.find((asset) => asset.role === "hero");
+  const needsFilling = landings.some(
+    (p) =>
+      p.pattern.kind === "landing" &&
+      p.pattern.sections.some((s) => ["gallery", "mediaText"].includes(s.kind)),
+  );
+  if (!chosen && (hero || needsFilling) && landing) {
+    const subject = tradeSubject(options.context);
+    if (!subject) options.io.out("No single trade matched. Looking for a general illustration.\n");
     const library =
       options.allowLibrary === false || process.env.SMITHABLE_NO_PICTURES === "1"
         ? []
@@ -194,9 +219,7 @@ export async function websitePictures(options: {
             files: options.files,
             io: options.io,
             website: true,
-            ...(options.context.contentMode === "sample"
-              ? { heroSubject: options.context.heroSubject ?? "" }
-              : {}),
+            heroSubject: subject ?? "general abstract illustration",
           }).catch(() => []);
     for (const picture of library) {
       if (!picture.sourceUrl || (!picture.generated && !picture.credit)) continue;
@@ -236,6 +259,13 @@ export async function websitePictures(options: {
       assets.push(asset);
       chosen ??= asset;
     }
+    if (!chosen)
+      options.io.out(
+        options.allowLibrary === false || process.env.SMITHABLE_NO_PICTURES === "1"
+          ? "Website picture lookup is disabled.\n"
+          : "The picture library returned no usable hero picture.\n",
+      );
+    chosen ??= assets.find((asset) => !["logo", "icon"].includes(asset.role));
     if (!chosen && needsFilling) {
       const sha256 = digest(WEBSITE_PLACEHOLDER),
         file = `library/${sha256}.png`;
@@ -267,6 +297,8 @@ export async function websitePictures(options: {
     return parent[key] as Record<string, unknown>;
   };
   const pages = child(text, "pages");
+  const photographs = assets.filter((asset) => !["logo", "icon"].includes(asset.role));
+  const sizes = websiteWidths(pictures, assets, (message) => options.io.out(message));
   // The hero shows the business's own picture or one of its subject, or none: its text on the
   // theme's field. A placeholder is no picture of anything, so the hero never takes it (T3205).
   const shown = chosen?.source.kind === "placeholder" ? undefined : chosen;
@@ -282,6 +314,7 @@ export async function websitePictures(options: {
       if (!picture) throw new Error("The hero image has no placed asset.");
       section.image = {
         src: shown.path,
+        ...sizes.get(shown.path),
         alt: picture.alt,
         ...(picture.generated ? { generated: true } : {}),
       };
@@ -292,20 +325,22 @@ export async function websitePictures(options: {
         ? "Concept image · People and contact details are samples"
         : "People and contact details are samples";
   }
-  if (landing?.pattern.kind === "landing") {
-    const page = child(pages, landing.id);
-    const photographs = assets.filter((asset) => !["logo", "icon"].includes(asset.role));
-    for (const section of landing.pattern.sections) {
+  for (const entry of landings) {
+    if (entry.pattern.kind !== "landing") continue;
+    for (const section of entry.pattern.sections) {
+      if (section.kind !== "gallery" && section.kind !== "mediaText") continue;
+      const page = child(pages, entry.id);
       if (section.kind === "gallery") {
         const target = child(page, section.name);
         target.items = photographs.slice(0, 8).map((asset) => ({
           image: {
             src: asset.path,
+            ...sizes.get(asset.path),
             alt:
               pictures.find((picture) => `images/${picture.file}` === asset.path)?.alt ??
               "Business photograph",
           },
-          caption: asset.concept ? "Concept image" : "",
+          ...(asset.concept ? { caption: "Concept image" } : {}),
         }));
       } else if (section.kind === "mediaText" && photographs[0]) {
         const asset = photographs[0];
@@ -314,10 +349,11 @@ export async function websitePictures(options: {
         const target = child(page, section.name);
         target.image = {
           src: asset.path,
+          ...sizes.get(asset.path),
           alt: picture.alt,
           ...(picture.generated ? { generated: true } : {}),
         };
-        target.caption = asset.concept ? "Concept image" : "";
+        if (asset.concept) target.caption = "Concept image";
       }
     }
   }

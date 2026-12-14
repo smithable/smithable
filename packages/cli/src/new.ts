@@ -105,6 +105,7 @@ import {
   type WebsiteGenerationInput,
 } from "./website-input.js";
 import { sourceFontTheme, sourceLayout, sourceSectionLooks } from "./website-layout.js";
+import { placeWebsitePages, websitePages } from "./website-sections.js";
 
 export {
   type AccessChoice,
@@ -286,6 +287,7 @@ export async function create(
     looked: false,
     sampleData: options.sampleData !== false,
   };
+  let pages: ReturnType<typeof websitePages> = [];
   let layout: ReturnType<typeof sourceLayout> = [];
   if (options.from) {
     const { ownPictures } = siteConsent(options);
@@ -293,6 +295,7 @@ export async function create(
     if (consent !== true) return consent;
     try {
       const site = await readSite(options.from, { allowAssets: ownPictures });
+      pages = websitePages(site.bundle.pages, options.contentMode === "full");
       if (options.contentMode === "full") layout = sourceLayout(site.bundle.pages);
       if (site.reading.tooLittle && options.contentMode !== "full")
         throw new PageError(
@@ -701,6 +704,17 @@ export async function create(
             options: ["Another name"],
           },
         ];
+    }
+    if (website && pages.length && !options.websiteOwnerDescription) {
+      const draftSpec = validateSpec({
+        path: "smithable.yml",
+        text: files["smithable.yml"] ?? "",
+      }).ir;
+      if (draftSpec)
+        files = replaceWebsitePersonalFiles(
+          placeWebsitePages(files, draftSpec, pages, fullWebsiteImport),
+          website,
+        );
     }
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
