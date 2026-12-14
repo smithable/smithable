@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { git, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import { git, gitRead, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
+import { sha256 } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { restore } from "./restore.js";
 
@@ -76,6 +77,33 @@ async function redoLocked(
   // a request of its own, against the source as it is now. A record from before 2026-11-03 still
   // has them among its arguments; they are left out.
   const { expectedRevision: _revision, requestId: _request, ...args } = recorded.args ?? {};
+  const picture =
+    recorded.op === "setSectionPicture" &&
+    typeof args.generated === "boolean" &&
+    typeof args.src === "string" &&
+    /^images\/section-([a-f0-9]{64})\.(?:webp|avif|jpe?g|png)$/.exec(args.src);
+  if (picture) {
+    // Redo uses what was committed, even if the library's live version has changed.
+    const path = `public/${picture[0]}`;
+    const file = gitRead(dir, ["show", `${target.change}:${path}`], 2 * 1024 * 1024);
+    if (!file.ok || sha256(file.bytes) !== picture[1]) {
+      io.err("The original library picture could not be read from this change.\n");
+      return 1;
+    }
+    const files = [{ path, bytes: file.bytes }];
+    for (const recordPath of ["public/images/pictures.json", "public/images/CREDITS.md"]) {
+      const saved = gitRead(dir, ["show", `${target.change}:${recordPath}`]);
+      if (saved.ok) files.push({ path: recordPath, bytes: saved.bytes });
+    }
+    return run(recorded.op, args, {
+      yes: true,
+      from: "host",
+      files,
+      expectedRevision: projectRevision(dir),
+      trailer: `Smithable-Redo: ${target.undo}`,
+      outcome: flags.outcome,
+    });
+  }
   return run(recorded.op, recorded.op === "applyTheme" ? args : (recorded.args ?? {}), {
     yes: true,
     expectedRevision: projectRevision(dir),

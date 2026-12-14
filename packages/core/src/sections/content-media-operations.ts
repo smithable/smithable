@@ -26,6 +26,7 @@ export const setSectionPicture: Operation<{
   section: string;
   src?: string;
   asset?: string;
+  generated?: boolean;
   rendition?: { width: number; widths?: number[] };
   library?: { provider: string; style: string; subject: string };
   alt?: string;
@@ -48,7 +49,14 @@ export const setSectionPicture: Operation<{
       ),
       src: {
         type: "string",
-        description: "The file, e.g. images/team.webp (webp, avif, jpg or png); none removes it.",
+        description:
+          "The file, e.g. images/team.webp (webp, avif, jpg or png); in the CLI library:<id or concept> selects a library picture. No src removes it.",
+      },
+      generated: {
+        type: "boolean",
+        description:
+          "Whether the local library picture was made by an image model, from its record.",
+        "x-host": true,
       },
       asset: {
         type: "string",
@@ -112,13 +120,15 @@ export const setSectionPicture: Operation<{
   destructive: () => false,
   apply(
     { content, translations },
-    { page, section, src: file, asset, rendition, library, alt, item, was },
+    { page, section, src: file, asset, generated, rendition, library, alt, item, was },
     ir,
   ) {
     if (file !== undefined && asset !== undefined)
       throw new OperationError("Give the picture's file or a stored file, not both.");
     if (library && asset === undefined)
       throw new OperationError("Only a stored file comes from the picture library.");
+    if (generated !== undefined && file === undefined)
+      throw new OperationError("Only a local library picture has this origin.");
     // Either names the new picture; the checks below that ask whether one is given ask of both.
     const src = file ?? asset;
     const found = ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section);
@@ -204,6 +214,7 @@ export const setSectionPicture: Operation<{
       : asset !== undefined
         ? { asset, alt: text, ...made }
         : { src: file as string, alt: text };
+    if (generated !== undefined) image.generated = generated;
     // A library photograph says so beside its kind, as the image library's pictures do; a later
     // change of style replaces only these (picture-providers.md §4, §5).
     // Its origin is the service's record: a photograph, so no AI mark or kept answer stays from before.

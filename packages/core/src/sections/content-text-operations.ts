@@ -100,12 +100,21 @@ export const setTexts: Operation<{ texts: Record<string, string>; language?: str
     `Change ${Object.keys(texts).length} texts${language ? ` in ${language}` : ""}`,
   destructive: () => false,
   apply(editors, { texts, language }, ir) {
-    for (const [path, text] of Object.entries(texts))
-      setText.apply(
-        editors,
-        { path: path.split("."), text, ...(language ? { language } : {}) },
-        ir,
-      );
+    const content = contentIn(editors, language);
+    for (const [path, text] of Object.entries(texts)) {
+      const parts = path.split(".");
+      if (/^pages\.[^.]+\.[^.]+\.items\.\d+(?:\.|$)/.test(path)) {
+        const item = parts.slice(0, 5);
+        const section = ir.pages
+          .find((page) => page.id === parts[1])
+          ?.sections.find((entry) => entry.name === parts[2]);
+        if (section && sectionItemTexts(section.kind) && !content.has(item))
+          throw new OperationError(
+            `There is no ${item.join(".")}. Use setItems to set the section's list first.`,
+          );
+      }
+      setText.apply(editors, { path: parts, text, ...(language ? { language } : {}) }, ir);
+    }
     return [];
   },
 };
