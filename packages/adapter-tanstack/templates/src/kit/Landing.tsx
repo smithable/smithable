@@ -142,6 +142,39 @@ function LandingLayoutView({
   }, [compactOn]);
   // An open phone menu stands on the bar's own surface, not on the picture; so does the card.
   const small = compactOn && compact && !open;
+  /* inverse-header */
+  useEffect(() => {
+    if (!small) return;
+    const bar = document.querySelector<HTMLElement>('[data-part="header"][data-compact]');
+    const landing = bar?.closest('[data-kit="landing"]');
+    if (!bar || !landing) return;
+    const bands = Array.from(landing.querySelectorAll('[data-band="inverse"]'));
+    if (!bands.length) return;
+    // Follow the centre of the bar in either direction. The band padding includes
+    // two rem beyond the fade, so the switch is complete before the words reach it.
+    const update = () => {
+      const centre = bar.getBoundingClientRect().top + bar.offsetHeight / 2;
+      const inset = 2 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const overBand = bands.some((band) => {
+        const { top, bottom } = band.getBoundingClientRect();
+        const edge = Number.parseFloat(getComputedStyle(band).paddingTop) - inset;
+        return top + edge <= centre && centre < bottom - edge;
+      });
+      bar.toggleAttribute("data-on-inverse", overBand);
+    };
+    update();
+    const size = new ResizeObserver(update);
+    size.observe(landing);
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      size.disconnect();
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      bar.removeAttribute("data-on-inverse");
+    };
+  }, [small, page]);
+  /* end-inverse-header */
   const clear = onHero && !open && !small;
   const menu = (site?.menu ?? []).filter((m) => !m.access || allows(m.access, viewer ?? null));
   const contact = site?.contact;

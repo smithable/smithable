@@ -95,3 +95,15 @@ test("cards said none bring the glass file only under a theme of glass cards, to
   expect(none("modern")).not.toContain(LOOK_FILES.glass);
   expect(none("dusk")).toContain(LOOK_FILES.glass);
 });
+
+test("the compact header follows inverse bands even without a field", () => {
+  const withBand = generate(
+    "smithableUx: 0.1\npages:\n  home:\n    header: { compact: scroll }\n    sections: { faq: { band: inverse } }\n",
+  );
+  for (const path of ["src/kit/Landing.tsx", "src/styles.css"]) {
+    const file = (files: typeof withBand) => files.find((f) => f.path === path)?.content;
+    expect(file(withBand)).toContain("data-on-inverse");
+    expect(file(generate(productUx))).toContain("data-on-inverse");
+    expect(file(generate())).not.toContain("data-on-inverse");
+  }
+});
