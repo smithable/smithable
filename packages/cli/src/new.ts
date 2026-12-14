@@ -1,6 +1,4 @@
 import {
-  accessSync,
-  constants,
   cpSync,
   existsSync,
   lstatSync,
@@ -66,6 +64,15 @@ import {
   starterFor,
 } from "./new-access.js";
 import {
+  BUILDING,
+  copyable,
+  entriesIn,
+  foundAside,
+  MOVING,
+  PREPARED,
+  stamp,
+} from "./new-build-files.js";
+import {
   administered,
   defaultAssumptions,
   gitEmail,
@@ -117,6 +124,7 @@ export {
   publicRecords,
   starterFor,
 } from "./new-access.js";
+export { BUILDING, filesIn } from "./new-build-files.js";
 export {
   administered,
   defaultAssumptions,
@@ -1002,47 +1010,12 @@ const sampleSpec = <T>(ir: T, map: Parameters<typeof replaceSitePersonalText>[1]
     ),
   );
 
-/**
- * Every path in a folder, its folders too, relative to it; prepared packages count as one entry.
- * What a stopped build keeps (T2561): a draft's folder already holds files the build adds beside.
- */
-export function filesIn(dir: string, at = ""): string[] {
-  return readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => {
-    const path = at ? `${at}/${entry.name}` : entry.name;
-    return entry.isDirectory() && !PREPARED.includes(path) ? [path, ...filesIn(dir, path)] : [path];
-  });
-}
-
-/** The folder a build works in, inside the project so it is always on the same file system (T2561). */
-export const BUILDING = ".smithable-build";
-/** Left in BUILDING while its files move in, so a crash there is found by the next build. */
-const MOVING = ".moving";
-
 /** Said when a build stops: nothing of the person's was touched. */
 export const STOPPED_UNCHANGED =
   "The folder is as it was before the build: it worked in a folder of its own, now removed.";
 /** Said when a stop came during the final pass, which is short and always runs to its end. */
 export const STOPPED_AFTER_PASS =
   "The stop came while the build moved its files in; that step ran to its end, so the app is complete.";
-
-/** Why a build will not start when BUILDING is already there: it never reuses or follows one. */
-function foundAside(at: string): string {
-  const crashed = lstatSync(at).isDirectory() && existsSync(join(at, MOVING));
-  return crashed
-    ? `An earlier build stopped while moving its files in, and ${at} holds the rest of them. To finish it, move what is in that folder into the project (replacing what is there) and remove it; to discard it, remove it and build again. Nothing was changed.\n`
-    : `${at} is already there and was not made by this build. Remove or rename it, then build again. Nothing was changed.\n`;
-}
-
-/** What a copied entry was, to tell later whether the build changed it (never its contents). */
-function stamp(path: string): string {
-  const s = lstatSync(path, { bigint: true });
-  const link = s.isSymbolicLink() ? readlinkSync(path) : "";
-  // The birth time too: a new entry can get the inode number of the one it replaced. (A folder's
-  // change time moves when the pass removes what is in it, so it is left out.)
-  return s.isDirectory()
-    ? `dir ${s.ino} ${s.birthtimeNs} ${s.mode}`
-    : `${s.ino} ${s.ctimeNs} ${s.birthtimeNs} ${s.size} ${s.mtimeNs} ${s.mode} ${link}`;
-}
 
 /**
  * Runs a build in a folder of its own inside `dir` (T2561): the project's files are copied in and
@@ -1152,27 +1125,6 @@ export async function buildAside(
   }
 }
 
-/** A file or folder anyone may read: what a build copies, and so may change or remove. */
-function copyable(path: string): boolean {
-  const s = lstatSync(path);
-  if (!s.isFile() && !s.isDirectory()) return false;
-  try {
-    accessSync(path, constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Every path under `dir`, folders before what is in them. */
-function entriesIn(dir: string, at = "", skip: string[] = []): string[] {
-  return readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => {
-    const path = at ? `${at}/${entry.name}` : entry.name;
-    if (skip.includes(path)) return [];
-    return entry.isDirectory() ? [path, ...entriesIn(dir, path)] : [path];
-  });
-}
-
 /**
  * The final pass (buildAside): an entry the build removed or replaced is removed, only as far as
  * it was copied (a folder keeps what was never copied) and only while it is still what was
@@ -1240,9 +1192,6 @@ function moveIn(
   };
   walk("");
 }
-
-/** What may be in a new project's folder before it is made: its packages, put in place. */
-const PREPARED = ["node_modules", "pnpm-lock.yaml"];
 
 /** `smithable new --from-draft <dir>`: build what `smithable content` drafted, as `new` would. */
 export async function buildDraft(
