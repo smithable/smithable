@@ -335,9 +335,10 @@ export function PicturesInput({
                   </span>
                 )}
               </div>
-              <Label htmlFor={`${id}-alt-${i}`}>{w.pictureDescriptionN(i + 1)}</Label>
+              <Label htmlFor={`${id}-alt-${i}`}>{w.pictureDescription}</Label>
               <Input
                 id={`${id}-alt-${i}`}
+                aria-label={`${w.pictureDescription} · ${w.pictureDescriptionN(i + 1)}`}
                 value={p.alt}
                 maxLength={200}
                 onChange={(e) =>
