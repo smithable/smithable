@@ -190,7 +190,9 @@ export function SignIn({
         <p className="text-muted-foreground">{w.signInUnavailable(appName)}</p>
       )}
       {failure && (
-        <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{failure}</p>
+        <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+          {failure}
+        </p>
       )}
       {devRoles && onDevRole && (
         <div className="space-y-2 border-t pt-4">
