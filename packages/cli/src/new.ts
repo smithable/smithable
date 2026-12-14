@@ -43,15 +43,13 @@ import { summarize } from "@smithable/index";
 import { confirm, providersFor, usageLine } from "./ask.js";
 import { type ContentDraft, readDraft, stashDraft, writeDraft } from "./content-draft.js";
 import { askIn, languageAsked, PageError, siteNameOf } from "./from-page.js";
-import { generate } from "./generate.js";
 import {
   type GenerationBound,
   type GenerationBudget,
   generationBudget,
 } from "./generation-budget.js";
-import { ensureRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
-import { exec, type Io, tool } from "./io.js";
+import type { Io } from "./io.js";
 import { type ModelProgress, nextModelHint, withProgress } from "./model-progress.js";
 import {
   type AccessChoice,
@@ -63,6 +61,7 @@ import {
   publicNote,
   starterFor,
 } from "./new-access.js";
+import { build, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
 import {
   BUILDING,
   copyable,
@@ -84,7 +83,7 @@ import {
   withTimeZone,
 } from "./new-files.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
-import { addLibraryPictures, dropMissingPictures, placePictures } from "./pictures.js";
+import { addLibraryPictures, placePictures } from "./pictures.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
@@ -99,7 +98,6 @@ import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-as
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
   prepareWebsiteContext,
-  replaceWebsitePersonalArtifacts,
   replaceWebsitePersonalFiles,
   type WebsiteContext,
   websitePictures,
@@ -124,6 +122,7 @@ export {
   publicRecords,
   starterFor,
 } from "./new-access.js";
+export { STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
 export { BUILDING, filesIn } from "./new-build-files.js";
 export {
   administered,
@@ -1010,13 +1009,6 @@ const sampleSpec = <T>(ir: T, map: Parameters<typeof replaceSitePersonalText>[1]
     ),
   );
 
-/** Said when a build stops: nothing of the person's was touched. */
-export const STOPPED_UNCHANGED =
-  "The folder is as it was before the build: it worked in a folder of its own, now removed.";
-/** Said when a stop came during the final pass, which is short and always runs to its end. */
-export const STOPPED_AFTER_PASS =
-  "The stop came while the build moved its files in; that step ran to its end, so the app is complete.";
-
 /**
  * Runs a build in a folder of its own inside `dir` (T2561): the project's files are copied in and
  * its prepared dependencies moved in, so nothing of the person's is written while it runs. Only
@@ -1229,56 +1221,6 @@ export async function buildDraft(
   if (built === 0) aside.drop();
   else aside.restore();
   return built;
-}
-
-async function build(
-  dir: string,
-  io: Io,
-  options: {
-    /** The project folder as the person knows it; `dir` is where the build works (buildAside). */
-    shown: string;
-    dropMissing: boolean;
-    sampleData: boolean;
-    website?: WebsiteContext;
-    installed?: boolean;
-    onStage?: (stage: "preparing" | "drafting" | "building") => void;
-    onWebsite?: (summary: { assetManifestDigest?: string }) => void;
-  },
-): Promise<number> {
-  const { website, sampleData } = options;
-  if (options.dropMissing) dropMissingPictures(dir, io);
-  options.onStage?.("building");
-  const code = await generate(dir, io, {
-    tools: true,
-    force: false,
-    ...(options.installed ? { installed: true } : {}),
-  });
-  if (code !== 0) return code;
-  if (website) {
-    try {
-      replaceWebsitePersonalArtifacts(dir, website, true);
-    } catch (error) {
-      // Stopped on the source's details (T2561): buildAside removes everything it made.
-      io.err(`${error instanceof Error ? error.message : String(error)}\n${STOPPED_UNCHANGED}\n`);
-      return 1;
-    }
-    const review = assetReview(dir);
-    if (review.diagnostics.length) {
-      io.err(`${review.diagnostics.join("\n")}\n`);
-      return 1;
-    }
-    options.onWebsite?.({ assetManifestDigest: review.manifestDigest });
-  }
-  if (sampleData && exec(...tool(dir, "tsx", ["src/db/seed.ts"]), dir) !== 0)
-    io.err("Could not add sample data; the app works without it.\n");
-  // History from the moment the project is made (B 79, cloud #348): a project published before
-  // any change has a commit to check out and to name its engine by. Changes, undo and the change
-  // numbers read this commit as the start, not a change.
-  ensureRepository(dir);
-  io.out(
-    `\nCreated ${options.shown}. Open it in Studio, to see it and change it:\n\n  cd ${options.shown}\n  smithable studio\n\nor only run the app with smithable run.\n`,
-  );
-  return 0;
 }
 
 /**
