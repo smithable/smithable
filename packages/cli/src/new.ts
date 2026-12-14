@@ -81,6 +81,7 @@ import {
   withTimeZone,
 } from "./new-files.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
+import { sampleSpec } from "./new-site-samples.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
 import { sampleSiteFocus } from "./site-facts.js";
@@ -995,18 +996,6 @@ export async function create(
     Boolean(options.installed),
   );
 }
-
-/** A site's IR for its sample request: no `description`, and its people replaced in the rest. */
-const sampleSpec = <T>(ir: T, map: Parameters<typeof replaceSitePersonalText>[1]): T =>
-  JSON.parse(
-    JSON.stringify(ir, (key, value) =>
-      key === "description"
-        ? undefined
-        : typeof value === "string"
-          ? replaceSitePersonalText(value, map, { context: "value" })
-          : value,
-    ),
-  );
 
 /**
  * Runs a build in a folder of its own inside `dir` (T2561): the project's files are copied in and
