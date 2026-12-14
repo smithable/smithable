@@ -1,4 +1,4 @@
-import { stageThemeSelection } from "@smithable/core";
+import { sectionImages, stageThemeSelection } from "@smithable/core";
 import type { Project } from "./api";
 import type { Spec } from "./engine";
 
@@ -16,6 +16,7 @@ export function triedThemeCss(
   const { ux } = stageThemeSelection(
     {
       ir: spec.ir,
+      sectionImages: sectionImages(spec.content),
       uxText: project.files.ux ?? "",
       themes: project.ownThemes,
       ...(spec.auth ? { auth: spec.auth } : {}),

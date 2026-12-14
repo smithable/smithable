@@ -32,6 +32,7 @@ import {
   type SamplesIR,
   type SpecIR,
   type SpecPlugin,
+  sectionImages,
   stagePage,
   type ThemeIR,
   threadBindings,
@@ -185,7 +186,13 @@ export function loadSpec(
   let ux: UxIR | undefined;
   const uxPath = join(dirname(path), "smithable.ux.yml");
   if (existsSync(uxPath)) {
-    const result = validateUx({ path: uxPath, text: readText(uxPath) }, ir, themes, auth);
+    const result = validateUx(
+      { path: uxPath, text: readText(uxPath) },
+      ir,
+      themes,
+      auth,
+      sectionImages(content),
+    );
     print(result.diagnostics);
     if (!result.ux) return failed(uxPath, result.diagnostics);
     ux = result.ux;
