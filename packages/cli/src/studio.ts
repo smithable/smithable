@@ -77,6 +77,7 @@ import {
 import type { StudioContext } from "./studio-context.js";
 import { closeStudioServer, readJson, studioRequestUrl, TooLarge } from "./studio-http.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
+import { oldAppEcho } from "./studio-preview-log.js";
 import { askRoutes } from "./studio-routes-ask.js";
 import { changesRoutes } from "./studio-routes-changes.js";
 import { contentRoutes } from "./studio-routes-content.js";
@@ -102,6 +103,7 @@ export {
   studioRequestUrl,
   TooLarge,
 } from "./studio-http.js";
+export { oldAppEcho } from "./studio-preview-log.js";
 export { labAdmin } from "./studio-routes-content.js";
 export { cleanSvg, pictureBytes, pictureRefusal, unchangedEdit } from "./studio-routes-op.js";
 export { changeDetail, editWords, ownFile, type TraceEntry, trace } from "./studio-trace.js";
@@ -190,22 +192,6 @@ export const tabPlugins = (dir: string): { name: string; version: number }[] =>
     : declaredPlugins(dir)
         .filter((name) => existsSync(pluginPath(dir, name)))
         .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
-
-/**
- * A dev server line about a module the project no longer has, within ten seconds of the app being
- * replaced: the old app's route tree asked for it while the files were exchanged ("Failed to load
- * url /src/generated/item.ts"), so it is about the app that was there, not this one.
- */
-export function oldAppEcho(
-  line: string,
-  dir: string,
-  replacedAt: number,
-  now = Date.now(),
-): boolean {
-  if (!replacedAt || now - replacedAt > 10_000) return false;
-  const path = /Failed to load url (\/src\/[^\s?]+)/.exec(line)?.[1];
-  return path !== undefined && !existsSync(join(dir, path));
-}
 
 export async function studio(
   dir: string,
