@@ -1,7 +1,6 @@
 import { humanize, mediaPlaces } from "@smithable/core";
 import { brief, describeChange, present, summarize, walk } from "@smithable/index";
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -20,6 +19,7 @@ import {
   type StyleProposal,
   waking,
 } from "./api";
+import { Code, Guide, LookEditorDialog, readingTime } from "./app-lazy";
 import { keepNewerBeta } from "./beta-read";
 import { Ask, type AudioActivity, asksIn, usePresentation, type WalkLine } from "./builder/Ask";
 import { ContentLab } from "./builder/ContentLab";
@@ -49,6 +49,7 @@ import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import { type LookSession, lookSeenKey, seenLook } from "./first-look";
+import type { GuideLine, ShownChange } from "./GuideTour";
 import { guideOff, presentedKey, TOURS } from "./guide";
 import { grouped, line } from "./history";
 import { InkWashNotice } from "./InkWashNotice";
@@ -107,17 +108,6 @@ import {
   WINDOW_NAMES,
   type WindowId,
 } from "./windows";
-
-// The Code window (its editor, CodeMirror) and the tour load when first shown, so No code
-// starts without them (the main chunk under Vite's 500 kB, backlog A 64).
-const Code = lazy(() => import("./studio/Code").then((m) => ({ default: m.Code })));
-const LookEditorDialog = lazy(() => import("./LookEditorDialog"));
-const Guide = lazy(() => import("./GuideTour").then((m) => ({ default: m.Guide })));
-
-import type { GuideLine, ShownChange } from "./GuideTour";
-
-/** How long a walk's line stays before the next stop: time to say it, or to read it. */
-const readingTime = (text: string) => 2500 + 350 * text.split(/\s+/).length;
 
 export function App() {
   const [project, setProject] = useState<Project>();
