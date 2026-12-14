@@ -71,7 +71,10 @@ test("rays alone bring rays only; glass cards and a glass header bring theirs, t
   );
   const route = glass.find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
   // The page's cards reach the sections that draw cards; a section's own wins.
-  expect(route).toContain('cardLook="glass-clear"');
+  const inherited = generate(home("    cards: glass-clear\n"));
+  expect(inherited.find((f) => f.path === "src/routes/index.tsx")?.content).toContain(
+    'cardLook="glass-clear"',
+  );
   expect(route).toContain('cardLook="glass-frosted"');
   expect(route).toContain('look: "floating-glass"');
 });
@@ -87,7 +90,7 @@ test("every look plugin of the registry has its stylesheet in the kit", () => {
 test("cards said none bring the glass file only under a theme of glass cards, to undo its glass", () => {
   const none = (preset: string) =>
     generate(
-      `smithableUx: 0.1\ntheme: { preset: ${preset} }\npages:\n  home:\n    sections: { walkthrough: { cards: none } }\n`,
+      `smithableUx: 0.1\ntheme: { preset: ${preset} }\npages:\n  home:\n    sections: { features: { cards: none } }\n`,
     ).map((f) => f.path);
   expect(none("modern")).not.toContain(LOOK_FILES.glass);
   expect(none("dusk")).toContain(LOOK_FILES.glass);

@@ -9,7 +9,7 @@ pages:
       hero:
         button: sample
       walkthrough:
-        features:
+        custom: ReleasePlan
       scopeView:
         mediaText:
       handoffView:
