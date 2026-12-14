@@ -27,7 +27,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fc from "fast-check";
 import { chromium } from "playwright";
-import { seeded, validateAuth, validateSpec, walk } from "../packages/core/dist/index.js";
+import {
+  seeded,
+  validateAuth,
+  validateContent,
+  validateSpec,
+  validateUx,
+  walk,
+} from "../packages/core/dist/index.js";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
@@ -8218,11 +8225,25 @@ async function aiMarkCheck(dir, base) {
         .map((f) => readFileSync(join(dir, "samples", f), "utf8"))
         .join("\n")
     : "";
-  const gallery = (content.match(/- image: \{[^}]*generated: true/g) ?? []).length;
-  // A stage hero shows the app's own list, not its picture (look-breadth §3).
-  const hero =
-    /image:\n\s+src: .*\n\s+alt: .*\n\s+generated: true/.test(content) &&
-    !/hero: \{[^}]*layout: stage/.test(ux);
+  // A generated picture in the gallery says nothing about the hero (Painter).
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: readFileSync(join(dir, "smithable.yml"), "utf8"),
+  });
+  const copy = validateContent({ path: "smithable.content.yml", text: content }, ir).content;
+  const look = validateUx({ path: "smithable.ux.yml", text: ux }, ir).ux;
+  let hero = false;
+  let gallery = 0;
+  for (const page of ir.pages) {
+    if (page.pattern.kind !== "landing") continue;
+    for (const section of page.pattern.sections) {
+      const texts = copy.pages[page.id]?.sections?.[section.name];
+      gallery += texts?.items?.filter((item) => item.image?.generated).length ?? 0;
+      if (section.kind !== "hero") continue;
+      const layout = look.pages[page.id]?.looks?.[section.name]?.layout;
+      if (layout !== "stage" && layout !== "plain" && texts?.image?.generated) hero = true;
+    }
+  }
   const sampled = samples.includes("generated: true");
   // Switched off by the owner (aiBadge: false), the theme hides every mark.
   if ((!gallery && !hero && !sampled) || /^aiBadge: false/m.test(ux)) return;
@@ -8284,7 +8305,7 @@ async function aiMarkCheck(dir, base) {
         const marked = first.includes('data-part="ai-mark"');
         // A starter can render its hero from a custom section without a layout in the ux file.
         const veiled = /^<section[^>]*data-layout="(?:cover|centered|photo|tiles)"/.test(first);
-        if (hero && veiled && marked) throw new Error("the hero under its wash is marked");
+        if (veiled && marked) throw new Error("the hero under its wash is marked");
         // In English the EU's worded label, one drawing named for a screen reader; elsewhere the
         // icon with the app's words beside it (AiMark.tsx).
         const words =
