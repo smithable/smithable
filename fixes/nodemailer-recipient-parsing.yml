@@ -1,0 +1,8 @@
+id: nodemailer-recipient-parsing
+title: The mail library could interpret a recipient address differently from the app.
+severity: security
+exposure: Mail sent to a misinterpreted address could have reached a different recipient than expected.
+introduced: unknown
+affects:
+  stack: [nodemailer]
+migration: none
