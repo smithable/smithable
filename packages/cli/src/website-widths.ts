@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { imageAt } from "@smithable/core";
 import { webpSize } from "./picture-style.js";
 import type { PlacedPicture } from "./pictures.js";
+import { childOptions } from "./secrets.js";
 import type { WebsiteAsset } from "./website-assets.js";
 import { digest, rasterType } from "./website-input.js";
 
@@ -46,7 +47,7 @@ function resize(input: Uint8Array, width: number) {
       "webp",
       "pipe:1",
     ],
-    { input, timeout: 5000, maxBuffer: cap },
+    { ...childOptions(), input, timeout: 5000, maxBuffer: cap },
   );
   if (rendered.status !== 0 || rendered.error || rendered.stdout.length > cap) return;
   const size = webpSize(rendered.stdout);
