@@ -38,8 +38,8 @@ const port = Number(process.env.TEST_STUDIO_PORT ?? 5820);
 checkPorts(smoke ? "Studio smoke test" : "First look browser test", [port, port + 1]);
 const base = `http://localhost:${port}`;
 const env = studioEnv(root);
-// Smith is on only with a model: a stand-in, as test-studio has.
-const model = speech ? await startFakeModel() : undefined;
+// The smoke and speech checks use the same stand-in Smith as test-studio.
+const model = speech || smoke ? await startFakeModel() : undefined;
 if (model)
   Object.assign(env, { SMITHABLE_LOCAL_MODEL: "fake-model", SMITHABLE_LOCAL_URL: model.url });
 // The selection run's Studio reads stored files from a stand-in service (T1567), under a HOME of
