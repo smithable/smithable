@@ -583,6 +583,27 @@
   }
 }
 
+/* inverse-header */
+/* Use the inverse band's own pair, including on the outline action and the phone menu button.
+   Change surface and ink together so the controls never fade through a low-contrast pair. */
+[data-kit="landing"] [data-compact] > div:not([aria-hidden]) {
+  transition-property: max-width, height, margin, box-shadow;
+}
+[data-kit="landing"] [data-compact][data-on-inverse] > div:not([aria-hidden]) {
+  --card: var(--foreground);
+  --card-foreground: var(--background);
+  --primary-text: var(--background);
+  --hover: color-mix(in oklab, var(--background) 14%, var(--foreground));
+  --input: color-mix(in oklab, var(--background) 65%, var(--foreground));
+  --ring: var(--background);
+  background-color: var(--card);
+  color: var(--card-foreground);
+  border-color: var(--input);
+}
+[data-compact] :is(a, button) {
+  transition: none;
+}
+/* end-inverse-header */
 /* A dark chapter (an inverse band on a landing page) with soft edges: it starts in the page's
    colour, reaches its dark over 200px (6rem on a phone), holds, and returns before it ends, as
    one still gradient. Its padding keeps the text on the held dark, the color core checks; a
