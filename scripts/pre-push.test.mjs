@@ -47,7 +47,15 @@ function scratch() {
     `#!/usr/bin/env bash
 case "$1" in
   info) [ -z "$FAKE_DOWN" ] ;;
-  run) [ -z "$FAKE_LEAK" ] || { echo "leak found" >&2; exit 1; } ;;
+  run)
+    [ -z "$FAKE_LEAK" ] || { echo "leak found" >&2; exit 1; }
+    if [ -n "$FAKE_SCAN_TOKEN" ]; then
+      for arg in "$@"; do
+        if [[ "$arg" == --log-opts=* ]]; then read -r -a log_opts <<< "\${arg#--log-opts=}"; fi
+      done
+      patch=$(git log -p "\${log_opts[@]}" --) || exit 1
+      if grep -Fq -- "+$FAKE_SCAN_TOKEN" <<< "$patch"; then echo "fixture token found" >&2; exit 1; fi
+    fi ;;
 esac
 `,
   );
@@ -65,6 +73,7 @@ esac
     GIT_COMMITTER_EMAIL: "t@example.invalid",
     FAKE_DOWN: "",
     FAKE_LEAK: "",
+    FAKE_SCAN_TOKEN: "",
     GH_LOG: join(dir, "gh.log"),
   };
   delete env.GIT_DIR;
@@ -205,6 +214,30 @@ test("the scan refuses on a finding or without Docker, even with a marker", () =
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /needs Docker/);
   assert.equal(run("git push -q origin c/x").status, 0);
+});
+
+test("the scan includes lines written when resolving a merge", () => {
+  const { run } = scratch();
+  const token = "fixture-merge-scan-token";
+  assert.equal(
+    run(`echo 'branch' > code.ts && git commit -qam branch && scripts/mark-verified.sh &&
+      git push -q origin c/x && git switch -q main && echo 'main' > code.ts &&
+      git commit -qam main && scripts/mark-verified.sh && git push -q origin main &&
+      git switch -q c/x`).status,
+    0,
+  );
+  const merge = run("git merge --no-edit main");
+  assert.notEqual(merge.status, 0);
+  assert.match(merge.stdout, /CONFLICT/);
+  assert.equal(
+    run(`echo '${token}' > code.ts && git add code.ts && git commit -qm merge`).status,
+    0,
+  );
+
+  const push = run("git push -q origin c/x", { FAKE_SCAN_TOKEN: token });
+  assert.notEqual(push.status, 0);
+  assert.match(push.stderr, /fixture token found/);
+  assert.match(push.stderr, /secret scan found something/);
 });
 
 test("a branch is deleted without the checks", () => {
