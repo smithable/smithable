@@ -10,6 +10,7 @@ import { generateApp } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
   type SpecIR,
+  sectionImages,
   validateAuth,
   validateContent,
   validateSpec,
@@ -190,7 +191,7 @@ function read(texts: Record<string, string>): Read {
   );
   errors.push(...errorsOf("smithable.auth.yml", a.diagnostics));
   const c = texts["smithable.content.yml"];
-  // Content and ux each read the spec and the sign-in rules, never each other.
+  // A background picture can replace a field, so it participates in the UX cache key.
   const content = c
     ? contentOf(JSON.stringify([s, t, c]), () =>
         validateContent({ path: "smithable.content.yml", text: c }, ir, undefined, a.auth),
@@ -198,9 +199,10 @@ function read(texts: Record<string, string>): Read {
     : undefined;
   if (content) errors.push(...errorsOf("smithable.content.yml", content.diagnostics));
   const u = texts["smithable.ux.yml"];
+  const images = sectionImages(content?.content);
   const ux = u
-    ? uxOf(JSON.stringify([s, t, u]), () =>
-        validateUx({ path: "smithable.ux.yml", text: u }, ir, [], a.auth),
+    ? uxOf(JSON.stringify([s, t, u, images]), () =>
+        validateUx({ path: "smithable.ux.yml", text: u }, ir, [], a.auth, images),
       )
     : undefined;
   if (ux) errors.push(...errorsOf("smithable.ux.yml", ux.diagnostics));

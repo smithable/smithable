@@ -642,3 +642,65 @@ test("a section's own field wins over the page's and the theme's; the page masks
     "pages.home.sections.hero.field",
   ]);
 });
+
+test("a call to action checks its field again when its background picture is removed", () => {
+  const modern = themeNamed("modern");
+  if (!modern) throw new Error("no modern");
+  const themes = [{ ...modern, name: "pale", light: { ...modern.light, foreground: "#9aa3b8" } }];
+  const target = { page: "home", section: "callToAction" };
+  for (const section of ["callToAction", "page"]) {
+    const files = { spec: fieldsSpec, themes, ux: "smithableUx: 0.1\ntheme: { preset: pale }\n" };
+    const look = { page: "home", section, key: "field", value: "aurora" };
+    const plain = applyOperation(files, "setSectionLook", look);
+    expect(!plain.ok && plain.diagnostics.map((d) => d.code)).toContain("field-contrast");
+    const picture = applyOperation(files, "setSectionPicture", {
+      ...target,
+      src: "images/hall.webp",
+      alt: "Hall",
+    });
+    if (!picture.ok) throw new Error(picture.message);
+    const set = applyOperation({ ...picture.files, themes }, "setSectionLook", look);
+    if (!set.ok) throw new Error(set.message + JSON.stringify(set.diagnostics));
+    const removed = applyOperation({ ...set.files, themes }, "setSectionPicture", target);
+    expect(!removed.ok && removed.diagnostics.map((d) => d.code)).toContain("field-contrast");
+  }
+});
+
+test("aurora checks its dark streaks only in the site frame", () => {
+  const modern = themeNamed("modern");
+  if (!modern) throw new Error("no modern");
+  const pale = {
+    ...modern,
+    name: "pale",
+    light: { ...modern.light, primary: "#d8d8d8", foreground: "#334155" },
+  };
+  const mixed = validateSpec({
+    path: "smithable.yml",
+    text: fieldsSpec.replace("    landing:", "    sections:"),
+  }).ir;
+  if (!mixed) throw new Error("no mixed page");
+  const read = (frame: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1
+theme: { preset: pale }
+pages:
+  home:
+    ${frame ? `frame: ${frame}` : ""}
+    sections: { office: { band: inverse, field: aurora } }
+`,
+      },
+      mixed,
+      [pale],
+    ).diagnostics.map((d) => d.code);
+  expect(read("")).toEqual([]);
+  expect(read("app")).toEqual([]);
+  expect(read("none")).toEqual([]);
+  expect(read("site")).toEqual(["field-contrast"]);
+  expect(
+    readFields("    sections: { office: { band: inverse, field: aurora } }\n", [
+      pale,
+    ]).diagnostics.map((d) => d.code),
+  ).toContain("field-contrast");
+});

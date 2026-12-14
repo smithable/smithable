@@ -59,6 +59,7 @@ test("rays alone bring rays only; glass cards and a glass header bring theirs, t
   expect(rays.find((f) => f.path === "src/looks.css")?.content).toContain(
     '@import "./kit/looks/rays.css";\n',
   );
+  expect(rays.find((f) => f.path === "src/looks.css")?.content).not.toContain("aurora.css");
   for (const other of [LOOK_FILES.aurora, LOOK_FILES.glass, LOOK_FILES.bar])
     expect(rays.map((f) => f.path)).not.toContain(other);
   const glass = generate(

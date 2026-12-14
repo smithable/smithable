@@ -18,6 +18,7 @@ import {
   refusedArgs,
   resolveLook,
   type SpecIR,
+  sectionImages,
   setCheck,
   slotName,
   translationPath,
@@ -379,7 +380,13 @@ export async function applyAndCheckpoint(
   if (placing?.recolour) {
     const themeSource = result.files.ux ?? files.ux;
     const themes = files.themes ?? [];
-    const ux = themeSource && validateUx({ path: UX, text: themeSource }, after, themes).ux;
+    const contentText = result.files.content ?? files.content;
+    const content = contentText
+      ? validateContent({ path: CONTENT, text: contentText }, after).content
+      : undefined;
+    const ux =
+      themeSource &&
+      validateUx({ path: UX, text: themeSource }, after, themes, auth, sectionImages(content)).ux;
     if (!ux) {
       io.err("The current theme could not be read for recolouring.\n");
       return 1;
