@@ -58,7 +58,7 @@ pages:
       button: See the schedule
       image:
         src: images/hero.webp
-        alt: People stretching on yoga mats in a bright studio with large windows
+        alt: A yoga class stretching on mats in a bright studio
         generated: true
     team: { title: Who teaches }
     faq:
@@ -93,7 +93,7 @@ pages:
       secondButton: Read the blog
       image:
         src: images/hero.webp
-        alt: People stretching on yoga mats in a bright studio with large windows
+        alt: A yoga class stretching on mats in a bright studio
         generated: true
     classes:
       eyebrow: Small groups

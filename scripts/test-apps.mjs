@@ -4586,12 +4586,11 @@ async function painterFlow(dir, base) {
   };
   try {
     await open(page, base);
-    await loaded(
-      page.getByRole("img", {
-        name: "A red farmhouse and barn by a field of grain under a wide sky",
-        exact: true,
-      }),
-    );
+    const hero = page.locator('[data-hero][data-layout="plain"]');
+    await hero
+      .getByRole("heading", { name: "Paint that stands the sea air", exact: true })
+      .waitFor();
+    if (await hero.locator("img").count()) throw new Error("the plain hero has a picture");
     const projects = page.getByRole("region", { name: "Recent painting projects", exact: true });
     const covers = projects.locator('img[src^="/files/job/"]');
     await loaded(covers.first());

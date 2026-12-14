@@ -229,9 +229,8 @@ landing-page overrides. Use the same checks as creation. Report the starter, pag
 choice. Three examples show where the checks belong.
 
 - **Theme.** Record concrete exclusions alongside the character and use them to render its
-  “avoid” phrase. Check only concrete exclusions against the actual sections, such as a
-  card grid on a theme whose flat cards blend into the page. Test an incompatible pair.
-  Leave subjective fit to review.
+  “avoid” phrase. A fit warning about a grid of flat cards guides the draft and stays advisory for an
+  existing design. Test an incompatible pair. Leave subjective fit to review.
 - **Hero.** Run the UX checks with the actual sections and content. For example, a header over
   a hero needs a layout that supports it. A starter with no hero needs no hero picture.
   Keep rendering and contrast rules in the kit and validators.
@@ -239,7 +238,7 @@ choice. Three examples show where the checks belong.
   styles and `pickPictures`. Keep a versioned offline index fixture and identify fixed library
   assets by source ID. Export the picker’s own eligible choices before tie-breaking, so another
   equally good hero passes and an unrelated one fails. Check the mark and samples in their
-  own slots. A missing match leaves a plain hero. Test a miss, a tie and a wrong subject.
+  own slots separately. A missing match leaves a plain hero. Test a miss, a tie and a wrong subject.
 
 The separate random preview run draws from the same preset list and picker. It can explore
 other styles explicitly. When a preference holds across examples, propose a character,

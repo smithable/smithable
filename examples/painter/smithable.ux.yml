@@ -10,7 +10,7 @@ tones:
 pages:
   home:
     sections:
-      hero: { layout: photo }
+      hero: { layout: plain }
       latest: { layout: grid, columns: 3, band: muted }
       gallery: { columns: 2 }
   jobs:

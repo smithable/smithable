@@ -43,7 +43,7 @@ pages:
       button: Start invoicing
       image:
         src: images/hero.webp
-        alt: A calculator, receipts and a laptop on a wooden desk
+        alt: A quiet open-plan office with long wooden desks, plants and large windows over a small town
         generated: true
     features:
       eyebrow: Why Invoicely

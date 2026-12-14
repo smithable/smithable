@@ -1964,7 +1964,7 @@ test("setSectionPicture replaces, keeps the alt of, and removes a section's own 
   // Another file keeps what the picture was said to show, and loses the library's mark.
   const mine = picture({ src: "images/hero-mine.webp" });
   expect(mine.ok && mine.files.content).toContain(
-    "src: images/hero-mine.webp\n        alt: A calculator, receipts and a laptop on a wooden desk\n",
+    "src: images/hero-mine.webp\n        alt: A quiet open-plan office with long wooden desks, plants and large windows over a small town\n",
   );
   expect(mine.ok && mine.files.content).not.toMatch(/hero-mine\.webp\n.*\n\s*generated/);
   // The same file with new words keeps its mark.
