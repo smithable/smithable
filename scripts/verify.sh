@@ -8,8 +8,9 @@
 # arguments go to the unit tests (scripts/verify.sh --maxWorkers=4). The tests in
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
 # The unit tests are the test files the change touched (src/**/*.test.ts under packages/<name>/ and
-# apps/<name>/, from the same changed list as changed_checks) and the test beside a snapshot it touched.
-# A change that touched none runs none (the scripts' own tests are part of lint), and so does a list
+# apps/<name>/, from the same changed list as changed_checks), the test beside a snapshot it touched,
+# and the generated-code snapshot test for a change to the kit templates. A change that selects no
+# test runs none (the scripts' own tests are part of lint), and so does a list
 # that cannot be made, which gets no end marker either. No package's whole tests run here (Johan, 2026-12-13, T3223): GitHub's units job
 # runs every test and decides the pull request. There is no full local run: pnpm test with no
 # path is refused outside CI and a gate (scripts/test.mjs, T2744).
@@ -112,7 +113,7 @@ printf '%s\t%s\n' "${SESSION:-?}" "$PWD" > "$note" 2>/dev/null && trap 'rm -f "$
 # suite beside a gate's browser phase slows both.
 args=("$@")
 asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclude are added
-filters=() skip_units= proof=
+filters=() skip_units= proof= templates_changed=
 # The generated-code snapshot's test (scripts/gate-plan.mjs SNAPSHOT): the gate's plan trusts the snapshot on its word.
 snapshot_test=packages/adapter-tanstack/src/generate.test.ts
 # Whether a test is on the slow list: its path is the line up to the two spaces, whole.
@@ -123,7 +124,11 @@ list=$(mktemp) || exit 1
 if changed_files_z > "$list" 2>/dev/null; then
   mapfile -d '' -t filters < <(sed -z -nE 's#^((packages|apps)/[^/]+/src/(.*/)?)__snapshots__/([^/]+\.test\.ts)\.snap$#\1\4#p; /^(packages|apps)\/[^/]+\/src\/.*\.test\.ts$/p' "$list" | sort -zu |
     while IFS= read -r -d '' f; do [ -f "$f" ] && ! slow "$f" && printf '%s\0' "$f"; done)
-  if [ -n "${VERIFY_SNAPSHOT:-}" ] && ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test"; then filters+=("$snapshot_test"); fi
+  if grep -zq '^packages/adapter-tanstack/templates/' "$list"; then
+    templates_changed=1
+    echo "verify: kit templates changed: running the generated-code snapshot test."
+  fi
+  if [ -n "${VERIFY_SNAPSHOT:-}$templates_changed" ] && ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test"; then filters+=("$snapshot_test"); fi
   # The end marker's claim: the snapshot's test ran, or the plan does not ask (nothing under packages/ or examples/).
   if printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test" || ! grep -zqE '^(packages|examples)/' "$list"; then proof=1; fi
   if [ ${#filters[@]} -gt 0 ]; then echo "verify: the test files the change touched: ${filters[*]}"
@@ -159,7 +164,13 @@ while IFS= read -r line; do
   args+=(--exclude "${line%%  *}")
   echo "verify: left out (slow; CI runs it): ${line%%  *} - ${line#*  }"
 done < scripts/slow-tests.txt
-units() { [ -n "$skip_units" ] || pnpm exec vitest run "${args[@]}" "${filters[@]}"; }
+units() {
+  if [ -n "$skip_units" ] || pnpm exec vitest run "${args[@]}" "${filters[@]}"; then return 0; fi
+  if [ -n "$templates_changed" ]; then
+    echo "verify: if the generated-code snapshot is stale, run pnpm exec vitest run $snapshot_test -u and commit the updated snapshot." >&2
+  fi
+  return 1
+}
 if ! { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } && gently pnpm build && units; }; then
   echo "verify: a step failed: no marker written." >&2
   exit 1
