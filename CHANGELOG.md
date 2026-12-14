@@ -32,6 +32,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- Compact navigation now uses the solid surface and text colours of an inverse landing section while over it. Headings no longer show through the controls (fix `compact-navigation-inverse`).
+
 - Generated apps use nodemailer 10.6.7 and inherit its recipient address parsing fixes (`fixes/nodemailer-recipient-parsing.yml`).
 - A theme's brand face (`fonts.brand`) no longer breaks the app's name inside a word in the sidebar and the menu drawer: there the name prefers breaks between words, and its size steps down, to 0.875rem at least, by its words' estimated widths in that face (the face's mean letter widths); a word still too wide then wraps inside, never running out of the sidebar, by CSS alone from each face's measured letter widths (`FONT_ADVANCE`, `scripts/font-advance.mjs`). A theme with no brand face changes nothing.
 - Generated apps: the mail library nodemailer 10.6.6 (from 10.4.1), for two published advisories, one where a message's inline images were kept for later messages and one where a download's headers followed a redirect to another site; with it the stack's patch releases that were behind (better-auth 1.7.30, srvx 1.0.10, tailwind-merge 3.7.3, @types/node 24.19.5 and the fonts) (`fixes/nodemailer-attachments-redirects.yml`).
