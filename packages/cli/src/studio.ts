@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
@@ -75,6 +75,7 @@ import {
   studioToken,
 } from "./secrets.js";
 import type { StudioContext } from "./studio-context.js";
+import { closeStudioServer, readJson, studioRequestUrl, TooLarge } from "./studio-http.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import { askRoutes } from "./studio-routes-ask.js";
 import { changesRoutes } from "./studio-routes-changes.js";
@@ -94,6 +95,13 @@ import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
 
+export {
+  BODY_MAX,
+  closeStudioServer,
+  readJson,
+  studioRequestUrl,
+  TooLarge,
+} from "./studio-http.js";
 export { labAdmin } from "./studio-routes-content.js";
 export { cleanSvg, pictureBytes, pictureRefusal, unchangedEdit } from "./studio-routes-op.js";
 export { changeDetail, editWords, ownFile, type TraceEntry, trace } from "./studio-trace.js";
@@ -165,14 +173,6 @@ export function refusal(
  * server as the preview (the Local runtime) and serves the Studio app with a small API:
  * the project, operations, undo, the last change's diff, and events.
  */
-/** The most a request to Studio may carry: a change with a picture it brings (base64) fits. */
-export const BODY_MAX = 20_000_000;
-
-export class TooLarge extends Error {
-  constructor() {
-    super(`The request is larger than ${BODY_MAX / 1_000_000} MB.`);
-  }
-}
 
 /**
  * A declared plugin's code as Studio serves it to the tab: the project's own file, or none, and
@@ -191,24 +191,6 @@ export const tabPlugins = (dir: string): { name: string; version: number }[] =>
         .filter((name) => existsSync(pluginPath(dir, name)))
         .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
 
-/** A request's JSON body, refused past `max` bytes: by its stated length before anything is read, and while it is read. */
-export async function readJson(
-  chunks: AsyncIterable<Buffer | string>,
-  length: string | undefined,
-  max = BODY_MAX,
-): Promise<Record<string, unknown>> {
-  if (Number(length ?? 0) > max) throw new TooLarge();
-  const parts: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of chunks) {
-    const part = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-    size += part.length;
-    if (size > max) throw new TooLarge();
-    parts.push(part);
-  }
-  return JSON.parse(Buffer.concat(parts).toString("utf8") || "{}") as Record<string, unknown>;
-}
-
 /**
  * A dev server line about a module the project no longer has, within ten seconds of the app being
  * replaced: the old app's route tree asked for it while the files were exchanged ("Failed to load
@@ -223,15 +205,6 @@ export function oldAppEcho(
   if (!replacedAt || now - replacedAt > 10_000) return false;
   const path = /Failed to load url (\/src\/[^\s?]+)/.exec(line)?.[1];
   return path !== undefined && !existsSync(join(dir, path));
-}
-
-export function studioRequestUrl(
-  target: string | undefined,
-  json: (body: { ok: false; output: string }, status: number) => void,
-): URL | null {
-  const url = URL.parse(target ?? "/", "http://localhost");
-  if (!url) json({ ok: false, output: "Invalid request target." }, 400);
-  return url;
 }
 
 export async function studio(
@@ -1247,22 +1220,4 @@ export async function studio(
   ctx.inkWash.clear();
   await closeStudioServer(server, clients);
   return 0;
-}
-
-export async function closeStudioServer(
-  server: Server,
-  clients: Set<{ end(): unknown }>,
-): Promise<void> {
-  for (const client of clients) client.end();
-  clients.clear();
-  await new Promise<void>((resolve) => {
-    const deadline = setTimeout(() => {
-      server.closeAllConnections();
-      resolve();
-    }, 5000);
-    server.close(() => {
-      clearTimeout(deadline);
-      resolve();
-    });
-  });
 }
