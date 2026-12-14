@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { on, once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -467,6 +467,17 @@ PATH=\${PATH#*:} exec tr "$@"
 `,
     { mode: 0o755 },
   );
+  // Release the verifier only after the gate actually enters its polling sleep.
+  writeFileSync(
+    join(bin, "sleep"),
+    `#!/bin/bash
+if [ "$1" = 2 ] && [ -e "$GATE_HOME/probed" ]; then
+  echo 'fixture: gate entered the wait'
+fi
+PATH=\${PATH#*:} exec sleep "$@"
+`,
+    { mode: 0o755 },
+  );
   const env = { ...process.env, GATE_HOME: home, SESSION: "t", GATE_RUN: "echo job-ran" };
   const run = await unitRun(home, t);
   const gateRun = spawn("bash", [gate], {
@@ -482,12 +493,16 @@ PATH=\${PATH#*:} exec tr "$@"
   gateRun.stdout.on("data", (d) => (out += d));
   const lines = createInterface({ input: gateRun.stdout });
   const ended = once(gateRun, "close");
-  const [message] = await Promise.race([
-    once(lines, "line", { signal: AbortSignal.timeout(HANG) }),
+  const entered = async () => {
+    for await (const [line] of on(lines, "line", { signal: AbortSignal.timeout(HANG) })) {
+      if (line === "fixture: gate entered the wait") return;
+    }
+  };
+  await Promise.race([
+    entered(),
     ended.then(() => assert.fail(`Gate exited before its wait message: ${out}`)),
   ]);
-  assert.match(message, /waiting for a unit run to end \(x\s+\/tmp\/wt-x/);
-  assert.ok(existsSync(join(home, "probed")), "the delayed process probe was used");
+  assert.match(out, /waiting for a unit run to end \(x\s+\/tmp\/wt-x/);
   assert.doesNotMatch(out, /job-ran\n/, "the job waits while the unit run goes");
   run.stdin.end();
   assert.deepEqual(await ended, [0, null]);
