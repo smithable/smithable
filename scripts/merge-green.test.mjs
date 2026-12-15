@@ -75,6 +75,7 @@ case "$a" in
   *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   *"--json baseRefName -q"*) echo main ;;
+  *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
   # The sensitive list (T2529): none on main unless the test gives one.
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
@@ -362,6 +363,18 @@ test("a sensitive path needs a fable approve or two other families' approving re
     env: { ...fakeEnv(f.dir), ...sens },
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  // The branch reaches the check: on its own session's branch that approve does not count.
+  writeFileSync(
+    join(f.dir, "reads", "reader-families"),
+    "fable p\nrx q\n@approver rx fable\n@default p\n",
+  );
+  const own = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(f.dir), ...sens, HEAD_REF: "fable-1/x" },
+  });
+  assert.equal(own.status, 1, own.stdout + own.stderr);
+  assert.match(own.stdout + own.stderr, /needs an approve by rx, or/);
   // A rename out of a listed path shows its old name too, and that counts.
   const moved = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "docs/x.md", PREV: "LICENSE" });
   assert.notEqual(moved.run.status, 0);

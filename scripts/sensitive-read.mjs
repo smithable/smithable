@@ -2,16 +2,16 @@
 // Which read a pull request needs (T2529). The sensitive list (CLAUDE.md, fast mode) is a file of globs,
 // scripts/sensitive-paths.txt on main, one per line, `#` comments; in doubt a path is on it.
 // A pull request that changes a listed path is merged only when the head's read file holds
-//   - an approve by the one reader the families file names `@approver` (never for a pull request it wrote), or
+//   - an approve by a reader the families file names `@approver` (never for a pull request it wrote), or
 //   - approving reads (approve, none, low) from two model families, both other than the author's.
-// Usage: sensitive-read.mjs <list file> <read file> <commit messages file> <families file>   (changed paths on stdin)
+// Usage: sensitive-read.mjs <list file> <read file> <commit messages file> <families file> [branch]   (changed paths on stdin)
 // Exit 0 and one line `ok` on stdout: fine (or nothing listed is changed); 1: refused, the reason on stdout, naming the path.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // Which model family each reader belongs to is kept outside this public repository, in a file beside the
 // records (reader-families: "<reader> <family>" per line; a reader not named there counts for nothing; `@approver`
-// names the reader whose approve is enough alone, `@default` the family of a pull request with no trailer naming a model).
+// names the readers whose approve is enough alone, in one line, `@default` the family of a pull request with no trailer naming a model).
 export const familyOf = (name, families) => families[name.toLowerCase()];
 
 /** A glob as a RegExp: `**` any depth, `*` within a folder, `?` one character. */
@@ -40,29 +40,37 @@ export function authorsOf(messages) {
   return [...new Set(names.map((n) => (n.startsWith("<") ? "claude" : n)))];
 }
 
+/** The model a session's branch names (`<model>[-<advisor>]-<nr>/...`), when the families file knows it; else undefined. */
+export function branchAuthor(branch, families) {
+  const name = /^([a-z]+)(?:-[a-z]+)*-\d+\//.exec(branch ?? "")?.[1];
+  return name && familyOf(name, families) ? name : undefined;
+}
+
 /** The refusal, or "" when the reads suffice. */
-export function check({ globs, paths, reads, messages, families }) {
+export function check({ globs, paths, reads, messages, families, branch }) {
   const listed = paths.find((p) => globs.some((g) => globToRegExp(g).test(p)));
   if (!listed) return "";
-  const authors = authorsOf(messages);
+  const named = branchAuthor(branch, families);
+  const authors = [...new Set([...authorsOf(messages), ...(named ? [named] : [])])];
+  // A trailer may leave the model out ("Claude <...>"): then only the branch can say who wrote it.
+  const unknown = !named && (!authors.length || authors.includes("claude"));
   const authorFamilies = new Set(authors.map((a) => familyOf(a, families)).filter(Boolean));
   if (!authorFamilies.size) authorFamilies.add(families["@default"]);
   const approving = reads.filter((r) => /^verdict=(approve|none|low)\b/.test(r.verdict));
-  const approverWrote = authors.includes(families["@approver"]);
+  const approvers = [families["@approver"] ?? []].flat();
+  // With the author unknown only the first approver counts: another one might be approving its own work.
+  const mayApprove = approvers.filter((a, i) => !authors.includes(a) && (i === 0 || !unknown));
   if (
-    !approverWrote &&
-    approving.some(
-      (r) => r.reader === families["@approver"] && r.verdict.startsWith("verdict=approve"),
-    )
+    approving.some((r) => mayApprove.includes(r.reader) && r.verdict.startsWith("verdict=approve"))
   )
     return "";
   const others = new Set(
     approving.map((r) => familyOf(r.reader, families)).filter((f) => f && !authorFamilies.has(f)),
   );
   if (others.size >= 2) return "";
-  const need = approverWrote
-    ? "approving reads from two families other than the author's"
-    : `an approve by ${families["@approver"]}, or approving reads from two families other than the author's`;
+  const need = mayApprove.length
+    ? `an approve by ${mayApprove.join(" or ")}, or approving reads from two families other than the author's`
+    : "approving reads from two families other than the author's";
   const have = [...new Set(approving.map((r) => r.reader))].join(", ") || "none";
   return `${listed} is on the sensitive list (scripts/sensitive-paths.txt): its head needs ${need} (approving so far: ${have}).`;
 }
@@ -73,12 +81,13 @@ if (
   process.argv[1] &&
   realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])
 ) {
-  const [listFile, readFile, msgFile, famFile] = process.argv.slice(2);
+  const [listFile, readFile, msgFile, famFile, branch] = process.argv.slice(2);
   const families = Object.fromEntries(
     readFileSync(famFile, "utf8")
       .split("\n")
       .filter(Boolean)
-      .map((l) => l.trim().split(/\s+/)),
+      .map((l) => l.trim().split(/\s+/))
+      .map(([name, ...rest]) => [name, name === "@approver" ? rest : rest[0]]),
   );
   const globs = readFileSync(listFile, "utf8")
     .split("\n")
@@ -93,7 +102,14 @@ if (
       return { reader: f[3], verdict: f[5] ?? "" };
     })
     .filter((r) => r.reader !== "weighed" && r.reader !== "merge-green");
-  const why = check({ globs, paths, reads, messages: readFileSync(msgFile, "utf8"), families });
+  const why = check({
+    globs,
+    paths,
+    reads,
+    messages: readFileSync(msgFile, "utf8"),
+    families,
+    branch,
+  });
   if (why) {
     console.log(why);
     process.exit(1);
