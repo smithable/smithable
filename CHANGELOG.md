@@ -56,7 +56,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 - Generated apps with a conversation: its message counts and unread marks take only the messages the viewer may read, as the messages' own model reads them (`fixes/thread-counts-read-rule.yml`).
 - Generated apps with push: turning notifications on asks the browser in the tap itself, as Safari wants, and an iPhone or iPad browser is told to add the app to the home screen first (`fixes/push-iphone.yml`).
-- An app made from a website (`new --from`, where the look is measured) lists what got better than the site, with the figures, as the command's last lines and on Studio's first screen.
+- Studio's Who can says which actions a role runs on its own records without a grant (a customer closing their own case), and can stop all of a role's actions after saying what goes. Unticking a role's last custom action, or ticking one after all were stopped, says what else changes and asks first.
+
 - A starter that comes unchanged for a description (no model set up, or the draft failed) says which of its public lists visitors can save with Export CSV, in the CLI and in Studio. `export: false` is described as what it is: it takes the button away and does not change who may read the records.
 - New drafts leave Export CSV off public lists and keep team assignment actions away from submitters in a private request workflow. Picture lists explain what the description field is for (fix `picture-description-label`).
 
