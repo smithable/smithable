@@ -544,6 +544,7 @@ export async function studio(
   previewEnv.DEV_DOOR_SECRET = doorSecret;
   const logs: string[] = [];
   const clients = new Set<ServerResponse>();
+  let checkingRuntime = false;
   const send = (event: string, data: unknown) => {
     for (const client of clients)
       client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -736,8 +737,12 @@ export async function studio(
   const { start: startApp, stop: stopApp } = previewServer;
   /** What decides the install, to tell whether a change put other packages in place. */
   const installed = () => {
-    const path = join(dir, "package.json");
-    return existsSync(path) ? readFileSync(path, "utf8") : "";
+    return JSON.stringify(
+      ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"].map((name) => {
+        const path = join(dir, name);
+        return existsSync(path) ? readFileSync(path, "utf8") : null;
+      }),
+    );
   };
   /**
    * After the database was put back (an undo, a redo, a change that was rolled back): the
@@ -1178,6 +1183,10 @@ export async function studio(
     timeChange,
     mediaSource,
     changed,
+    runtimeChecking(checking) {
+      checkingRuntime = checking;
+      send("runtime", checking);
+    },
     offerReport,
     logs,
     pending,
@@ -1249,6 +1258,7 @@ export async function studio(
           Connection: "keep-alive",
         });
         res.write(": connected\n\n");
+        res.write(`event: runtime\ndata: ${checkingRuntime}\n\n`);
         clients.add(res);
         res.once("close", () => clients.delete(res));
         return;

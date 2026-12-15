@@ -27,6 +27,7 @@ import {
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
+import { recoverRuntime } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -41,6 +42,7 @@ interface Change {
   snapshot?: string;
   /** The operation it recorded (Smithable-Op). */
   op?: string;
+  runtime?: true;
   /** It applied a version that deleted values (its recorded `lost`). */
   lost?: true;
 }
@@ -88,6 +90,7 @@ export function undoableChanges(dir: string): Change[] {
       subject: subject.slice(11),
       ...(snapshot && snapshot !== "none" ? { snapshot } : {}),
       ...(recorded.op ? { op: recorded.op } : {}),
+      ...(trailer(body, "Smithable-Runtime") ? { runtime: true } : {}),
       ...(Array.isArray(recorded.args?.lost) && recorded.args.lost.length ? { lost: true } : {}),
     });
   }
@@ -231,6 +234,10 @@ async function undoChangeLocked(
   }
   const forward = forwardOnly(dir, target);
   if (target.sha === changes[0]?.sha && !forward) return undoLocked(dir, io, flags, target.sha);
+  if (target.runtime) {
+    io.err("Undo the later app changes first, then undo the runtime update.\n");
+    return 1;
+  }
   if (flags.confirmation !== undefined) {
     io.err("The change to undo is no longer the newest. Review it again.\n");
     return 1;
@@ -376,6 +383,7 @@ export function undo(
 ): number {
   try {
     return withProjectMutationSync(dir, (root) => {
+      if (!recoverRuntime(root, io)) return 1;
       if (guard && projectRevision(root) !== guard.revision) {
         io.err("Another change came between. The look picker's changes were left in history.\n");
         return 1;
@@ -489,9 +497,21 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
   // A change that swapped packages (e.g. a theme's font) removed some from node_modules: the
   // restored package.json needs them back.
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");
-  if (touched.some((f) => f === "package.json" || f === "pnpm-lock.yaml")) {
-    if (installing(dir, () => exec("pnpm", ["install", "--silent"], dir)) !== 0)
+  if (
+    touched.some(
+      (f) =>
+        f === "package.json" ||
+        f === "pnpm-lock.yaml" ||
+        (target.runtime && f === "pnpm-workspace.yaml"),
+    )
+  ) {
+    const args = ["install", "--silent"];
+    if (target.runtime && existsSync(join(dir, "pnpm-lock.yaml"))) args.push("--frozen-lockfile");
+    if (target.runtime) args.push("--virtual-store-dir=node_modules/.pnpm");
+    if (installing(dir, () => exec("pnpm", args, dir)) !== 0) {
       io.err("Reinstalling the packages failed: run pnpm install.\n");
+      if (target.runtime) return 1;
+    }
   }
   const restored = target.snapshot ? restoreDatabase(dir, target.snapshot) : false;
   if (restored) flags.onRestored?.();

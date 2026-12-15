@@ -50,7 +50,11 @@ function numbered(dir: string, message: string): string {
 /** No hooks, no file monitor and no system configuration: a project's own settings run nothing. */
 const SAFE_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
-export function git(dir: string, args: string[]): { ok: boolean; out: string } {
+export function git(
+  dir: string,
+  args: string[],
+  extraEnv?: NodeJS.ProcessEnv,
+): { ok: boolean; out: string } {
   const who = ["commit", "revert", "tag"].includes(args[0] ?? "") ? identity(dir) : [];
   // Every change commit gets its number here, the one place they all pass through; the
   // project's mutation lock, held by every change, keeps two from taking the same one.
@@ -60,7 +64,7 @@ export function git(dir: string, args: string[]): { ok: boolean; out: string } {
   const result = spawnSync("git", [...SAFE_CONFIG, ...who, ...args], {
     cwd: dir,
     encoding: "utf8",
-    ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }),
+    ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }, extraEnv),
   });
   return { ok: result.status === 0, out: `${result.stdout}${result.stderr}`.trim() };
 }

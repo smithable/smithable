@@ -1,11 +1,15 @@
 // A change cut off mid-way (the process killed between its first write and its commit, T1996):
 // the next change, holding the project's lock, puts the project back as before it, as the cut-off
 // change's own rollback would have, and keeps what it put back reachable.
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { databasePath, hasSnapshot, restoreDatabase, snapshotDatabase } from "./database.js";
-import { discardChanges, git, ownRepository, uncommitted } from "./git.js";
+import { discardChanges, git, ownRepository, trailer, uncommitted } from "./git.js";
 import { dropImport } from "./import.js";
+import type { Io } from "./io.js";
+import { changeTree, removeTree } from "./tree-files.js";
+
+export type RuntimeDependencies = "keep" | "present" | "missing";
 
 /** What a change writes before its first write; removed whenever it ends, so only a kill leaves it. */
 export interface OpMarker {
@@ -21,6 +25,7 @@ export interface OpMarker {
   snapshot: boolean;
   /** It was importing data (its kept file is dropped on rollback). */
   importing: boolean;
+  runtime?: RuntimeDependencies;
 }
 
 /** Inside the repository's own folder, where status, clean and commits never see it. */
@@ -47,6 +52,50 @@ export function endOp(dir: string): void {
   if (path) rmSync(path, { force: true });
 }
 
+export function runtimeDependencyBackup(dir: string): string {
+  const marker = markerPath(dir);
+  if (!marker) throw new Error("The runtime update needs its own project history.");
+  return join(dirname(marker), "smithable-runtime-node_modules");
+}
+
+export function finishRuntimeDependencies(
+  dir: string,
+  previous: RuntimeDependencies,
+  committed: boolean,
+): void {
+  if (previous === "keep") return;
+  const backup = runtimeDependencyBackup(dir);
+  if (committed) {
+    removeTree(backup);
+    return;
+  }
+  const modules = join(dir, "node_modules");
+  if (previous === "missing") {
+    removeTree(modules);
+    return;
+  }
+  if (lstatSync(backup, { throwIfNoEntry: false })) {
+    removeTree(modules);
+    changeTree([{ from: backup, path: modules }]);
+  }
+}
+
+/** Recover a runtime publication before any subsequent writer touches its files or packages. */
+export function recoverRuntime(dir: string, io: Io): boolean {
+  const path = markerPath(dir);
+  if (!path || !readMarker(path)?.runtime) return true;
+  try {
+    const recovered = recoverCutOff(dir);
+    if (recovered) io.err(recovered);
+    return !existsSync(path);
+  } catch (error) {
+    io.err(
+      `Cannot recover the runtime update: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    return false;
+  }
+}
+
 function branchOf(dir: string): string {
   const ref = git(dir, ["symbolic-ref", "-q", "HEAD"]);
   return ref.ok ? ref.out : "";
@@ -63,7 +112,8 @@ function readMarker(path: string): OpMarker | undefined {
       typeof m.branch === "string" &&
       m.clean === true &&
       typeof m.snapshot === "boolean" &&
-      typeof m.importing === "boolean";
+      typeof m.importing === "boolean" &&
+      (m.runtime === undefined || ["keep", "present", "missing"].includes(m.runtime));
     return ok ? (m as OpMarker) : undefined;
   } catch {
     return undefined;
@@ -80,6 +130,20 @@ export function recoverCutOff(dir: string): string | undefined {
   if (!path || !existsSync(path)) return undefined;
   const marker = readMarker(path);
   const head = git(dir, ["rev-parse", "HEAD"]);
+  if (marker?.runtime && (head.out !== marker.base || branchOf(dir) !== marker.branch)) {
+    const parent = git(dir, ["rev-parse", "HEAD^"]);
+    const message = git(dir, ["log", "-1", "--format=%B"]);
+    if (
+      branchOf(dir) !== marker.branch ||
+      parent.out !== marker.base ||
+      !trailer(message.out, "Smithable-Runtime")
+    ) {
+      throw new Error(
+        "The branch changed during a runtime update. Return to that branch before writing again.",
+      );
+    }
+    finishRuntimeDependencies(dir, marker.runtime, true);
+  }
   // Not a marker this code wrote, or the change's commit landed before it could remove it:
   // nothing to put back.
   if (!marker || !head.ok || head.out !== marker.base || branchOf(dir) !== marker.branch) {
@@ -156,6 +220,7 @@ export function recoverCutOff(dir: string): string | undefined {
       );
   }
   if (marker.importing) dropImport(dir, marker.id);
+  if (marker.runtime) finishRuntimeDependencies(dir, marker.runtime, false);
   rmSync(path, { force: true });
   return said.length ? `${said.join("\n")}\n` : undefined;
 }

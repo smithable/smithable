@@ -79,6 +79,7 @@ export function Preview({
   url,
   version,
   updating,
+  checkingRuntime,
   selecting,
   shiftSelecting,
   inCode,
@@ -95,6 +96,7 @@ export function Preview({
   version: number;
   /** A change went through and the preview is about to reload with it. */
   updating?: boolean;
+  checkingRuntime?: boolean;
   /** Select mode: clicking in the preview selects a part of the spec instead of using the app. */
   selecting?: boolean;
   /** The Shift key is held in Studio around the preview. */
@@ -671,7 +673,7 @@ export function Preview({
               }}
             >
               {/* The last ready page, kept (same key, so not loaded again) until the new one is. */}
-              {stale && (
+              {(checkingRuntime || stale) && (
                 <iframe
                   key={stale.key}
                   title="Previous preview"
@@ -705,7 +707,7 @@ export function Preview({
                   role="status"
                   className="appear-late absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-fg/80 px-3 py-1 text-xs text-panel"
                 >
-                  Updating the preview…
+                  {checkingRuntime ? "Checking runtime update…" : "Updating the preview…"}
                 </p>
               )}
             </div>

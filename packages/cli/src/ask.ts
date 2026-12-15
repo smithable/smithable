@@ -24,7 +24,7 @@ import { claudeCode } from "./claude-code.js";
 import { coderFromEnv, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
-import { requiredButEmpty, runOperation } from "./op.js";
+import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
@@ -411,6 +411,7 @@ export async function applyProposal(
   proposal: Extract<Proposal, { kind: "change" }>,
   /** The revision the proposal was made against. */
   base = projectRevision(dir),
+  status?: Pick<OpFlags, "outcome" | "runtimeChecking">,
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
   const cost = proposal.usage.reduce((sum, u) => sum + u.cost, 0);
@@ -431,6 +432,7 @@ export async function applyProposal(
       from: "model",
       trailer,
       expectedRevision: revision,
+      ...status,
       onSuccessRevision: (after) => {
         revision = after;
       },
