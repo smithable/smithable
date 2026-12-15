@@ -10,7 +10,8 @@ const WAIT_MS = 5000;
 export function loadedOrLate(load: () => Promise<unknown>, wait = WAIT_MS): Promise<void> {
   return new Promise((open) => {
     const late = setTimeout(open, wait);
-    load()
+    // Inside a promise, so a load that throws at once counts as failed too.
+    new Promise((loaded) => loaded(load()))
       .catch(() => undefined)
       .finally(() => {
         clearTimeout(late);

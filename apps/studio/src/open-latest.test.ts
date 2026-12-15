@@ -47,6 +47,13 @@ test("a load that failed: the pane still opens, on what the page has", async () 
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test("a load that throws at once counts as failed: the pane still opens", async () => {
+  await loadedOrLate(() => {
+    throw new Error("No daemon.");
+  });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 test("a load that does not answer holds the pane for the wait, and no longer", async () => {
   const opened = vi.fn<() => void>();
   void loadedOrLate(() => new Promise(() => {}), 5000).then(opened);
