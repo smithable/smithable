@@ -6,6 +6,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   renameSync,
   rmdirSync,
@@ -82,6 +83,7 @@ import { addLibraryPictures, dropMissingPictures, placePictures } from "./pictur
 import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
+import type { PageLook } from "./site-look.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
 import { pageKey } from "./site-structure.js";
 import {
@@ -92,6 +94,7 @@ import {
   STARTERS,
 } from "./starters.gen.js";
 import { changeTree } from "./tree-files.js";
+import { loadSpec } from "./validate.js";
 import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-assets.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
@@ -856,16 +859,7 @@ export async function create(
       );
       if (looks.ok && looks.files.ux) files = { ...files, "smithable.ux.yml": looks.files.ux };
     }
-    // With a browser, the site's own colours, fonts and type scale by rule (from-website-looks.md
-    // §2.1, §2.2); without one, or when they make no theme that passes, its font pair alone.
-    if (options.measureLook && options.from && sourcePages) {
-      const { readSourceLook } = await import("./look-sheet.js");
-      sourceRead = await readSourceLook(ir, { url: options.from, pages: sourcePages });
-    }
-    const homeLook = sourceRead?.looks.find((look) => look.path === pageKey(options.from ?? ""));
-    const { siteTheme } = await import("./look-rules.js");
-    const ruled = homeLook && siteTheme(homeLook, files, ir);
-    const fonts = ruled?.ok ? ruled : home && sourceFontTheme(home, files, ir);
+    const fonts = home && sourceFontTheme(home, files, ir);
     if (fonts?.ok && fonts.files.ux) {
       files = { ...files, "smithable.ux.yml": fonts.files.ux };
       websiteTheme = fonts.added;
@@ -920,6 +914,10 @@ export async function create(
     if (budgetFailed()) return 1;
     repaired = replaceWebsitePersonalFiles(rewritten, website);
   }
+  const site =
+    options.measureLook && options.from && sourcePages
+      ? { url: options.from, pages: sourcePages }
+      : undefined;
   // Made in a folder of its own and moved in only when built (T2561).
   const built = await buildAside(
     dir,
@@ -1006,20 +1004,25 @@ export async function create(
         ...(options.installed ? { installed: true } : {}),
         ...(options.onStage ? { onStage: options.onStage } : {}),
         ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
+        ...(site
+          ? {
+              dress: async () => {
+                const { readSourceLook } = await import("./look-sheet.js");
+                sourceRead = await readSourceLook(at, io, site);
+                const path = pageKey(site.url);
+                const look = sourceRead?.looks.find((look) => look.path === path);
+                return look ? themeFromSite(at, io, look) : undefined;
+              },
+            }
+          : {}),
       });
     },
     Boolean(options.installed),
   );
-  if (built === 0 && options.measureLook && options.from && sourcePages)
+  if (built === 0 && site)
     try {
       const { measureFromWebsite } = await import("./look-sheet.js");
-      const sheet = await measureFromWebsite(
-        dir,
-        io,
-        { url: options.from, pages: sourcePages },
-        {},
-        sourceRead,
-      );
+      const sheet = await measureFromWebsite(dir, io, site, {}, sourceRead);
       if (sheet && !sheet.notMeasured) {
         const { MARKS, marksFile } = await import("./look-rules.js");
         changeTree([{ path: join(dir, MARKS), data: marksFile(sheet) }]);
@@ -1322,6 +1325,36 @@ export async function buildDraft(
   return built;
 }
 
+/**
+ * The site's own colours, fonts and type scale by rule (from-website-looks.md §2.1, §2.2) in place
+ * of the draft's theme. Returns how to put the draft's back; undefined when nothing was changed.
+ */
+async function themeFromSite(
+  dir: string,
+  io: Io,
+  look: PageLook,
+): Promise<(() => void) | undefined> {
+  const { ir, themes } = loadSpec(dir, io);
+  if (!ir) return undefined;
+  const read = (file: string) =>
+    existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : undefined;
+  const files = Object.fromEntries(
+    ["smithable.yml", "smithable.auth.yml", "smithable.content.yml", "smithable.ux.yml"].flatMap(
+      (file) => {
+        const text = read(file);
+        return text === undefined ? [] : [[file, text]];
+      },
+    ),
+  );
+  const { siteTheme } = await import("./look-rules.js");
+  const made = siteTheme(look, files, ir, themes);
+  if (!made?.ok || !made.files.ux) return undefined;
+  const changes = [{ path: "smithable.ux.yml", text: made.files.ux }, ...made.added];
+  const before = changes.map(({ path }) => ({ path: join(dir, path), data: read(path) ?? null }));
+  changeTree(changes.map(({ path, text }) => ({ path: join(dir, path), data: text })));
+  return () => changeTree(before);
+}
+
 async function build(
   dir: string,
   io: Io,
@@ -1334,6 +1367,8 @@ async function build(
     installed?: boolean;
     onStage?: (stage: "preparing" | "drafting" | "building") => void;
     onWebsite?: (summary: { assetManifestDigest?: string }) => void;
+    /** Changes the theme once the app's packages (its Playwright) are in; returns its undo. */
+    dress?: () => Promise<(() => void) | undefined>;
   },
 ): Promise<number> {
   const { website, sampleData } = options;
@@ -1345,6 +1380,16 @@ async function build(
     ...(options.installed ? { installed: true } : {}),
   });
   if (code !== 0) return code;
+  const undress = await options.dress?.();
+  if (undress) {
+    const again = () => generate(dir, io, { tools: true, force: false, onlyChanged: true });
+    if ((await again()) !== 0) {
+      undress();
+      io.out("The site's colours and type could not be applied. Kept the draft theme.\n");
+      const kept = await again();
+      if (kept !== 0) return kept;
+    }
+  }
   if (website) {
     try {
       replaceWebsitePersonalArtifacts(dir, website, true);

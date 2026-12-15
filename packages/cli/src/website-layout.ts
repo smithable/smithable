@@ -6,6 +6,7 @@ import {
   resolveLook,
   SHADOWS,
   type SpecIR,
+  type ThemeIR,
   type ThemeStyle,
   validateContent,
   validateUx,
@@ -206,6 +207,8 @@ export function sourceFontTheme(
   files: Record<string, string>,
   ir: SpecIR,
   measured?: MeasuredTheme,
+  /** The project's own themes, when the draft already uses one. */
+  themes: ThemeIR[] = [],
 ) {
   const hosted = (family: string | undefined) =>
     FONTS.find((font) => font.toLowerCase() === family?.toLowerCase()) ?? matchSiteFont(family);
@@ -215,9 +218,9 @@ export function sourceFontTheme(
   const page = ir.pages.find((page) => page.route === "/" && page.pattern.kind === "landing");
   if (!page) return undefined;
   const uxText = files["smithable.ux.yml"] ?? "smithableUx: 0.1\n";
-  const { ux } = validateUx({ path: "smithable.ux.yml", text: uxText }, ir);
+  const { ux } = validateUx({ path: "smithable.ux.yml", text: uxText }, ir, themes);
   if (!ux) return undefined;
-  const { theme, font, settings } = resolveLook(ux, [], page.id);
+  const { theme, font, settings } = resolveLook(ux, themes, page.id);
   const heading =
     known ?? FONTS.find((own) => own === (theme.style.headingFont ?? font)) ?? "Inter";
   const sourceBody = measured?.body ?? hosted(home.bodyFont);

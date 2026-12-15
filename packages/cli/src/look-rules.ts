@@ -8,6 +8,7 @@ import {
   resolveLook,
   rgbToOklch,
   type SpecIR,
+  type ThemeIR,
   validateUx,
 } from "@smithable/core";
 import type { LookSheet } from "./look-sheet.js";
@@ -51,7 +52,8 @@ export function nearestScale(type: TypeSheet): Scale | undefined {
   });
   if (!ratios.length) return undefined;
   const away = (scale: Scale) =>
-    ratios.reduce((sum, ratio) => sum + Math.abs(ratio - Math.log(SCALES[scale])), 0);
+    // Squared: with one heading below the kit's and one above, plain distances tie in between.
+    ratios.reduce((sum, ratio) => sum + (ratio - Math.log(SCALES[scale])) ** 2, 0);
   return (Object.keys(SCALES) as Scale[]).reduce((a, b) => (away(b) < away(a) ? b : a));
 }
 
@@ -80,14 +82,20 @@ export function hostedFont(
  * where it has none), its fonts and its nearest type scale. What no figure decides stays the
  * draft's: a grey site keeps its primary. Undefined when the draft has no look to change.
  */
-export function siteTheme(home: PageLook, files: Record<string, string>, ir: SpecIR) {
+export function siteTheme(
+  home: PageLook,
+  files: Record<string, string>,
+  ir: SpecIR,
+  themes: ThemeIR[] = [],
+) {
   const page = ir.pages.find((page) => page.route === "/" && page.pattern.kind === "landing");
   const { ux } = validateUx(
     { path: "smithable.ux.yml", text: files["smithable.ux.yml"] ?? "smithableUx: 0.1\n" },
     ir,
+    themes,
   );
   if (!home.colors || !page || !ux) return undefined;
-  const draft = resolveLook(ux, [], page.id).theme;
+  const draft = resolveLook(ux, themes, page.id).theme;
   const brand = brandColor(home.colors);
   const { text } = themeFromLook(
     "the site",
@@ -108,12 +116,13 @@ export function siteTheme(home: PageLook, files: Record<string, string>, ir: Spe
   const body = hostedFont(home.light.bodyFont, generic.body);
   const heading = hostedFont(home.light.headingFont, generic.heading);
   const scale = nearestScale(home.type);
-  return sourceFontTheme({}, files, ir, {
+  const measured = {
     ...(body ? { body } : {}),
     ...(heading ? { heading } : {}),
     ...(scale ? { scale } : {}),
     ...(theme ? { light: theme.light, dark: theme.dark } : {}),
-  });
+  };
+  return sourceFontTheme({}, files, ir, measured, themes);
 }
 
 export type Mark = "already passed" | "improved" | "regressed" | "still failing";

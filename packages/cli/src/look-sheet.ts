@@ -6,7 +6,6 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import type { SpecIR } from "@smithable/core";
 import type { Io } from "./io.js";
 import type { SiteReadPage } from "./site-bundle.js";
 import { type LookBrowser, type PageLook, readLooks, robotsAllow } from "./site-look.js";
@@ -106,20 +105,23 @@ async function readSourceSide(
 }
 
 /**
- * The source's look before the app is built, for the rules that make its theme (look-rules.ts).
- * Undefined without a browser or on any failure: the app is then made as it is without the rules,
- * and measureFromWebsite says after the build what could not be measured.
+ * The source's look for the rules that make the app's theme (look-rules.ts), read once the app's
+ * packages are in: for most people its Playwright is the only one. Undefined without a browser or
+ * on any failure: the draft's theme stays, and measureFromWebsite says what was not measured.
  */
 export async function readSourceLook(
-  ir: SpecIR,
+  dir: string,
+  io: Io,
   site: Site,
   deps: Deps = {},
 ): Promise<SourceRead | undefined> {
+  const { ir } = loadSpec(dir, io);
+  if (!ir) return undefined;
   let browser: LookBrowser | undefined;
   try {
     const chromium = await (
       deps.browser ??
-      (() => browserOf("") as Promise<{ launch(): Promise<LookBrowser> } | undefined>)
+      (() => browserOf(dir) as Promise<{ launch(): Promise<LookBrowser> } | undefined>)
     )();
     browser = await chromium?.launch();
     if (!browser) return undefined;

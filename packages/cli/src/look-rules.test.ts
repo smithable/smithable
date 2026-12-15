@@ -58,6 +58,8 @@ test("the nearest named scale to the site's titles", () => {
   expect(nearestScale({ body: role(16), h1: role(60), h2: role(32) })).toBe("regular");
   expect(nearestScale({ body: role(16), h1: role(88), h2: role(46) })).toBe("huge");
   expect(nearestScale({ body: role(18), h2: role(30) })).toBe("small");
+  // One heading below the kit's and one above: between them, not the first that ties.
+  expect(nearestScale({ body: role(15), h1: role(44), h2: role(44) })).toBe("regular");
   expect(nearestScale({ body: role(16) })).toBeUndefined();
   expect(nearestScale({ h1: role(60) })).toBeUndefined();
 });
