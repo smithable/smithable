@@ -673,7 +673,7 @@ export function Preview({
               }}
             >
               {/* The last ready page, kept (same key, so not loaded again) until the new one is. */}
-              {(checkingRuntime || stale) && (
+              {stale && (
                 <iframe
                   key={stale.key}
                   title="Previous preview"
@@ -702,7 +702,7 @@ export function Preview({
                   className={cx("absolute inset-0 h-full w-full border-0", stale && "opacity-0")}
                 />
               )}
-              {stale && (
+              {(checkingRuntime || stale) && (
                 <p
                   role="status"
                   className="appear-late absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-fg/80 px-3 py-1 text-xs text-panel"
