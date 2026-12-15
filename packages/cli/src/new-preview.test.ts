@@ -10,6 +10,7 @@ const model = vi.hoisted(() => ({
   draft: vi.fn(),
   samples: vi.fn(),
   generate: vi.fn(),
+  providers: vi.fn(),
 }));
 
 vi.mock("node:fs", async (original) => {
@@ -25,7 +26,7 @@ vi.mock("@smithable/ai", async (original) => ({
 }));
 vi.mock("./ask.js", async (original) => ({
   ...(await original<typeof import("./ask.js")>()),
-  providersFor: () => [{ name: "fixture" }],
+  providersFor: model.providers,
 }));
 vi.mock("./generate.js", () => ({ generate: model.generate }));
 vi.mock("./git.js", async (original) => ({
@@ -62,6 +63,7 @@ beforeEach(() => {
   vi.stubEnv("SMITHABLE_DRAFT", "");
   vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
   vi.stubEnv("SMITHABLE_NO_SAMPLES", "");
+  model.providers.mockReturnValue([{ name: "fixture" }]);
   model.clarify.mockResolvedValue({ starter: "records", questions: [], usage: [] });
   model.draft.mockResolvedValue(draft(previewName));
   model.samples.mockResolvedValue({ samples: { Artifact: [{ name: "Survey flask" }] }, usage: [] });
@@ -104,6 +106,25 @@ test("new --yes applies exactly the shown draft and samples without any model ca
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain(previewName);
   expect(readFileSync(join(dir, "samples", "Artifact.yml"), "utf8")).toContain("Survey flask");
   expect(readdirSync(storage)).toEqual([]);
+});
+
+test("new --yes adapts the app when a model was set up after a no-model preview", async () => {
+  const dir = join(tempDir(), "project");
+  const args = ["new", dir, "--describe", description, "--starter", "records"];
+  model.providers.mockReturnValue([]);
+  const preview = captureIo();
+  expect(await run(args, preview)).toBe(1);
+  expect(preview.stdout).toContain("No model is set up");
+  expect(preview.stderr).toContain("Run again with --yes");
+  expect(model.draft).not.toHaveBeenCalled();
+
+  model.providers.mockReturnValue([{ name: "fixture" }]);
+  const confirmed = captureIo();
+  expect(await run([...args, "--yes"], confirmed), confirmed.stderr).toBe(0);
+  expect(confirmed.stdout).toContain("Starting from the records starter.");
+  expect(confirmed.stdout).not.toContain("Using the saved draft");
+  expect(model.draft).toHaveBeenCalledTimes(1);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain(previewName);
 });
 
 test("new --yes redrafts after the description or an option changes", async () => {
