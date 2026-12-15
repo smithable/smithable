@@ -68,6 +68,8 @@ export async function get(
   userAgent = USER_AGENT,
   /** Only a test's own server on this machine: never set from outside the code. */
   local = false,
+  /** false: a redirect is returned as it is, for the look reader to follow, each hop checked. */
+  follow = true,
 ): Promise<{ response: CheckedResponse; url: URL }> {
   const endpoint = (value: URL) => {
     if (
@@ -131,7 +133,8 @@ export async function get(
       req.end();
     });
     const location = response.headers.get("location");
-    if (response.status < 300 || response.status >= 400 || !location) return { response, url: at };
+    if (response.status < 300 || response.status >= 400 || !location || !follow)
+      return { response, url: at };
     response.stream.resume();
     const next = new URL(location, at);
     if (next.protocol !== "https:" && next.protocol !== "http:")

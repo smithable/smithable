@@ -495,6 +495,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         interpretSiteImages: values["interpret-site-images"] === true,
         yes: values.yes === true,
         sampleData: values["sample-data"] !== false,
+        measureLook: true,
       });
     }
     case "clarify":

@@ -1,0 +1,195 @@
+// Step 1 of docs/design/from-website-looks.md §5: after `new --from` has made the app, both
+// readers run on the source and on the made app, and the sheet is written outside the project.
+// Nothing in the made app changes, and nothing here fails the build: what cannot be measured is
+// said in one line.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import type { Io } from "./io.js";
+import type { SiteReadPage } from "./site-bundle.js";
+import { type LookBrowser, type PageLook, readLooks, robotsAllow } from "./site-look.js";
+import {
+  appStructure,
+  pageKey,
+  pageMap,
+  type StructurePage,
+  sourceStructure,
+} from "./site-structure.js";
+import { browserOf, startApp } from "./static.js";
+import { loadSpec } from "./validate.js";
+
+export interface LookSheet {
+  version: 1;
+  source: {
+    url: string;
+    structure: StructurePage[];
+    looks: PageLook[];
+    /** Pages not read, each with why (robots.txt, an error). */
+    skipped: { path: string; reason: string }[];
+  };
+  app: {
+    structure: StructurePage[];
+    looks: PageLook[];
+    skipped: { path: string; reason: string }[];
+  };
+  /** Each source page and the app page made from it, or none. */
+  map: { source: string; app: string | null }[];
+  /** Why the looks are missing, when they are. */
+  notMeasured?: string;
+}
+
+/** Where a project's sheet is kept: the user's cache, never the project (it holds the site's figures). */
+export function lookSheetPath(dir: string): string {
+  const project = resolve(dir);
+  const id = createHash("sha256").update(project).digest("hex").slice(0, 8);
+  // A cache folder set inside the project would put the site's figures in it: the home's then.
+  const set = process.env.XDG_CACHE_HOME ? resolve(process.env.XDG_CACHE_HOME) : undefined;
+  const inside = (folder: string) => folder === project || folder.startsWith(`${project}${sep}`);
+  const cache = set && !inside(set) ? set : join(homedir(), ".cache");
+  return join(cache, "smithable", "look-sheets", `${basename(project)}-${id}`, "sheet.json");
+}
+
+/** The pages whose look is read: the home, then up to two more the app has a page for. */
+export function pagesToRead(map: LookSheet["map"], startPath: string, count = 3) {
+  const home = map.find((entry) => entry.source === startPath) ?? map[0];
+  const rest = map.filter((entry) => entry !== home && entry.app);
+  return [...(home ? [home] : []), ...rest].slice(0, count);
+}
+
+const NO_BROWSER =
+  "The look was not measured: it needs a browser (npm install -g playwright && npx playwright install chromium).";
+
+/** Reads both, writes the sheet, and says in one line what was measured and where it is. */
+export async function measureFromWebsite(
+  dir: string,
+  io: Io,
+  site: { url: string; pages: SiteReadPage[] },
+  deps: {
+    browser?: () => Promise<{ launch(): Promise<LookBrowser> } | undefined>;
+    start?: typeof startApp;
+    robots?: (url: URL) => Promise<boolean>;
+    resolve?: (url: URL) => Promise<URL | undefined>;
+  } = {},
+): Promise<LookSheet | undefined> {
+  const quiet: Io = { ...io, out: () => {}, err: () => {} };
+  const { ir } = loadSpec(dir, quiet);
+  if (!ir) return undefined;
+  const source = sourceStructure(site.pages);
+  const app = appStructure(ir);
+  const map = pageMap(source, app);
+  const sheet: LookSheet = {
+    version: 1,
+    source: { url: site.url, structure: source, looks: [], skipped: [] },
+    app: { structure: app, looks: [], skipped: [] },
+    map,
+  };
+  const path = lookSheetPath(dir);
+  const write = () => {
+    // Checked on the real folders: a link on the way must not lead into the project, before any
+    // folder is made (the nearest that exists) and after.
+    const project = realpathSync(resolve(dir));
+    const into = (folder: string) => {
+      const real = realpathSync(folder);
+      if (real === project || real.startsWith(`${project}${sep}`))
+        throw new Error("the cache folder leads into the project");
+    };
+    let existing = dirname(path);
+    while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+    into(existing);
+    mkdirSync(dirname(path), { recursive: true });
+    into(dirname(path));
+    // A new file renamed into place: a link left at the sheet's name is replaced, never followed.
+    const temporary = `${path}.${process.pid}.${Date.now()}`;
+    writeFileSync(temporary, `${JSON.stringify(sheet, null, 2)}\n`, { flag: "wx" });
+    renameSync(temporary, path);
+  };
+  // The app's Playwright or a global one; its page and context are the ones the reader names.
+  const chromium = await (
+    deps.browser ??
+    (() => browserOf(dir) as Promise<{ launch(): Promise<LookBrowser> } | undefined>)
+  )();
+  if (!chromium) {
+    sheet.notMeasured = "no browser";
+    write();
+    io.out(`${NO_BROWSER}\n`);
+    return sheet;
+  }
+  // The structure is kept whatever happens to the browser after this.
+  write();
+  const start = new URL(site.url);
+  // Each page is opened at the address the crawl read (its query, slash and file kept).
+  const crawled = new Map<string, string>();
+  for (const page of site.pages) {
+    const key = pageKey(page.url);
+    if (!crawled.has(key)) crawled.set(key, page.url);
+  }
+  const chosen = pagesToRead(map, pageKey(site.url));
+  const allowed: typeof chosen = [];
+  for (const entry of chosen) {
+    const address = new URL(crawled.get(entry.source) ?? entry.source, start);
+    if (await (deps.robots ?? robotsAllow)(address)) allowed.push(entry);
+    else sheet.source.skipped.push({ path: entry.source, reason: "robots.txt" });
+  }
+  // A browser that is installed but cannot start (its Chromium missing) is the no-browser case.
+  let browser: LookBrowser;
+  try {
+    browser = await chromium.launch();
+  } catch (error) {
+    sheet.notMeasured = `the browser could not start (${(error as Error).message.split("\n")[0]})`;
+    write();
+    io.out(`${NO_BROWSER}\n`);
+    return sheet;
+  }
+  try {
+    const read = await readLooks(
+      browser,
+      start.href,
+      allowed.map((entry) => ({
+        path: entry.source,
+        address: crawled.get(entry.source) ?? entry.source,
+      })),
+      true,
+      ...(deps.resolve ? [deps.resolve] : []),
+    );
+    sheet.source.looks = read.looks;
+    sheet.source.skipped.push(...read.failed);
+    // Only the pages made from those that were read: each app page measured has its pair.
+    const appPaths = allowed.flatMap((entry) =>
+      entry.app && read.looks.some((look) => look.path === entry.source) ? [entry.app] : [],
+    );
+    const running = appPaths.length ? await (deps.start ?? startApp)(dir, quiet) : undefined;
+    if (running) {
+      try {
+        const made = await readLooks(
+          browser,
+          running.base,
+          appPaths.map((path) => ({ path, address: path })),
+          false,
+        );
+        sheet.app.looks = made.looks;
+        sheet.app.skipped.push(...made.failed);
+      } finally {
+        running.stop();
+      }
+    } else if (appPaths.length) sheet.notMeasured = "the app did not start";
+    // A side with no page read has nothing to compare: not a measurement, whatever each page said.
+    if (!sheet.source.looks.length) sheet.notMeasured ??= "none of the site's pages could be read";
+    else if (!sheet.app.looks.length)
+      sheet.notMeasured ??= appPaths.length
+        ? "none of the new app's pages could be read"
+        : "the new app has no page made from those read";
+  } catch (error) {
+    // An older Playwright (no WebSocket routes) or any failure on the way: said, the sheet kept.
+    sheet.notMeasured = (error as Error).message.split("\n")[0] ?? "an error";
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  write();
+  io.out(
+    sheet.notMeasured
+      ? `The look was not fully measured (${sheet.notMeasured}); the sheet is in ${path}.\n`
+      : `Measured the look of ${sheet.source.looks.length} of the site's pages and ${sheet.app.looks.length} of the new app's; the sheet is outside the project: ${path}\n`,
+  );
+  return sheet;
+}

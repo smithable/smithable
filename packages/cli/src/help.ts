@@ -66,6 +66,8 @@ export const COMMANDS: Command[] = [
       "--from <url> reads bounded pages on one site and drafts from their facts (needs a model);",
       "--content sample uses rewritten sample copy (default); --content full keeps the site's own copy and requires --from;",
       "--max-calls N and --max-tokens N limit model attempts and measured tokens with --from;",
+      "after a build with --from, the site's look and the new app's are measured in a browser (Playwright,",
+      "when installed; the app changes in nothing) into a sheet in your cache, outside the project;",
       "an answer served from the cache counts as an attempt and adds no measured tokens;",
       "--with-pictures imports authorized originals after asking; --content full keeps the site's own",
       "pictures too, under the same question, unless --no-pictures;",

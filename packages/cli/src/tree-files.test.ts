@@ -25,6 +25,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "generation-job.ts": "beside the project, not in it",
   "import.ts": "inside asProject",
   "ink-wash-worker.ts": "the prepared offer in Studio's private scratch folder",
+  "look-sheet.ts":
+    "the look sheet in the cache folder, checked on real paths never to be the project",
   "managed.ts": "its own scratch folder (wx)",
   "media-cache.ts": "inside asProject, under public/media only",
   "new.ts": "a new folder, or the folder beside the project a replacement is made in",
