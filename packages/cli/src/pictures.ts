@@ -253,7 +253,10 @@ export async function addLibraryPictures(options: {
     n += 1;
   }
   const pictured = Object.values(picked.models).some((entries) => entries.length > 0);
-  const landing = options.ir.pages.find((p) => p.pattern.kind === "landing");
+  const landing =
+    (options.website
+      ? options.ir.pages.find((p) => p.route === "/" && p.pattern.kind === "landing")
+      : undefined) ?? options.ir.pages.find((p) => p.pattern.kind === "landing");
   const hero =
     landing?.pattern.kind === "landing"
       ? landing.pattern.sections.find((s) => s.kind === "hero")
@@ -273,7 +276,7 @@ export async function addLibraryPictures(options: {
       // A landing section's texts are under the page by the section's name (pages.home.hero).
       const at = ["pages", landing.id, hero.name];
       if (!editor.has([...at, "image"])) {
-        const sizes = await heroCopies(picked.hero, fetchFn, written);
+        const sizes = options.website ? undefined : await heroCopies(picked.hero, fetchFn, written);
         // Said either way, so a photograph's `generated: false` is in the file, never left out.
         const image = {
           src: "images/hero.webp",
