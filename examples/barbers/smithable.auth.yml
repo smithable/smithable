@@ -21,6 +21,7 @@ roles:
     description: A customer who books appointments.
     pages: [appointments]
     create: [Appointment]
+    actions: none                      # the shop confirms; Cancel booking (cancelUntil) stays theirs
 
 defaultRole: member
 
