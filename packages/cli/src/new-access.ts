@@ -9,12 +9,14 @@ import {
 import {
   type AuthIR,
   applyOperations,
+  humanize,
   pageModel,
   partSections,
   patternInfo,
   type SpecIR,
   stagePage,
   validateAuth,
+  validateContent,
   validateSpec,
   validateUx,
 } from "@smithable/core";
@@ -585,6 +587,41 @@ const noteOf = (name: string, description: string) => {
   const note = publicNote(name, description);
   return note ? { note } : {};
 };
+
+/**
+ * What visitors may save as a file from an app's public lists, said to its owner where a starter
+ * came unchanged (T3559), and how to take the button away. It is read from the finished files: a
+ * list that was closed to visitors, or offers no Export CSV, is not named.
+ */
+export function publicExports(
+  files: Record<string, string | undefined>,
+): { said: string; undo: string } | undefined {
+  const spec = files["smithable.yml"];
+  const authText = files["smithable.auth.yml"];
+  const ir = spec ? validateSpec({ path: "smithable.yml", text: spec }).ir : undefined;
+  if (!ir || !authText) return undefined;
+  const open = validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth?.public;
+  const lists = ir.pages.filter(
+    (p) =>
+      p.pattern.kind === "crud" &&
+      p.export !== false &&
+      open?.pages.includes(p.id) &&
+      open.read.includes(p.pattern.model),
+  );
+  if (!lists.length) return undefined;
+  const text = files["smithable.content.yml"];
+  const texts = text
+    ? validateContent({ path: "smithable.content.yml", text }, ir).content
+    : undefined;
+  const names = lists.map((p) => texts?.pages[p.id]?.title ?? humanize(p.id));
+  return {
+    said:
+      names.length === 1
+        ? `Visitors can save the list "${names[0]}" as a spreadsheet (Export CSV), with the records they may read there.`
+        : `Visitors can save these lists as spreadsheets (Export CSV), with the records they may read there: ${names.join(", ")}.`,
+    undo: `To take the button away for everyone: ${lists.map((p) => `smithable op setExport ${p.id} off`).join("; ")}`,
+  };
+}
 
 /** In a new draft, publishing a list need not offer its download. A submitter's
  * ownership also need not give them the team's actions on a request. */

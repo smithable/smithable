@@ -8088,6 +8088,2476 @@ exports[`valid specs > ../../../examples/support/smithable.yml 1`] = `
 }
 `;
 
+exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
+{
+  "actions": [
+    {
+      "custom": false,
+      "input": [],
+      "name": "packOrder",
+      "on": "KitOrder",
+      "set": [
+        {
+          "field": "status",
+          "value": "packed",
+        },
+      ],
+      "when": {
+        "status": "placed",
+      },
+    },
+    {
+      "custom": false,
+      "input": [],
+      "name": "collectOrder",
+      "on": "KitOrder",
+      "set": [
+        {
+          "field": "status",
+          "value": "collected",
+        },
+      ],
+      "when": {
+        "status": "packed",
+      },
+    },
+    {
+      "custom": false,
+      "input": [],
+      "name": "beginRepair",
+      "on": "Repair",
+      "set": [
+        {
+          "field": "status",
+          "value": "working",
+        },
+      ],
+      "when": {
+        "status": "received",
+      },
+    },
+    {
+      "asksRequired": [
+        "estimate",
+      ],
+      "custom": false,
+      "input": [],
+      "name": "markReady",
+      "on": "Repair",
+      "set": [
+        {
+          "field": "status",
+          "value": "ready",
+        },
+      ],
+      "when": {
+        "status": "working",
+      },
+    },
+    {
+      "custom": false,
+      "input": [],
+      "name": "recordCollection",
+      "on": "Repair",
+      "set": [
+        {
+          "field": "status",
+          "value": "collected",
+        },
+      ],
+      "when": {
+        "status": "ready",
+      },
+    },
+    {
+      "custom": false,
+      "input": [],
+      "name": "answered",
+      "on": "Message",
+      "set": [
+        {
+          "field": "status",
+          "value": "answered",
+        },
+      ],
+      "when": {
+        "status": "new",
+      },
+    },
+  ],
+  "app": {
+    "clock": "24h",
+    "currency": "EUR",
+    "date": "day-month",
+    "description": "A repair workshop's public guides and classes, member bookings, and staff repair desk.",
+    "intent": "Help people learn practical repair skills and see the progress of a repair.",
+    "name": "Fallowglass Workshop",
+    "numbers": "point",
+    "timezone": "Europe/Mariehamn",
+    "week": "monday",
+  },
+  "builtInModels": [
+    {
+      "description": "A payment asked of the payment provider for a record, and what became of it.",
+      "fields": [
+        {
+          "description": "The payments entry's name.",
+          "name": "entry",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "description": "The paid record's id, a plain value.",
+          "name": "record",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "description": "The amount asked of the provider.",
+          "name": "amount",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "money",
+          },
+          "unique": false,
+        },
+        {
+          "description": "The app's currency when it was asked.",
+          "name": "currency",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "default": "pending",
+          "description": "Its state.",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "pending",
+              "paid",
+              "failed",
+              "refunding",
+              "refunded",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "description": "The provider's name: stripe, mollie or fake.",
+          "name": "provider",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "description": "The provider's mode the payment was made in.",
+          "name": "providerMode",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "test",
+              "live",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "description": "The provider's account id, where it gives one.",
+          "name": "providerAccount",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "description": "The provider's own id for the payment.",
+          "name": "reference",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "description": "What went wrong, in the app's words.",
+          "name": "note",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "description": "When it was asked.",
+          "name": "createdAt",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "description": "When the provider said it was paid.",
+          "name": "paidAt",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "description": "When the whole amount went back.",
+          "name": "refundedAt",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "description": "Its refund lines.",
+          "name": "refunds",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": true,
+            "model": "PaymentRefund",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Payment",
+    },
+    {
+      "description": "One refund of a Payment, asked in the app or made at the provider (a partial one too).",
+      "fields": [
+        {
+          "description": "The Payment.",
+          "name": "payment",
+          "required": true,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "Payment",
+          },
+          "unique": false,
+        },
+        {
+          "description": "The amount refunded.",
+          "name": "amount",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "money",
+          },
+          "unique": false,
+        },
+        {
+          "description": "The provider's refund id.",
+          "name": "reference",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "default": "asked",
+          "description": "Its state.",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "asked",
+              "done",
+              "refused",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "description": "Who asked for it; empty for the app itself or the provider's dashboard.",
+          "name": "by",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "User",
+          },
+          "unique": false,
+        },
+        {
+          "description": "When it was asked or learned of.",
+          "name": "createdAt",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "PaymentRefund",
+    },
+  ],
+  "extensions": {},
+  "incoming": [
+    {
+      "as": "staff",
+      "create": "Message",
+      "custom": false,
+      "id": "{id}",
+      "name": "partnerEnquiry",
+      "set": [
+        {
+          "field": "name",
+          "template": "{sender.name}",
+        },
+        {
+          "field": "email",
+          "template": "{sender.email}",
+        },
+        {
+          "field": "message",
+          "template": "{message}",
+        },
+      ],
+      "signed": {
+        "prefix": "sha256=",
+        "text": "{body}",
+      },
+    },
+  ],
+  "models": [
+    {
+      "description": "A workshop mentor whose profile is shown to visitors.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "role",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "about",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "name": "photo",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "picture",
+          },
+          "unique": false,
+        },
+        {
+          "name": "sessions",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": true,
+            "model": "Session",
+          },
+          "unique": false,
+        },
+        {
+          "name": "order",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Employee",
+    },
+    {
+      "description": "What a visitor wrote from the contact form.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "email",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "email",
+          },
+          "unique": false,
+        },
+        {
+          "name": "phone",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "phone",
+          },
+          "unique": false,
+        },
+        {
+          "name": "message",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "byApp": true,
+          "default": "new",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "new",
+              "answered",
+            ],
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Message",
+    },
+    {
+      "description": "A scheduled, hands-on class at the workshop.",
+      "fields": [
+        {
+          "max": 100,
+          "min": 3,
+          "name": "title",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "introduction",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "markdown",
+          },
+          "unique": false,
+        },
+        {
+          "name": "startsAt",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "default": 90,
+          "max": 240,
+          "min": 15,
+          "name": "durationMinutes",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+        {
+          "default": 6,
+          "max": 24,
+          "min": 1,
+          "name": "seats",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+        {
+          "default": "textiles",
+          "name": "topic",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "textiles",
+              "timber",
+              "tools",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "default": true,
+          "name": "listed",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "bool",
+          },
+          "unique": false,
+        },
+        {
+          "name": "mentor",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "Employee",
+          },
+          "unique": false,
+        },
+        {
+          "name": "photos",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "pictures",
+          },
+          "unique": false,
+        },
+        {
+          "name": "bookings",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": true,
+            "model": "Booking",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Session",
+      "nameParts": [
+        {
+          "field": "title",
+        },
+        {
+          "field": "startsAt",
+        },
+      ],
+    },
+    {
+      "capacity": {
+        "cancelUntil": {
+          "before": {
+            "amount": 24,
+            "unit": "hours",
+          },
+          "field": "session.startsAt",
+        },
+        "closes": {
+          "before": {
+            "amount": 2,
+            "unit": "hours",
+          },
+          "field": "session.startsAt",
+        },
+        "max": "session.seats",
+        "per": "session",
+        "where": {
+          "status": "confirmed",
+        },
+      },
+      "fields": [
+        {
+          "locked": true,
+          "name": "session",
+          "required": true,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "Session",
+          },
+          "unique": "owner",
+        },
+        {
+          "byApp": true,
+          "default": "confirmed",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "confirmed",
+              "canceled",
+            ],
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Booking",
+      "nameParts": [
+        {
+          "field": "session",
+        },
+      ],
+    },
+    {
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "address",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": "app",
+        },
+        {
+          "name": "summary",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "name": "body",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "markdown",
+          },
+          "unique": false,
+        },
+        {
+          "name": "cover",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "picture",
+          },
+          "unique": false,
+        },
+        {
+          "name": "publishedOn",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "date",
+          },
+          "unique": false,
+        },
+        {
+          "default": "draft",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "draft",
+              "published",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "name": "resource",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "url",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Guide",
+      "nameParts": [
+        {
+          "field": "title",
+        },
+      ],
+      "namedBy": "title",
+      "review": [
+        "cover",
+      ],
+      "trash": true,
+    },
+    {
+      "fields": [
+        {
+          "name": "displayName",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "topic",
+          "required": false,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "textiles",
+              "timber",
+              "tools",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "default": false,
+          "name": "updates",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "bool",
+          },
+          "unique": false,
+        },
+        {
+          "name": "interests",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "MemberProfile",
+      "nameParts": [
+        {
+          "field": "displayName",
+        },
+      ],
+      "namedBy": "displayName",
+    },
+    {
+      "fields": [
+        {
+          "byApp": true,
+          "name": "number",
+          "required": true,
+          "sequence": true,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": "owner",
+        },
+        {
+          "max": 120,
+          "min": 3,
+          "name": "item",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "memberEmail",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "email",
+          },
+          "unique": false,
+        },
+        {
+          "locked": {
+            "status": "collected",
+          },
+          "name": "condition",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "byApp": true,
+          "default": "received",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "received",
+              "working",
+              "ready",
+              "collected",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "min": 0,
+          "name": "estimate",
+          "required": false,
+          "requiredWhen": {
+            "status": "ready",
+          },
+          "type": {
+            "kind": "scalar",
+            "name": "money",
+          },
+          "unique": false,
+        },
+        {
+          "byApp": true,
+          "default": false,
+          "name": "paid",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "bool",
+          },
+          "unique": false,
+        },
+        {
+          "min": 0,
+          "name": "hours",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "decimal",
+          },
+          "unique": false,
+        },
+        {
+          "defaultFormula": {
+            "args": [],
+            "kind": "call",
+            "name": "TODAY",
+          },
+          "name": "receivedOn",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "date",
+          },
+          "unique": false,
+        },
+        {
+          "defaultMe": true,
+          "name": "assignee",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "User",
+          },
+          "unique": false,
+        },
+        {
+          "name": "assessment",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "file",
+          },
+          "unique": false,
+        },
+        {
+          "name": "attachments",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "files",
+          },
+          "unique": false,
+        },
+        {
+          "name": "updates",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": true,
+            "model": "RepairUpdate",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Repair",
+      "nameParts": [
+        {
+          "field": "number",
+        },
+        {
+          "field": "item",
+        },
+      ],
+      "ownedBy": "memberEmail",
+      "ownerKind": "address",
+      "review": [
+        "attachments",
+      ],
+    },
+    {
+      "fields": [
+        {
+          "name": "repair",
+          "required": true,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "Repair",
+          },
+          "unique": false,
+        },
+        {
+          "name": "note",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "name": "attachment",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "file",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "RepairUpdate",
+      "ownedBy": "repair",
+      "ownerKind": "through",
+    },
+    {
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": "app",
+        },
+        {
+          "name": "instructions",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "markdown",
+          },
+          "unique": false,
+        },
+        {
+          "name": "appointments",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": true,
+            "model": "Appointment",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Bench",
+      "nameParts": [
+        {
+          "field": "name",
+        },
+      ],
+      "namedBy": "name",
+      "schedule": {
+        "away": {
+          "from": "startsAt",
+          "model": "BenchMaintenance",
+          "resource": "bench",
+          "until": "endsAt",
+        },
+        "breaks": [
+          [
+            720,
+            750,
+          ],
+        ],
+        "gap": 10,
+        "hours": {
+          "fri": [
+            [
+              540,
+              1020,
+            ],
+          ],
+          "sat": [
+            [
+              600,
+              900,
+            ],
+          ],
+          "thu": [
+            [
+              540,
+              1020,
+            ],
+          ],
+          "tue": [
+            [
+              540,
+              1020,
+            ],
+          ],
+          "wed": [
+            [
+              540,
+              1020,
+            ],
+          ],
+        },
+      },
+    },
+    {
+      "description": "A maintenance window that takes a workbench out of use.",
+      "fields": [
+        {
+          "name": "bench",
+          "required": true,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "Bench",
+          },
+          "unique": false,
+        },
+        {
+          "name": "startsAt",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "name": "endsAt",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "BenchMaintenance",
+    },
+    {
+      "fields": [
+        {
+          "locked": true,
+          "name": "bench",
+          "required": true,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "Bench",
+          },
+          "unique": false,
+        },
+        {
+          "name": "startsAt",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "default": 60,
+          "max": 120,
+          "min": 30,
+          "name": "minutes",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+        {
+          "byApp": true,
+          "default": "booked",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "booked",
+              "canceled",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "name": "project",
+          "required": false,
+          "requiredWhen": {
+            "status": "booked",
+          },
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Appointment",
+      "nameParts": [
+        {
+          "field": "bench",
+        },
+        {
+          "field": "startsAt",
+        },
+      ],
+      "occupies": {
+        "cancel": {
+          "field": "status",
+          "to": "canceled",
+        },
+        "cancelUntil": "12h",
+        "duration": "minutes",
+        "resource": "bench",
+        "starts": "startsAt",
+        "while": {
+          "status": "booked",
+        },
+      },
+    },
+    {
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": "app",
+        },
+        {
+          "name": "description",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "min": 0,
+          "name": "price",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "money",
+          },
+          "unique": false,
+        },
+        {
+          "default": true,
+          "name": "available",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "bool",
+          },
+          "unique": false,
+        },
+        {
+          "name": "photo",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "picture",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "RepairKit",
+    },
+    {
+      "fields": [
+        {
+          "byApp": true,
+          "name": "number",
+          "required": true,
+          "sequence": true,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": "app",
+        },
+        {
+          "name": "name",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "string",
+          },
+          "unique": false,
+        },
+        {
+          "name": "email",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "email",
+          },
+          "unique": false,
+        },
+        {
+          "name": "notes",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+        {
+          "byApp": true,
+          "default": "placed",
+          "name": "status",
+          "required": true,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "placed",
+              "packed",
+              "collected",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "name": "lines",
+          "required": false,
+          "type": {
+            "kind": "relation",
+            "many": true,
+            "model": "KitLine",
+          },
+          "unique": false,
+        },
+        {
+          "formula": {
+            "field": "total",
+            "kind": "aggregate",
+            "list": "lines",
+            "name": "SUM",
+          },
+          "name": "total",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "money",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "KitOrder",
+      "nameParts": [
+        {
+          "field": "number",
+        },
+      ],
+    },
+    {
+      "fields": [
+        {
+          "name": "order",
+          "required": true,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "KitOrder",
+          },
+          "unique": false,
+        },
+        {
+          "name": "kit",
+          "required": true,
+          "type": {
+            "kind": "relation",
+            "many": false,
+            "model": "RepairKit",
+          },
+          "unique": false,
+        },
+        {
+          "default": 1,
+          "min": 1,
+          "name": "quantity",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+        {
+          "name": "unitPrice",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "money",
+          },
+          "unique": false,
+        },
+        {
+          "examples": [
+            {
+              "expected": 7,
+              "input": {
+                "quantity": 2,
+                "unitPrice": 3.5,
+              },
+            },
+          ],
+          "formula": {
+            "kind": "binary",
+            "left": {
+              "kind": "field",
+              "name": "quantity",
+            },
+            "op": "*",
+            "right": {
+              "kind": "field",
+              "name": "unitPrice",
+            },
+          },
+          "name": "total",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "money",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "KitLine",
+      "nameParts": [
+        {
+          "field": "kit",
+        },
+      ],
+    },
+  ],
+  "navigation": [
+    {
+      "name": "main",
+      "pages": [
+        "sessions",
+        "calendar",
+        "bookings",
+        "savedSessions",
+        "repairs",
+        "profile",
+      ],
+    },
+    {
+      "name": "benches",
+      "pages": [
+        "benches",
+        "appointments",
+        "benchCalendar",
+      ],
+    },
+    {
+      "name": "desk",
+      "pages": [
+        "repairDesk",
+        "guideDesk",
+        "messages",
+        "people",
+        "benchMaintenance",
+        "kits",
+        "kitOrders",
+        "uploadReview",
+        "team",
+        "workshopData",
+      ],
+    },
+  ],
+  "outgoing": [
+    {
+      "channels": [
+        "mail",
+      ],
+      "name": "bookingReminder",
+      "recipient": {
+        "kind": "owner",
+      },
+      "show": [
+        "session",
+      ],
+      "to": "mail",
+      "when": {
+        "model": "Booking",
+        "timer": "remindBeforeClass",
+      },
+    },
+  ],
+  "pages": [
+    {
+      "id": "home",
+      "pattern": {
+        "kind": "landing",
+        "sections": [
+          {
+            "button": "sessions",
+            "kind": "hero",
+            "name": "hero",
+            "secondButton": "guides",
+            "shortcuts": [
+              "calendar",
+              "people",
+            ],
+          },
+          {
+            "filters": [
+              "topic",
+            ],
+            "kind": "records",
+            "limit": 3,
+            "model": "Session",
+            "name": "nextClasses",
+            "search": true,
+            "where": {
+              "listed": true,
+            },
+          },
+          {
+            "kind": "features",
+            "name": "features",
+          },
+          {
+            "kind": "gallery",
+            "name": "gallery",
+          },
+          {
+            "form": "Message",
+            "kind": "contact",
+            "name": "contact",
+          },
+          {
+            "button": "repairEstimate",
+            "kind": "callToAction",
+            "name": "callToAction",
+          },
+          {
+            "kind": "footer",
+            "name": "footer",
+          },
+        ],
+      },
+      "route": "/",
+      "sections": [
+        {
+          "button": "sessions",
+          "kind": "hero",
+          "name": "hero",
+          "secondButton": "guides",
+          "shortcuts": [
+            "calendar",
+            "people",
+          ],
+        },
+        {
+          "filters": [
+            "topic",
+          ],
+          "kind": "records",
+          "limit": 3,
+          "model": "Session",
+          "name": "nextClasses",
+          "search": true,
+          "where": {
+            "listed": true,
+          },
+        },
+        {
+          "kind": "features",
+          "name": "features",
+        },
+        {
+          "kind": "gallery",
+          "name": "gallery",
+        },
+        {
+          "form": "Message",
+          "kind": "contact",
+          "name": "contact",
+        },
+        {
+          "button": "repairEstimate",
+          "kind": "callToAction",
+          "name": "callToAction",
+        },
+        {
+          "kind": "footer",
+          "name": "footer",
+        },
+      ],
+    },
+    {
+      "id": "services",
+      "pattern": {
+        "kind": "sections",
+      },
+      "route": "/services",
+      "sections": [
+        {
+          "button": "about",
+          "kind": "hero",
+          "name": "hero",
+        },
+        {
+          "kind": "features",
+          "name": "features",
+        },
+        {
+          "form": "Message",
+          "kind": "contact",
+          "name": "contact",
+        },
+      ],
+    },
+    {
+      "id": "about",
+      "pattern": {
+        "kind": "sections",
+      },
+      "route": "/about",
+      "sections": [
+        {
+          "kind": "hero",
+          "name": "hero",
+        },
+        {
+          "kind": "mediaText",
+          "name": "office",
+        },
+        {
+          "kind": "features",
+          "name": "features",
+        },
+        {
+          "kind": "faq",
+          "name": "faq",
+        },
+        {
+          "button": "services",
+          "kind": "callToAction",
+          "name": "callToAction",
+        },
+      ],
+    },
+    {
+      "id": "people",
+      "pattern": {
+        "kind": "crud",
+        "model": "Employee",
+      },
+      "route": "/people",
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Employee",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "order",
+        "name",
+      ],
+    },
+    {
+      "actions": [
+        "answered",
+      ],
+      "defaultFilter": {
+        "status": "new",
+      },
+      "filters": [
+        "status",
+      ],
+      "id": "messages",
+      "pattern": {
+        "kind": "crud",
+        "model": "Message",
+      },
+      "route": "/messages",
+      "search": [
+        "name",
+        "email",
+        "message",
+      ],
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Message",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "createdAt",
+      ],
+    },
+    {
+      "id": "team",
+      "pattern": {
+        "kind": "users",
+        "mode": "manage",
+      },
+      "route": "/team",
+      "sections": [
+        {
+          "kind": "users",
+          "name": "users",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "defaultFilter": {
+        "startsAt": "upcoming",
+      },
+      "favorites": "all",
+      "filters": [
+        "topic",
+        "listed",
+        "startsAt",
+      ],
+      "id": "sessions",
+      "import": false,
+      "pattern": {
+        "kind": "crud",
+        "model": "Session",
+      },
+      "route": "/sessions",
+      "search": [
+        "title",
+        "mentor",
+      ],
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Session",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "startsAt",
+        "durationMinutes",
+        "seats",
+      ],
+    },
+    {
+      "favorites": "only",
+      "id": "savedSessions",
+      "pattern": {
+        "kind": "crud",
+        "model": "Session",
+      },
+      "route": "/saved-sessions",
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Session",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "filters": [
+        "topic",
+        "mentor",
+      ],
+      "id": "calendar",
+      "pattern": {
+        "duration": "durationMinutes",
+        "kind": "calendar",
+        "model": "Session",
+        "starts": "startsAt",
+        "title": "title",
+      },
+      "route": "/calendar",
+      "sections": [
+        {
+          "kind": "calendar",
+          "model": "Session",
+          "name": "calendar",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "export": false,
+      "filters": [
+        "status",
+        "session.startsAt",
+      ],
+      "id": "bookings",
+      "import": false,
+      "mine": true,
+      "pattern": {
+        "kind": "crud",
+        "model": "Booking",
+      },
+      "route": "/bookings",
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Booking",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "guides",
+      "pattern": {
+        "address": "address",
+        "body": "body",
+        "date": "publishedOn",
+        "kind": "articles",
+        "model": "Guide",
+        "picture": "cover",
+        "summary": "summary",
+        "title": "title",
+      },
+      "route": "/guides",
+      "sections": [
+        {
+          "kind": "articles",
+          "model": "Guide",
+          "name": "articles",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "filters": [
+        "status",
+      ],
+      "id": "guideDesk",
+      "import": true,
+      "pattern": {
+        "kind": "crud",
+        "model": "Guide",
+      },
+      "route": "/guide-desk",
+      "search": [
+        "title",
+        "summary",
+      ],
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Guide",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "publishedOn",
+        "title",
+      ],
+    },
+    {
+      "actions": [
+        "beginRepair",
+        "markReady",
+        "recordCollection",
+      ],
+      "defaultFilter": {
+        "status": "received,working,ready",
+      },
+      "document": {
+        "note": "condition",
+        "show": [
+          "number",
+          "item",
+          "receivedOn",
+          "status",
+        ],
+        "totals": [
+          "estimate",
+        ],
+      },
+      "filters": [
+        "status",
+        "assignee",
+        "receivedOn",
+        "estimate",
+      ],
+      "id": "repairs",
+      "pattern": {
+        "kind": "crud",
+        "model": "Repair",
+      },
+      "route": "/repairs",
+      "search": [
+        "item",
+        "condition",
+      ],
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Repair",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "number",
+        "receivedOn",
+        "estimate",
+      ],
+    },
+    {
+      "id": "profile",
+      "pattern": {
+        "kind": "settings",
+        "model": "MemberProfile",
+      },
+      "route": "/profile",
+      "sections": [
+        {
+          "kind": "settings",
+          "model": "MemberProfile",
+          "name": "settings",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "welcome",
+      "pattern": {
+        "kind": "onboarding",
+        "model": "MemberProfile",
+        "steps": [
+          {
+            "fields": [
+              "displayName",
+            ],
+            "name": "introduction",
+          },
+          {
+            "fields": [
+              "topic",
+              "interests",
+              "updates",
+            ],
+            "name": "interests",
+          },
+        ],
+      },
+      "route": "/welcome",
+      "sections": [
+        {
+          "kind": "onboarding",
+          "model": "MemberProfile",
+          "name": "onboarding",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "repairDesk",
+      "pattern": {
+        "items": [
+          {
+            "kind": "stat",
+            "measure": "count",
+            "model": "Repair",
+            "name": "ready",
+            "where": {
+              "status": "ready",
+            },
+          },
+          {
+            "field": "estimate",
+            "kind": "stat",
+            "measure": "sum",
+            "model": "Repair",
+            "name": "estimates",
+          },
+          {
+            "field": "estimate",
+            "kind": "stat",
+            "measure": "average",
+            "model": "Repair",
+            "name": "averageEstimate",
+          },
+          {
+            "by": "status",
+            "choice": {
+              "field": "status",
+              "model": "Repair",
+            },
+            "kind": "chart",
+            "measure": "count",
+            "model": "Repair",
+            "name": "byStatus",
+          },
+          {
+            "by": "receivedOn",
+            "kind": "chart",
+            "measure": "count",
+            "model": "Repair",
+            "name": "byWeek",
+            "period": "week",
+          },
+          {
+            "kind": "list",
+            "limit": 5,
+            "model": "Repair",
+            "name": "recentTickets",
+          },
+          {
+            "kind": "activity",
+            "limit": 6,
+            "model": "",
+            "name": "changes",
+          },
+        ],
+        "kind": "dashboard",
+      },
+      "period": {
+        "Repair": "receivedOn",
+      },
+      "route": "/repair-desk",
+      "sections": [
+        {
+          "kind": "tiles",
+          "name": "dashboard",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "repairEstimate",
+      "pattern": {
+        "calculator": {
+          "examples": [
+            {
+              "expected": {
+                "estimate": 28,
+              },
+              "input": {
+                "hourlyRate": 24,
+                "minutes": 45,
+                "parts": 10,
+              },
+            },
+          ],
+          "fields": [
+            {
+              "default": 10,
+              "min": 0,
+              "name": "parts",
+              "required": false,
+              "type": {
+                "kind": "scalar",
+                "name": "money",
+              },
+              "unique": false,
+            },
+            {
+              "default": 30,
+              "max": 240,
+              "min": 0,
+              "name": "minutes",
+              "required": false,
+              "type": {
+                "kind": "scalar",
+                "name": "int",
+              },
+              "unique": false,
+            },
+            {
+              "default": 24,
+              "min": 0,
+              "name": "hourlyRate",
+              "required": false,
+              "type": {
+                "kind": "scalar",
+                "name": "money",
+              },
+              "unique": false,
+            },
+            {
+              "formula": {
+                "kind": "binary",
+                "left": {
+                  "kind": "field",
+                  "name": "parts",
+                },
+                "op": "+",
+                "right": {
+                  "kind": "binary",
+                  "left": {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "field",
+                      "name": "hourlyRate",
+                    },
+                    "op": "*",
+                    "right": {
+                      "kind": "field",
+                      "name": "minutes",
+                    },
+                  },
+                  "op": "/",
+                  "right": {
+                    "kind": "number",
+                    "value": 60,
+                  },
+                },
+              },
+              "name": "estimate",
+              "required": false,
+              "type": {
+                "kind": "scalar",
+                "name": "money",
+              },
+              "unique": false,
+            },
+          ],
+        },
+        "kind": "calculator",
+      },
+      "route": "/repair-estimate",
+      "sections": [
+        {
+          "kind": "calculator",
+          "name": "calculator",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "uploadReview",
+      "pattern": {
+        "all": false,
+        "kind": "review",
+        "models": [
+          "Guide",
+          "Repair",
+        ],
+      },
+      "route": "/upload-review",
+      "sections": [
+        {
+          "kind": "review",
+          "name": "review",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "workshopData",
+      "pattern": {
+        "all": true,
+        "kind": "data",
+        "models": [
+          "Employee",
+          "Message",
+          "Session",
+          "Booking",
+          "Guide",
+          "MemberProfile",
+          "Repair",
+          "RepairUpdate",
+          "Bench",
+          "BenchMaintenance",
+          "Appointment",
+          "RepairKit",
+          "KitOrder",
+          "KitLine",
+        ],
+      },
+      "route": "/workshop-data",
+      "sections": [
+        {
+          "kind": "data",
+          "name": "data",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "benches",
+      "pattern": {
+        "kind": "crud",
+        "model": "Bench",
+      },
+      "route": "/benches",
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Bench",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "filters": [
+        "bench",
+        "startsAt",
+      ],
+      "id": "benchMaintenance",
+      "pattern": {
+        "kind": "crud",
+        "model": "BenchMaintenance",
+      },
+      "route": "/bench-maintenance",
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "BenchMaintenance",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "startsAt",
+      ],
+    },
+    {
+      "filters": [
+        "bench",
+        "status",
+      ],
+      "id": "appointments",
+      "import": false,
+      "mine": true,
+      "pattern": {
+        "kind": "crud",
+        "model": "Appointment",
+      },
+      "route": "/appointments",
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "Appointment",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "startsAt",
+      ],
+    },
+    {
+      "filters": [
+        "bench",
+        "status",
+      ],
+      "id": "benchCalendar",
+      "pattern": {
+        "duration": "minutes",
+        "kind": "calendar",
+        "model": "Appointment",
+        "starts": "startsAt",
+        "title": "bench",
+      },
+      "route": "/bench-calendar",
+      "sections": [
+        {
+          "kind": "calendar",
+          "model": "Appointment",
+          "name": "calendar",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "supplies",
+      "pattern": {
+        "ask": [
+          "name",
+          "email",
+          "notes",
+        ],
+        "available": "available",
+        "from": "RepairKit",
+        "hours": {
+          "fri": [
+            [
+              540,
+              1020,
+            ],
+          ],
+          "sat": [
+            [
+              600,
+              900,
+            ],
+          ],
+          "thu": [
+            [
+              540,
+              1020,
+            ],
+          ],
+          "tue": [
+            [
+              540,
+              1020,
+            ],
+          ],
+          "wed": [
+            [
+              540,
+              1020,
+            ],
+          ],
+        },
+        "into": "KitOrder",
+        "item": "kit",
+        "kind": "order",
+        "lead": 30,
+        "line": "KitLine",
+        "lines": "lines",
+        "number": "number",
+        "price": "price",
+        "quantity": "quantity",
+        "unitPrice": "unitPrice",
+      },
+      "route": "/supplies",
+      "sections": [
+        {
+          "kind": "order",
+          "name": "order",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "filters": [
+        "available",
+        "price",
+      ],
+      "id": "kits",
+      "pattern": {
+        "kind": "crud",
+        "model": "RepairKit",
+      },
+      "route": "/kits",
+      "search": [
+        "name",
+        "description",
+      ],
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "RepairKit",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "name",
+        "price",
+      ],
+    },
+    {
+      "actions": [
+        "packOrder",
+        "collectOrder",
+      ],
+      "document": {
+        "lines": {
+          "list": "lines",
+          "show": [
+            "kit",
+            "quantity",
+            "unitPrice",
+            "total",
+          ],
+        },
+        "note": "notes",
+        "show": [
+          "number",
+          "status",
+        ],
+        "totals": [
+          "total",
+        ],
+      },
+      "filters": [
+        "status",
+      ],
+      "id": "kitOrders",
+      "pattern": {
+        "kind": "crud",
+        "model": "KitOrder",
+      },
+      "route": "/kit-orders",
+      "sections": [
+        {
+          "kind": "crud",
+          "model": "KitOrder",
+          "name": "crud",
+          "own": true,
+        },
+      ],
+      "sortable": [
+        "number",
+      ],
+    },
+  ],
+  "payments": [
+    {
+      "amount": "estimate",
+      "description": "Repair {number}",
+      "name": "repairCollection",
+      "on": "Repair",
+      "paid": {
+        "set": [
+          {
+            "field": "paid",
+            "value": true,
+          },
+        ],
+      },
+      "when": {
+        "status": "ready",
+      },
+    },
+  ],
+  "queries": [],
+  "specVersion": "0.1",
+  "timers": [
+    {
+      "name": "remindBeforeClass",
+      "on": "Booking",
+      "schedule": {
+        "kind": "record",
+        "offset": {
+          "amount": 1,
+          "direction": "before",
+          "unit": "day",
+        },
+        "path": [
+          "session",
+          "startsAt",
+        ],
+      },
+      "where": {
+        "status": "confirmed",
+      },
+    },
+  ],
+}
+`;
+
 exports[`valid specs > ./__fixtures__/valid/actions.yml 1`] = `
 {
   "actions": [

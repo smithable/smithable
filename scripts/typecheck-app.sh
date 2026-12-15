@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Generates example apps and a custom-action fixture and type-checks them (T1790, T1791): a type error in a kit template or in
-# generated code shows in no other step of a pull request's CI. Run after "pnpm build".
+# Generates example apps and a fixture (custom action inputs, average charts) and type-checks them
+# (T1790, T1791): a type error in a kit template or in generated code shows in no other step of a
+# pull request's CI. Run after "pnpm build".
 #   scripts/typecheck-app.sh [example…]   booking, kiosk and invoicing when none is named: between
 #                                         them the most kit files for the time
 #   scripts/typecheck-app.sh --lock-only [example]   booking when none is named; no type check
