@@ -8,5 +8,5 @@ In short: `smithable.yml` is authoritative and every change to it goes through t
 generated apps never depend on Smithable packages; generation is deterministic; engine packages run
 in the browser too; no construct without ARCHITECTURE §2.4's five questions; concise code, no
 abstraction before a second use; every change can be undone; findings are never suppressed. Every
-commit ends with the Signed-off-by and Co-Authored-By trailers. Commit finished work often, in
+commit ends with the Signed-off-by, Co-Authored-By (naming the model) and Task trailers. Commit finished work often, in
 small commits named after the item they finish.
