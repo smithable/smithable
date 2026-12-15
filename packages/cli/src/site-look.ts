@@ -22,9 +22,8 @@ export interface Look {
   headingFont: string | null;
 }
 
-/** Runs in the page (as text: the CLI has no DOM types): the look of what is on screen. */
-export const LOOK_SAMPLE = `(() => {
-  // Any CSS color (rgb, Tailwind 4's oklch, color-mix, …) through a one-pixel canvas.
+/** Shared by the samples below: colours through a canvas, what shows, and the most used of a kind. */
+const COLOR_HELPERS = `  // Any CSS color (rgb, Tailwind 4's oklch, color-mix, …) through a one-pixel canvas.
   const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const parse = (c) => {
     if (!c || c === "transparent") return null;
@@ -54,7 +53,29 @@ export const LOOK_SAMPLE = `(() => {
     for (const [key, weight] of items) counts.set(key, (counts.get(key) ?? 0) + weight);
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
   };
-  const W = innerWidth;
+`;
+
+/** Shared by the samples below: the page's text, run by run. */
+const TEXT_RUNS = `  // Each run of text once, with the nearest role around it and the style of what holds it.
+  const textRuns = (selector) => {
+    const runs = [];
+    const walker = document.createTreeWalker(document.body, 4);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const letters = node.data.replace(/\\s+/g, "").length;
+      const holder = node.parentElement;
+      const el = letters ? holder.closest(selector) : null;
+      if (!el) continue;
+      const style = getComputedStyle(holder);
+      const r = holder.getBoundingClientRect();
+      if (r.width && r.height && style.visibility !== "hidden") runs.push({ el, holder, style, letters });
+    }
+    return runs;
+  };
+`;
+
+/** Runs in the page (as text: the CLI has no DOM types): the look of what is on screen. */
+export const LOOK_SAMPLE = `(() => {
+${COLOR_HELPERS}  const W = innerWidth;
   const H = innerHeight;
   const points = [];
   for (let x = 0.1; x < 1; x += 0.2) for (let y = 0.15; y < 3; y += 0.35) points.push([x * W, y * H]);
@@ -127,6 +148,120 @@ export const DARK_CLASS = `(() => {
   document.documentElement.setAttribute("data-theme", "dark");
 })()`;
 
+/**
+ * Runs in the page: the colours the rules choose from, in the order they trust them, and the
+ * contrast of every text whose background is known (not over a picture, a gradient or glass).
+ */
+export const COLOR_SAMPLE = `(async () => {
+${COLOR_HELPERS}${TEXT_RUNS}  const hue = (c) => c && Math.max(...c) - Math.min(...c) > 40;
+  const first = (items) => tally(items)[0] ?? null;
+  const logo = async () => {
+    const at = [...document.querySelectorAll('header img, header svg, [class*="logo" i] img, img[class*="logo" i], img[alt*="logo" i], [class*="logo" i] svg')].find(visible);
+    if (!at) return null;
+    if (at.tagName.toLowerCase() === "svg")
+      return first([at, ...at.querySelectorAll("*")].flatMap((el) => {
+        const c = parse(getComputedStyle(el).fill);
+        return hue(c) ? [[hex(c), 1]] : [];
+      }));
+    const picture = new Image();
+    picture.crossOrigin = "anonymous";
+    picture.src = at.currentSrc || at.src;
+    await Promise.race([picture.decode(), new Promise((_, no) => setTimeout(no, 3000))]);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext("2d");
+    context.drawImage(picture, 0, 0, 64, 64);
+    const { data } = context.getImageData(0, 0, 64, 64);
+    // Alike pixels together (an edge's blends apart), then the middle of the most used kind.
+    const kinds = new Map();
+    for (let i = 0; i < data.length; i += 4) {
+      const c = [data[i], data[i + 1], data[i + 2]];
+      if (data[i + 3] < 200 || !hue(c)) continue;
+      const key = c.map((v) => v >> 4).join();
+      const kind = kinds.get(key) ?? { count: 0, sum: [0, 0, 0] };
+      kinds.set(key, kind);
+      kind.count++;
+      kind.sum = kind.sum.map((v, n) => v + c[n]);
+    }
+    const top = [...kinds.values()].sort((a, b) => b.count - a.count)[0];
+    return top ? hex(top.sum.map((v) => v / top.count)) : null;
+  };
+  const luminance = (c) => {
+    const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const alpha = (c) => {
+    pixel.clearRect(0, 0, 1, 1);
+    pixel.fillStyle = "rgba(0, 0, 0, 0)";
+    pixel.fillStyle = c;
+    pixel.fillRect(0, 0, 1, 1);
+    return pixel.getImageData(0, 0, 1, 1).data[3];
+  };
+  // The plain colour behind an element, or nothing where a picture, a gradient or glass is.
+  const behind = (el) => {
+    const r = el.getBoundingClientRect();
+    const over = (p) => {
+      const b = p.getBoundingClientRect();
+      return !p.contains(el) && !el.contains(p) && b.width && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+    };
+    for (let e = el; e; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.backgroundImage !== "none" || Number(s.opacity) < 1 || [...e.querySelectorAll("img, video, canvas")].some(over)) return null;
+      const a = alpha(s.backgroundColor);
+      if (a === 255) return parse(s.backgroundColor);
+      if (a > 0) return null;
+    }
+    return [255, 255, 255];
+  };
+  const named = parse(document.querySelector('meta[name="theme-color"]:not([media*="dark"])')?.content);
+  const buttons = [...document.querySelectorAll('button, [role="button"], input[type="submit"], a')].filter(visible).flatMap((el) => {
+    const c = parse(getComputedStyle(el).backgroundColor);
+    return hue(c) ? [[hex(c), 1]] : [];
+  });
+  const texts = textRuns("body");
+  const saturated = [...document.body.querySelectorAll("*")].slice(0, 5000).filter(visible).flatMap((el) => {
+    const c = parse(getComputedStyle(el).backgroundColor);
+    return hue(c) ? [[hex(c), 1]] : [];
+  });
+  for (const { style } of texts) {
+    const c = parse(style.color);
+    if (hue(c)) saturated.push([hex(c), 1]);
+  }
+  const generic = (el) =>
+    el ? getComputedStyle(el).fontFamily.split(",").map((f) => f.trim()).findLast((f) => /^(serif|sans-serif|monospace)$/.test(f)) ?? null : null;
+  const letters = (runs) => first(runs.flatMap(({ holder, style, letters }) => {
+    const c = holder.closest("a, button") ? null : parse(style.color);
+    return c ? [[hex(c), letters]] : [];
+  }));
+  const contrast = { checked: 0, failing: 0, lowest: null };
+  for (const holder of [...new Set(texts.map((run) => run.holder))].slice(0, 1500)) {
+    const s = getComputedStyle(holder);
+    const ink = alpha(s.color) === 255 ? parse(s.color) : null;
+    const paper = ink && !holder.closest(":disabled, [aria-disabled=true]") ? behind(holder) : null;
+    if (!paper) continue;
+    const size = parseFloat(s.fontSize);
+    const large = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700);
+    const value = Math.round(ratio(ink, paper) * 100) / 100;
+    contrast.checked++;
+    if (value < (large ? 3 : 4.5)) contrast.failing++;
+    contrast.lowest = Math.min(contrast.lowest ?? value, value);
+  }
+  return {
+    themeColor: hue(named) ? hex(named) : null,
+    logo: await logo().catch(() => null),
+    button: first(buttons),
+    saturated: first(saturated),
+    heading: letters(textRuns("h1, h2, h3")),
+    text: letters(textRuns("p, li, td, dd, blockquote")),
+    generic: { body: generic(document.body), heading: generic(document.querySelector("h1, h2")) },
+    contrast,
+  };
+})()`;
+
 export const VISITOR_AGENT = `Mozilla/5.0 (compatible; Smithable/${VERSION}; +https://smithable.ai)`;
 
 /** One role's type: the most used size (px), line height as a ratio of it, weight, and every size seen. */
@@ -140,33 +275,43 @@ export interface TypeRole {
 /** The type of a page per role; a role the page does not use is missing. */
 export type TypeSheet = Partial<Record<"body" | "h1" | "h2" | "h3" | "small", TypeRole>>;
 
+/** What the colour rules read (from-website-looks.md §2, "where a figure cannot decide", and §2.1). */
+export interface ColorSheet {
+  /** The `theme-color` the page names, when it is a colour with a hue. */
+  themeColor: string | null;
+  /** The logo's most used saturated colour. */
+  logo: string | null;
+  /** The background most buttons with a hue have. */
+  button: string | null;
+  /** The saturated colour most elements have, as text or background. */
+  saturated: string | null;
+  /** The colour most heading letters have. */
+  heading: string | null;
+  /** The colour most paragraph letters have, links aside. */
+  text: string | null;
+  /** The generic family each font stack ends in (`serif`, `sans-serif`, `monospace`). */
+  generic: { body: string | null; heading: string | null };
+  /**
+   * Elements with text of their own on a known plain background, how many do not stand out enough
+   * (4.5:1, large text 3:1), and the lowest ratio.
+   */
+  contrast: { checked: number; failing: number; lowest: number | null };
+}
+
 export interface PageLook {
   path: string;
   light: Look;
   /** Missing when the page has no dark mode of its own. */
   dark?: Look;
   type: TypeSheet;
+  /** The light page's colours for the rules. */
+  colors?: ColorSheet;
 }
 
 /** Runs in the page: each role's most used size by text length, and every size the role has. */
 export const TYPE_SAMPLE = `(() => {
   const roles = { body: "p, li, td, dd", h1: "h1", h2: "h2", h3: "h3", small: "small, figcaption" };
-  // Each run of text once, with the nearest role around it and the style of what holds it.
-  const textRuns = (selector) => {
-    const runs = [];
-    const walker = document.createTreeWalker(document.body, 4);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const letters = node.data.replace(/\\s+/g, "").length;
-      const holder = node.parentElement;
-      const el = letters ? holder.closest(selector) : null;
-      if (!el) continue;
-      const style = getComputedStyle(holder);
-      const r = holder.getBoundingClientRect();
-      if (r.width && r.height && style.visibility !== "hidden") runs.push({ el, holder, style, letters });
-    }
-    return runs;
-  };
-  const most = (map) => [...map.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+${TEXT_RUNS}  const most = (map) => [...map.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
   const add = (map, key, letters) => map.set(key, (map.get(key) ?? 0) + letters);
   // The most used size, then the most used leading and weight in it; a tie by the figure.
   const main = (styles) => {
@@ -513,6 +658,7 @@ async function samplePage(page: LookPage, href: string, withType: boolean): Prom
   };
   const light = await read("light");
   const type = withType ? ((await sample(TYPE_SAMPLE)) as TypeSheet) : undefined;
+  const colors = withType ? ((await sample(COLOR_SAMPLE)) as ColorSheet) : undefined;
   let dark: Look | undefined = await read("dark");
   if (dark.background === light.background) {
     await page.evaluate(DARK_CLASS);
@@ -521,7 +667,12 @@ async function samplePage(page: LookPage, href: string, withType: boolean): Prom
     if (switched.background !== light.background || !recolored(dark, light)) dark = switched;
     if (!recolored(dark, light)) dark = undefined;
   }
-  return { light, ...(dark ? { dark } : {}), ...(type ? { type } : {}) };
+  return {
+    light,
+    ...(dark ? { dark } : {}),
+    ...(type ? { type } : {}),
+    ...(colors ? { colors } : {}),
+  };
 }
 
 /**
