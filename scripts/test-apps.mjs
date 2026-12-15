@@ -8397,6 +8397,299 @@ async function legalCheck(dir, base) {
   if (!ok) failures.push("privacy page");
 }
 
+/**
+ * The site's header with nine menu entries (T3599): the name, the buttons and each entry in the
+ * row whole and on one line at every width, the rest under More, signed out and in, and before the
+ * script runs.
+ */
+async function siteHeaderFlow(base) {
+  const browser = await chromium.launch();
+  let page = await browser.newPage();
+  const look = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector('[data-kit="landing"] > [data-part="header"]');
+      const seen = (e) => e.checkVisibility({ visibilityProperty: true });
+      // By its text alone: a link's own box is taller than its line.
+      const lines = (e) => {
+        const bottoms = new Set();
+        const words = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        while (words.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(words.currentNode);
+          for (const r of range.getClientRects()) bottoms.add(Math.round(r.bottom));
+        }
+        return bottoms.size;
+      };
+      const row = bar.querySelector('[data-part="menu-entry"]').parentElement;
+      const entries = [...row.children].filter(seen);
+      // Cut off before the script runs: an entry on the hidden second line.
+      const edge = row.getBoundingClientRect().bottom;
+      const shown = entries.filter((e) => e.getBoundingClientRect().top < edge - 1);
+      const name = bar.querySelector('[data-part="wordmark"]');
+      const words = [...bar.querySelectorAll("a, button, summary")].filter(
+        (e) => seen(e) && e.textContent.trim() && !row.contains(e) && !e.contains(name),
+      );
+      const parts = [name, ...words, ...shown];
+      const boxes = parts.map((e) => e.getBoundingClientRect());
+      return {
+        name: name.textContent,
+        nameLines: lines(name),
+        words: words.map((e) => e.textContent.trim()),
+        shown: shown.length,
+        wrapped: [...words, ...shown].filter((e) => lines(e) > 1).map((e) => e.textContent),
+        cut: parts
+          .filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)
+          .map((e) => e.textContent),
+        outside: parts
+          .filter((_, i) => boxes[i].right > innerWidth + 1 || boxes[i].left < 0)
+          .map((e) => e.textContent),
+        overlap: parts
+          .filter((_, i) =>
+            boxes.some(
+              (b, j) =>
+                j !== i &&
+                b.left < boxes[i].right - 1 &&
+                boxes[i].left < b.right - 1 &&
+                b.top < boxes[i].bottom - 1 &&
+                boxes[i].top < b.bottom - 1,
+            ),
+          )
+          .map((e) => e.textContent),
+        sideways: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+  const check = async (who, widths, button) => {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 800 });
+      // The room is measured again on the next frames.
+      await page.waitForTimeout(300);
+      const r = await look();
+      const wrong =
+        r.wrapped.length ||
+        r.cut.length ||
+        r.outside.length ||
+        r.overlap.length ||
+        r.sideways ||
+        r.name !== "Fallowglass Workshop" ||
+        (width >= 768 && (r.nameLines !== 1 || !r.words.includes(button) || !r.shown));
+      if (wrong) throw new Error(`${who} at ${width}: ${JSON.stringify(r)}`);
+    }
+  };
+  const wide = [768, 1024, 1280, 1440, 1920];
+  try {
+    await open(page, base);
+    await check("signed out", [320, 390, ...wide], "Sign in");
+    await page.setViewportSize({ width: 1024, height: 800 });
+    // The room is measured again on the next frames.
+    await page.waitForTimeout(300);
+    const site = page.getByRole("banner").getByRole("navigation", { name: "Site" });
+    const more = site.locator('[data-part="menu-more"]');
+    const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
+    await more.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    const rest = more.getByRole("link");
+    if (inRow + (await rest.count()) !== 9)
+      throw new Error(`${inRow} in the row and ${await rest.count()} under More are not the nine`);
+    await page.keyboard.press("Tab");
+    if (!(await rest.first().evaluate((e) => e === document.activeElement)))
+      throw new Error("Tab from More does not reach its first entry");
+    await page.keyboard.press("Escape");
+    await rest.first().waitFor({ state: "hidden" });
+    await more.locator("summary").click();
+    await rest.last().click();
+    await page.waitForURL((url) => url.pathname !== "/");
+    if (await more.evaluate((e) => e.open)) throw new Error("More stays open after a choice");
+    // The page open is marked under More too.
+    await more.locator('[aria-current="page"]').waitFor({ state: "attached", timeout: 10000 * P });
+    console.log(
+      "  ✓ browser: nine menu entries: the name and Sign in whole at every width, the rest under More, by keyboard too",
+    );
+
+    await signInAs(page, base, "admin");
+    await open(page, base);
+    await check("signed in", [320, 390, ...wide], "Sign out");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator("#site-menu").getByRole("button", { name: "Sign out" }).waitFor();
+    console.log("  ✓ browser: signed in, the same; on a phone Sign out is in the menu");
+
+    await page.close();
+    page = await browser.newPage({ javaScriptEnabled: false });
+    await page.goto(base);
+    await check("before the script", wide, "Sign in");
+    // An entry on the second line scrolls into the row as Tab reaches it, its focus ring whole.
+    for (const width of wide) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(base);
+      const reached = new Set();
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press("Tab");
+        const at = await page.evaluate(() => {
+          const e = document.activeElement;
+          const row = e.closest('[data-part="menu-entry"]')?.parentElement.getBoundingClientRect();
+          if (!row) return;
+          const { left, right, top, bottom } = e.getBoundingClientRect();
+          const ring = 2;
+          return {
+            entry: e.textContent,
+            whole:
+              left - ring >= row.left &&
+              right + ring <= row.right &&
+              top - ring >= row.top &&
+              bottom + ring <= row.bottom &&
+              e.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+          };
+        });
+        if (at && !at.whole)
+          throw new Error(`without the script, ${at.entry} is focused out of sight at ${width}`);
+        if (at) reached.add(at.entry);
+      }
+      if (reached.size !== 9)
+        throw new Error(`without the script, Tab reaches ${reached.size} of nine at ${width}`);
+    }
+    console.log(
+      "  ✓ browser: before the script runs nothing in the header is cut either, and Tab shows each of the nine entries whole",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("site header");
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
+ * A card says each field once and no bare number, as cards and as the cards a phone shows, and
+ * Export CSV is under a table, not under cards (T3604, T3605).
+ */
+async function cardWordsFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  try {
+    await signInAs(page, base, "admin");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [path, seats] of [
+        ["people", false],
+        ["sessions", true],
+      ]) {
+        await open(page, `${base}/${path}`);
+        const cards = page.locator('[data-kit="model-table"] [data-part="row"]');
+        await cards.first().waitFor();
+        for (const card of await cards.all()) {
+          const lines = (await card.innerText())
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean);
+          // At the foot the seats stand across from their label.
+          const bare = lines
+            .filter((_, i) => lines[i - 1] !== "Seats")
+            .flatMap((l) => l.split(" · "))
+            .filter((l) => /^[\d.,]+$/.test(l));
+          // What stands alone on its line, said again anywhere on the card.
+          const twice = lines.filter((l, i) =>
+            lines.some((other, j) => j !== i && other.split(" · ").includes(l)),
+          );
+          if (bare.length || twice.length || lines.some((l) => /Display order/.test(l)))
+            throw new Error(`${path} at ${width}: ${JSON.stringify({ lines, bare, twice })}`);
+          if (seats && !/Seats \d/.test(lines.join(" ")))
+            throw new Error(`${path} at ${width} has no labelled seats: ${JSON.stringify(lines)}`);
+        }
+        if (await page.getByRole("button", { name: "Export CSV" }).count())
+          throw new Error(`${path} at ${width} offers Export CSV under cards`);
+      }
+    }
+    await open(page, `${base}/messages`);
+    await page.getByRole("button", { name: "Export CSV" }).waitFor();
+    console.log(
+      "  ✓ browser: a card says each field once and labels its numbers; Export CSV is under a table, not under cards",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("card words");
+  } finally {
+    await browser.close();
+  }
+}
+
+/** A picture shown whole closes on a click just beside it, and on nothing else of its own (T3603). */
+async function pictureDialogFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    // The example's gallery has only landscape pictures: the bicycle's file answers with a portrait.
+    await page.route("**/city-bike*", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"><rect width="900" height="1600" fill="teal"/></svg>',
+      }),
+    );
+    await open(page, base);
+    const dialog = page.locator("dialog[open]");
+    const picture = dialog.locator("img");
+    for (const [shape, alt] of [
+      ["landscape", "A sunlit carpenter's workbench"],
+      ["portrait", "A city bicycle"],
+    ]) {
+      const show = async () => {
+        await page
+          .locator('[data-kit="landing"] button', { has: page.getByRole("img", { name: alt }) })
+          .click();
+        await picture.waitFor();
+        await picture.evaluate((img) => img.decode());
+        return picture.boundingBox();
+      };
+      const closes = async (x, y, what) => {
+        await page.mouse.click(x, y);
+        await dialog.waitFor({ state: "detached", timeout: 3000 * P }).catch(() => {
+          throw new Error(`a click ${what} leaves the picture open`);
+        });
+      };
+      let box = await show();
+      if (box.height > box.width !== (shape === "portrait"))
+        throw new Error(`${alt} is ${box.width} by ${box.height}, not ${shape}`);
+      await closes(box.x - 10, box.y + box.height / 2, `10 px beside a ${shape} picture`);
+      box = await show();
+      await closes(box.x + box.width / 2, box.y - 10, `10 px above a ${shape} picture`);
+      box = await show();
+      const middle = [box.x + box.width / 2, box.y + box.height / 2];
+      const stays = async (what) => {
+        if (!(await dialog.count())) throw new Error(`${what} closes a ${shape} picture`);
+      };
+      await page.mouse.click(...middle);
+      await page.mouse.click(box.x + box.width - 20, box.y + box.height - 15);
+      await stays("a click on it");
+      await page.mouse.move(...middle);
+      await page.mouse.down();
+      await page.mouse.move(box.x - 10, middle[1], { steps: 4 });
+      await page.mouse.up();
+      await stays("a press on it that ends beside it");
+      await dialog.locator('[data-part="picture-caption"]').click();
+      await stays("a click on its caption");
+      await dialog.getByRole("button", { name: "Next picture" }).click();
+      await stays("Next");
+      if ((await picture.getAttribute("alt")) === alt)
+        throw new Error(`Next stays on the ${shape} picture`);
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.waitFor({ state: "detached" });
+    }
+    console.log(
+      "  ✓ browser: a click just beside a landscape and a portrait picture closes it; on the picture, its caption and Next it stays",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("picture dialog");
+  } finally {
+    await browser.close();
+  }
+}
+
 /** In the invoicing app, a new member is welcomed by the onboarding, then edits it in settings. */
 async function onboardingFlow(base) {
   const browser = await chromium.launch();
@@ -11416,6 +11709,11 @@ test("the session cookie's name and attributes", async () => {
         await kioskPaymentFlow(dir, base);
       }
       if (example === "barbers") await barbersFlow(dir, base);
+      if (example === "ultra") {
+        await siteHeaderFlow(base);
+        await pictureDialogFlow(base);
+        await cardWordsFlow(base);
+      }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
       if (example === "crm") await importFlow(dir, base);

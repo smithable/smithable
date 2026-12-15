@@ -75,15 +75,10 @@ test("the creator also owns a request without an explicit owner field", () => {
 test("an unchanged starter says which public lists visitors can save, by the names they see", () => {
   const said = (name: string) =>
     publicExports(STARTERS[name] as unknown as Record<string, string>)?.said;
-  for (const [name, title] of [
-    ["builder", "Projects"],
-    ["business", "Our people"],
-    ["kiosk", "Stops"],
-    ["marketplace", "For sale"],
-    ["painter", "Our work"],
-    ["records", "Cards"],
-  ] as const)
-    expect(said(name), name).toContain(`the list "${title}"`);
+  expect(said("records")).toContain('the list "Cards"');
+  // Their public lists are cards, which offer no Export CSV (T3605).
+  for (const name of ["builder", "business", "kiosk", "marketplace", "painter"])
+    expect(said(name), name).toBeUndefined();
   expect(said("invoicing")).toBeUndefined();
   expect(said("barbers")).toBeUndefined();
 });
@@ -102,6 +97,13 @@ test("only a public list that visitors may read and that offers Export CSV is na
   expect(publicExports(files(list, "{ pages: [guides], read: [Guide] }"))?.said).toMatch(
     /the list "Guides"/,
   );
+  // Shown as cards, it offers none, and a draft has nothing to turn off.
+  const cards = {
+    ...files(list, "{ pages: [guides], read: [Guide] }"),
+    "smithable.ux.yml": "smithableUx: 0.1\npages:\n  guides:\n    table: { view: cards }\n",
+  };
+  expect(publicExports(cards)).toBeUndefined();
+  expect(draftOffers(cards).files["smithable.yml"]).not.toContain("export: false");
   // Off already, a page whose records visitors may not read, or nothing public.
   expect(
     publicExports(

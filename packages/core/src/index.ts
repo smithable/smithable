@@ -442,6 +442,7 @@ export {
   inlineFields,
   LANDING_WIDTHS,
   type LandingWidth,
+  orderOnly,
   pageIcon,
   RECORD_LISTS,
   type RecordList,

@@ -124,6 +124,8 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="key-row"",
   ],
   "src/kit/Landing.tsx": [
+    "data-part="menu-entry"",
+    "data-part="menu-more"",
     "data-part="header"",
     "data-kit="landing"",
     "data-part="logo"",
@@ -225,6 +227,10 @@ exports[`every kit component's hooks, as they are 1`] = `
   "src/kit/PaymentsPage.tsx": [
     "data-kit="payments"",
     "data-part="payment"",
+  ],
+  "src/kit/PictureDialog.tsx": [
+    "data-part="picture-caption"",
+    "data-part="picture-buttons"",
   ],
   "src/kit/PictureInput.tsx": [
     "data-part="picture"",

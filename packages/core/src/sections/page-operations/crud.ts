@@ -199,7 +199,7 @@ const setExport: Operation<{ page: string; offered: "on" | "off" }> = {
   name: "setExport",
   sets: ["smithable.yml:pages.*.export"],
   summary:
-    "Offer Export CSV on a list page (on, as a list does unless it says otherwise) or not (off).",
+    "Offer Export CSV on a list page shown as a table (on, as it does unless it says otherwise) or not (off). A list shown as cards never offers it.",
   schema: {
     type: "object",
     required: ["page", "offered"],
@@ -210,7 +210,7 @@ const setExport: Operation<{ page: string; offered: "on" | "off" }> = {
         type: "string",
         enum: ["on", "off"],
         description:
-          "on: the list offers Export CSV; off: no button, for anyone. Who may read the records does not change.",
+          "on: the list offers Export CSV while it is shown as a table; off: no button, for anyone. Who may read the records does not change.",
       },
     },
   },
@@ -218,7 +218,7 @@ const setExport: Operation<{ page: string; offered: "on" | "off" }> = {
   describe: ({ page, offered }) =>
     offered === "off" ? `Offer no Export CSV on ${page}` : `Offer Export CSV on ${page}`,
   destructive: () => false,
-  apply({ spec }, { page, offered }, ir) {
+  apply({ spec, ux }, { page, offered }, ir) {
     const p = ir.pages.find((x) => x.id === page);
     if (!p) throw new OperationError(`There is no page named "${page}".`);
     if (p.pattern.kind !== "crud") throw new OperationError(`${page} is not a list page.`);
@@ -226,7 +226,9 @@ const setExport: Operation<{ page: string; offered: "on" | "off" }> = {
     if (offered === "on") {
       if (spec.has(path)) spec.remove(path);
     } else if (!spec.has(path)) spec.add(["pages", page], "export", false);
-    return [];
+    return offered === "on" && ux.get(["pages", page, "table", "view"]) === "cards"
+      ? [{ note: "it is shown as cards, so the button comes only once it is shown as a table" }]
+      : [];
   },
 };
 
