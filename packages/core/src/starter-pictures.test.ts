@@ -29,6 +29,10 @@ const samples = raw(
 );
 
 type Obj = Record<string, any>;
+// An internal example (scripts/embed.mjs: ultra) is no starter people are offered and the daily
+// starter run does not make it: its sample sessions carry no photo. Its hero and its sample
+// photo files are still checked.
+const INTERNAL = new Set(["ultra"]);
 // The product hero uses the theme’s aurora field. The collection and status heroes also use text.
 const TEXT_HERO = new Set(["product/home", "records/home", "status/home"]);
 const name = (path: string) => path.split("/examples/")[1]?.split("/")[0] ?? path;
@@ -85,7 +89,7 @@ describe("starter pictures", () => {
 
   test("a record shown on a landing has a picture when its model has a picture field", () => {
     const bare: string[] = [];
-    for (const s of starters) {
+    for (const s of starters.filter((starter) => !INTERNAL.has(starter.name))) {
       for (const def of Object.values<Obj>(s.spec.pages ?? {})) {
         for (const section of Object.values<Obj>(def.landing ?? {})) {
           const model = section?.records as string | undefined;

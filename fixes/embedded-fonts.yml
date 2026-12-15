@@ -3,6 +3,9 @@ title: The build wrote a theme font's smallest part (the extended Cyrillic lette
 severity: fix
 exposure: none
 introduced: unknown
+# The themes that show Hanken Grotesk or JetBrains Mono, the two fonts with a part that small.
+# Not reached: an app whose landing page alone has such a theme, and a project's own theme file
+# that names one of the two fonts (the theme feature reads the app's theme only).
 affects:
   features: [theme:darkmatter, theme:halftone, theme:dusk, theme:hallmark-midnight, theme:ultraviolet, theme:ribbon, theme:vantage, theme:sticker, theme:broadside, theme:solstice, theme:refract, theme:terrazzo, theme:coral, theme:ink, theme:vellum, theme:loom, theme:terminal, theme:sport, theme:squeeze, theme:rim, theme:darkroom, theme:mono, theme:manifesto, theme:sage-garden, theme:grid, theme:furrow]
 migration: none

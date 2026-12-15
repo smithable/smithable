@@ -506,8 +506,19 @@ export function checkSpecText(example: string) {
       "a text %s stays text in the generated code",
       (_, payload) => {
         const set = accepted(docs, all, payload);
-        const spec = read(withPayload(docs, set, payload));
+        const texts = withPayload(docs, set, payload);
+        const spec = read(texts);
         expect(spec.errors).toEqual([]);
+        // Every accepted place holds the payload in the files that were read: none is counted
+        // that a deeper one has written over.
+        const written = Object.fromEntries(
+          Object.entries(texts).map(([file, text]) => [file, JSON.parse(text)]),
+        );
+        expect(
+          set
+            .filter((l) => at(written[l.file], l.path) !== payload)
+            .map((l) => `${l.file}: ${l.path.join(".")}`),
+        ).toEqual([]);
         const files = generateApp(spec.ir, {
           smithableVersion: "0.0.0",
           auth: spec.auth,
