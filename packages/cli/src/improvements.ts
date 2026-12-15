@@ -13,7 +13,10 @@ export interface ImprovementPart {
 
 const figure = (n: number) => String(Math.round(n * 100) / 100);
 
-/** Each check's line and its part, in the order they are told: what an owner notices first. */
+/**
+ * Each check's line and its part, in the order they are told: what an owner notices first. At most
+ * the home and two more pages are measured, which the parts' headings say.
+ */
 const LINES: Record<Check["check"], { part: "see" | "hidden"; line: (c: Figures) => string }> = {
   titleSizes: {
     part: "see",
@@ -75,8 +78,8 @@ export function improvements(
     can.push("What visitors send with the app's forms is kept in the app.");
   if (auth && auth.signIn !== "none") can.push("People can sign in.");
   return [
-    { title: "Better than your site, and you can see it", lines: told.see },
-    { title: "Better than your site, though not seen at once", lines: told.hidden },
+    { title: "Better on the pages compared, and you can see it", lines: told.see },
+    { title: "Better on the pages compared, though not seen at once", lines: told.hidden },
     { title: "What your new site can do", lines: can },
   ].filter(({ lines }) => lines.length);
 }

@@ -102,7 +102,7 @@ export function Presentation({
                 {i === 0 &&
                   improvements.map(({ title, lines }) => (
                     <div key={title} data-improvements className="space-y-1">
-                      <p className="font-medium">{title}</p>
+                      <p className="font-semibold">{title}</p>
                       <ul className="list-disc space-y-0.5 pl-5">
                         {lines.map((line) => (
                           <li key={line}>{line}</li>

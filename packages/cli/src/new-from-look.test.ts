@@ -142,7 +142,7 @@ test("the site is read once the packages are in, its theme generated, and the ap
     "measure with that reading",
   ]);
   // Nothing measured got better: no list.
-  expect(said).not.toContain("Better than your site");
+  expect(said).not.toContain("Better on the pages compared");
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("website-type");
   expect(existsSync(join(dir, "data/.smithable/from-website.json"))).toBe(true);
 });
@@ -178,7 +178,7 @@ test("without a reading the draft's theme stays and nothing is generated twice",
 test("what got better than the site is the last thing said", async () => {
   state.better = true;
   const { said } = await make();
-  expect(said.slice(said.indexOf("Better than your site"))).toMatch(
-    /^Better than your site, though not seen at once:\n {2}- .*: 4 texts were hard to read on your site, none now\.\nWhat your new site can do:\n( {2}- .*\n)+$/,
+  expect(said.slice(said.indexOf("Better on the pages compared"))).toMatch(
+    /^Better on the pages compared, though not seen at once:\n {2}- .*: 4 texts were hard to read on your site, none now\.\nWhat your new site can do:\n( {2}- .*\n)+$/,
   );
 });

@@ -26,7 +26,7 @@ test("what got better is told in two parts with its figures, and what the app ca
   );
   expect(parts).toEqual([
     {
-      title: "Better than your site, and you can see it",
+      title: "Better on the pages compared, and you can see it",
       lines: [
         "Even headings: the same kind of heading came in up to 3 sizes on your site, now in one.",
         "Larger text to read: 14 pixels on your site, 16 now.",
@@ -35,7 +35,7 @@ test("what got better is told in two parts with its figures, and what the app ca
       ],
     },
     {
-      title: "Better than your site, though not seen at once",
+      title: "Better on the pages compared, though not seen at once",
       lines: [
         "Text that stands out from its background: 14 texts were hard to read on your site, none now.",
       ],
@@ -70,7 +70,7 @@ test("only an improved check with both figures is told, and a check that is miss
   );
   expect(parts).toEqual([
     {
-      title: "Better than your site, though not seen at once",
+      title: "Better on the pages compared, though not seen at once",
       lines: [
         "Text that stands out from its background: 1 text was hard to read on your site, none now.",
       ],
