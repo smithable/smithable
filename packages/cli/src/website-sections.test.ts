@@ -1,5 +1,6 @@
 import { validateAuth, validateContent, validateSpec, YamlEditor } from "@smithable/core";
 import { expect, test } from "vitest";
+import { STARTERS } from "./starters.gen.js";
 import { placeWebsitePages, websitePages } from "./website-sections.js";
 
 const draft = {
@@ -112,4 +113,44 @@ test("sample cards and illustrated prose retain their kind without names or copy
     [false, 0, true],
   ]);
   expect(JSON.stringify(a)).not.toMatch(/Oak|Work|Table|Chair|Story/);
+});
+
+const intro = "<h1>Workshop</h1><p>Oak tables</p>";
+for (const full of [true, false]) {
+  test.each(Object.entries(STARTERS))(
+    `places a phone action, a simple home and a heading block on %s (${full ? "full" : "sample"})`,
+    (_, files) => {
+      const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
+      if (!ir) throw new Error("Missing starter");
+      const placeHome = (html: string) => {
+        const placed = placeWebsitePages(files, ir, websitePages([page("/", html)], full), full);
+        const made = validateSpec({
+          path: "smithable.yml",
+          text: placed["smithable.yml"] ?? "",
+        }).ir;
+        if (!made) throw new Error("Invalid imported pages");
+        return made.pages;
+      };
+      const phone = placeHome(`${intro}<a href="tel:+15550123">Call</a>`);
+      const contact = phone.find((p) => p.route === "/website-contact");
+      expect(contact?.sections.some((s) => s.kind === "contact")).toBe(true);
+      expect(
+        phone.some((p) => p.sections[0]?.kind === "hero" && p.sections[0].button === contact?.id),
+      ).toBe(true);
+      expect(placeHome(intro).some((p) => p.sections[0]?.kind === "hero")).toBe(true);
+      const blocks = placeHome(`${intro}<h2>Services</h2><p>Repairs</p>`);
+      expect(
+        blocks.some((p) => p.sections[0]?.kind === "hero" && p.sections[1]?.kind === "text"),
+      ).toBe(true);
+    },
+  );
+}
+
+test("a failed placement names the refused operation and reason", () => {
+  const ir = validateSpec({ path: "smithable.yml", text: draft["smithable.yml"] }).ir;
+  if (!ir) throw new Error("Missing draft");
+  const pages = websitePages([page("/", intro)], true);
+  expect(() => placeWebsitePages({ ...draft, "smithable.yml": "" }, ir, pages, true)).toThrow(
+    /setHeroButtons.*: .+/,
+  );
 });
