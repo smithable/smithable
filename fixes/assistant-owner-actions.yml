@@ -1,5 +1,5 @@
 id: assistant-owner-actions
-title: An app's assistant and its API description offered a role with no actions (actions: none) the actions on its own records, which the app then refused.
+title: An app's assistant and its API description offered a role allowed no actions the actions on its own records, which the app then refused.
 severity: fix
 exposure: none
 introduced: unknown
