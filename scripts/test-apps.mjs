@@ -8248,8 +8248,8 @@ async function logoCheck(dir, base) {
 /**
  * The mark on pictures an AI made (AiMark.tsx), on each landing page as the server sends it:
  * "AI" on every gallery picture marked `generated: true` and on the cards of records seeded with
- * the library's pictures; on a hero, "AI-generated" when shown whole, none under the theme's
- * wash or veil (cover, centered).
+ * the library's pictures; on a hero, "AI-generated" where a part of the picture is shown clear, none
+ * under an even veil (centered).
  */
 async function aiMarkCheck(dir, base) {
   const content = readFileSync(join(dir, "smithable.content.yml"), "utf8");
@@ -8336,8 +8336,8 @@ async function aiMarkCheck(dir, base) {
         const first = heroes.find((s) => pictureOf.test(s)) ?? heroes[0] ?? "";
         const marked = first.includes('data-part="ai-mark"');
         // A starter can render its hero from a custom section without a layout in the ux file.
-        const veiled = /^<section[^>]*data-layout="(?:cover|centered|photo|tiles)"/.test(first);
-        if (hero && veiled && marked) throw new Error("the hero under its wash is marked");
+        const veiled = /^<section[^>]*data-layout="centered"/.test(first);
+        if (hero && veiled && marked) throw new Error("the hero under its even veil is marked");
         // In English the EU's worded label, one drawing named for a screen reader; elsewhere the
         // icon with the app's words beside it (AiMark.tsx).
         const words =

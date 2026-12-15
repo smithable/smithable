@@ -1,7 +1,7 @@
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "#/lib/utils";
-import { AiMarked, type PictureKind } from "./AiMark";
+import { AiMarked, HeroMark, type PictureKind } from "./AiMark";
 import { w } from "./words";
 
 /**
@@ -112,7 +112,12 @@ function FilmPlayer({
           {film}
         </AiMarked>
       ) : (
-        film
+        <>
+          {film}
+          {playing && (
+            <HeroMark generated={generated} kind={kind} besidePause className="print:hidden!" />
+          )}
+        </>
       )}
       {(playing || paused) && (
         <button

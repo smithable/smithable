@@ -18,7 +18,7 @@ import { Badge } from "#/components/ui/badge";
 import { buttonVariants } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { cn } from "#/lib/utils";
-import { AiMarked, type PictureKind } from "./AiMark";
+import { AiMarked, HeroMark, type PictureKind } from "./AiMark";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
@@ -968,6 +968,18 @@ function HeroView({
   // The mark is the wrapper's last child (AiMark.tsx).
   const markGives = film && "not-print:[&:has(video[data-playing])>:last-child]:hidden";
   const across = film?.(false);
+  // Where a part of the picture is shown clear: the scrim has a clear end at every width, the
+  // brand's wash only beside the text, from the sm width (on a phone it is nearly solid).
+  const clear = wash === "brand" && layout !== "tiles" ? "wide" : "always";
+  // Over the wash; it gives way to the film's own while the film plays.
+  const heroMark = image && (
+    <HeroMark
+      generated={image.generated}
+      kind={image.kind}
+      besidePause={!!film}
+      className={film ? "not-print:[[data-hero]:has(video[data-playing])_&]:hidden!" : undefined}
+    />
+  );
   // The second button: an outline one, in the hero's own text color on a picture or a wash.
   const second = secondLink && (
     <Link
@@ -1088,10 +1100,11 @@ function HeroView({
           data-hero=""
           data-height={height}
           data-layout="cover"
-          data-shortcuts={film && shortcutList ? "" : undefined}
+          data-clear={clear}
+          data-shortcuts={shortcutList ? "" : undefined}
           className="relative isolate overflow-hidden"
         >
-          {/* Not marked: the hero under its wash or veil (AiMark.tsx). */}
+          {/* Marked below: over its wash (HeroMark). */}
           <img
             src={image.src}
             alt={image.alt}
@@ -1120,6 +1133,7 @@ function HeroView({
               )}
             />
           )}
+          {heroMark}
           <div
             className={cn(
               "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
@@ -1161,11 +1175,12 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="tiles"
+        data-clear={clear}
         className="mx-auto max-w-(--landing-width) px-5 py-6 sm:py-10"
       >
         <div className="grid gap-4 lg:grid-cols-3 lg:grid-rows-2">
           <div className="relative isolate flex min-h-[28rem] items-end overflow-hidden rounded-[var(--radius-xl)] lg:col-span-2 lg:row-span-2 lg:min-h-[36rem]">
-            {/* Not marked: the hero under its wash or veil (AiMark.tsx). */}
+            {/* Marked below: over its wash (HeroMark). */}
             <img
               src={image.src}
               alt={image.alt}
@@ -1184,7 +1199,8 @@ function HeroView({
               aria-hidden
               className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/60 to-black/10"
             />
-            <div className="p-6 text-white sm:p-10 [&_h1]:max-w-2xl [&_p]:text-white/90">
+            {heroMark}
+            <div className="p-6 pb-10 text-white sm:p-10 [&_h1]:max-w-2xl [&_p]:text-white/90">
               {text}
             </div>
           </div>
@@ -1256,10 +1272,11 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="photo"
-        data-shortcuts={film && shortcutList ? "" : undefined}
+        data-clear={clear}
+        data-shortcuts={shortcutList ? "" : undefined}
         className="relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center"
       >
-        {/* Not marked: the hero under its wash or veil (AiMark.tsx). */}
+        {/* Marked below: over its wash (HeroMark). */}
         <img
           src={image.src}
           alt={image.alt}
@@ -1282,6 +1299,7 @@ function HeroView({
               : "absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/65 to-black/20 sm:bg-linear-to-r sm:from-black/85 sm:via-black/60 sm:to-black/5 sm:rtl:bg-linear-to-l"
           }
         />
+        {heroMark}
         <div
           className={cn(
             "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
@@ -1305,10 +1323,10 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="centered"
-        data-shortcuts={film && shortcutList ? "" : undefined}
+        data-shortcuts={shortcutList ? "" : undefined}
         className="relative isolate overflow-hidden"
       >
-        {/* Not marked: the hero under its wash or veil (AiMark.tsx). */}
+        {/* Not marked: the hero under an even veil (AiMark.tsx). */}
         <img
           src={image.src}
           alt={image.alt}
