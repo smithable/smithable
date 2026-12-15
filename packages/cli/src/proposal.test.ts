@@ -7,10 +7,11 @@ import { writeDraft } from "./content-draft.js";
 import { git } from "./git.js";
 import { type LibraryVersion, sha256, type VersionEntry } from "./picture-style.js";
 import { libraryBase } from "./pictures.js";
-import { proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
+import { labOf, proposalOf, reloadPicture, reloadSamples } from "./proposal.js";
 import { pinnedPictureVersion } from "./studio-picture-styles.js";
 import { undo } from "./undo.js";
 import { loadSpec } from "./validate.js";
+import { assetReview, writeAssetManifest } from "./website-assets.js";
 
 const SPEC =
   "smithable: 0.1\napp: { name: Roofs, description: Roof repair }\npages:\n  home:\n    route: /\n    landing:\n      hero: {}\n";
@@ -386,5 +387,114 @@ test("a chef with no title is offered by number, and a name for it is left out",
     expect(loadSpec(dir, io).ir, said.join("")).toBeTruthy();
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Content reloads the imported library hero under its new hash, with review and undo", async () => {
+  const p = project(["old"], false);
+  const { io, said } = quiet();
+  try {
+    const bytes = (id: string) => Buffer.from(`RIFF0000WEBP${id}`);
+    const entries = ["old", "second", "third"].map((id) => ({
+      id,
+      kind: "hero",
+      generated: id === "old",
+      ...(id === "old"
+        ? {}
+        : {
+            credit: {
+              author: "Example Artist",
+              licence: "CC0",
+              page: "https://pictures.example/coffee",
+              fetched: "2026-01-01",
+            },
+          }),
+      tags: ["coffee"],
+      alt: `Coffee ${id}`,
+      sha256: sha256(bytes(id)),
+      url: `${libraryBase()}/files/${id}.webp`,
+    }));
+    const version: LibraryVersion = { version: "v1", entries, styles: [] };
+    const fetchFn = pinnedPictureVersion(
+      version,
+      async (input) =>
+        new Response(bytes(String(input).split("/files/")[1]?.replace(".webp", "") ?? "")),
+    );
+    const old = entries[0];
+    if (!old) throw Error("missing hero");
+    const file = `library/${old.sha256}.webp`;
+    rmSync(join(p.images, "hero.webp"));
+    mkdirSync(join(p.images, "library"));
+    writeFileSync(join(p.images, file), bytes(old.id));
+    writeFileSync(
+      join(p.images, "pictures.json"),
+      JSON.stringify({
+        [file]: {
+          generated: true,
+          version: "v1",
+          entry: old.id,
+          role: "hero",
+          sha256: old.sha256,
+          why: ["coffee"],
+        },
+      }),
+    );
+    writeFileSync(
+      join(p.dir, "smithable.content.yml"),
+      `smithableContent: 0.1
+pages:
+  home:
+    hero:
+      title: Morning
+      image: { src: images/${file}, alt: Coffee old, generated: true }
+`,
+    );
+    writeAssetManifest(p.dir, [
+      {
+        path: `images/${file}`,
+        source: { kind: "library", url: old.url },
+        sha256: old.sha256,
+        role: "hero",
+        concept: true,
+        factualPhotoReview: true,
+      },
+    ]);
+    git(p.dir, ["init", "-q"]);
+    git(p.dir, ["add", "-A"]);
+    git(p.dir, ["commit", "-qm", "start"]);
+    const before = assetReview(p.dir);
+    expect(before.diagnostics).toEqual([]);
+    expect(labOf(p.dir).pictures[0]).toMatchObject({
+      file,
+      place: "the landing page, at the top",
+      why: ["coffee"],
+    });
+    expect(await reloadPicture(p.dir, io, file, { fetchFn, regenerate }), said.join("")).toBe(0);
+    const after = assetReview(p.dir);
+    expect(after.diagnostics).toEqual([]);
+    expect(after.approved).toBe(false);
+    expect(after.pending).toHaveLength(1);
+    expect(after.assets[0]?.source).toMatchObject({
+      kind: "library",
+      author: "Example Artist",
+      licence: "CC0",
+    });
+    expect(readFileSync(join(p.images, "CREDITS.md"), "utf8")).toContain("Example Artist");
+    expect(after.manifestDigest).not.toBe(before.manifestDigest);
+    const next = proposalOf(p.dir).pictures[0];
+    expect(next?.entry).not.toBe(old.id);
+    expect(next?.file).toBe(`library/${sha256(bytes(next?.entry ?? ""))}.webp`);
+    expect(after.assets[0]?.path).toBe(`images/${next?.file}`);
+    expect(readFileSync(join(p.dir, "smithable.content.yml"), "utf8")).toContain(
+      `Coffee ${next?.entry}`,
+    );
+    expect(undo(p.dir, io)).toBe(0);
+    expect(assetReview(p.dir).manifestDigest).toBe(before.manifestDigest);
+    expect(proposalOf(p.dir).pictures[0]?.file).toBe(file);
+    writeFileSync(join(p.images, file), "changed");
+    expect(proposalOf(p.dir).pictures).toEqual([]);
+    expect(await reloadPicture(p.dir, io, file, { fetchFn, regenerate })).toBe(1);
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
   }
 });
