@@ -46,7 +46,7 @@
       transparent 13deg,
       var(--ray-edge) 14.5deg,
       transparent 17deg,
-      transparent 21deg
+      transparent 20deg
     );
     mask-image: radial-gradient(
       120% 100% at 22% 0%,
