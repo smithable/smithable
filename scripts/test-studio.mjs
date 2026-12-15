@@ -788,7 +788,8 @@ try {
         await note.getByRole("button", { name: "Dismiss", exact: true }).click();
         await note.waitFor({ state: "detached" });
         await noticePage.reload();
-        await noticePage.locator('iframe[title="App preview"]').waitFor();
+        // After a reload the preview may still be starting, on a busy machine for over half a minute (T2534).
+        await noticePage.locator('iframe[title="App preview"]').waitFor({ timeout: 90000 * P });
         if (await note.count()) throw new Error("the samples notice came back");
       },
       noticePage,
@@ -1774,6 +1775,58 @@ try {
       await roles.getByLabel("New users get").selectOption("teacher");
       changes++;
       await waitAuth((t) => /defaultRole: teacher/.test(t), "defaultRole: teacher");
+      // An action a role runs only as the owner of its records is said at the role, and stopping
+      // the role's actions asks first: refused, nothing is written (T3527).
+      await op("addAction", { action: "shipNow", on: "Order", set: { status: "shipped" } });
+      changes++;
+      await tick("teacher may add orders", (t) => /create: \[Order\]/.test(t), "create: [Order]");
+      const can = page.getByRole("list", { name: "What each can do" });
+      await can
+        // Beside the order actions earlier steps added.
+        .getByText(/^On any records of their own they may also run: .*\bship now\b.* \(orders\)/)
+        .waitFor({ timeout: 60000 * P });
+      const stopAll = can.getByRole("button", { name: "Stop all actions for teachers…" });
+      let asked = "";
+      page.once("dialog", (d) => {
+        asked = d.message();
+        void d.dismiss();
+      });
+      await stopAll.click();
+      if (
+        !/^Teachers will run no action at all: no longer .*\bship now\b.* on their own records/.test(
+          asked,
+        )
+      )
+        throw new Error(`stopping a role's actions asked: ${asked}`);
+      if (/actions: none/.test(readFileSync(authFile, "utf8")))
+        throw new Error("the role's actions were stopped before it was confirmed");
+      page.once("dialog", (d) => void d.accept());
+      await stopAll.click();
+      changes++;
+      await waitAuth((t) => /actions: none/.test(t), "actions: none");
+      await can
+        .getByText("Run no action, not on their own records either.")
+        .waitFor({ timeout: 60000 * P });
+      // One action ticked after that gives the others back too: asked, and refused it stays none.
+      const plans = box("teacher may run schedule follow ups");
+      const back = page.waitForEvent("dialog").then(async (d) => {
+        await d.dismiss();
+        return d.message();
+      });
+      await plans.click();
+      const said = await back;
+      if (!/they may also run .*\bship now\b.* on their own records\b.* again\. Undo/.test(said))
+        throw new Error(`a tick after the role's actions were stopped asked: ${said}`);
+      for (let i = 0; i < 20 * P && (await plans.isChecked()); i++)
+        await new Promise((r) => setTimeout(r, 250));
+      if ((await plans.isChecked()) || !/actions: none/.test(readFileSync(authFile, "utf8")))
+        throw new Error("a refused tick gave the role its actions back");
+      page.once("dialog", (d) => void d.accept());
+      await tick(
+        "teacher may run schedule follow ups",
+        (t) => /actions: \[scheduleFollowUps\]/.test(t),
+        "actions: [scheduleFollowUps]",
+      );
       // Ask, the assistant in the app: on for everyone who signs in, its button in the preview,
       // then off again.
       const asking = page.getByRole("region", { name: "Ask, the assistant in the app" });

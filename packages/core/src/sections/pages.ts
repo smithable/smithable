@@ -157,7 +157,7 @@ export const pagesSection: SpecSection<"pages"> = {
         export: {
           const: false,
           description:
-            "false: the list offers no Export CSV, for a page whose records are to stay in the app. Unsaid, it does.",
+            "false: the list has no Export CSV button, for anyone; who may read the records does not change. Unsaid, it has one.",
         },
         import: {
           type: "boolean",

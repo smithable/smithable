@@ -1,7 +1,23 @@
-import { useId, useState } from "react";
-import { usePendingEdit } from "./pending-edit";
+import { useId } from "react";
+import { begin, type Same, settle, typed, useBoxText } from "./pending-edit";
 
 export const box = "block h-7 w-full rounded-md border border-line bg-panel px-2 text-sm text-fg";
+
+const shownOf = (value: unknown) =>
+  value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
+
+/** The value a typed text is saved as: without the spaces around it, empty as nothing. */
+const savedAs = (text: string, numeric: boolean) => {
+  const trimmed = text.trim();
+  if (trimmed === "") return undefined;
+  return numeric && !Number.isNaN(Number(trimmed)) ? Number(trimmed) : trimmed;
+};
+
+/** The saved value typed another way (spaces around it, 05 for 5) is the same value. */
+export const sameValue =
+  (numeric: boolean): Same =>
+  (text, shown) =>
+    text === shown || shownOf(savedAs(text, numeric)) === shown;
 
 /** A text or number, written when the box is left or Enter is pressed; empty takes it away. */
 export function TextBox({
@@ -21,30 +37,21 @@ export function TextBox({
   placeholder?: string;
   onCommit: (value: unknown) => Promise<boolean>;
 }) {
-  const shown =
-    value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
-  const [text, setText] = useState(shown);
-  usePendingEdit(
-    text !== shown &&
-      JSON.stringify(
-        text.trim() === ""
-          ? undefined
-          : numeric && !Number.isNaN(Number(text.trim()))
-            ? Number(text.trim())
-            : text.trim(),
-      ) !== JSON.stringify(value),
-  );
+  const shown = shownOf(value);
+  const same = sameValue(numeric);
+  const [state, setState] = useBoxText(shown, same);
   const commit = () => {
-    if (text === shown) return;
-    const trimmed = text.trim();
-    const next =
-      trimmed === ""
-        ? undefined
-        : numeric && !Number.isNaN(Number(trimmed))
-          ? Number(trimmed)
-          : trimmed;
-    void onCommit(next).then((ok) => {
-      if (!ok) setText(shown);
+    if (!typed(state, same)) {
+      if (!state.write && state.text !== shown) setState((now) => ({ ...now, text: shown }));
+      return;
+    }
+    const next = savedAs(state.text, numeric);
+    const write = { text: shownOf(next), was: shown };
+    setState((now) => begin(now, write));
+    const answered = (ok: boolean) => setState((now) => settle(now, write, ok, same));
+    void onCommit(next).then(answered, (error) => {
+      answered(false);
+      throw error;
     });
   };
   const listId = useId();
@@ -53,11 +60,14 @@ export function TextBox({
       <input
         aria-label={label}
         className={box}
-        value={text}
+        value={state.text}
         placeholder={placeholder ?? "Not set"}
         inputMode={numeric ? "numeric" : undefined}
         list={suggestions ? listId : undefined}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          const text = e.target.value;
+          setState((now) => ({ ...now, text }));
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") commit();

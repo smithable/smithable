@@ -34,7 +34,9 @@ import {
 } from "./generation-job.js";
 import { asMade, git, ownRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
+import { improvements } from "./improvements.js";
 import { type Io, lapFrom, tool } from "./io.js";
+import { MARKS } from "./look-rules.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
 import type { ModelProgress } from "./model-progress.js";
@@ -678,6 +680,7 @@ export async function studio(
     const quiet = { out: () => {}, err: () => {} };
     const { ir, auth, themes } = loadSpec(dir, quiet);
     const read = (f: string) => readTreeText(join(dir, f));
+    const better = improvements(read(MARKS), auth);
     return {
       name: ir?.app.name ?? "",
       // The themes the ux file may name, each with its picture, for the Look tab's cards.
@@ -711,6 +714,8 @@ export async function studio(
       trace: trace(dir),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
       ...(asMade(dir) ? { asMade: true as const } : {}),
+      // Made from a website: what was measured to be better (from-website-looks.md §3).
+      ...(better ? { improvements: better } : {}),
       revision: projectRevision(dir),
       // Whether Redo has a change it would make again.
       canRedo: Boolean(redoTarget(dir)),

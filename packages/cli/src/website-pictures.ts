@@ -314,7 +314,7 @@ export async function websitePictures(options: {
   };
   const pages = child(text, "pages");
   const photographs = assets.filter((asset) => !["logo", "icon"].includes(asset.role));
-  const sizes = websiteWidths(pictures, assets, (message) => options.io.out(message));
+  const sizes = await websiteWidths(pictures, assets, (message) => options.io.out(message));
   // The hero shows the business's own picture or one of its subject, or none: its text on the
   // theme's field. A placeholder is no picture of anything, so the hero never takes it (T3205).
   const shown = chosen?.source.kind === "placeholder" ? undefined : chosen;

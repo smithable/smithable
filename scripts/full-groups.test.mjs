@@ -9,7 +9,7 @@ test("every example is in exactly one group, the slowest alone", () => {
     .map((e) => e.name);
   const g = groups(examples);
   assert.deepEqual(g.flatMap((x) => x.split(" ")).toSorted(), examples.toSorted());
-  assert.ok(g.includes("crm") && g.includes("booking"));
+  assert.ok(g.includes("crm") && g.includes("booking") && g.includes("ultra"));
   assert.ok(g.every((x) => x.split(" ").length <= 3));
 });
 

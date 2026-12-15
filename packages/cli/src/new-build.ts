@@ -12,6 +12,9 @@ export const STOPPED_UNCHANGED =
 export const STOPPED_AFTER_PASS =
   "The stop came while the build moved its files in; that step ran to its end, so the app is complete.";
 
+export const KEPT_THEME =
+  "The site's colours and type could not be applied. Kept the draft theme.\n";
+
 export async function build(
   dir: string,
   io: Io,
@@ -24,6 +27,8 @@ export async function build(
     installed?: boolean;
     onStage?: (stage: "preparing" | "drafting" | "building") => void;
     onWebsite?: (summary: { assetManifestDigest?: string }) => void;
+    /** Changes the theme once the app's packages (its Playwright) are in; returns its undo. */
+    dress?: () => Promise<(() => void) | undefined>;
   },
 ): Promise<number> {
   const { website, sampleData } = options;
@@ -35,6 +40,16 @@ export async function build(
     ...(options.installed ? { installed: true } : {}),
   });
   if (code !== 0) return code;
+  const undress = await options.dress?.();
+  if (undress) {
+    const again = () => generate(dir, io, { tools: true, force: false, onlyChanged: true });
+    if ((await again()) !== 0) {
+      undress();
+      io.out(KEPT_THEME);
+      const kept = await again();
+      if (kept !== 0) return kept;
+    }
+  }
   if (website) {
     try {
       replaceWebsitePersonalArtifacts(dir, website, true);

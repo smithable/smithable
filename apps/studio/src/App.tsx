@@ -1349,6 +1349,7 @@ export function App() {
         }
         {...(walkLine && guideInSmith ? { walk: walkLine } : {})}
         assumptions={assumptions}
+        improvements={project.improvements}
         {...(project.beta ? { beta: project.beta } : {})}
         words={words}
         showMe={(operation) => {

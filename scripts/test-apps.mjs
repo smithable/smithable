@@ -2424,6 +2424,17 @@ async function barbersFlow(dir, base) {
     await book("Pia Wall later");
     const later = one("select id from appointments where name = 'Pia Wall later'");
     await open(page, `${base}/appointments/${later.id}`);
+    await page.getByRole("button", { name: "Cancel booking" }).waitFor({ timeout: 20000 * P });
+    // The shop's own actions are not the customer's (actions: none), on the record or the list; the
+    // edit form's own Cancel is no action.
+    const shopActions = page.locator('[data-kit="action-button"]').filter({ visible: true });
+    if (await shopActions.count())
+      throw new Error("the customer is offered the shop's Confirm or Cancel on the appointment");
+    await open(page, `${base}/appointments`);
+    await page.getByText("Pia Wall later").filter({ visible: true }).first().waitFor();
+    if (await shopActions.count())
+      throw new Error("the customer is offered the shop's Confirm or Cancel in the list");
+    await open(page, `${base}/appointments/${later.id}`);
     await page.getByRole("button", { name: "Cancel booking" }).click();
     // Cancelling reloads the page: let that reload finish before the next page is opened.
     const reloaded = page.waitForEvent("load", { timeout: 20000 * P });
@@ -2442,8 +2453,17 @@ async function barbersFlow(dir, base) {
     const soon = one("select id, starts_at from appointments where name = 'Pia Wall'");
     await open(page, `${base}/appointments/${soon.id}`);
     await page.getByText("It is too late to cancel here").waitFor({ timeout: 15000 * P });
-    // The shop's day: Elin's column holds the appointment.
+    // A barber has both, and confirms it.
     await page.setViewportSize({ width: 1280, height: 900 });
+    await signInAs(page, base, "staff");
+    await open(page, `${base}/appointments/${soon.id}`);
+    await shopActions.getByRole("button", { name: "Cancel", exact: true }).waitFor();
+    await shopActions.getByRole("button", { name: "Confirm", exact: true }).click();
+    const statusOf = () => one(`select status from appointments where id = ${soon.id}`).status;
+    for (let i = 0; i < 50 * P && statusOf() !== "confirmed"; i++)
+      await new Promise((r) => setTimeout(r, 200));
+    if (statusOf() !== "confirmed") throw new Error("the barber's Confirm did not confirm it");
+    // The shop's day: Elin's column holds the appointment.
     await signInAs(page, base, "admin");
     const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format(
       new Date(soon.starts_at),
@@ -2454,7 +2474,7 @@ async function barbersFlow(dir, base) {
       .getByText("Pia Wall", { exact: true })
       .waitFor({ timeout: 15000 * P });
     console.log(
-      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
+      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
     );
   } catch (error) {
     console.log(
@@ -8278,7 +8298,19 @@ async function aiMarkCheck(dir, base) {
   };
   walk(join(dir, "src", "routes"), "");
   // An order page's choices (OrderPage.tsx): each sample picture an AI made is marked there too.
-  if (orderRoutes.length && sampled)
+  // The choices are the records of the page's own model, so only that model's sample pictures
+  // show there: an app whose other records have pictures has none to mark on this page.
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: readFileSync(join(dir, "smithable.yml"), "utf8"),
+  });
+  const ordered = ir.pages
+    .flatMap((page) => (page.pattern.kind === "order" ? [page.pattern.from] : []))
+    .map((model) => join(dir, "samples", `${model}.yml`))
+    .filter((path) => existsSync(path))
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");
+  if (orderRoutes.length && ordered.includes("generated: true"))
     try {
       await asyncStep("an order page's choices with pictures an AI made are marked", async () => {
         const html = (
@@ -8291,7 +8323,7 @@ async function aiMarkCheck(dir, base) {
         );
         if (!pictured.length) throw new Error("no choice with a picture on the order page");
         // A sample picture of the maker's own (no generated: true) is rightly left unmarked.
-        const own = (samples.match(/\bfile: [^,}]+,[^}]*\}/g) ?? []).filter(
+        const own = (ordered.match(/\bfile: [^,}]+,[^}]*\}/g) ?? []).filter(
           (p) => !p.includes("generated: true"),
         ).length;
         if (unmarked.length > own)
@@ -9998,6 +10030,23 @@ for (const [index, example] of examples.entries()) {
       }).stdout.trim();
       if (found) throw new Error(`found in ${found}`);
     });
+    step(
+      "the production build's stylesheets carry no font as data: each is a file of the app",
+      () => {
+        // The Content Security Policy allows fonts from the app only (src/kit/security.ts): a font
+        // written into the stylesheet as data is refused by the browser, which a theme font's
+        // smallest part was until the build stopped doing that (vite.config.ts).
+        const assets = join(dir, "dist/client/assets");
+        const found = readdirSync(assets).filter(
+          (file) =>
+            file.endsWith(".css") &&
+            /url\(["']?data:(?:font|application\/(?:x-)?font)/.test(
+              readFileSync(join(assets, file), "utf8"),
+            ),
+        );
+        if (found.length) throw new Error(`a font as data in ${found.join(", ")}`);
+      },
+    );
     step("the production build carries no recorded sample picture that nothing in it names", () => {
       // Only pictures.json's samples may go; an app without that record keeps them all. The
       // examples have none, so the kiosk (whose /where page names one sample) gets the record
@@ -10140,9 +10189,11 @@ for (const [index, example] of examples.entries()) {
                       ? html.includes('data-kit="order"') && html.includes('data-part="choice"')
                       : page.pattern.kind === "sections"
                         ? html.includes('data-kit="sections"') && html.includes("<h1")
-                        : // A list, as a table or as cards.
-                          html.includes('data-kit="model-table"') &&
-                          !/>New [a-z ]+<\/a>/.test(html))
+                        : page.pattern.kind === "calculator"
+                          ? html.includes('data-kit="calculator"')
+                          : // A list, as a table or as cards.
+                            html.includes('data-kit="model-table"') &&
+                            !/>New [a-z ]+<\/a>/.test(html))
           : response.status === 307 && response.headers.get("location").includes("/sign-in");
         const what = !isPublic
           ? "needs sign-in"
@@ -10158,7 +10209,9 @@ for (const [index, example] of examples.entries()) {
                     ? "is public: the menu to order from, without sign-in"
                     : page.pattern.kind === "sections"
                       ? "is public: a page of sections opens without sign-in, headed by its title"
-                      : "is public: lists sample data without sign-in, read-only";
+                      : page.pattern.kind === "calculator"
+                        ? "is public: the calculator opens without sign-in"
+                        : "is public: lists sample data without sign-in, read-only";
         console.log(`  ${ok ? "✓" : "✗"} ${path} ${what}`);
         if (!ok) failures.push(`${example} ${path}`);
         // A starter's pictures (its hero) are in the app and served.

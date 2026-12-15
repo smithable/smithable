@@ -23,6 +23,7 @@ import { PendingInput, usePendingEdit } from "./pending-edit";
 import { AREAS } from "./SpecForm";
 import { WhyAccess } from "./WhyAccess";
 import {
+  actionsQuestion,
   adminPage,
   cellSentence,
   type GrantEdit,
@@ -32,6 +33,8 @@ import {
   grantQueueOf,
   gridWarnings,
   headerState,
+  ownActionsSentence,
+  roleActions,
   roleSentence,
   roleWarnings,
   roleWords,
@@ -74,6 +77,10 @@ export function WhoCan({
 }) {
   const { ir, auth } = spec;
   const [advanced, setAdvanced] = useAdvanced();
+  // The grants' queue follows the file, the grid open or not: both controls send through it.
+  useEffect(() => {
+    if (auth) grantQueueOf(scope, auth).read(auth);
+  }, [scope, auth]);
   if (!ir || !auth)
     return (
       <p className="p-3 text-sm text-quiet">
@@ -106,6 +113,7 @@ export function WhoCan({
               <li key={r.name}>
                 <span className="font-medium">{humanize(plural(r.name))}</span>:{" "}
                 {roleSentence(ir, r.grants, auth.defaultAccess === "shared")}
+                <OwnActions ir={ir} auth={auth} role={r.name} run={run} scope={scope} />
                 {roleWarnings(warnings, r.name).map((text) => (
                   <span key={text} role="note" className="block text-xs text-warning">
                     {text}
@@ -149,6 +157,62 @@ export function WhoCan({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Writes a role's grant when its turn comes, after asking where the role's actions change by more
+ * than the ones ticked (`theirs`); refused, nothing is written and the tick is put back (T3527).
+ */
+const grantWrite =
+  (ir: SpecIR, run: Run, role: string, key: GrantKey, theirs: string[] = []) =>
+  async (names: string[], now: AuthIR) => {
+    const question = key === "actions" ? actionsQuestion(ir, now, role, names, theirs) : undefined;
+    if (question && !confirm(question)) return false;
+    return run("grant", { role, what: key, names });
+  };
+
+/**
+ * What a role runs on its own records without a grant, and the way to stop it: `actions: none`,
+ * which is every action of the role, so that is asked first (T3527).
+ */
+function OwnActions({
+  ir,
+  auth,
+  role,
+  run,
+  scope,
+}: {
+  ir: SpecIR;
+  auth: AuthIR;
+  role: string;
+  run: Run;
+  scope: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const sentence = ownActionsSentence(ir, auth, role);
+  if (!sentence) return null;
+  const stop = async () => {
+    setBusy(true);
+    // In the grid's turn: a tick of the same grant being sent is not written over.
+    await grantQueueOf(scope, auth)
+      .send({ role, key: "actions", change: () => ["none"] }, grantWrite(ir, run, role, "actions"))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <span className="block text-xs text-muted">
+      {sentence}
+      {roleActions(ir, auth, role).own.length > 0 && (
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => void stop()}
+          className="ml-1 px-1 py-0 text-xs text-accent underline"
+        >
+          Stop all actions for {roleWords(plural(role))}…
+        </Button>
+      )}
+    </span>
   );
 }
 
@@ -382,8 +446,10 @@ function Grid({
   const [waiting, setWaiting] = useState<GrantEdit[]>([]);
   const auth = withEdits(written, waiting);
   const queue = grantQueueOf(scope, written);
-  useEffect(() => queue.read(written), [queue, written]);
-  const send = async (edit: GrantEdit, write: (names: string[]) => Promise<boolean>) => {
+  const send = async (
+    edit: GrantEdit,
+    write: (names: string[], now: AuthIR) => Promise<boolean>,
+  ) => {
     setWaiting((now) => [...now, edit]);
     try {
       await queue.send(edit, write);
@@ -412,7 +478,7 @@ function Grid({
   }, [marked]);
 
   const grant = (role: string, key: GrantKey, change: GrantEdit["change"]) =>
-    void send({ role, key, change }, (names) => run("grant", { role, what: key, names }));
+    void send({ role, key, change }, grantWrite(ir, run, role, key, actions));
   /** Opens or closes one name to anyone, in the spec's order. */
   const setPublic = (key: "pages" | "read" | "create", name: string, on: boolean) =>
     void send(

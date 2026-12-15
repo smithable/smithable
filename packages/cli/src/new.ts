@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   renameSync,
   rmdirSync,
@@ -48,6 +49,7 @@ import {
 } from "./generation-budget.js";
 import { hostedLevel } from "./hosted-level.js";
 import type { Io } from "./io.js";
+import type { SourceRead } from "./look-sheet.js";
 import { type ModelProgress, nextModelHint, withProgress } from "./model-progress.js";
 import {
   type AccessChoice,
@@ -57,10 +59,11 @@ import {
   keptOwn,
   keptPrivate,
   noSignInAssumption,
+  publicExports,
   publicNote,
   starterFor,
 } from "./new-access.js";
-import { build, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
+import { build, KEPT_THEME, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
 import {
   BUILDING,
   copyable,
@@ -81,12 +84,15 @@ import {
   withoutSampleDomains,
   withTimeZone,
 } from "./new-files.js";
+import { previewPath, readPreview, writePreview } from "./new-preview.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
+import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
+import type { PageLook } from "./site-look.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
 import {
   OFFERED_STARTERS,
@@ -95,6 +101,8 @@ import {
   STARTER_SAMPLES,
   STARTERS,
 } from "./starters.gen.js";
+import { changeTree } from "./tree-files.js";
+import { loadSpec } from "./validate.js";
 import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-assets.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
@@ -208,6 +216,8 @@ export async function create(
     describe?: string;
     answers?: string;
     yes?: boolean;
+    /** The local new command can apply a preview from its previous invocation. */
+    keepPreview?: boolean;
     sampleData?: boolean;
     pictureData?: boolean;
     from?: string;
@@ -238,6 +248,12 @@ export async function create(
     admin?: string;
     /** The app's time zone (the hosted service's, from the account); without it, the machine's. */
     timezone?: string;
+    /**
+     * After a build from a site, measure the site's look and the made app's into a sheet outside
+     * the project (from-website-looks.md §5 step 1). Only the local CLI asks for it: it opens a
+     * browser and starts the app.
+     */
+    measureLook?: boolean;
     /** The packages are in place (a link to another project's): nothing is installed. */
     installed?: boolean;
     /**
@@ -282,6 +298,37 @@ export async function create(
     io.err("Full website content requires the hosted owner's recorded instruction.\n");
     return 1;
   }
+  const previewProviders =
+    options.keepPreview &&
+    options.describe &&
+    !options.from &&
+    !options.websiteInput &&
+    !hostedLevel()
+      ? providersFor()
+      : undefined;
+  const cache = previewProviders
+    ? previewPath(dir, {
+        description: options.describe,
+        starter,
+        answers: options.answers,
+        name: options.name,
+        admin: options.admin,
+        timezone: options.timezone,
+        sampleData: options.sampleData,
+        pictureData: options.pictureData,
+        // A starter preview made without a model must not replace a model-backed draft.
+        hasModel: previewProviders.length > 0,
+        draftMode: process.env.SMITHABLE_DRAFT,
+        repairs: process.env.SMITHABLE_REPAIRS,
+        harness: process.env.SMITHABLE_HARNESS,
+        samples: process.env.SMITHABLE_NO_SAMPLES,
+        pictures: process.env.SMITHABLE_NO_PICTURES,
+        today: process.env.SMITHABLE_TODAY,
+      })
+    : undefined;
+  const cached = cache && options.yes ? readPreview(cache) : undefined;
+  const saved = cached && Object.hasOwn(STARTERS, cached.name) ? cached : undefined;
+  const preview = cache && !options.yes && !process.stdin.isTTY ? cache : undefined;
   // A page as the starting point: what it says is the description (first-build.md §2.8).
   let pictures: { file: string; alt: string; bytes: Uint8Array; model?: string }[] = [];
   let library: LibraryVersion | string | undefined;
@@ -297,6 +344,7 @@ export async function create(
   };
   let pages: ReturnType<typeof websitePages> = [];
   let layout: ReturnType<typeof sourceLayout> = [];
+  let sourcePages: SiteReadPage[] | undefined;
   if (options.from) {
     const { ownPictures } = siteConsent(options);
     const consent = await askSiteConsent(io, options);
@@ -305,6 +353,7 @@ export async function create(
       const site = await readSite(options.from, { allowAssets: ownPictures });
       pages = websitePages(site.bundle.pages, options.contentMode === "full");
       if (options.contentMode === "full") layout = sourceLayout(site.bundle.pages);
+      sourcePages = site.bundle.pages;
       if (site.reading.tooLittle && options.contentMode !== "full")
         throw new PageError(
           "The site gave too little factual information. Describe what the app should do.",
@@ -341,6 +390,7 @@ export async function create(
   let website: WebsiteContext | undefined;
   let websiteAssets: WebsiteAsset[] = [];
   let websiteTheme: { path: string; text: string }[] = [];
+  let sourceRead: SourceRead | undefined;
   let websiteAssumptions: Assumption[] | undefined;
   if (options.contentMode === "full" && !options.from) {
     io.err("Full website content requires the explicit local --from workflow.\n");
@@ -369,7 +419,7 @@ export async function create(
   // which is this one). Another starter named, or answers to questions, are for the model.
   let prepared: Record<string, string> | undefined;
   const read =
-    options.describe && !options.from && !options.answers
+    !saved && options.describe && !options.from && !options.answers
       ? knownStart(options.describe)
       : undefined;
   const known = read && (starter === undefined || starter === read.name) ? read : undefined;
@@ -418,6 +468,7 @@ export async function create(
     : options.describe;
   const settled = selection ? readDescription(selection) : undefined;
   let name =
+    saved?.name ??
     starter ??
     (settled?.read && settled.kind && OFFERED_STARTERS[settled.kind]
       ? settled.kind
@@ -431,10 +482,11 @@ export async function create(
     );
     return 2;
   }
-  let description = options.describe;
-  const rawAvailable = description
-    ? withProgress(providersFor(), io, { tell: options.onModelProgress })
-    : [];
+  let description = saved?.description ?? options.describe;
+  const rawAvailable =
+    description && !saved
+      ? withProgress(previewProviders ?? providersFor(), io, { tell: options.onModelProgress })
+      : [];
   const available = privacy
     ? websitePrivateProviders(
         rawAvailable,
@@ -490,6 +542,7 @@ export async function create(
   let accessAnswer: AccessChoice | undefined;
   if (
     description &&
+    !saved &&
     !options.starterOnly &&
     (asking || starter === undefined || options.unattended)
   ) {
@@ -530,7 +583,7 @@ export async function create(
       description = describedWith(description, answers);
     }
   }
-  if (description && options.answers) {
+  if (description && options.answers && !saved) {
     const given = options.answers.split(";").map((a) => a.trim());
     // Among --answers, one of the access question's choices, exactly (T2505, T3269).
     accessAnswer ??= given.map(accessChoice).find((c) => c !== undefined);
@@ -541,7 +594,7 @@ export async function create(
   }
   if (website?.contentMode === "sample" && description)
     description = replaceSitePersonalText(description, website.personalMap, { context: "text" });
-  let files = prepared ?? (STARTERS[name] as Record<string, string>);
+  let files = saved?.files ?? prepared ?? (STARTERS[name] as Record<string, string>);
   const fullWebsiteImport = website?.contentMode === "full" && !options.websiteOwnerDescription;
   const rejectInvalidWebsite = (draft: Record<string, string>): boolean => {
     if (!fullWebsiteImport) return false;
@@ -563,7 +616,7 @@ export async function create(
     io.err(`${dir} already exists and is not empty.\n`);
     return 1;
   }
-  if (description) {
+  if (description && !saved) {
     // No model set up (T778): the starter as it is, built here and kept as private as the
     // description below (keptPrivate), rather than a refusal that sends the person to build the
     // starter alone, public as it is.
@@ -733,6 +786,15 @@ export async function create(
           website,
         );
     }
+    // A draft takes Export CSV off its public lists and says so; the starter keeps it, and says so
+    // with what was made, as nothing is asked (T3559).
+    const exported = starterOnly ? publicExports(files) : undefined;
+    if (exported) {
+      io.out(`${exported.said} ${exported.undo}\n`);
+      const [made, ...rest] = draft.assumptions ?? [];
+      if (made)
+        draft.assumptions = [{ ...made, chosen: `${made.chosen} ${exported.said}` }, ...rest];
+    }
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
     if (draft.assumptions?.length) options.onAssumptions?.(draft.assumptions);
@@ -743,51 +805,70 @@ export async function create(
       io.out(
         `Left out, since it could not be made valid:\n${draft.dropped.map((d) => `  ${d}\n`).join("")}`,
       );
-    const auth = validateAuth({
-      path: "smithable.auth.yml",
-      text: files["smithable.auth.yml"] ?? "",
-    }).auth;
     if (rejectInvalidWebsite(files)) return 1;
+  }
+  if (description) {
     const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
     const content = files["smithable.content.yml"];
-    if (ir) {
-      const texts = content
-        ? validateContent({ path: "smithable.content.yml", text: content }, ir).content
-        : undefined;
-      for (const section of summarize(ir, auth, texts))
-        io.out(`\n${section.title}\n${section.sentences.map((s) => `  ${s}\n`).join("")}`);
-    }
-    // Where the description left the shape open, what the draft went with (smith-first.md §4).
-    if (draft.assumptions?.length)
-      io.out(
-        `\nAssumed:\n${draft.assumptions.map((a) => `  ${a.question} ${a.chosen}${a.options.length ? ` (or: ${a.options.join(", ")})` : ""}\n`).join("")}`,
-      );
-    const confirmed = await confirm(io, "\nCreate this app?", options.yes === true);
-    if (confirmed !== true) return confirmed;
     const texts =
       ir && content
         ? validateContent({ path: "smithable.content.yml", text: content }, ir).content
         : undefined;
-    // Sample records drafted with the app, a few per model in one small request; a model left
-    // out keeps the starter's records or generated rows.
-    if (ir && options.sampleData !== false && process.env.SMITHABLE_NO_SAMPLES !== "1") {
-      // From a site, the records are drafted from the description with its people replaced and
-      // the spec, never the site's own texts (full content too): no record is about a real person.
-      const drafted = await draftSamples({
-        description: privacy ? privacy.model.description : description,
-        // The spec's own descriptions may still hold the site's words before the copy repair;
-        // its other texts are asked with the site's people replaced.
-        ir: privacy ? sampleSpec(ir, privacy.personalMap) : ir,
-        ...(texts && !privacy ? { content: texts } : {}),
-        providers,
-        // A replay asks on the day it was recorded (SMITHABLE_TODAY, T784): the dates are in the request.
-        ...(/^\d{4}-\d{2}-\d{2}$/.test(process.env.SMITHABLE_TODAY ?? "")
-          ? { today: process.env.SMITHABLE_TODAY }
-          : {}),
-      });
-      if (drafted.usage.length) io.out(`${usageLine(drafted.usage)}\n`);
-      if (budgetFailed()) return 1;
-      draftedSamples = drafted.samples;
+    if (saved) {
+      io.out("Using the saved draft.\n");
+      draftedSamples = saved.samples;
+    } else {
+      const auth = validateAuth({
+        path: "smithable.auth.yml",
+        text: files["smithable.auth.yml"] ?? "",
+      }).auth;
+      const showDraft = () => {
+        if (ir) {
+          for (const section of summarize(ir, auth, texts))
+            io.out(`\n${section.title}\n${section.sentences.map((s) => `  ${s}\n`).join("")}`);
+        }
+        // Where the description left the shape open, what the draft went with (smith-first.md §4).
+        const assumptions = websiteAssumptions;
+        if (assumptions?.length)
+          io.out(
+            `\nAssumed:\n${assumptions.map((a) => `  ${a.question} ${a.chosen}${a.options.length ? ` (or: ${a.options.join(", ")})` : ""}\n`).join("")}`,
+          );
+      };
+      if (!preview) {
+        showDraft();
+        const confirmed = await confirm(io, "\nCreate this app?", options.yes === true);
+        if (confirmed !== true) return confirmed;
+      }
+      // A standalone preview also drafts its sample records, so confirmation needs no model.
+      if (ir && options.sampleData !== false && process.env.SMITHABLE_NO_SAMPLES !== "1") {
+        const drafted = await draftSamples({
+          description: privacy ? privacy.model.description : description,
+          // A site's own words may still be in the spec before the copy repair.
+          ir: privacy ? sampleSpec(ir, privacy.personalMap) : ir,
+          ...(texts && !privacy ? { content: texts } : {}),
+          // A replay asks on the day it was recorded (SMITHABLE_TODAY, T784).
+          ...(/^\d{4}-\d{2}-\d{2}$/.test(process.env.SMITHABLE_TODAY ?? "")
+            ? { today: process.env.SMITHABLE_TODAY }
+            : {}),
+          providers,
+        });
+        if (drafted.usage.length) io.out(`${usageLine(drafted.usage)}\n`);
+        if (budgetFailed()) return 1;
+        draftedSamples = drafted.samples;
+      }
+      if (preview) {
+        try {
+          writePreview(preview, { name, description, files, samples: draftedSamples });
+        } catch {
+          io.err(
+            "Could not save this preview. Run the preview command again before using --yes.\n",
+          );
+          return 1;
+        }
+        showDraft();
+        io.err("Draft saved. Run again with --yes to apply it.\n");
+        return 1;
+      }
     }
     // Pictures from the Smithable image library, unless the page's own came with --with-pictures.
     // From a site, only the records' pictures: its hero and mark are its own (T2340).
@@ -929,8 +1010,12 @@ export async function create(
     if (budgetFailed()) return 1;
     repaired = replaceWebsitePersonalFiles(rewritten, website);
   }
+  const site =
+    options.measureLook && options.from && sourcePages
+      ? { url: options.from, pages: sourcePages }
+      : undefined;
   // Made in a folder of its own and moved in only when built (T2561).
-  return buildAside(
+  const built = await buildAside(
     dir,
     io.err,
     async (at) => {
@@ -1015,10 +1100,47 @@ export async function create(
         ...(options.installed ? { installed: true } : {}),
         ...(options.onStage ? { onStage: options.onStage } : {}),
         ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
+        ...(site
+          ? {
+              dress: async () => {
+                const { readSourceLook } = await import("./look-sheet.js");
+                sourceRead = await readSourceLook(at, site);
+                if (!sourceRead?.home) return undefined;
+                // A look no theme can be made of never stops the app: the draft's theme stays.
+                const undo = await themeFromSite(at, sourceRead.home).catch(() => undefined);
+                if (!undo) io.out(KEPT_THEME);
+                return undo;
+              },
+            }
+          : {}),
       });
     },
     Boolean(options.installed),
   );
+  if (built === 0 && saved && cache) {
+    try {
+      rmSync(cache, { force: true });
+    } catch {
+      io.err("The saved preview could not be removed.\n");
+    }
+  }
+  if (built === 0 && site)
+    try {
+      const { measureFromWebsite } = await import("./look-sheet.js");
+      const sheet = await measureFromWebsite(dir, io, site, {}, sourceRead);
+      if (sheet && !sheet.notMeasured) {
+        const { MARKS, marksFile } = await import("./look-rules.js");
+        const kept = marksFile(sheet);
+        changeTree([{ path: join(dir, MARKS), data: kept }]);
+        const { improvementLines, improvements } = await import("./improvements.js");
+        const { auth } = loadSpec(dir, { out: () => {}, err: () => {} });
+        const better = improvements(kept, auth);
+        if (better) io.out(improvementLines(better));
+      }
+    } catch (error) {
+      io.out(`The look was not measured (${(error as Error).message.split("\n")[0]}).\n`);
+    }
+  return built;
 }
 
 /**
@@ -1233,6 +1355,32 @@ export async function buildDraft(
   if (built === 0) aside.drop();
   else aside.restore();
   return built;
+}
+
+/**
+ * The site's own colours, fonts and type scale by rule (from-website-looks.md §2.1, §2.2) in place
+ * of the draft's theme. Returns how to put the draft's back; undefined when nothing was changed.
+ */
+async function themeFromSite(dir: string, look: PageLook): Promise<(() => void) | undefined> {
+  const { ir, themes } = loadSpec(dir, { out: () => {}, err: () => {} });
+  if (!ir) return undefined;
+  const read = (file: string) =>
+    existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : undefined;
+  const files = Object.fromEntries(
+    ["smithable.yml", "smithable.auth.yml", "smithable.content.yml", "smithable.ux.yml"].flatMap(
+      (file) => {
+        const text = read(file);
+        return text === undefined ? [] : [[file, text]];
+      },
+    ),
+  );
+  const { siteTheme } = await import("./look-rules.js");
+  const made = siteTheme(look, files, ir, themes);
+  if (!made?.ok || !made.files.ux) return undefined;
+  const changes = [{ path: "smithable.ux.yml", text: made.files.ux }, ...made.added];
+  const before = changes.map(({ path }) => ({ path: join(dir, path), data: read(path) ?? null }));
+  changeTree(changes.map(({ path, text }) => ({ path: join(dir, path), data: text })));
+  return () => changeTree(before);
 }
 
 /**

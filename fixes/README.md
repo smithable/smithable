@@ -22,4 +22,6 @@ affects:                       # any one holding makes an app affected
 migration: none                # none, additive (new tables, or columns nullable or with a default), destructive
 ```
 
+`theme:<preset>` holds when the app's theme is that preset, or when a page's own theme is (`pages.<name>.theme` in the ux file). A page theme that names no preset keeps the app's.
+
 `smithable affected <id> --json` says whether a project is affected (yes, no or unknown, with a reason), from its spec files and package.json alone. `smithable fixes --json` lists the fixes this engine carries. The `CHANGELOG.md` entry names the fix's id.

@@ -34,6 +34,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- In a new app from the Barbers starter, Confirm and Cancel are the shop's (`actions: none` for the customer); the customer's own Cancel booking, until 12 hours before, is as it was. Apps already made are not changed. `smithable validate --explain` names the record's owner for an action only where a role runs it as the owner, and says which roles.
+
 - The round appearance button in a public page's footer says what a click does ("Appearance: System. Switch to Light"), and a click made before the page has read the saved choice goes on from that choice (fix `appearance-button-next`).
 
 - Hero rays repeat evenly and the left aurora wash is softer on phones. Bodoni Moda and Bricolage Grotesque headings give f and i more space and Bungee headings use a smaller size (`landing-fields-and-type`).
@@ -56,6 +58,10 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 - Generated apps with a conversation: its message counts and unread marks take only the messages the viewer may read, as the messages' own model reads them (`fixes/thread-counts-read-rule.yml`).
 - Generated apps with push: turning notifications on asks the browser in the tap itself, as Safari wants, and an iPhone or iPad browser is told to add the app to the home screen first (`fixes/push-iphone.yml`).
+- Studio's Look keeps its preview in the mode chosen there (Light or Dark) while a draft is open. On a device in the other mode the preview could turn back when the page behind it kept something in the browser, such as its scroll. Closing Look gives the app its own mode back.
+- Studio's Who can says which actions a role runs on its own records without a grant (a customer closing their own case), and can stop all of a role's actions after saying what goes. Unticking a role's last custom action, or ticking one after all were stopped, says what else changes and asks first.
+
+- A starter that comes unchanged for a description (no model set up, or the draft failed) says which of its public lists visitors can save with Export CSV, in the CLI and in Studio. `export: false` is described as what it is: it takes the button away and does not change who may read the records.
 - New drafts leave Export CSV off public lists and keep team assignment actions away from submitters in a private request workflow. Picture lists explain what the description field is for (fix `picture-description-label`).
 
 - On a public record page, a related list's Add button shows only to whoever may open the form it leads to; a visitor goes to a public order page into that model instead, when there is one, and `smithable validate` warns when visitors may add a model that no public page lets them add (`fixes/visitor-add-closed.yml`).
