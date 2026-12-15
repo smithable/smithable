@@ -89,6 +89,10 @@ function fixture(
     join(bin, "pnpm"),
     `#!${process.execPath}
 const fs = require('node:fs');
+if (process.env.COREPACK_HOME !== '/opt/corepack' || process.env.COREPACK_ENABLE_DOWNLOAD_PROMPT !== '0') {
+  console.error('fixture Corepack environment missing');
+  process.exit(1);
+}
 const phase = process.argv[2];
 if (phase === ${JSON.stringify(phase)}) {
   console.error('fixture check failed');
@@ -105,6 +109,8 @@ if (phase === 'install') {
 `,
     { mode: 0o755 },
   );
+  vi.stubEnv("COREPACK_HOME", "/opt/corepack");
+  vi.stubEnv("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0");
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
   ensureRepository(dir);
   return dir;

@@ -238,7 +238,7 @@ function check(dir: string, phase: string, args: string[]): Promise<void> {
   // The checked app uses its candidate data directory and gets no live app service configuration.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) =>
-      /^(PATH|HOME|USER|LOGNAME|TMPDIR|TEMP|TMP|SystemRoot|ComSpec|LANG|LC_ALL|CI|PNPM_HOME|pnpm_config_(?:store|cache)_dir|COREPACK_ENABLE_NETWORK)$/.test(
+      /^(PATH|HOME|USER|LOGNAME|TMPDIR|TEMP|TMP|SystemRoot|ComSpec|LANG|LC_ALL|CI|PNPM_HOME|pnpm_config_(?:store|cache)_dir|COREPACK_(?:HOME|ENABLE_DOWNLOAD_PROMPT|ENABLE_NETWORK))$/.test(
         name,
       ),
     ),
