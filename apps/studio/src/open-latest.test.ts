@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { type LookChange, LookSession } from "./first-look";
+import { loadedOrLate } from "./open-latest";
+import { draftOver } from "./studio/Code";
+
+// The daemon's project and the page's copy of it. A pane takes its starting values from the page's
+// copy as it is made, as the Look panel and a section's form do with the revision.
+const studio = (page: string, disk: string) => {
+  const shown = { revision: page };
+  const write = async (revision: string): Promise<LookChange> =>
+    revision === disk
+      ? { ok: true, output: "", change: "c1", revision: "after" }
+      : { ok: false, output: "The project changed while this change waited." };
+  return {
+    shown,
+    load: async () => {
+      await new Promise((answered) => setTimeout(answered, 300));
+      shown.revision = disk;
+    },
+    open: () => new LookSession({ values: {}, revision: shown.revision }, write),
+    write,
+  };
+};
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+test("an older copy: the pane opens on the loaded project, and its first change is taken", async () => {
+  const { load, open, write } = studio("older", "now");
+  const pane = loadedOrLate(load).then(open);
+  await vi.advanceTimersByTimeAsync(300);
+  await expect((await pane).set("font", "Inter", write)).resolves.toBeUndefined();
+});
+
+test("the same copy: the pane opens as soon as the load has answered", async () => {
+  const { load, open, write } = studio("now", "now");
+  const pane = loadedOrLate(load).then(open);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(vi.getTimerCount()).toBe(0);
+  await expect((await pane).set("font", "Inter", write)).resolves.toBeUndefined();
+});
+
+test("a load that failed: the pane still opens, on what the page has", async () => {
+  const { shown } = studio("older", "now");
+  await loadedOrLate(() => Promise.reject(new Error("The daemon did not answer.")));
+  expect(shown.revision).toBe("older");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a load that does not answer holds the pane for the wait, and no longer", async () => {
+  const opened = vi.fn<() => void>();
+  void loadedOrLate(() => new Promise(() => {}), 5000).then(opened);
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(opened).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(opened).toHaveBeenCalledOnce();
+});
+
+test("an answer after the wait does not open the pane a second time", async () => {
+  const opened = vi.fn<() => void>();
+  let answer = () => {};
+  void loadedOrLate(() => new Promise<void>((done) => (answer = done)), 5000).then(opened);
+  await vi.advanceTimersByTimeAsync(5000);
+  answer();
+  await vi.runAllTimersAsync();
+  expect(opened).toHaveBeenCalledOnce();
+});
+
+test("an unsaved edit stays over the loaded file, with the file it began on", () => {
+  const draft = { text: "typed", base: "older" };
+  expect(draftOver(draft, "now")).toEqual({ text: "typed", base: "older" });
+  expect(draftOver(undefined, "now")).toEqual({ text: "now", base: "now" });
+});

@@ -7,6 +7,7 @@ import { describeChange } from "@smithable/index";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "../api";
 import type { Spec } from "../engine";
+import { OnLatest, useLatest } from "../open-latest";
 import {
   advancePreviewContext,
   isPreviewMessage,
@@ -104,6 +105,7 @@ function AddByWizard({
 
 export function NoCode({
   project,
+  refresh,
   spec,
   run,
   place,
@@ -115,6 +117,8 @@ export function NoCode({
   following = true,
 }: {
   project: Project;
+  /** Loads the project: the forms open on the latest files. */
+  refresh: () => Promise<void>;
   spec: Spec;
   run: Run;
   /** Where the person was, and a way to say where they are now (App.tsx). */
@@ -130,6 +134,7 @@ export function NoCode({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const edits = usePendingEdits();
+  const ready = useLatest(refresh);
   const [editingMail, setEditingMail] = useState<string>();
   const mail = mailTemplates(spec.ir);
   const [contextPage, setContextPage] = useState(place.page ?? "");
@@ -297,7 +302,7 @@ export function NoCode({
   // Reopening the same target keeps the form's drafts. For a refused addition, its enclosing
   // section is the nearest thing that exists; open it and its ancestors after the render.
   useEffect(() => {
-    if (!opened?.length) return;
+    if (!ready || !opened?.length) return;
     const nodes = [...document.querySelectorAll<HTMLElement>("[data-path]")];
     for (let length = opened.length; length > 0; length--) {
       const path = JSON.stringify(opened.slice(0, length));
@@ -309,7 +314,7 @@ export function NoCode({
       target.scrollIntoView({ block: "start", behavior: "smooth" });
       break;
     }
-  }, [opened]);
+  }, [opened, ready]);
   // The preview reports what was clicked in Select; App runs the columns and texts changed there.
   const pick = useRef<(s: Selection) => void>(() => {});
   pick.current = (s) => {
@@ -389,7 +394,11 @@ export function NoCode({
               </div>
             }
           >
-            {sub === "behavior" ? (
+            {!ready ? (
+              <p role="status" className="p-4 text-sm text-quiet">
+                Opening the settings…
+              </p>
+            ) : sub === "behavior" ? (
               <>
                 <SpecForm
                   // A new pick opens the form afresh down to it.
@@ -558,16 +567,17 @@ export function NoCode({
                   </section>
                 )}
                 {editingMail && spec.ir && mail.some((entry) => entry.name === editingMail) && (
-                  <OutgoingTemplate
-                    key={editingMail}
-                    entry={editingMail}
-                    ir={spec.ir}
-                    auth={spec.auth}
-                    contentText={project.files.content}
-                    samples={project.samples ?? {}}
-                    run={run}
-                    onClose={() => setEditingMail(undefined)}
-                  />
+                  <OnLatest key={editingMail} load={refresh}>
+                    <OutgoingTemplate
+                      entry={editingMail}
+                      ir={spec.ir}
+                      auth={spec.auth}
+                      contentText={project.files.content}
+                      samples={project.samples ?? {}}
+                      run={run}
+                      onClose={() => setEditingMail(undefined)}
+                    />
+                  </OnLatest>
                 )}
                 <ProposalPart version={project.revision} />
                 <SpecForm

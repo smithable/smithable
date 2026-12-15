@@ -19,7 +19,7 @@ import { Button, cx } from "./ui";
 export function FirstLook({
   project,
   spec,
-  preset,
+  preset: opening,
   aiBadge,
   onRefresh,
   onClose,
@@ -32,6 +32,8 @@ export function FirstLook({
   onRefresh: () => Promise<void>;
   onClose: (options: { error?: string; kept?: boolean }) => void;
 }) {
+  // The theme as the picker opened: what Keep compares the choice with.
+  const [preset] = useState(opening);
   const [selected, setSelected] = useState(preset);
   // The adapter writes a theme's CSS; it is loaded beside the picker, as the look editor loads it.
   const [adapter] = useState(() => import("@smithable/adapter-tanstack"));

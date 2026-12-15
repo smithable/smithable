@@ -60,6 +60,7 @@ import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
 import { ApplyVersionDialog, OldVersion } from "./OldVersion";
 import { OutboxDialog } from "./Outbox";
 import { useOldVersion } from "./old-version";
+import { OnLatest } from "./open-latest";
 import { PeoplePanel } from "./People";
 import { PhoneArrow, PhoneRow } from "./PhoneRow";
 import { PreviewArrows } from "./PreviewArrows";
@@ -504,7 +505,8 @@ export function App() {
     showOldTab,
   } = useOldVersion({
     project,
-    // Declared further down, with the spec.
+    // Both declared further down.
+    latest: () => catchUp(),
     words: (op, args, proposed) => words(op, args, proposed),
     setMessage,
   });
@@ -1611,28 +1613,30 @@ export function App() {
     <CodeModeContext.Provider value={codeMode}>
       <div className={cx("h-full", motion && "motion")}>
         {mediaOpen && (
-          <PhotoLibrary
-            close={() => setMediaOpen(false)}
-            places={mediaPlaces({ content: project?.files.content })}
-            // A use opens its section's form, as a click on the section in the preview does (T1818).
-            show={([, page, name, ...rest]) => {
-              const concept = `section:${page}.${name}`;
-              setMediaOpen(false);
-              setSelectedPart({
-                type: "select",
-                concept,
-                // The section's own picture opens at its picture; an item's or a video's at the form.
-                part: rest.length === 1 ? "picture" : null,
-                page: page ?? null,
-                columns: null,
-              });
-              // After the library is gone and Studio behind it no longer inert.
-              setTimeout(() => {
-                reselectInPreview(concept);
-                reveal("selection");
-              }, 0);
-            }}
-          />
+          <OnLatest load={refreshLook}>
+            <PhotoLibrary
+              close={() => setMediaOpen(false)}
+              places={mediaPlaces({ content: project?.files.content })}
+              // A use opens its section's form, as a click on the section in the preview does (T1818).
+              show={([, page, name, ...rest]) => {
+                const concept = `section:${page}.${name}`;
+                setMediaOpen(false);
+                setSelectedPart({
+                  type: "select",
+                  concept,
+                  // The section's own picture opens at its picture; an item's or a video's at the form.
+                  part: rest.length === 1 ? "picture" : null,
+                  page: page ?? null,
+                  columns: null,
+                });
+                // After the library is gone and Studio behind it no longer inert.
+                setTimeout(() => {
+                  reselectInPreview(concept);
+                  reveal("selection");
+                }, 0);
+              }}
+            />
+          </OnLatest>
         )}
         {/* Behind the overlay Studio loads as ever, taking no click or key (smith-first.md §12.1). */}
         <div
@@ -1722,22 +1726,27 @@ export function App() {
               narrow={narrow}
               onClose={() => setChangesView(undefined)}
             >
-              {changesView === "history" ? (
-                <VersionHistory
-                  entries={project.trace}
-                  words={words}
-                  onSee={project.oldVersions ? (entry) => void seeVersion(entry) : undefined}
-                  onApply={
-                    project.oldVersions && project.revision
-                      ? (entry) => {
-                          if (project.revision) void checkVersion(entry.id, project.revision);
-                        }
-                      : undefined
-                  }
-                />
-              ) : (
-                changeTrace()
-              )}
+              <OnLatest
+                load={refreshLook}
+                waiting={<p className="p-3 text-sm text-quiet">Reading…</p>}
+              >
+                {changesView === "history" ? (
+                  <VersionHistory
+                    entries={project.trace}
+                    words={words}
+                    onSee={project.oldVersions ? (entry) => void seeVersion(entry) : undefined}
+                    onApply={
+                      project.oldVersions && project.revision
+                        ? (entry) => {
+                            if (project.revision) void checkVersion(entry.id, project.revision);
+                          }
+                        : undefined
+                    }
+                  />
+                ) : (
+                  changeTrace()
+                )}
+              </OnLatest>
               {project.trace.length > 0 && (
                 <div className="sticky bottom-0 border-t border-line bg-panel px-2 py-1">
                   <Button
@@ -1888,36 +1897,40 @@ export function App() {
               templates={mailTemplates(spec.ir).map((entry) => entry.name)}
               editTemplate={(entry, onBack) =>
                 spec.ir && (
-                  <OutgoingTemplate
-                    entry={entry}
-                    ir={spec.ir}
-                    auth={spec.auth}
-                    contentText={project.files.content}
-                    samples={project.samples ?? {}}
-                    run={run}
-                    onClose={onBack}
-                    fromOutbox
-                  />
+                  <OnLatest key={entry} load={refreshLook}>
+                    <OutgoingTemplate
+                      entry={entry}
+                      ir={spec.ir}
+                      auth={spec.auth}
+                      contentText={project.files.content}
+                      samples={project.samples ?? {}}
+                      run={run}
+                      onClose={onBack}
+                      fromOutbox
+                    />
+                  </OnLatest>
                 )
               }
               onClose={() => setOutbox(false)}
             />
           )}
           {peopleOpen && (
-            <PeoplePanel
-              state={people}
-              auth={spec.auth}
-              onState={setPeople}
-              followed={previewingAs?.id}
-              onFollow={(id) => {
-                setFollowed(id);
-                setGo((g) => ({
-                  path: `/sign-in?as=${encodeURIComponent(id)}&redirect=/`,
-                  key: (g?.key ?? 0) + 1,
-                }));
-              }}
-              onClose={() => setPeopleOpen(false)}
-            />
+            <OnLatest load={refreshLook}>
+              <PeoplePanel
+                state={people}
+                auth={spec.auth}
+                onState={setPeople}
+                followed={previewingAs?.id}
+                onFollow={(id) => {
+                  setFollowed(id);
+                  setGo((g) => ({
+                    path: `/sign-in?as=${encodeURIComponent(id)}&redirect=/`,
+                    key: (g?.key ?? 0) + 1,
+                  }));
+                }}
+                onClose={() => setPeopleOpen(false)}
+              />
+            </OnLatest>
           )}
           {guideStarted && !project.making && (
             // Made again for the other way's tour, which finds its own places.
@@ -2128,6 +2141,7 @@ export function App() {
                             <NoCode
                               key={w}
                               project={project}
+                              refresh={refreshLook}
                               spec={spec}
                               run={run}
                               place={place.nocode}
@@ -2293,59 +2307,64 @@ export function App() {
           />
         )}
         {pickingLook && (
-          <FirstLook
-            // The project as it is now, not as it was when the picker opened: its revision and
-            // look project move with the app, and a Keep refused on old ones is refused for good.
-            project={project?.name === pickingLook.project.name ? project : pickingLook.project}
-            spec={spec}
-            preset={pickingLook.preset}
-            aiBadge={spec.ux?.aiBadge}
-            onRefresh={refreshLook}
-            onClose={({ error, kept }) => {
-              const finishedApp = onboardingProject(pickingLook.project);
-              finishOnboarding("look", finishedApp);
-              setLookFinished(finishedApp);
-              setPickingLook(undefined);
-              if (kept) setLookWasKept(true);
-              if (error) setMessage({ ok: false, text: error });
-            }}
-          />
+          <OnLatest load={refreshLook}>
+            <FirstLook
+              // The project as it is now, not as it was when the picker opened: its revision and
+              // look project move with the app, and a Keep refused on old ones is refused for good.
+              project={project?.name === pickingLook.project.name ? project : pickingLook.project}
+              spec={spec}
+              preset={spec.ux?.theme.preset ?? pickingLook.preset}
+              aiBadge={spec.ux?.aiBadge}
+              onRefresh={refreshLook}
+              onClose={({ error, kept }) => {
+                const finishedApp = onboardingProject(pickingLook.project);
+                finishOnboarding("look", finishedApp);
+                setLookFinished(finishedApp);
+                setPickingLook(undefined);
+                if (kept) setLookWasKept(true);
+                if (error) setMessage({ ok: false, text: error });
+              }}
+            />
+          </OnLatest>
         )}
         {lookOpen && spec.ux && (
-          <LookPanel
-            key={project.lookProject}
-            project={project}
-            spec={spec}
-            place={narrow ? "sheet" : lookRight ? "right" : "left"}
-            onRefresh={refreshLook}
-            onClose={({ error, customize, kept }) => {
-              setLookOpen(false);
-              if (kept) {
-                if (customize) setLookWasKept(true);
-                else reveal("look-kept");
-              }
-              if (error) setMessage({ ok: false, text: error });
-              if (customize) setEditingLook({ project, path: keptPage(), fromLook: customize });
-            }}
-          />
+          <OnLatest key={project.lookProject} load={refreshLook}>
+            <LookPanel
+              project={project}
+              spec={spec}
+              place={narrow ? "sheet" : lookRight ? "right" : "left"}
+              onRefresh={refreshLook}
+              onClose={({ error, customize, kept }) => {
+                setLookOpen(false);
+                if (kept) {
+                  if (customize) setLookWasKept(true);
+                  else reveal("look-kept");
+                }
+                if (error) setMessage({ ok: false, text: error });
+                if (customize) setEditingLook({ project, path: keptPage(), fromLook: customize });
+              }}
+            />
+          </OnLatest>
         )}
         {editingLook && (
           <Suspense fallback={<p role="status">Opening look editor…</p>}>
-            <LookEditorDialog
-              project={editingLook.project}
-              liveProject={project}
-              spec={spec}
-              run={run}
-              liveBusy={busy}
-              initialTarget={editingLook.target}
-              path={editingLook.path}
-              {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
-              onClose={(result) => {
-                setEditingLook(undefined);
-                if (result?.undone) void refreshLook();
-                if (result?.error) setMessage({ ok: false, text: result.error });
-              }}
-            />
+            <OnLatest waiting={<p role="status">Opening look editor…</p>} load={refreshLook}>
+              <LookEditorDialog
+                project={editingLook.project}
+                liveProject={project}
+                spec={spec}
+                run={run}
+                liveBusy={busy}
+                initialTarget={editingLook.target}
+                path={editingLook.path}
+                {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
+                onClose={(result) => {
+                  setEditingLook(undefined);
+                  if (result?.undone) void refreshLook();
+                  if (result?.error) setMessage({ ok: false, text: result.error });
+                }}
+              />
+            </OnLatest>
           </Suspense>
         )}
         {layerOn && (
@@ -2405,36 +2424,48 @@ export function App() {
             publishHint={publishHint}
             onClose={closeRelease}
             summary={
-              <SummaryTab
-                sections={sections}
-                onOpen={(link) => {
-                  closeRelease();
-                  pauseGuide();
-                  if (link.in === "code") {
-                    window.dispatchEvent(
-                      new CustomEvent(SHOW_CODE, { detail: { file: link.file, path: link.path } }),
-                    );
-                    return;
-                  }
-                  setPartToOpen(link.part);
-                  if (narrow) showWindow("nocode");
-                  else workIn("nocode");
-                }}
-              />
+              <OnLatest
+                waiting={<p className="p-3 text-sm text-quiet">Reading…</p>}
+                load={refreshLook}
+              >
+                <SummaryTab
+                  sections={sections}
+                  onOpen={(link) => {
+                    closeRelease();
+                    pauseGuide();
+                    if (link.in === "code") {
+                      window.dispatchEvent(
+                        new CustomEvent(SHOW_CODE, {
+                          detail: { file: link.file, path: link.path },
+                        }),
+                      );
+                      return;
+                    }
+                    setPartToOpen(link.part);
+                    if (narrow) showWindow("nocode");
+                    else workIn("nocode");
+                  }}
+                />
+              </OnLatest>
             }
             map={
-              <Visualize
-                ir={spec.ir}
-                auth={spec.auth}
-                onOpen={(concept) => {
-                  closeRelease();
-                  if (narrow) showWindow("nocode");
-                  else workIn("nocode");
-                  setTimeout(() =>
-                    window.dispatchEvent(new CustomEvent(OPEN_PART, { detail: concept })),
-                  );
-                }}
-              />
+              <OnLatest
+                waiting={<p className="p-3 text-sm text-quiet">Reading…</p>}
+                load={refreshLook}
+              >
+                <Visualize
+                  ir={spec.ir}
+                  auth={spec.auth}
+                  onOpen={(concept) => {
+                    closeRelease();
+                    if (narrow) showWindow("nocode");
+                    else workIn("nocode");
+                    setTimeout(() =>
+                      window.dispatchEvent(new CustomEvent(OPEN_PART, { detail: concept })),
+                    );
+                  }}
+                />
+              </OnLatest>
             }
           />
         )}
@@ -2451,43 +2482,47 @@ export function App() {
           />
         )}
         {section && (
-          <SelectedSection
-            key={selectedPart?.concept}
-            section={section}
-            project={project}
-            refresh={refreshLook}
-            close={clearSelection}
-            atPicture={selectedPart?.part === "picture"}
-            ask={() => workIn("smith")}
-            position={sectionPosition}
-            measured={setSectionHeight}
-            reveal={revealSelection}
-          />
+          <OnLatest key={selectedPart?.concept} load={refreshLook}>
+            <SelectedSection
+              section={section}
+              project={project}
+              refresh={refreshLook}
+              close={clearSelection}
+              atPicture={selectedPart?.part === "picture"}
+              ask={() => workIn("smith")}
+              position={sectionPosition}
+              measured={setSectionHeight}
+              reveal={revealSelection}
+            />
+          </OnLatest>
         )}
         {button && (
-          <SelectedButton
-            key={selectedPart?.concept}
-            button={button}
-            run={run}
-            close={clearSelection}
-            host={smithVisible && !overlaid ? selectionHost : undefined}
-            position={narrow ? undefined : selectionPosition}
-            reveal={revealSelection}
-          />
+          <OnLatest key={selectedPart?.concept} load={refreshLook}>
+            <SelectedButton
+              button={button}
+              run={run}
+              close={clearSelection}
+              host={smithVisible && !overlaid ? selectionHost : undefined}
+              position={narrow ? undefined : selectionPosition}
+              reveal={revealSelection}
+            />
+          </OnLatest>
         )}
         {navigation && (
-          <SelectedNavigation
-            key={selectedNavigationKey(selectedPart?.concept, navigation)}
-            part={navigation}
-            run={run}
-            close={clearSelection}
-            position={narrow ? undefined : selectionPosition}
-            go={(path) => {
-              clearSelection();
-              openPreviewWindow();
-              setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }));
-            }}
-          />
+          <OnLatest key={selectedPart?.concept} load={refreshLook}>
+            <SelectedNavigation
+              key={selectedNavigationKey(selectedPart?.concept, navigation)}
+              part={navigation}
+              run={run}
+              close={clearSelection}
+              position={narrow ? undefined : selectionPosition}
+              go={(path) => {
+                clearSelection();
+                openPreviewWindow();
+                setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }));
+              }}
+            />
+          </OnLatest>
         )}
       </div>
     </CodeModeContext.Provider>
