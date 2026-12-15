@@ -5,6 +5,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -130,7 +131,10 @@ export function App() {
   const [whichAiOpen, setWhichAiOpen] = useState(false);
   const lastShown = useRef<Project>(undefined);
   const project = projectShown(lastShown.current, latest, whichAiOpen);
-  lastShown.current = project;
+  // After the commit: a render React drops must not count as shown.
+  useLayoutEffect(() => {
+    lastShown.current = project;
+  });
   const hint = useStudioHint();
   const { reveal } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
