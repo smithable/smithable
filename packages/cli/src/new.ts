@@ -57,6 +57,7 @@ import {
   keptOwn,
   keptPrivate,
   noSignInAssumption,
+  publicExports,
   publicNote,
   starterFor,
 } from "./new-access.js";
@@ -773,6 +774,14 @@ export async function create(
           placeWebsitePages(files, draftSpec, pages, fullWebsiteImport),
           website,
         );
+    }
+    // A draft takes Export CSV off its public lists and says so; the starter keeps it, and says so
+    // with what was made, as nothing is asked (T3559).
+    const exported = starterOnly ? publicExports(files) : undefined;
+    if (exported) {
+      io.out(`${exported.said} ${exported.undo}\n`);
+      const [made, ...rest] = draft.assumptions ?? [];
+      if (made) draft.assumptions = [{ ...made, chosen: `${made.chosen} ${exported.said}` }, ...rest];
     }
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;

@@ -218,6 +218,7 @@ test("without a model, new --describe builds the starter as private as the descr
     };
   };
   try {
+    const starter = STARTERS.records?.["smithable.yml"];
     for (const description of [
       "A recipe collection for a family, with ingredients and shopping lists",
       "An inventory app for a small bakery: ingredients, suppliers and stock levels",
@@ -232,6 +233,8 @@ test("without a model, new --describe builds the starter as private as the descr
         /^No model is set up, so this is the records starter unchanged/,
       );
       expect(made.assumed.join(" ")).toMatch(/Nobody: kept private/);
+      // Nothing is public, so nothing is said about saving a public list (T3559).
+      expect(made.told + made.assumed.join(" ")).not.toMatch(/Export CSV/);
       // No name in the description: none invented, the starter's kept (T826).
       expect(made.assumed.join(" ")).not.toMatch(/as your description names it/);
     }
@@ -246,6 +249,12 @@ test("without a model, new --describe builds the starter as private as the descr
       "A public catalogue of our museum's objects for visitors to browse online",
     );
     expect(open.read).toEqual(["Item"]);
+    // What visitors may save is said with what was made, asked nowhere, and changed nowhere (T3559).
+    const said = /Visitors can save the list "Cards" as a spreadsheet \(Export CSV\)/;
+    expect(open.assumed[0]).toMatch(said);
+    expect(open.assumed.filter((a) => /Export CSV/.test(a))).toHaveLength(1);
+    expect(open.told).toMatch(/smithable op setExport items off/);
+    expect(open.spec).toBe(starter);
   } finally {
     vi.unstubAllEnvs();
   }

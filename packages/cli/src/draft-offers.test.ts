@@ -1,6 +1,7 @@
 import { actionAccess, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
-import { draftOffers } from "./new-access.js";
+import { draftOffers, publicExports } from "./new-access.js";
+import { STARTERS } from "./starters.gen.js";
 
 const spec = `smithable: 0.1
 app: { name: Repairs }
@@ -69,4 +70,42 @@ test("keep deliberate grants and leave unrelated workflows alone", () => {
 test("the creator also owns a request without an explicit owner field", () => {
   const implicit = draft(auth, spec.replace("    ownedBy: requester\n", ""));
   expect(implicit.files["smithable.auth.yml"]).toContain("actions: none");
+});
+
+test("an unchanged starter says which public lists visitors can save, by the names they see", () => {
+  const said = (name: string) =>
+    publicExports(STARTERS[name] as unknown as Record<string, string>)?.said;
+  for (const [name, title] of [
+    ["builder", "Projects"],
+    ["business", "Our people"],
+    ["kiosk", "Stops"],
+    ["marketplace", "For sale"],
+    ["painter", "Our work"],
+    ["records", "Cards"],
+  ] as const)
+    expect(said(name), name).toContain(`the list "${title}"`);
+  expect(said("invoicing")).toBeUndefined();
+  expect(said("barbers")).toBeUndefined();
+});
+
+test("only a public list that visitors may read and that offers Export CSV is named", () => {
+  const files = (page: string, open: string) => ({
+    "smithable.yml": spec.replace("guides: { crud: Guide }", page),
+    "smithable.auth.yml": auth.replace("{ pages: [guides], read: [Guide] }", open),
+  });
+  const list = "guides: { crud: Guide }";
+  const both = publicExports(files(list, "{ pages: [requests, guides], read: [Request, Guide] }"));
+  expect(both?.said).toMatch(/these lists .*: Requests, Guides\.$/);
+  expect(both?.undo).toMatch(
+    /smithable op setExport requests off; smithable op setExport guides off$/,
+  );
+  expect(publicExports(files(list, "{ pages: [guides], read: [Guide] }"))?.said).toMatch(
+    /the list "Guides"/,
+  );
+  // Off already, a page whose records visitors may not read, or nothing public.
+  expect(
+    publicExports(files("guides: { crud: Guide, export: false }", "{ pages: [guides], read: [Guide] }")),
+  ).toBeUndefined();
+  expect(publicExports(files(list, "{ pages: [guides], read: [] }"))).toBeUndefined();
+  expect(publicExports(files(list, "{ pages: [], read: [] }"))).toBeUndefined();
 });
