@@ -108,6 +108,12 @@ test("pages that differ by their query stay apart, and match the app page by the
 
 test("a page on the app page's own path keeps it before one with a similar word", () => {
   const at = (path: string) => ({ path, headings: 1, form: false, blocks: [], buttons: [] });
+  // An app that opens on its catalog: the home is its one landing page, unless another page is.
+  const homes = (source: string[], made: string[]) =>
+    pageMap(source.map(at), made.map(at)).map((entry) => entry.app);
+  expect(homes(["/", "/about"], ["/welcome"])).toEqual(["/welcome", null]);
+  expect(homes(["/", "/about"], ["/about"])).toEqual([null, "/about"]);
+  expect(homes(["/", "/about"], ["/where", "/catering"])).toEqual([null, null]);
   expect(pageMap([at("/our-services"), at("/services")], [at("/services")])).toEqual([
     { source: "/our-services", app: null },
     { source: "/services", app: "/services" },

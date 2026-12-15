@@ -246,7 +246,7 @@ const stem = (path: string) =>
 
 /**
  * Each source page and the app page made from it, or none (§5 step 1): the same path, else the
- * same last word. A source page is matched once, in the crawl's order, so the map is the same
+ * same last word; the home to the only landing page. A source page is matched once, in the crawl's order, so the map is the same
  * for the same input.
  */
 export function pageMap(
@@ -262,7 +262,7 @@ export function pageMap(
     if (found) taken.add(found.path);
     return found?.path ?? null;
   });
-  return source.map(({ path }, index) => {
+  const map = source.map(({ path }, index) => {
     let found = matched[index] ?? null;
     if (!found && bare(path) !== "/") {
       found =
@@ -273,4 +273,10 @@ export function pageMap(
     }
     return { source: path, app: found };
   });
+  // The home of an app that opens on something else (a catalog at "/"): its one landing page,
+  // when no other page has it. With two there is nothing that says which.
+  const home = map.find((entry) => bare(entry.source) === "/");
+  const [only, second] = app;
+  if (home && !home.app && only && !second && !taken.has(only.path)) home.app = only.path;
+  return map;
 }
