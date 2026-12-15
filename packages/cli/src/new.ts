@@ -297,29 +297,34 @@ export async function create(
     io.err("Full website content requires the hosted owner's recorded instruction.\n");
     return 1;
   }
-  const cache =
+  const previewProviders =
     options.keepPreview &&
     options.describe &&
     !options.from &&
     !options.websiteInput &&
     !hostedLevel()
-      ? previewPath(dir, {
-          description: options.describe,
-          starter,
-          answers: options.answers,
-          name: options.name,
-          admin: options.admin,
-          timezone: options.timezone,
-          sampleData: options.sampleData,
-          pictureData: options.pictureData,
-          draftMode: process.env.SMITHABLE_DRAFT,
-          repairs: process.env.SMITHABLE_REPAIRS,
-          harness: process.env.SMITHABLE_HARNESS,
-          samples: process.env.SMITHABLE_NO_SAMPLES,
-          pictures: process.env.SMITHABLE_NO_PICTURES,
-          today: process.env.SMITHABLE_TODAY,
-        })
+      ? providersFor()
       : undefined;
+  const cache = previewProviders
+    ? previewPath(dir, {
+        description: options.describe,
+        starter,
+        answers: options.answers,
+        name: options.name,
+        admin: options.admin,
+        timezone: options.timezone,
+        sampleData: options.sampleData,
+        pictureData: options.pictureData,
+        // A starter preview made without a model must not replace a model-backed draft.
+        hasModel: previewProviders.length > 0,
+        draftMode: process.env.SMITHABLE_DRAFT,
+        repairs: process.env.SMITHABLE_REPAIRS,
+        harness: process.env.SMITHABLE_HARNESS,
+        samples: process.env.SMITHABLE_NO_SAMPLES,
+        pictures: process.env.SMITHABLE_NO_PICTURES,
+        today: process.env.SMITHABLE_TODAY,
+      })
+    : undefined;
   const cached = cache && options.yes ? readPreview(cache) : undefined;
   const saved = cached && Object.hasOwn(STARTERS, cached.name) ? cached : undefined;
   const preview = cache && !options.yes && !process.stdin.isTTY ? cache : undefined;
@@ -479,7 +484,7 @@ export async function create(
   let description = saved?.description ?? options.describe;
   const rawAvailable =
     description && !saved
-      ? withProgress(providersFor(), io, { tell: options.onModelProgress })
+      ? withProgress(previewProviders ?? providersFor(), io, { tell: options.onModelProgress })
       : [];
   const available = privacy
     ? websitePrivateProviders(
