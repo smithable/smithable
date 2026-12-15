@@ -6,6 +6,7 @@ export {
   modelAccess,
   pageAccess,
   reviewRoles,
+  roleMay,
   uniquePerOwner,
   uniqueScope,
 } from "./access.js";
