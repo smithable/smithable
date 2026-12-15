@@ -87,48 +87,53 @@ export function firstSentence(text: string): string {
 
 /**
  * The AI notice (legal-1.0 U6) as one sentence and "?", which opens the whole notice, word for
- * word, with what the host adds (which AI, what is sent, the privacy page). Escape closes it and
- * goes back to "?" before it closes the chat around it.
+ * word, with what the host adds (which AI, what is sent, the privacy page). The box is a modal
+ * dialog, so it lies over the chat's scrolling thread and over a dialog the chat is in. Its
+ * button, Escape and a click beside it close it alone, and the focus goes back to "?".
  */
 export function ChatNotice({
   text,
   label,
   close,
+  onOpenChange,
   children,
 }: {
   text: string;
   /** The overlay's name, and the accessible name of "?". */
   label: string;
   close: string;
+  /** Told when the box opens, and when it closes or is unmounted open. */
+  onOpenChange?: (open: boolean) => void;
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const overlay = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDialogElement>(null);
   const id = useId();
-  const shut = () => {
-    setOpen(false);
-    more.current?.focus();
-  };
+  const told = useRef(onOpenChange);
+  told.current = onOpenChange;
   // Opened, the overlay takes the focus; Escape anywhere closes it first, not the chat around it,
   // and a chat that closes (a dialog) takes the overlay with it.
   useEffect(() => {
-    if (!open) return;
-    overlay.current?.focus();
+    const box = overlay.current;
+    if (!open || !box) return;
+    if (!box.open) box.showModal();
+    box.focus();
+    told.current?.(true);
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      setOpen(false);
-      more.current?.focus();
+      box.close();
     };
-    const sheet = overlay.current?.closest("dialog");
+    const sheet = box.parentElement?.closest("dialog");
     const reset = () => setOpen(false);
     document.addEventListener("keydown", key, true);
     sheet?.addEventListener("close", reset);
     return () => {
       document.removeEventListener("keydown", key, true);
       sheet?.removeEventListener("close", reset);
+      told.current?.(false);
     };
   }, [open]);
   return (
@@ -143,27 +148,37 @@ export function ChatNotice({
           aria-label={label}
           aria-expanded={open}
           aria-controls={id}
-          onClick={() => setOpen((shown) => !shown)}
+          onClick={() => setOpen(true)}
         >
           ?
         </button>
       </p>
       {open && (
-        <div
+        // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes it too
+        <dialog
           ref={overlay}
-          role="dialog"
           aria-label={label}
           id={id}
           tabIndex={-1}
           data-chat="overlay"
           data-part="which-ai-overlay"
+          onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
+          // React hands a nested dialog's events on to the dialog around it: they stop here.
+          onCancel={(e) => e.stopPropagation()}
+          onClose={(e) => {
+            e.stopPropagation();
+            setOpen(false);
+            more.current?.focus();
+          }}
         >
-          <p>{text}</p>
-          {children}
-          <button type="button" data-chat="close" onClick={shut}>
-            {close}
-          </button>
-        </div>
+          <div>
+            <p>{text}</p>
+            {children}
+            <button type="button" data-chat="close" onClick={() => overlay.current?.close()}>
+              {close}
+            </button>
+          </div>
+        </dialog>
       )}
     </div>
   );

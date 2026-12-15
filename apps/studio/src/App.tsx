@@ -75,6 +75,7 @@ import {
   touched,
   touchesPage,
 } from "./preview";
+import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
@@ -125,7 +126,11 @@ import type { GuideLine, ShownChange } from "./GuideTour";
 const readingTime = (text: string) => 2500 + 350 * text.split(/\s+/).length;
 
 export function App() {
-  const [project, setProject] = useState<Project>();
+  const [latest, setProject] = useState<Project>();
+  const [whichAiOpen, setWhichAiOpen] = useState(false);
+  const lastShown = useRef<Project>(undefined);
+  const project = projectShown(lastShown.current, latest, whichAiOpen);
+  lastShown.current = project;
   const hint = useStudioHint();
   const { reveal } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
@@ -1939,7 +1944,7 @@ export function App() {
           {project.making ? (
             // Until the described app is in place: what is being made, not the placeholder.
             <main className="min-h-0 flex-1 overflow-auto">
-              <Making making={project.making} project={project} />
+              <Making making={project.making} project={project} onWhichAi={setWhichAiOpen} />
             </main>
           ) : (
             // The windows in one grid (studio-v3.md §1, §8). The preview is always its first child

@@ -10,10 +10,12 @@ export function AiNotice({
   to,
   eu,
   privacy,
+  onOpenChange,
 }: {
   to: string[];
   eu: boolean;
   privacy?: string | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
   if (!to.length)
     return (
@@ -27,6 +29,7 @@ export function AiNotice({
       text={`AI assistant — answers may be wrong. What you ask, with the app's files and this conversation, may be sent to an AI service${eu ? " and processed in the EU" : ""}. Do not include prohibited sensitive information.`}
       label="Which AI?"
       close="Close"
+      {...(onOpenChange ? { onOpenChange } : {})}
     >
       <p>{`Sent to ${to.join(" or ")}.`}</p>
       <p>What is sent: your question, this conversation, and the app's files the answer needs.</p>

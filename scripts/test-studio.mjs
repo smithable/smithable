@@ -65,6 +65,7 @@ import { checkStudioValidation } from "./studio-validation-checks.mjs";
 import { checkPublicLook } from "./test-public-look.mjs";
 import { checkThemeLab } from "./theme-lab-checks.mjs";
 import { walkRecord } from "./walk-record.mjs";
+import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
 
 // A request on a kept-alive connection the server closed as idle at the same moment is reset
 // (ECONNRESET) before it is read: under load the client's own idle timer fires late, so it
@@ -1240,10 +1241,21 @@ try {
           .locator('[data-part="ai-notice"]', { hasText: "AI assistant — answers may be wrong." })
           .first();
         await notice.waitFor();
-        await notice.locator('[data-part="which-ai"]').click();
-        await notice.getByText("may be sent to an AI service").waitFor();
-        await page.keyboard.press("Escape");
-        await notice.locator('[data-part="which-ai-overlay"]').waitFor({ state: "detached" });
+        const whichAi = notice.locator('[data-part="which-ai"]');
+        const box = notice.locator('[data-part="which-ai-overlay"]');
+        // Closed by Escape, by a click beside it and by its button; "?" has the focus after each.
+        for (const close of [
+          () => page.keyboard.press("Escape"),
+          () => page.mouse.click(5, 5),
+          () => box.getByRole("button", { name: "Close" }).click(),
+        ]) {
+          await whichAi.click();
+          await box.getByText("may be sent to an AI service").waitFor();
+          await wholeInWindow(box, "the Which AI? box");
+          await close();
+          await box.waitFor({ state: "detached" });
+          await focusOn(whichAi, 'the notice\'s "?" after its box closed');
+        }
         await page.getByText(/^Sandbox: (9|10) min left$/).waitFor({ timeout: 10000 * P });
         await page.locator('[data-beta="soon"]').waitFor();
         const invite = page.getByRole("link", { name: "Ask for an invite" }).first();
