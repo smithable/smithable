@@ -1,0 +1,8 @@
+id: sign-in-buttons-back
+title: The sign-in page's buttons stayed off until the page was loaded again, where a sign-in had worked but the browser did not keep the session, or showed the page again as it was left after Back from a sign-in provider's page.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/SignIn.tsx]
+migration: none

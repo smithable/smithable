@@ -38,6 +38,7 @@ import {
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
+import { checkSignInButtons } from "./sign-in-checks.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
@@ -11869,7 +11870,11 @@ test("the session cookie's name and attributes", async () => {
       }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
-      if (example === "crm") await importFlow(dir, base);
+      if (example === "crm") {
+        await importFlow(dir, base);
+        const browser = await chromium.launch();
+        await checkSignInButtons(browser, dir, base, { P }).finally(() => browser.close());
+      }
       if (example === "status") await statusFlow(base);
       if (example === "status") await sessionFlow(base);
       if (receiver) await callFlow(dir, base, receiver);
