@@ -34,6 +34,7 @@ export function ReferencePicker({
   const [error, setError] = useState<string>();
   const selected = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
   const selectedOne = typeof value === "string" ? value : "";
+  const nameOf = (item: string) => options.find((option) => option.value === item)?.label ?? item;
   const unknown = selected.filter((item) => !options.some((option) => option.value === item));
   const searchable = options.length >= 12;
   const query = searchable ? search.trim().toLocaleLowerCase() : "";
@@ -79,11 +80,11 @@ export function ReferencePicker({
           {selected.map((item, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: written lists may already contain duplicate names
             <li key={`${index}:${item}`} className="flex items-center gap-1 text-sm">
-              <span>{options.find((option) => option.value === item)?.label ?? item}</span>
+              <span>{nameOf(item)}</span>
               {unknown.includes(item) && <span className="text-muted">(not available)</span>}
               <button
                 type="button"
-                aria-label={`Move ${item} earlier`}
+                aria-label={`Move ${nameOf(item)} earlier`}
                 disabled={index === 0}
                 onClick={() => move(index, -1)}
               >
@@ -91,7 +92,7 @@ export function ReferencePicker({
               </button>
               <button
                 type="button"
-                aria-label={`Move ${item} later`}
+                aria-label={`Move ${nameOf(item)} later`}
                 disabled={index === selected.length - 1}
                 onClick={() => move(index, 1)}
               >
@@ -99,7 +100,7 @@ export function ReferencePicker({
               </button>
               <button
                 type="button"
-                aria-label={`Remove ${item}`}
+                aria-label={`Remove ${nameOf(item)}`}
                 onClick={() => void commit(selected.filter((_, at) => at !== index))}
               >
                 Remove

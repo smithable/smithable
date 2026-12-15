@@ -1,11 +1,15 @@
 // A change cut off mid-way (the process killed between its first write and its commit, T1996):
 // the next change, holding the project's lock, puts the project back as before it, as the cut-off
 // change's own rollback would have, and keeps what it put back reachable.
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { databasePath, hasSnapshot, restoreDatabase, snapshotDatabase } from "./database.js";
-import { discardChanges, git, ownRepository, uncommitted } from "./git.js";
+import { discardChanges, git, ownRepository, trailer, uncommitted } from "./git.js";
 import { dropImport } from "./import.js";
+import type { Io } from "./io.js";
+import { changeTree, removeTree } from "./tree-files.js";
+
+export type RuntimeDependencies = "keep" | "present" | "missing";
 
 /** What a change writes before its first write; removed whenever it ends, so only a kill leaves it. */
 export interface OpMarker {
@@ -21,6 +25,9 @@ export interface OpMarker {
   snapshot: boolean;
   /** It was importing data (its kept file is dropped on rollback). */
   importing: boolean;
+  runtime?: RuntimeDependencies;
+  /** The runtime commit being reverted. */
+  runtimeUndo?: string;
 }
 
 /** Inside the repository's own folder, where status, clean and commits never see it. */
@@ -47,6 +54,54 @@ export function endOp(dir: string): void {
   if (path) rmSync(path, { force: true });
 }
 
+export function runtimeDependencyBackup(dir: string): string {
+  const marker = markerPath(dir);
+  if (!marker) throw new Error("The runtime update needs its own project history.");
+  return join(dirname(marker), "smithable-runtime-node_modules");
+}
+
+export function finishRuntimeDependencies(
+  dir: string,
+  previous: RuntimeDependencies,
+  committed: boolean,
+): void {
+  if (previous === "keep") return;
+  const backup = runtimeDependencyBackup(dir);
+  if (committed) {
+    removeTree(backup);
+    return;
+  }
+  const modules = join(dir, "node_modules");
+  if (previous === "missing") {
+    removeTree(modules);
+    return;
+  }
+  if (lstatSync(backup, { throwIfNoEntry: false })) {
+    removeTree(modules);
+    changeTree([{ from: backup, path: modules }]);
+  }
+}
+
+/** Recover a runtime publication before any subsequent writer touches its files or packages. */
+export function recoverRuntime(dir: string, io: Io): boolean {
+  const path = markerPath(dir);
+  const marker = path ? readMarker(path) : undefined;
+  if (!path || !marker?.runtime) return true;
+  try {
+    const finishedUndo = marker.runtimeUndo && git(dir, ["rev-parse", "HEAD"]).out !== marker.base;
+    const recovered = recoverCutOff(dir);
+    if (recovered) io.err(recovered);
+    // The attempted undo did commit. An unqualified retry must not undo the preceding change.
+    if (finishedUndo) return false;
+    return !existsSync(path);
+  } catch (error) {
+    io.err(
+      `Cannot recover the runtime update: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    return false;
+  }
+}
+
 function branchOf(dir: string): string {
   const ref = git(dir, ["symbolic-ref", "-q", "HEAD"]);
   return ref.ok ? ref.out : "";
@@ -63,7 +118,12 @@ function readMarker(path: string): OpMarker | undefined {
       typeof m.branch === "string" &&
       m.clean === true &&
       typeof m.snapshot === "boolean" &&
-      typeof m.importing === "boolean";
+      typeof m.importing === "boolean" &&
+      (m.runtime === undefined || ["keep", "present", "missing"].includes(m.runtime)) &&
+      (m.runtimeUndo === undefined ||
+        (m.runtime !== undefined &&
+          typeof m.runtimeUndo === "string" &&
+          /^[0-9a-f]{40,64}$/.test(m.runtimeUndo)));
     return ok ? (m as OpMarker) : undefined;
   } catch {
     return undefined;
@@ -80,11 +140,43 @@ export function recoverCutOff(dir: string): string | undefined {
   if (!path || !existsSync(path)) return undefined;
   const marker = readMarker(path);
   const head = git(dir, ["rev-parse", "HEAD"]);
+  if (marker?.runtime && (head.out !== marker.base || branchOf(dir) !== marker.branch)) {
+    const parent = git(dir, ["rev-parse", "HEAD^"]);
+    const message = git(dir, ["log", "-1", "--format=%B"]);
+    if (
+      branchOf(dir) !== marker.branch ||
+      parent.out !== marker.base ||
+      (marker.runtimeUndo
+        ? trailer(message.out, "Smithable-Runtime-Undo") !== marker.id
+        : !trailer(message.out, "Smithable-Runtime"))
+    ) {
+      throw new Error(
+        "The branch changed during a runtime update. Return to that branch before writing again.",
+      );
+    }
+    finishRuntimeDependencies(dir, marker.runtime, true);
+    if (marker.runtimeUndo) {
+      endOp(dir);
+      return "The prior runtime undo was already committed. Review Changes before undoing again.\n";
+    }
+  }
   // Not a marker this code wrote, or the change's commit landed before it could remove it:
   // nothing to put back.
   if (!marker || !head.ok || head.out !== marker.base || branchOf(dir) !== marker.branch) {
     rmSync(path, { force: true });
     return undefined;
+  }
+  if (marker.runtimeUndo) {
+    const revert = git(dir, ["rev-parse", "-q", "--verify", "REVERT_HEAD"]);
+    if (revert.ok) {
+      // An unmerged index cannot be kept by write-tree. Abort only our own conflicted revert.
+      const conflicted = git(dir, ["ls-files", "-u"]).out;
+      if (
+        revert.out !== marker.runtimeUndo ||
+        !git(dir, ["revert", conflicted ? "--abort" : "--quit"]).ok
+      )
+        throw new Error("The interrupted revert state could not be cleared.");
+    }
   }
   const files = uncommitted(dir);
   const said: string[] = [];
@@ -97,10 +189,10 @@ export function recoverCutOff(dir: string): string | undefined {
     // A recovery cut off in turn already kept the files as first found: that ref stays.
     const kept =
       refExists(ref) ||
-      (gitWith(dir, ["read-tree", "HEAD"], env).ok &&
-        gitWith(dir, ["add", "-A", "--", "."], env).ok &&
+      (git(dir, ["read-tree", "HEAD"], env).ok &&
+        git(dir, ["add", "-A", "--", "."], env).ok &&
         (() => {
-          const tree = gitWith(dir, ["write-tree"], env);
+          const tree = git(dir, ["write-tree"], env);
           if (!tree.ok) return false;
           // The real index too, as a second parent: a staged version differs from the file's.
           const staged = git(dir, ["write-tree"]);
@@ -156,20 +248,7 @@ export function recoverCutOff(dir: string): string | undefined {
       );
   }
   if (marker.importing) dropImport(dir, marker.id);
+  if (marker.runtime) finishRuntimeDependencies(dir, marker.runtime, false);
   rmSync(path, { force: true });
   return said.length ? `${said.join("\n")}\n` : undefined;
-}
-
-/** git with extra environment (a separate index), the same safe settings as git(). */
-function gitWith(dir: string, args: string[], env: Record<string, string>) {
-  const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
-  Object.assign(process.env, env);
-  try {
-    return git(dir, args);
-  } finally {
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
 }

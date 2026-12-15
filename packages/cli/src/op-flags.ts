@@ -4,6 +4,9 @@ import type { Where } from "./verify.js";
 
 /** What a change did, filled in for a host to read instead of its printed words. */
 export interface Outcome {
+  /** The checked runtime commit, even if the user's change stopped afterwards. */
+  runtime?: { commit: string; revision: string };
+  runtimeFailed?: boolean;
   /** It failed partway and its files and database were put back as they were. */
   rolledBack?: boolean;
   /** It stopped to ask first: given again confirmed, it goes ahead. */
@@ -78,4 +81,6 @@ export interface OpFlags {
   onSuccessRevision?: (revision: string) => void;
   /** Filled in with what the change did. */
   outcome?: Outcome;
+  /** Progress while the locked operation checks a candidate runtime. */
+  runtimeChecking?: (checking: boolean) => void;
 }

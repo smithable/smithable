@@ -1,6 +1,6 @@
 // "What it does" from the spec's schema (docs/design/what-it-does.md §2): each key's control by
 // the shape of its schema, and the walk that finds a key without one.
-import type { JsonSchema } from "@smithable/core";
+import { humanize, type JsonSchema } from "@smithable/core";
 
 /**
  * The controls a key can have: a fixed set of values, yes or no, a number, a text, one value
@@ -121,6 +121,10 @@ const LABELS: Record<string, string> = {
   name: "Name",
   intent: "What it is for",
   route: "Address",
+  locked: "Locked",
+  capacity: "Capacity",
+  schedule: "Schedule",
+  occupies: "Takes the time of",
   formula: "Formula",
   // The content file's, whose descriptions are sentences for the tooltip (A 168).
   subject: "Subject",
@@ -167,6 +171,18 @@ export function kindLabel(path: readonly (string | number)[]): string | undefine
   return path[0] === "pages" && path.length === 3 ? PAGE_KINDS[String(path[2])] : undefined;
 }
 
+/** Names in words, for a list a person picks from; one whose words another has too stays as it is. */
+export function distinctWords(names: string[]): string[] {
+  const words = names.map(humanize);
+  return names.map((n, i) =>
+    words[i] && words.indexOf(words[i]) === words.lastIndexOf(words[i]) ? (words[i] as string) : n,
+  );
+}
+
+/** A label on a button or a group: the key in words where its label is a whole sentence. */
+export const shortLabel = (label: string, path: readonly (string | number)[]): string =>
+  label.length <= 30 ? label : pathLabel(path);
+
 /** A key's label: its word in LABELS, the first sentence of its description, or its name made readable. */
 export function labelOf(key: string, schema: JsonSchema): string {
   // The schema's own title where it gives one (core, Fable 46 (c)): "Currency", "Time zone".
@@ -182,7 +198,9 @@ export function labelOf(key: string, schema: JsonSchema): string {
   // The first sentence: up to a stop before a capital, so "e.g." and "i.e." stay inside it.
   const first = description
     .split(/(?<!\be\.g\.|\bi\.e\.)(?<=[.:;])\s+(?=[A-Z"])/)[0]
-    ?.replace(/[.:;]$/, "");
+    ?.replace(/[.:;]$/, "")
+    // An example cut off with its braces leaves no "e.g" behind.
+    .replace(/[,\s]*\b(e\.g|i\.e)$/, "");
   if (first && first.length <= 80) return first;
   return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 }
@@ -1120,12 +1138,12 @@ export function renameFor(
   return undefined;
 }
 
-/** An entry's name as a heading: in words in the content file, whose names are other files' (A 168). */
-export const entryHeading = (name: string, inContent: boolean): string =>
-  inContent
-    ? name
-        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-        .replace(/[-_]/g, " ")
-        .toLowerCase()
-        .replace(/^./, (c) => c.toUpperCase())
-    : name;
+/**
+ * What a control is called for a screen reader when its key gives no label of its own: the last
+ * name on its path in words, and a list's item by its place.
+ */
+export function pathLabel(path: readonly (string | number)[]): string {
+  const last = path.at(-1);
+  if (typeof last === "number") return `${pathLabel(path.slice(0, -1))} ${last + 1}`;
+  return humanize(last ?? "") || "Value";
+}

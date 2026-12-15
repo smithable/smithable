@@ -151,7 +151,7 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
     await page.getByRole("button", { name: "New page", exact: true }).click();
     assert.equal((await state()).created, 1);
 
-    await page.getByRole("button", { name: "Move page1 earlier", exact: true }).click();
+    await page.getByRole("button", { name: "Move Page 1 earlier", exact: true }).click();
     await page.waitForFunction(
       () =>
         JSON.parse(document.querySelector("output").textContent).many.join(",") === "page1,page2",
@@ -162,7 +162,7 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
     await page.waitForFunction(
       () => JSON.parse(document.querySelector("output").textContent).many.length === 3,
     );
-    await page.getByRole("button", { name: "Remove page2", exact: true }).click();
+    await page.getByRole("button", { name: "Remove Page 2", exact: true }).click();
     await page.waitForFunction(
       () =>
         JSON.parse(document.querySelector("output").textContent).many.join(",") === "page1,page3",

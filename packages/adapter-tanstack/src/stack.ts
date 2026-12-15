@@ -68,7 +68,7 @@ export const STACK_INSTALL_INPUTS = {
     "@tanstack/router-cli": "1.167.46",
     "@types/better-sqlite3": "9.6.0",
     "@types/nodemailer": "8.0.2",
-    "@types/node": "24.19.5",
+    "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",

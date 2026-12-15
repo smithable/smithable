@@ -43,6 +43,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "replace.ts":
     "the folder beside the project, and syncHere inside asProject; touches src/db/index.ts's time",
   "report.ts": "the reports list in the home folder; the last failure goes through changeTree",
+  "runtime-preflight.ts":
+    "removes its own scratch parent outside the project after the candidate is removed as the project user",
   "sample-scenario.ts": "a path its caller gives (wx)",
   "secrets.ts": "its own scratch folders",
   "security.ts":

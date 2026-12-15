@@ -7,7 +7,7 @@ npm create smithable my-crm                          # a CRM from the starter, w
 npm create smithable my-site -- --starter booking    # or marketplace, invoicing, records, status, api
 ```
 
-Then `cd my-crm && npx smithable studio` opens the editor in the browser. Smithable needs Node 24.
+Then `cd my-crm && npx smithable studio` opens the editor in the browser. Smithable needs Node 26 and pnpm (`npm install -g pnpm`).
 
 ## Links
 

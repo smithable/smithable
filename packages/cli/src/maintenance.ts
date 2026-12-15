@@ -10,6 +10,28 @@ export const templateKitRevision = createHash("sha256")
     JSON.stringify(Object.entries(kitSources).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
   )
   .digest("hex");
+
+/** An absent value in an old lock is unknown, not a difference by itself. */
+export function runtimeDrift(dir: string): { compatible: boolean; differences: string[] } {
+  const lock = readGenerationLock(dir);
+  const differences = [
+    ["engine version", lock?.smithable, VERSION],
+    ["kit revision", lock?.kitRevision, templateKitRevision],
+    ["stack pins", recordedStackPins(lock), STACK_PINS_HASH],
+  ].flatMap(([name, recorded, current]) =>
+    typeof name === "string" && typeof recorded === "string" && recorded && recorded !== current
+      ? [name]
+      : [],
+  );
+  return { compatible: lock?.stackProfile === STACK_PROFILE.id, differences };
+}
+
+export function runtimeUpgradeInstruction(dir: string): string | undefined {
+  const { differences } = runtimeDrift(dir);
+  return differences.length
+    ? `The project's ${differences.join(", ")} ${differences.length === 1 ? "differs" : "differ"}. Run "smithable upgrade" to update and check the app first.`
+    : undefined;
+}
 function json(dir: string, file: string): Record<string, unknown> | undefined {
   try {
     const value = JSON.parse(readFileSync(join(dir, file), "utf8"));
