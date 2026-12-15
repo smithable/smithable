@@ -54,6 +54,7 @@ export interface StudioContext {
   mediaSource: MediaSource | undefined;
   /** Resolves once the preview has answered again after a change and Studio was told. */
   changed: (data: unknown, timing?: ChangeTiming) => Promise<void>;
+  runtimeChecking?: (checking: boolean) => void;
   /** "offer" when Studio offers the report of a failure recorded since then. */
   offerReport: (since?: string) => "offer" | undefined;
   /** The preview's last 500 log lines, for a failure's report. */

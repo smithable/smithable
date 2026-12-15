@@ -85,6 +85,7 @@ import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js
 import { sampleSpec } from "./new-site-samples.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
+import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
@@ -111,6 +112,7 @@ import {
   type WebsiteGenerationInput,
 } from "./website-input.js";
 import { sourceFontTheme, sourceLayout, sourceSectionLooks } from "./website-layout.js";
+import { placeWebsitePages, websitePages } from "./website-sections.js";
 
 export {
   type AccessChoice,
@@ -237,6 +239,12 @@ export async function create(
     admin?: string;
     /** The app's time zone (the hosted service's, from the account); without it, the machine's. */
     timezone?: string;
+    /**
+     * After a build from a site, measure the site's look and the made app's into a sheet outside
+     * the project (from-website-looks.md §5 step 1). Only the local CLI asks for it: it opens a
+     * browser and starts the app.
+     */
+    measureLook?: boolean;
     /** The packages are in place (a link to another project's): nothing is installed. */
     installed?: boolean;
     /**
@@ -294,14 +302,18 @@ export async function create(
     looked: false,
     sampleData: options.sampleData !== false,
   };
+  let pages: ReturnType<typeof websitePages> = [];
   let layout: ReturnType<typeof sourceLayout> = [];
+  let sourcePages: SiteReadPage[] | undefined;
   if (options.from) {
     const { ownPictures } = siteConsent(options);
     const consent = await askSiteConsent(io, options);
     if (consent !== true) return consent;
     try {
       const site = await readSite(options.from, { allowAssets: ownPictures });
+      pages = websitePages(site.bundle.pages, options.contentMode === "full");
       if (options.contentMode === "full") layout = sourceLayout(site.bundle.pages);
+      sourcePages = site.bundle.pages;
       if (site.reading.tooLittle && options.contentMode !== "full")
         throw new PageError(
           "The site gave too little factual information. Describe what the app should do.",
@@ -719,6 +731,17 @@ export async function create(
           },
         ];
     }
+    if (website && pages.length && !options.websiteOwnerDescription) {
+      const draftSpec = validateSpec({
+        path: "smithable.yml",
+        text: files["smithable.yml"] ?? "",
+      }).ir;
+      if (draftSpec)
+        files = replaceWebsitePersonalFiles(
+          placeWebsitePages(files, draftSpec, pages, fullWebsiteImport),
+          website,
+        );
+    }
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
     if (draft.assumptions?.length) options.onAssumptions?.(draft.assumptions);
@@ -916,7 +939,7 @@ export async function create(
     repaired = replaceWebsitePersonalFiles(rewritten, website);
   }
   // Made in a folder of its own and moved in only when built (T2561).
-  return buildAside(
+  const built = await buildAside(
     dir,
     io.err,
     async (at) => {
@@ -1005,6 +1028,14 @@ export async function create(
     },
     Boolean(options.installed),
   );
+  if (built === 0 && options.measureLook && options.from && sourcePages)
+    try {
+      const { measureFromWebsite } = await import("./look-sheet.js");
+      await measureFromWebsite(dir, io, { url: options.from, pages: sourcePages });
+    } catch (error) {
+      io.out(`The look was not measured (${(error as Error).message.split("\n")[0]}).\n`);
+    }
+  return built;
 }
 
 /**
