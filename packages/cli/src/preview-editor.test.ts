@@ -426,6 +426,38 @@ test("sent to sign-in by the app itself, the preview signs in again (T3621)", ()
   expect(p.clicked).toHaveLength(1);
 });
 
+test("a sign-in page left with its buttons off is loaded again, within the same limit (T3621)", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const storage: Record<string, string> = {};
+    const p = page("/customers", storage);
+    p.signingIn(true);
+    for (let i = 0; i < 5; i++) {
+      p.navigate("/customers");
+      p.navigate("/sign-in?redirect=%2Fcustomers");
+      p.tick();
+      vi.setSystemTime(Date.now() + 2900);
+      p.tick();
+      expect(p.reloads).toHaveLength(Math.min(i, 3));
+      vi.setSystemTime(Date.now() + 200);
+      p.tick();
+      p.tick();
+    }
+    expect(p.reloads).toHaveLength(3);
+    expect(p.clicked).toEqual([]);
+    // Signed out by the owner: not loaded again either.
+    const out = page("/customers");
+    out.signingIn(true);
+    out.signOut();
+    out.navigate("/sign-in?redirect=%2Fcustomers");
+    vi.setSystemTime(Date.now() + 5000);
+    out.tick();
+    expect(out.reloads).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a session that does not hold is signed in again three times a minute at most (T3621)", () => {
   const storage: Record<string, string> = {};
   const p = page("/customers", storage);

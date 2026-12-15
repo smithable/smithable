@@ -780,14 +780,18 @@ if (typeof window !== "undefined" && window.parent !== window) {
   let again;
   function signInAgain() {
     clearInterval(again);
+    const since = Date.now();
     again = setInterval(() => {
       const search = new URLSearchParams(location.search);
       if (designOnly() || location.pathname !== "/sign-in" || leaving || sampleUser || search.has("as") || !search.has("redirect"))
         return clearInterval(again);
-      // Not there yet, or still busy with the sign-in before this one.
+      // Not there yet, or still busy with the sign-in before this one. A page whose sign-in worked
+      // keeps its buttons off as it leaves: sent back before it had left, it is loaded again.
       const button = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Sign in as admin");
-      if (!button || button.disabled) return;
+      const waited = Date.now() - since;
+      if (waited < (button ? 3000 : 20000) && (!button || button.disabled)) return;
       clearInterval(again);
+      if (!button) return;
       try {
         if (sessionStorage.getItem(SIGNED_OUT)) return;
         const now = Date.now();
@@ -797,7 +801,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
       } catch {
         return;
       }
-      button.click();
+      if (button.disabled) location.reload();
+      else button.click();
     }, 100);
   }
   const loadedThere = location.pathname === "/sign-in";
