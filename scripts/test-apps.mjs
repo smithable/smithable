@@ -8262,7 +8262,19 @@ async function aiMarkCheck(dir, base) {
   };
   walk(join(dir, "src", "routes"), "");
   // An order page's choices (OrderPage.tsx): each sample picture an AI made is marked there too.
-  if (orderRoutes.length && sampled)
+  // The choices are the records of the page's own model, so only that model's sample pictures
+  // show there: an app whose other records have pictures has none to mark on this page.
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: readFileSync(join(dir, "smithable.yml"), "utf8"),
+  });
+  const ordered = ir.pages
+    .flatMap((page) => (page.pattern.kind === "order" ? [page.pattern.from] : []))
+    .map((model) => join(dir, "samples", `${model}.yml`))
+    .filter((path) => existsSync(path))
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");
+  if (orderRoutes.length && ordered.includes("generated: true"))
     try {
       await asyncStep("an order page's choices with pictures an AI made are marked", async () => {
         const html = (
@@ -8275,7 +8287,7 @@ async function aiMarkCheck(dir, base) {
         );
         if (!pictured.length) throw new Error("no choice with a picture on the order page");
         // A sample picture of the maker's own (no generated: true) is rightly left unmarked.
-        const own = (samples.match(/\bfile: [^,}]+,[^}]*\}/g) ?? []).filter(
+        const own = (ordered.match(/\bfile: [^,}]+,[^}]*\}/g) ?? []).filter(
           (p) => !p.includes("generated: true"),
         ).length;
         if (unmarked.length > own)
