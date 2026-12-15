@@ -2,7 +2,7 @@
 
 import type { Provider } from "@smithable/ai";
 import { replaceSitePersonalText, type SitePersonalMap } from "./site-personal.js";
-import { answerContext, draftAnswer } from "./website-answer.js";
+import { answerContext, type Declared, declare, draftAnswer } from "./website-answer.js";
 
 const PERSON_NAME = /^(?:firstName|lastName|givenName|familyName|fullName)$/i;
 const privateProviders = new WeakMap<Provider, string>();
@@ -50,14 +50,16 @@ export function websitePrivateProviders(
     }
     return result;
   };
+  // Fields declared by earlier answers count too: a repair sets values of fields made before it.
+  const declared: Declared = new Map();
   const safeAnswer = (parsed: unknown) => {
     const answer = draftAnswer(parsed);
+    declare(answer, declared);
+    // A person's name field is one whatever else its place says.
     return safe(answer, (path, text) =>
-      answerContext(answer, path, text) === "code"
-        ? "code"
-        : path.some((part) => PERSON_NAME.test(String(part)))
-          ? "name"
-          : "text",
+      path.some((part) => PERSON_NAME.test(String(part)))
+        ? "name"
+        : answerContext(answer, path, text, declared),
     );
   };
   return providers.map((provider) => {

@@ -31,7 +31,7 @@ const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").to
  * engine's. A word an input does hold stays and is checked: names of models, fields, choices,
  * pages, roles and actions are shown as labels, and any of them may be a person's (T3660).
  */
-function withoutFixedWords(inputs: string, map: WebsiteContext["personalMap"]) {
+export function withoutFixedWords(inputs: string, map: WebsiteContext["personalMap"]) {
   const fixed = new Set(
     map.entries
       .flatMap((entry) => entry.original.match(/[\p{L}\p{M}]+/gu) ?? [])
@@ -129,7 +129,7 @@ const SNAPSHOT_FIELDS: Record<string, string[]> = {
 };
 
 /** Inspect data text separately from identifiers; parsing failure never echoes source. */
-function programHasPersonalText(
+export function programHasPersonalText(
   source: string,
   file: string,
   replace: ReturnType<typeof personalReplacer>,

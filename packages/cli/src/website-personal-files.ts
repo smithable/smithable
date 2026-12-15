@@ -6,7 +6,7 @@ import {
   type SitePersonalMap,
   sitePersonalReplacer,
 } from "./site-personal.js";
-import { ofType, ofValue } from "./website-answer.js";
+import { type Declared, declare, fieldAt, ofType, ofValue } from "./website-answer.js";
 import type { WebsiteContext } from "./website-context.js";
 import { writeWebsiteValues } from "./website-copy.js";
 
@@ -65,7 +65,7 @@ export const REFERENCE_LISTS: Record<string, RegExp> = {
 /** A field's shorthand in smithable.yml: its type is code, words after "=" are text (T3660). */
 const SHORTHAND =
   /^(?:models\.[^.]+\.fields|actions\.[^.]+\.(?:input|output)|pages\..+\.calculator)\.[^.]+(?:\.type)?$/;
-/** Values a person may read in smithable.yml: a choice or a formula is code, words are text. */
+/** Values a person may read in smithable.yml: text, unless the field's own choices hold it. */
 const SPEC_VALUES =
   /^(?:actions\.[^.]+\.(?:set|add|copy|examples)|incoming\.[^.]+\.(?:set|reply\.(?:set|then))|pages\.[^.]+\.defaultFilter|.+\.(?:where|when|while|required|locked))\.|\.(?:ours|cancelTo|id)$/;
 
@@ -156,6 +156,7 @@ export function replaceWebsitePersonalFiles(
       /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(file) ||
       /^samples\/.*\.(?:ya?ml|json)$/.test(file)
     ) {
+      const declared: Declared = new Map();
       const edits: { path: (string | number)[]; value: string }[] = [];
       const renames: { path: (string | number)[]; key: string }[] = [];
       // A link the scrub left as "#…" is refused by the content: the item keeps its text
@@ -188,9 +189,9 @@ export function replaceWebsitePersonalFiles(
             file !== "smithable.yml"
               ? undefined
               : SHORTHAND.test(place)
-                ? ofType(original)
+                ? ofType(original, declared)
                 : SPEC_VALUES.test(place)
-                  ? ofValue(original)
+                  ? ofValue(original, fieldAt(path), declared)
                   : undefined;
           const human =
             !referenceArray &&
@@ -261,6 +262,7 @@ export function replaceWebsitePersonalFiles(
       };
       try {
         const parsed = file.endsWith(".json") ? JSON.parse(source) : new YamlEditor(source).get([]);
+        if (file === "smithable.yml") declare(parsed, declared);
         const cleaned = clean(parsed);
         if (file.endsWith(".json"))
           text =

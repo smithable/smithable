@@ -52,9 +52,10 @@ async function site() {
   );
 }
 /** What comes out of the boundary for `answer`, and what the model was sent. */
-async function through(answer: unknown, user = "") {
+async function through(answer: unknown, user = "", earlier?: unknown) {
   const context = await site();
   let sent = "";
+  let said = earlier ?? answer;
   const provider: Provider = {
     name: "fixture",
     tier: "local",
@@ -62,10 +63,16 @@ async function through(answer: unknown, user = "") {
     price: { input: 0, output: 0 },
     complete: async (request) => {
       sent = JSON.stringify(request);
-      return { text: JSON.stringify(answer), model: "fixture", inputTokens: 1, outputTokens: 1 };
+      return { text: JSON.stringify(said), model: "fixture", inputTokens: 1, outputTokens: 1 };
     },
   };
   const [wrapped] = websitePrivateProviders([provider], context.personalMap);
+  if (earlier !== undefined) {
+    const first = await wrapped?.complete({ system: "Draft", user, schema: {} });
+    // A repair is asked with what was applied so far, as the draft has it after the boundary.
+    user = `Applied so far (do not repeat them):\n${first?.text}`;
+    said = answer;
+  }
   const result = await wrapped?.complete({ system: "Draft", user, schema: {} });
   return { context, sent, answer: JSON.parse(result?.text ?? "null") };
 }
@@ -163,6 +170,68 @@ test("a person is still replaced in the request, in every visible text and in th
   expect(files["smithable.ux.yml"]).toContain("[test]");
   expect(files["smithable.yml"]).not.toContain("Anna");
   expect(files["smithable.content.yml"]).not.toMatch(/Anna|Berglund/);
+});
+
+test("a lone name in a value is a person's unless the field's own choices hold it (T3660)", async () => {
+  const fields = { note: "string", firstName: "string!", state: "booking | open = booking" };
+  const set = (values: object) => ({
+    op: "addAction",
+    args: { action: "finish", on: "Service", set: values },
+  });
+  const first = {
+    operations: [
+      { op: "addModel", args: { model: "Service", fields } },
+      set({ note: "anna", firstName: "anna", state: "booking" }),
+      { op: "addField", args: { model: "Service", field: "extra", type: "string = anna" } },
+      { op: "addField", args: { model: "Service", field: "said", type: "anna teaches" } },
+    ],
+  };
+  // The second answer sets fields that only the first one declared.
+  const later = { operations: [set({ note: "anna", other: "anna", state: "booking" })] };
+  const { context, sent, answer } = await through(later, "", first);
+  expect(sent).toContain("Applied so far");
+  expect(sent).not.toMatch(/anna/i);
+  expect(sent).toContain("booking | open = booking");
+  expect(JSON.stringify(answer)).not.toMatch(/anna/i);
+  expect(answer.operations[0].args.set.state).toBe("booking");
+  const one = (await through(first)).answer.operations;
+  expect(JSON.stringify(one)).not.toMatch(/anna/i);
+  expect(one[1].args.set.state).toBe("booking");
+  expect(one[0]).toEqual(first.operations[0]);
+  // A field that is a choice in one model and text in another says nothing of the value.
+  const both = [
+    { op: "addModel", args: { model: "Service", fields: { who: "anna | open" } } },
+    { op: "addModel", args: { model: "Other", fields: { who: "string" } } },
+    set({ who: "anna" }),
+  ];
+  const { answer: unsure } = await through({ operations: both });
+  expect(JSON.stringify(unsure.operations[2])).not.toMatch(/anna/i);
+  // The written spec is read by the same evidence.
+  const written = replaceWebsitePersonalFiles(
+    {
+      "smithable.yml": `models:
+  Service:
+    fields:
+      note: string
+      firstName: string
+      state: booking | open = booking
+actions:
+  finish:
+    on: Service
+    when: { state: [booking] }
+    set: { note: anna, firstName: anna, state: booking }
+`,
+    },
+    context,
+  );
+  const spec = new YamlEditor(written["smithable.yml"] ?? "").get([]) as {
+    models: { Service: { fields: { state: string } } };
+    actions: { finish: { when: { state: string[] }; set: Record<string, string> } };
+  };
+  expect(JSON.stringify(spec)).not.toMatch(/anna/i);
+  expect(spec.models.Service.fields.state).toBe("booking | open = booking");
+  expect(spec.actions.finish.when.state).toEqual(["booking"]);
+  expect(spec.actions.finish.set.state).toBe("booking");
 });
 
 test("every argument a draft may give is either the app's structure, a value, or visible text", () => {

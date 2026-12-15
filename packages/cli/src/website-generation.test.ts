@@ -518,9 +518,13 @@ test("pure compiler provenance rejects identity injected into compiler, custom a
 });
 
 test("exact compiler output: the engine's own words pass, a lone name in a label stops (T3660)", async () => {
-  const { replaceWebsitePersonalArtifacts, replaceWebsitePersonalFiles } = await import(
-    "./website-generation.js"
-  );
+  const {
+    programHasPersonalText,
+    replaceWebsitePersonalArtifacts,
+    replaceWebsitePersonalFiles,
+    withoutFixedWords,
+  } = await import("./website-generation.js");
+  const { personalReplacer } = await import("./website-personal-files.js");
   const { loadSpec } = await import("./validate.js");
   const { generateApp } = await import("@smithable/adapter-tanstack");
   // "Test" as a person's name, as a site's menu word became one: the engine's package.json says
@@ -594,6 +598,14 @@ roles:
     return cleaned["smithable.yml"];
   };
   expect(() => check({})).not.toThrow();
+  // Full names and contact details stop even where no input holds a word of them.
+  const replace = personalReplacer(context.personalMap);
+  const fixed = withoutFixedWords("shop service", context.personalMap);
+  const stops = (text: string) =>
+    programHasPersonalText(`export const a = ${JSON.stringify(text)};`, "src/a.ts", replace, fixed);
+  for (const text of ["playwright test", "Torvald"]) expect(stops(text), text).toBe(false);
+  for (const text of ["Ask Torvald Lindgren", "Theory Test", "a@example.test", "+3581812345"])
+    expect(stops(text), text).toBe(true);
   // The same words in a file that is not the compiler's, byte for byte, are read strictly.
   expect(() => check({}, "\n")).toThrow("source contact details (package.json)");
   // Visible text loses the name before anything is compiled.
