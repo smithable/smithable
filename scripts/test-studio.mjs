@@ -1803,7 +1803,7 @@ try {
       });
       await plans.click();
       const said = await back;
-      if (!/they may also run .*\bship now\b.* on their own records again/.test(said))
+      if (!/they may also run .*\bship now\b.* on their own records\b.* again\. Undo/.test(said))
         throw new Error(`a tick after the role's actions were stopped asked: ${said}`);
       for (let i = 0; i < 20 * P && (await plans.isChecked()); i++)
         await new Promise((r) => setTimeout(r, 250));
