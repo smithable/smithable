@@ -49,6 +49,8 @@ export function readPreview(path: string): Preview | undefined {
 }
 
 export function writePreview(path: string, draft: Omit<Preview, "version">): void {
+  // A failed replacement must leave no older draft available for confirmation.
+  rmSync(path, { force: true });
   const parent = dirname(path);
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const staging = mkdtempSync(join(parent, ".writing-"));

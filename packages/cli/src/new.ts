@@ -761,17 +761,20 @@ export async function create(
         path: "smithable.auth.yml",
         text: files["smithable.auth.yml"] ?? "",
       }).auth;
-      if (ir) {
-        for (const section of summarize(ir, auth, texts))
-          io.out(`\n${section.title}\n${section.sentences.map((s) => `  ${s}\n`).join("")}`);
-      }
-      // Where the description left the shape open, what the draft went with (smith-first.md §4).
-      const assumptions = websiteAssumptions;
-      if (assumptions?.length)
-        io.out(
-          `\nAssumed:\n${assumptions.map((a) => `  ${a.question} ${a.chosen}${a.options.length ? ` (or: ${a.options.join(", ")})` : ""}\n`).join("")}`,
-        );
+      const showDraft = () => {
+        if (ir) {
+          for (const section of summarize(ir, auth, texts))
+            io.out(`\n${section.title}\n${section.sentences.map((s) => `  ${s}\n`).join("")}`);
+        }
+        // Where the description left the shape open, what the draft went with (smith-first.md §4).
+        const assumptions = websiteAssumptions;
+        if (assumptions?.length)
+          io.out(
+            `\nAssumed:\n${assumptions.map((a) => `  ${a.question} ${a.chosen}${a.options.length ? ` (or: ${a.options.join(", ")})` : ""}\n`).join("")}`,
+          );
+      };
       if (!preview) {
+        showDraft();
         const confirmed = await confirm(io, "\nCreate this app?", options.yes === true);
         if (confirmed !== true) return confirmed;
       }
@@ -796,9 +799,12 @@ export async function create(
         try {
           writePreview(preview, { name, description, files, samples: draftedSamples });
         } catch {
-          io.err("Could not save this preview. Running with --yes will draft the app again.\n");
+          io.err(
+            "Could not save this preview. Run the preview command again before using --yes.\n",
+          );
           return 1;
         }
+        showDraft();
         io.err("Draft saved. Run again with --yes to apply it.\n");
         return 1;
       }
