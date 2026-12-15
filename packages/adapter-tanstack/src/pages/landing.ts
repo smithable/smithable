@@ -351,8 +351,7 @@ ${values.join("\n")}
               ? `
           subtitle=${attr((own.subtitle ?? ir.app.description) as string)}`
               : ""
-          }
-          link=${heroLink(section.button, own.button)}${
+          }${section.hideButton ? "" : `\n          link=${heroLink(section.button, own.button)}`}${
             section.secondButton
               ? `
           secondLink=${

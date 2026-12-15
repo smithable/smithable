@@ -521,10 +521,10 @@ export function detailRoute(
             .map((f) => {
               const to = (f.type as { model: string }).model;
               if (to === USER_MODEL) {
-                imports.set("#/generated/users", [
-                  ...new Set([...(imports.get("#/generated/users") ?? []), "userOptions"]),
+                imports.set(tn.module, [
+                  ...new Set([...(imports.get(tn.module) ?? []), tn.userOptions]),
                 ]);
-                return `${dataKey(f)}: await userOptions()`;
+                return `${dataKey(f)}: await ${tn.userOptions}()`;
               }
               const o = names(modelNamed(ir, to), t);
               imports.set(o.module, [...new Set([...(imports.get(o.module) ?? []), o.options])]);

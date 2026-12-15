@@ -5,7 +5,18 @@ Every command for working on Smithable itself, from a checkout of this repositor
 ## Setup
 
 - Node 24 (`.node-version`, managed with fnm) and pnpm (version pinned in `package.json`).
-- `pnpm install` first; every command below runs after it.
+- Run `pnpm install` for a regular checkout. The commands below need the workspace dependencies.
+
+### A local worktree using existing dependencies
+
+From a fresh Linux worktree, use a checkout on the same machine with a working installation and the same `pnpm-lock.yaml`.
+
+    scripts/prepare-worktree-deps.sh /path/to/prepared/checkout
+    export PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false
+    pnpm lint
+    pnpm build
+
+Run the touched tests with `pnpm test <path>` in the same shell. The script copies the dependency directories into the worktree, checks that each workspace package's required dependencies are present, and leaves pnpm and Vite run caches to be created locally. If a package is missing from the source checkout, use a prepared checkout at current main. The export keeps pnpm from trying to refresh the copied installation. Use a matching prepared checkout again if the lockfile changes.
 
 ## Everyday
 

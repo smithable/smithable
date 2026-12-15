@@ -14,6 +14,8 @@ export type LookSlot = (typeof LOOK_SLOTS)[number];
 export interface LookEnvelope {
   light: number;
   dark: number;
+  /** Without the extra streaks confined to the site frame. */
+  darkOutsideSite?: number;
 }
 
 /**
@@ -45,7 +47,7 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
     // Dark: the wash's 35%, with a streak's 22% over it where they cross, is about half.
     name: "aurora",
     slot: "field",
-    looks: { aurora: { envelope: { light: 0.15, dark: 0.5 } } },
+    looks: { aurora: { envelope: { light: 0.15, dark: 0.5, darkOutsideSite: 0.35 } } },
     still: "the two washes where they settle",
   },
   {

@@ -6,6 +6,22 @@ const files = {
   content: "smithableContent: 0.1\n",
 };
 
+test("setTexts points to setItems before a new section has a list", () => {
+  const texts = { "pages.home.features.items.0.title": "Evening courts" };
+  expect(applyOperation(files, "setTexts", { texts })).toMatchObject({
+    ok: false,
+    message: expect.stringContaining("Use setItems"),
+  });
+  const list = applyOperation(files, "setItems", {
+    page: "home",
+    section: "features",
+    items: [{ title: "Daytime courts", text: "Open all week." }],
+  });
+  if (!list.ok) throw new Error(list.message);
+  const changed = applyOperation(list.files, "setTexts", { texts });
+  expect(changed.ok && changed.files.content).toContain("title: Evening courts");
+});
+
 test("setItems gives a section its items, in place of its others", () => {
   const set = applyOperation(files, "setItems", {
     page: "home",

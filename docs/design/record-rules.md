@@ -135,6 +135,12 @@ pages:
   or fewer users, else a chooser. The address carries `?assignee=me`, `=none` or an id, so a
   filtered view can be linked, as for every filter. `owner` keeps its Mine toggle; a model
   with both offers both.
+- Who sees the people (T3261): the names, in this filter and in every form or action that
+  picks a person for the record, go only to a role that may change everyone's records of the
+  model, with a proven address; the server gives anyone else none. Their filter has Mine and
+  Unassigned, and their form leaves the field out, as it does whose record it is. A custom
+  action's person is for whoever may run it. The rules have no grant for seeing people; a
+  directory for others is the users page's later `directory`.
 - The spec reference's line "people who sign in are not filters" becomes this.
 
 ## 7. Where each part lives

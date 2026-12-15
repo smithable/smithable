@@ -90,6 +90,7 @@ export function Ask({
   guide,
   walk,
   guiding = false,
+  onSkipGuide,
   onDone,
   onChangeApplied,
   onBeginChange,
@@ -131,6 +132,7 @@ export function Ask({
   /** The walk's stop, said as Smith's line with what to see next (T3184). */
   walk?: WalkLine;
   guiding?: boolean;
+  onSkipGuide?: () => void;
   onBeginChange?: () => void;
   studioQuestion?: StudioQuestion;
   questionVisible?: boolean;
@@ -217,20 +219,43 @@ export function Ask({
   // ("yes", "the second one", "also for orders") goes with it; anything else stands alone.
   const last = useRef<{ text: string; at: number; question: boolean }>(undefined);
   const [said, setSaid] = useState<Said[]>([]);
+  const saidRevision = useRef(0);
+  const startedAsking = useRef(false);
   useEffect(() => {
     if (helpRequest !== undefined) return;
+    let active = true;
+    const revision = saidRevision.current;
     void api.said().then(
-      (kept) => setSaid(kept.said),
+      (kept) => {
+        if (active && saidRevision.current === revision) setSaid(kept.said);
+      },
       () => undefined,
     );
+    void api.openQuestion().then(
+      ({ question, request }) => {
+        if (!active || startedAsking.current || !question || request === undefined) return;
+        last.current = { text: request, at: Date.now(), question: true };
+        setProposal(question);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
   }, [helpRequest]);
   const say = (request: string, reply: string) => {
+    const revision = ++saidRevision.current;
     setSaid((list) => [...list, { at: new Date().toISOString(), request, reply }]);
     if (helpRequest !== undefined) return;
     void api.said({ request, reply }).then(
-      (kept) => setSaid(kept.said),
+      (kept) => {
+        if (saidRevision.current === revision) setSaid(kept.said);
+      },
       () => undefined,
     );
+  };
+  const dismissQuestion = (id: string) => {
+    if (helpRequest === undefined) void api.dismissQuestion(id).catch(() => undefined);
   };
   const [busy, setBusy] = useState(false);
   const [output, setOutput] = useState("");
@@ -285,11 +310,13 @@ export function Ask({
     return () => window.removeEventListener(ASK_SMITH, take);
   }, [helpRequest, making]);
   const propose = async (text: string, revision = draftRevision.current) => {
+    startedAsking.current = true;
     // A change of the look with nothing named to change it to: its controls, with a line, by rule
     // before any model (Johan, 2026-12-05: never "This changes nothing").
     const about = onLook && !making ? lookRequest(text) : undefined;
     if (about && onLook) {
       onLook(about);
+      if (proposal?.kind === "question") dismissQuestion(proposal.id);
       setProposal(undefined);
       setOutput("");
       if (trace) say(text, lookLine(about));
@@ -546,7 +573,8 @@ export function Ask({
   // unanswered and lets a request through, so the box stays beside it.
   const shown = presenting ? parts[partsSaid - 1] : undefined;
   const assumed =
-    (shown && assumptions.find((a) => asksIn(shown, a) && !show?.settled.has(a.question))) ||
+    (shown &&
+      assumptions.find((a) => asksIn(shown, a, parts[0]) && !show?.settled.has(a.question))) ||
     reasked;
   const asking: { line: string; take: (text: string) => boolean } | undefined = assumed
     ? {
@@ -632,7 +660,10 @@ export function Ask({
                 `${placed.note ? `${placed.note} ` : ""}It is shown in the preview; Apply or Discard it there.`,
               );
               onStyle?.(placed, asked);
-            } else say(asked, placed.kind === "none" ? placed.reason : placed.message);
+            } else {
+              dismissQuestion(proposal.id);
+              say(asked, placed.kind === "none" ? placed.reason : placed.message);
+            }
           },
           (error: Error) => setOutput(error.message),
         )
@@ -885,6 +916,7 @@ export function Ask({
                 asksIn(
                   parts.find((p) => p.part === part),
                   a,
+                  parts[0],
                 ),
               )
             }
@@ -928,7 +960,9 @@ export function Ask({
           </ul>
         )}
         {/* What is being asked now, until it is answered and goes into the thread. */}
-        {(busy || proposal) && request.trim() && <p className={MINE}>{request.trim()}</p>}
+        {proposal?.kind === "question"
+          ? last.current && <p className={MINE}>{last.current.text}</p>
+          : (busy || proposal) && request.trim() && <p className={MINE}>{request.trim()}</p>}
         {busy && !proposal && (
           <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden="true">
             …
@@ -943,6 +977,7 @@ export function Ask({
               onApply={apply}
               onCancel={() => {
                 if (proposal.kind === "question") {
+                  dismissQuestion(proposal.id);
                   clearTimeout(sendLater.current);
                   speech.stopSpeaking();
                   last.current = undefined;
@@ -1049,7 +1084,15 @@ export function Ask({
           // Beside the box, not as its placeholder, which a draft in it would hide (T1603): a box
           // that takes no typing must not look broken.
           <p id={guidingHint} className="mb-1 text-xs text-muted">
-            The guide is on: finish or skip it to write to Smith.
+            Finish the guide to write to Smith.
+            {onSkipGuide && (
+              <>
+                {" "}
+                <button type="button" className="underline" onClick={onSkipGuide}>
+                  Skip the guide
+                </button>
+              </>
+            )}
           </p>
         )}
         <div className="flex items-end gap-2">

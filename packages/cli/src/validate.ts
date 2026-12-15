@@ -32,6 +32,7 @@ import {
   type SamplesIR,
   type SpecIR,
   type SpecPlugin,
+  sectionImages,
   stagePage,
   type ThemeIR,
   threadBindings,
@@ -185,7 +186,13 @@ export function loadSpec(
   let ux: UxIR | undefined;
   const uxPath = join(dirname(path), "smithable.ux.yml");
   if (existsSync(uxPath)) {
-    const result = validateUx({ path: uxPath, text: readText(uxPath) }, ir, themes, auth);
+    const result = validateUx(
+      { path: uxPath, text: readText(uxPath) },
+      ir,
+      themes,
+      auth,
+      sectionImages(content),
+    );
     print(result.diagnostics);
     if (!result.ux) return failed(uxPath, result.diagnostics);
     ux = result.ux;
@@ -632,7 +639,7 @@ export function explainSpec(
       ? `opens ${hero.button}`
       : `opens ${other ?? first ?? "nothing"} (by rule: ${other ? "the page's other section's button" : "the app's first page"}; say it with button)`;
     lines.push(
-      `${page.id} hero: button ${opens}; ${hero.secondButton ? `second button opens ${hero.secondButton}` : "no second button (secondButton)"}`,
+      `${page.id} hero: ${hero.hideButton ? "no first button (button: false)" : `button ${opens}`}; ${hero.secondButton ? `second button opens ${hero.secondButton}` : "no second button (secondButton)"}`,
     );
   }
   // A landing's records sections (T1945): in their list page's order, and the card's second line.

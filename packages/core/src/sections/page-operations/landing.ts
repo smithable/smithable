@@ -191,7 +191,7 @@ const setShortcuts: Operation<{ page: string; pages?: string[] }> = {
 
 /**
  * A hero's buttons: the first (the page it opens; without one, the first section's button or the
- * app's first page, as "Get started") and a second, an outline button beside it (none unless
+ * app's first page, as "Get started", unless explicitly hidden) and a second (none unless
  * given). "none" takes one away; a button not named stays as it is.
  */
 const setHeroButtons: Operation<{ page: string; button?: string; secondButton?: string }> = {
@@ -212,8 +212,7 @@ const setHeroButtons: Operation<{ page: string; button?: string; secondButton?: 
       page: refTo({ ref: "page", label: "Landing page" }, { description: "e.g. home." }),
       button: {
         type: "string",
-        description:
-          "The page the first button opens, or none (then the first section's button's page, else the app's first page).",
+        description: "The page the first button opens, or none to hide it.",
       },
       secondButton: {
         type: "string",
@@ -227,7 +226,7 @@ const setHeroButtons: Operation<{ page: string; button?: string; secondButton?: 
     [
       button &&
         (button === "none"
-          ? `the ${page} hero's button opens its default page`
+          ? `the ${page} hero has no first button`
           : `the ${page} hero's button opens ${button}`),
       secondButton &&
         (secondButton === "none"
@@ -251,15 +250,16 @@ const setHeroButtons: Operation<{ page: string; button?: string; secondButton?: 
     ] as const) {
       if (!target) continue;
       const path = [...at, key];
-      if (target === "none") {
+      if (target === "none" && key === "secondButton") {
         if (spec.has(path)) spec.removeAndPrune(path, at.length);
         continue;
       }
-      if (!ir.pages.some((p) => p.id === target))
+      if (target !== "none" && !ir.pages.some((p) => p.id === target))
         throw new OperationError(`There is no page named "${target}".`);
-      if (spec.has(path)) spec.set(path, target);
-      else if (spec.get(at) == null) spec.set(at, { [key]: target });
-      else spec.add(at, key, target);
+      const value = target === "none" ? false : target;
+      if (spec.has(path)) spec.set(path, value);
+      else if (spec.get(at) == null) spec.set(at, { [key]: value });
+      else spec.add(at, key, value);
     }
     return [];
   },

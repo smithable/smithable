@@ -50,6 +50,8 @@ export interface Assumption {
   question: string;
   chosen: string;
   options: string[];
+  /** Shown on the first screen and never folded away (T3269): who reads everyone's records. */
+  pinned?: true;
 }
 
 /** A described app being made (docs/design/while-it-is-made.md). */
@@ -759,6 +761,11 @@ export const api = {
       place?: { page?: string; section?: string };
     } = {},
   ) => call<Proposal>("/api/ask", { request, ...around }),
+  openQuestion: () =>
+    call<{ question?: Extract<Proposal, { kind: "question" }>; request?: string }>(
+      "/api/ask/question",
+    ),
+  dismissQuestion: (id: string) => call<{ ok: boolean }>("/api/ask/question", { id }),
   /** Smith's thread lines that left no change, kept by Studio while it runs; one more with `line`. */
   said: (line?: { request: string; reply: string }) =>
     call<{ said: { at: string; request: string; reply: string }[] }>("/api/said", line),

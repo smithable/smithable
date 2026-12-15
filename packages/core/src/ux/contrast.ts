@@ -1,8 +1,11 @@
 // The contrast of the ux file's looks (../ux.ts): a section's band or field whose text would not
 // read in its page's theme, light or dark.
+
 import type { ParsedNode } from "yaml";
+import type { AuthIR } from "../auth.js";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
+import type { SpecIR } from "../ir.js";
 import { fieldEnvelope, glassOpacity } from "../look-plugins.js";
 import type { Band } from "../section-looks.js";
 import {
@@ -64,13 +67,38 @@ export function checkFields(
   ux: UxIR,
   fields: FieldAt[],
   themes: readonly ThemeIR[] | undefined,
+  ir: SpecIR,
+  auth?: AuthIR,
+  images?: Record<string, string[]>,
 ): void {
+  // A public page can use the site frame for visitors and the app frame after sign-in.
+  // Check the stronger wash whenever the site frame can appear (root.ts in the kit).
+  if (!fields.length) return;
+  const isPublic = (id: string) => auth?.public.pages.includes(id) ?? true;
+  const site = ir.pages.some(
+    (p) =>
+      p.pattern.kind === "landing" ||
+      ux.pages[p.id]?.frame === "site" ||
+      (isPublic(p.id) &&
+        (p.pattern.kind === "articles" || (p.pattern.kind === "crud" && p.route === "/"))),
+  );
   for (const f of fields) {
+    const page = ir.pages.find((p) => p.id === f.page);
+    const kind = page?.sections.find((s) => s.name === f.section)?.kind;
+    if (kind === "callToAction" && images?.[f.page]?.includes(f.section)) continue;
     const envelope = fieldEnvelope(f.look);
     if (!envelope) continue;
+    const frame = ux.pages[f.page]?.frame;
+    const inSite =
+      page?.pattern.kind === "landing" ||
+      frame === "site" ||
+      (page?.pattern.kind === "articles" && isPublic(f.page)) ||
+      (!frame && site && auth?.signIn !== "none" && isPublic(f.page));
+    const share =
+      f.tone === "dark" && !inSite ? (envelope.darkOutsideSite ?? envelope.dark) : envelope[f.tone];
     for (const mode of ["light", "dark"] as const) {
       const tokens = pageTokens(ux, f.page, mode, themes);
-      if (!tokens || !fieldLowContrast(tokens, f.tone, envelope[f.tone]).length) continue;
+      if (!tokens || !fieldLowContrast(tokens, f.tone, share).length) continue;
       ctx.error(
         f.node,
         "field-contrast",

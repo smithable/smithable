@@ -1,19 +1,42 @@
+import type { Project } from "./api";
+import { lookSeenKey } from "./first-look";
 import { doneKey, presentedKey } from "./guide";
 
-/** Whether this browser has seen Smith present this app on the overlay. */
-export function seenOverlay(app: string): boolean {
+const keys = { welcome: presentedKey, guide: doneKey, look: lookSeenKey };
+
+/** Local Studio can serve different projects at the same origin. Hosted storage is per origin. */
+export function onboardingProject(project: Pick<Project, "name" | "localDir">): string {
+  return project.localDir ?? project.name;
+}
+
+/** Older local marks used the name. Move them once so a second directory cannot inherit them. */
+export function restoreLocalOnboarding(project: Pick<Project, "name" | "localDir">): void {
+  if (!project.localDir || project.localDir === project.name) return;
+  const dir = project.localDir;
   try {
-    return localStorage.getItem(presentedKey(app)) === "1";
+    for (const key of [presentedKey, doneKey]) {
+      const legacy = key(project.name);
+      if (localStorage.getItem(legacy) !== "1") continue;
+      localStorage.setItem(key(dir), "1");
+      localStorage.removeItem(legacy);
+    }
+  } catch {
+    // The browser may have disabled storage.
+  }
+}
+
+export function seenOnboarding(part: keyof typeof keys, project: string): boolean {
+  try {
+    return localStorage.getItem(keys[part](project)) === "1";
   } catch {
     return false;
   }
 }
 
-/** Whether this browser has seen the guide for this app. */
-export function seenGuide(app: string): boolean {
+export function finishOnboarding(part: keyof typeof keys, project: string): void {
   try {
-    return localStorage.getItem(doneKey(app)) === "1";
+    localStorage.setItem(keys[part](project), "1");
   } catch {
-    return false;
+    // The browser may have disabled storage.
   }
 }

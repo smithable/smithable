@@ -521,7 +521,7 @@ export async function create(
   }
   if (description && options.answers) {
     const given = options.answers.split(";").map((a) => a.trim());
-    // Among --answers, one of the access question's two choices, exactly (T2505).
+    // Among --answers, one of the access question's choices, exactly (T2505, T3269).
     accessAnswer ??= given.map(accessChoice).find((c) => c !== undefined);
     description = describedWith(
       description,
@@ -664,6 +664,11 @@ export async function create(
         STARTERS[name] as Record<string, string>,
         accessAnswer,
       );
+      // The person's per-role answer could not be kept: nothing is built (T3269).
+      if (own.refused) {
+        io.err(`${own.refused}\n`);
+        return 1;
+      }
       files = own.files;
       // First among them, after the no-model notice where there is one: it is the one that
       // changes who sees what (T2505).
