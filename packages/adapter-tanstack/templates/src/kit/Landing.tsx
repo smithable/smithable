@@ -285,7 +285,7 @@ function LandingLayoutView({
               "border border-transparent transition-[max-width,height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
             // The card: 3.5rem and its two half-rem margins keep the bar's 4.5rem.
             small &&
-              "mx-3 my-2 h-14 max-w-3xl rounded-xl border-border bg-card/95 text-card-foreground shadow-md sm:mx-auto",
+              "mx-3 my-2 h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
           )}
         >
           {name}

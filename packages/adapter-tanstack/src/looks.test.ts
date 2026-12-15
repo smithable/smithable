@@ -108,3 +108,9 @@ test("the compact header follows inverse bands even without a field", () => {
     expect(file(generate())).not.toContain("data-on-inverse");
   }
 });
+
+test("the compact header's card is solid: no page text shows through it", () => {
+  const kit = generate(productUx).find((f) => f.path === "src/kit/Landing.tsx")?.content ?? "";
+  const card = /small &&\s*"(mx-3 [^"]+)"/.exec(kit)?.[1]?.split(" ") ?? [];
+  expect(card.filter((c) => c.startsWith("bg-"))).toEqual(["bg-card"]);
+});
