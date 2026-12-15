@@ -70,7 +70,13 @@ export function resetThemeSetting(ux: YamlEditor, { key, page }: LookReset, ir: 
  * its already validated IR. Only UX theme selection/resets are staged; all persisted changes
  * still go through the complete canonical operation validation and checkpoint pipeline. */
 export function stageThemeSelection(
-  project: { ir: SpecIR; uxText: string; themes: ThemeIR[]; auth?: AuthIR },
+  project: {
+    ir: SpecIR;
+    uxText: string;
+    themes: ThemeIR[];
+    auth?: AuthIR;
+    sectionImages?: Record<string, string[]>;
+  },
   selection: { preset: string; page?: string; resets?: LookReset[] },
 ) {
   const read = (text: string) => {
@@ -79,6 +85,7 @@ export function stageThemeSelection(
       project.ir,
       project.themes,
       project.auth,
+      project.sectionImages,
     );
     if (!result.ux) throw new OperationError(result.diagnostics.map((d) => d.message).join("\n"));
     return result.ux;

@@ -13,7 +13,7 @@ export const STACK_INSTALL_INPUTS = {
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    nodemailer: "10.6.6",
+    nodemailer: "10.6.7",
     react: "19.3.1",
     "react-dom": "19.3.1",
     srvx: "1.0.10",

@@ -566,6 +566,8 @@ export interface PageSection {
   pictures?: "work";
   /** The page a hero's or call to action's button opens. */
   button?: string;
+  /** A hero explicitly set to have no first button. */
+  hideButton?: true;
   /** The page a hero's second button (an outline one beside the first) opens; none when not given. */
   secondButton?: string;
   /** A hero's shortcuts: up to four pages, shown as round icons over its lower edge. */

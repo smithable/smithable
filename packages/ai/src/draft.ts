@@ -6,6 +6,7 @@ import {
   type Diagnostic,
   formatDiagnostic,
   type Language,
+  sectionImages,
   validateAuth,
   validateContent,
   validateSpec,
@@ -198,12 +199,20 @@ export function checkSpecFiles(files: SpecFiles): Diagnostic[] {
   if (spec.ir) {
     const content = files["smithable.content.yml"];
     const ux = files["smithable.ux.yml"];
-    if (content)
-      problems.push(
-        ...validateContent({ path: "smithable.content.yml", text: content }, spec.ir).diagnostics,
-      );
+    const read = content
+      ? validateContent({ path: "smithable.content.yml", text: content }, spec.ir)
+      : undefined;
+    if (read) problems.push(...read.diagnostics);
     if (ux)
-      problems.push(...validateUx({ path: "smithable.ux.yml", text: ux }, spec.ir).diagnostics);
+      problems.push(
+        ...validateUx(
+          { path: "smithable.ux.yml", text: ux },
+          spec.ir,
+          [],
+          auth.auth,
+          sectionImages(read?.content),
+        ).diagnostics,
+      );
   }
   return problems.filter((d) => d.severity === "error");
 }

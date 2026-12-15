@@ -364,14 +364,22 @@ passes the five questions of ARCHITECTURE §2.4 in its pull request.
 2. Glass and the header as plugins with their named looks and Advanced ranges (Johan named
    translucent areas and the top menu first).
 3. Fonts: the two new roles, then the table grown by script.
-4. The mesh field. The option sheets in the theme sheet script.
-5. More named steps in the theme for heading size, tracking and motion, where the look sheet
+4. The option sheets, before the mesh field. After building, run
+   `node scripts/theme-sheet.mjs --options --out <new-folder-outside-the-checkout>`
+   through the heavy job wrapper. Use `OPTION_SHEET_MODULES` to point to a prepared app's
+   node_modules. The run makes one Product app with a page per named field, glass card,
+   header and hosted heading face. Every page has the same long action, plain hero without
+   media and following cards. Compare with the untreated page at 1440 and 390 pixels,
+   light and dark with reduced motion. Each PNG shows one complete page. This is a manual
+   browser run outside the units job.
+5. The mesh field.
+6. More named steps in the theme for heading size, tracking and motion, where the look sheet
    shows a gap (§5, what stays in the theme).
-6. `scripts/look-match.mjs`; the product starter matched again and shown beside the earlier one.
-7. The shader field. The seeded variation for free-text apps.
-8. A project's own look plugin; the owner's own font.
+7. `scripts/look-match.mjs`; the product starter matched again and shown beside the earlier one.
+8. The shader field. The seeded variation for free-text apps.
+9. A project's own look plugin; the owner's own font.
 
-Steps 2 to 5 are reordered by the first look sheet's ten largest differences between the
+Steps 2 to 6 are reordered by the first look sheet's ten largest differences between the
 product starter and its reference, each marked as closed by a plugin, a range, content, or
 nothing here.
 

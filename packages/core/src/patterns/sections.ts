@@ -109,7 +109,10 @@ const SECTIONS_SCHEMA = (of: string): JsonSchema => ({
         description:
           "A records section shows only records with these choice values (or lists of them) or yes/no values, e.g. { status: [investigating, identified] }.",
       },
-      button: { type: "string", description: "The page the section's button opens." },
+      button: {
+        oneOf: [{ type: "string" }, { const: false }],
+        description: "The page the section's button opens, or false to hide a hero's first button.",
+      },
       pictures: {
         enum: ["work"],
         description:
@@ -516,10 +519,14 @@ export function readSections(
         if (!allows.secondButton)
           ctx.error(optionKey, "invalid-key", "Only a hero section has a second button.");
       } else if (key === "button") {
-        const page = readString(ctx, option, `"button" in ${sectionWhere}`);
-        if (page !== undefined) {
-          ctx.reference("page", page, option);
-          section.button = page;
+        if (isScalarNode(option) && option.value === false && kindOf === "hero")
+          section.hideButton = true;
+        else {
+          const page = readString(ctx, option, `"button" in ${sectionWhere}`);
+          if (page !== undefined) {
+            ctx.reference("page", page, option);
+            section.button = page;
+          }
         }
         if (!allows.button) {
           const kinds = named.filter((k) => LANDING_SECTIONS[k].button);

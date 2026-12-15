@@ -2060,8 +2060,15 @@
                   "description": "A records section shows only records with these choice values (or lists of them) or yes/no values, e.g. { status: [investigating, identified] }."
                 },
                 "button": {
-                  "type": "string",
-                  "description": "The page the section's button opens."
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false
+                    }
+                  ],
+                  "description": "The page the section's button opens, or false to hide a hero's first button."
                 },
                 "pictures": {
                   "enum": [
@@ -2325,8 +2332,15 @@
                   "description": "A records section shows only records with these choice values (or lists of them) or yes/no values, e.g. { status: [investigating, identified] }."
                 },
                 "button": {
-                  "type": "string",
-                  "description": "The page the section's button opens."
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false
+                    }
+                  ],
+                  "description": "The page the section's button opens, or false to hide a hero's first button."
                 },
                 "pictures": {
                   "enum": [

@@ -155,6 +155,21 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
       content: path === FORMATS_FILE ? formatsFile(ir, ctx.options.content?.language) : content,
       zone: SCAFFOLD.has(path) ? "scaffold" : "kit",
     }));
+  // Keep the shared kit byte-identical for apps without an inverse band.
+  if (
+    !Object.values(ctx.ux.pages).some((page) =>
+      Object.values(page.looks ?? {}).some((look) => look.band === "inverse"),
+    )
+  ) {
+    for (const file of files) {
+      if (file.path === "src/kit/Landing.tsx" || file.path === "src/styles.css") {
+        file.content = file.content.replace(
+          /^ *\/\* inverse-header \*\/[\s\S]*?\/\* end-inverse-header \*\/\n/m,
+          "",
+        );
+      }
+    }
+  }
   const content = ctx.options.content;
   files.push(
     ...wordsFiles(

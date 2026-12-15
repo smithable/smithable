@@ -6270,7 +6270,8 @@ exports[`valid specs > ../../../examples/product/smithable.yml 1`] = `
             "name": "hero",
           },
           {
-            "kind": "features",
+            "component": "ReleasePlan",
+            "kind": "custom",
             "name": "walkthrough",
           },
           {
@@ -6308,7 +6309,8 @@ exports[`valid specs > ../../../examples/product/smithable.yml 1`] = `
           "name": "hero",
         },
         {
-          "kind": "features",
+          "component": "ReleasePlan",
+          "kind": "custom",
           "name": "walkthrough",
         },
         {

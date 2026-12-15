@@ -794,7 +794,10 @@ export async function studio(
     ).finally(() => {
       replacing = false;
     });
-    if (result.ok) ctx.lookProject = randomUUID();
+    if (result.ok) {
+      ctx.lookProject = randomUUID();
+      said = [];
+    }
     // Refused (nothing was touched) or failed: it can be asked again.
     if (!result.ok) replaceable = true;
     writePreviewConfig();

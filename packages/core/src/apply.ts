@@ -374,6 +374,7 @@ export function applyOperation(
     // now, though the auth file is checked after the ux and content files (T3007).
     const problems = c.check(editor.text, after.ir, {
       ...known,
+      ...(editors.content ? { content: editors.content.text } : {}),
       ...(editors.auth ? { auth: editors.auth.text } : {}),
       ...written,
     });

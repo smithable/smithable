@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import {
   type Advisory,
@@ -337,4 +338,39 @@ describe("youngPins (T2110)", () => {
     expect(young).toHaveLength(4);
     expect(young.every((y) => y.endsWith("could not be read"))).toBe(true);
   });
+});
+
+test("the stack report waits for patch age and reports a published advisory immediately", async () => {
+  const script = fileURLToPath(new URL("../../../scripts/stack-advisories.mjs", import.meta.url));
+  const { stackReport } = await import(script);
+  const now = Date.parse("2026-01-03T00:00:00Z");
+  const pins = { "young-patch": "1.0.0", "older-patch": "1.0.0", "unknown-age": "1.0.0" };
+  const advisory: Advisory = {
+    id: "GHSA-test-age-rule",
+    severity: "medium",
+    summary: "Fixture advisory",
+    repository: "fixture/young-patch",
+    affects: [{ name: "young-patch", range: "< 1.0.1", patched: "1.0.1" }],
+  };
+  const read = { advisories: [advisory], unread: [] };
+  const fetch = async (url: string) => {
+    const name = new URL(url).pathname.slice(1);
+    const young = new Date(now - RELEASE_AGE_MS + 1).toISOString();
+    const eligible = new Date(now - RELEASE_AGE_MS).toISOString();
+    return Response.json({
+      versions: { "1.0.0": {}, "1.0.1": {}, ...(name === "older-patch" && { "1.0.2": {} }) },
+      time: {
+        ...(name === "young-patch" && { "1.0.1": young }),
+        ...(name === "older-patch" && { "1.0.1": eligible, "1.0.2": young }),
+      },
+    });
+  };
+
+  const result = await stackReport(pins, {}, read, { fetch, now });
+  expect(result.failed).toBe(1);
+  expect(result.lines).toEqual([
+    "✗ young-patch@1.0.0: GHSA-test-age-rule (medium) Fixture advisory; fixed in 1.0.1",
+    `A fixed pin can be taken once the release is ${RELEASE_AGE_MS / 3_600_000} h old.`,
+    "behind: older-patch 1.0.0, 1.0.1 is out",
+  ]);
 });

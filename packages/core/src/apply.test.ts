@@ -1887,6 +1887,16 @@ test("setHeroButtons sets the pages a hero's buttons open, a second one beside t
     secondButton: "none",
   });
   expect(none.ok && none.files.spec).toContain("hero: { button: overview }");
+  const hidden = applyOperation(set.files, "setHeroButtons", { page: "home", button: "none" });
+  if (!hidden.ok) throw new Error(hidden.message);
+  expect(hidden.files.spec).toContain("hero: { button: false, secondButton: clients }");
+  const restored = applyOperation(hidden.files, "setHeroButtons", {
+    page: "home",
+    button: "overview",
+  });
+  expect(restored.ok && restored.files.spec).toContain(
+    "hero: { button: overview, secondButton: clients }",
+  );
   // A renamed page is followed; a removed one takes the button with it.
   const renamed = applyOperation({ ...invoicing, ...set.files }, "renamePage", {
     from: "clients",

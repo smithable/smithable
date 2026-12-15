@@ -1,4 +1,4 @@
-import { stageThemeSelection } from "@smithable/core";
+import { sectionImages, stageThemeSelection } from "@smithable/core";
 import type { Project } from "./api";
 import type { Spec } from "./engine";
 
@@ -16,6 +16,7 @@ export function triedThemeCss(
   const { ux } = stageThemeSelection(
     {
       ir: spec.ir,
+      sectionImages: sectionImages(spec.content),
       uxText: project.files.ux ?? "",
       themes: project.ownThemes,
       ...(spec.auth ? { auth: spec.auth } : {}),
@@ -154,10 +155,3 @@ export async function keepLook(
 
 /** Separate from the presentation and guide marks, scoped to this browser and app. */
 export const lookSeenKey = (app: string) => `lookPickerSeen:${app}`;
-export function seenLook(app: string): boolean {
-  try {
-    return localStorage.getItem(lookSeenKey(app)) === "1";
-  } catch {
-    return false;
-  }
-}

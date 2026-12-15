@@ -330,8 +330,12 @@ umask "$umask_was"
 # gate: a unit run beside it loads the machine and cost two walks (T2417). Half an hour at most (GATE_VERIFY_MAX).
 if [ -n "${GATE_RUN:-}" ]; then
   verify_wait=$SECONDS
-  while [ -n "$(verifying)" ] && [ $((SECONDS - verify_wait)) -lt "${GATE_VERIFY_MAX:-1800}" ]; do
-    [ "$SECONDS" -ne "$verify_wait" ] || echo "gate.sh: waiting for a unit run to end ($(verifying | tr '\t\n' ' ' | cut -c1-120))."
+  verify_said=
+  while unit_runs=$(verifying); [ -n "$unit_runs" ] && [ $((SECONDS - verify_wait)) -lt "${GATE_VERIFY_MAX:-1800}" ]; do
+    if [ -z "$verify_said" ]; then
+      echo "gate.sh: waiting for a unit run to end ($(printf '%s\n' "$unit_runs" | tr '\t\n' ' ' | cut -c1-120))."
+      verify_said=1
+    fi
     sleep 2
   done
 fi

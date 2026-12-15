@@ -175,7 +175,7 @@ pages:
 });
 
 test("a section's band, a banded theme's every second section, a hero's second button and the photo layout reach the page", () => {
-  const site = validateSpec({
+  const baseSite = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
 app: { name: Bistro }
@@ -201,7 +201,7 @@ pages:
     name: "stripes",
     style: { ...modern.style, surfaces: { ...modern.style.surfaces, sections: "banded" } },
   };
-  const page = (uxText: string, contentText = "") => {
+  const page = (uxText: string, contentText = "", site = baseSite) => {
     const texts =
       validateContent(
         {
@@ -237,6 +237,15 @@ ${contentText}    faq: { items: [{ question: Open on Sundays?, answer: Yes. }] }
   const plain = page("smithableUx: 0.1\n");
   expect(plain).not.toContain("band=");
   expect(plain).toContain('secondLink={{ to: "/dishes", label: pageUi["dishes"].title }}');
+  const hidden = structuredClone(baseSite);
+  const landing = hidden.pages.find((entry) => entry.pattern.kind === "landing")?.pattern;
+  const hero =
+    landing?.kind === "landing" && landing.sections.find((section) => section.kind === "hero");
+  if (!hero) throw new Error("Missing the test hero");
+  hero.hideButton = true;
+  const markup = page("smithableUx: 0.1\n", "", hidden).split("<Hero\n")[1]?.split("/>")[0];
+  expect(markup).toContain("secondLink=");
+  expect(markup).not.toContain("\n          link=");
   // Bands as the ux file gives them, and the photo hero.
   const banded = page(
     "smithableUx: 0.1\npages:\n  home:\n    sections: { hero: { layout: photo }, faq: { band: inverse }, callToAction: { band: primary } }\n",
