@@ -23,11 +23,30 @@ import {
   replaceWebsitePersonalFiles,
 } from "./website-personal-files.js";
 
+const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Takes the engine's own words out of a string of the compiler's exact output. The compiler only
+ * joins its fixed text with its inputs, so a word none of them holds ("playwright test") is the
+ * engine's. A word an input does hold stays and is checked: names of models, fields, choices,
+ * pages, roles and actions are shown as labels, and any of them may be a person's (T3660).
+ */
+function withoutFixedWords(inputs: string, map: WebsiteContext["personalMap"]) {
+  const fixed = new Set(
+    map.entries
+      .flatMap((entry) => entry.original.match(/[\p{L}\p{M}]+/gu) ?? [])
+      .map(folded)
+      .filter((word) => !inputs.includes(word)),
+  );
+  return (text: string) =>
+    text.replace(/[\p{L}\p{M}]+/gu, (word) => (fixed.has(folded(word)) ? "~" : word));
+}
+
 /** Two pure compiler passes prove which output bytes depend only on the typed identity. */
 function compilerIdentity(
   dir: string,
   context: WebsiteContext,
-): Map<string, { actual: string; neutral: string }> {
+): { files: Map<string, { actual: string; neutral: string }>; inputs: string } {
   const { ir, auth, content, ux, themes, plugins, samples, people } = loadSpec(dir, {
     out: () => {},
     err: () => {},
@@ -75,7 +94,7 @@ function compilerIdentity(
     ).map((file) => [file.path, file]),
   );
   if (actual.length > 10000) throw new Error("Too many generated website files to check.");
-  return new Map(
+  const files = new Map(
     actual.flatMap((file) => {
       const other = neutral.get(file.path);
       return other
@@ -94,6 +113,7 @@ function compilerIdentity(
         : [];
     }),
   );
+  return { files, inputs: folded(JSON.stringify([ir, options])) };
 }
 
 /**
@@ -113,13 +133,10 @@ function programHasPersonalText(
   source: string,
   file: string,
   replace: ReturnType<typeof personalReplacer>,
-  exact: boolean,
+  /** Given for the compiler's exact output alone: takes the engine's own words out. */
+  withoutFixed?: (text: string) => string,
 ): boolean {
-  // The compiler's own output from the spec files, which were checked before: their visible texts
-  // hold no single name, so one here is the engine's own word ("playwright test") or a name of the
-  // app's. Full names and contact details still stop it, as in the other exact files (T3660).
-  const plain = exact ? "code" : "text";
-  const changed = (value: string, context: "text" | "name" | "key" | "code" = plain) => {
+  const changed = (value: string, context: "text" | "name" | "key" | "code" = "text") => {
     // Decoded program literals may legitimately contain code-unit sentinels.
     const text = [...value.toWellFormed()]
       .map((char) => {
@@ -131,9 +148,17 @@ function programHasPersonalText(
           : char;
       })
       .join("");
+    if (withoutFixed && context === "text") {
+      // Full names and contact details first, in the whole text.
+      const rest = withoutFixed(text);
+      return replace(text, "code") !== text || replace(rest, "text") !== rest;
+    }
     return (
       replace(text, context) !== text ||
-      (!exact && context !== "key" && context !== "code" && inertSampleContactText(text) !== text)
+      (!withoutFixed &&
+        context !== "key" &&
+        context !== "code" &&
+        inertSampleContactText(text) !== text)
     );
   };
   if (file.endsWith(".json")) {
@@ -222,7 +247,7 @@ function programHasPersonalText(
         (path.length === 5 &&
           (SNAPSHOT_FIELDS[path[2] as string] ?? []).includes(path[4] as string)));
     const values = (item: unknown, path: string[]) =>
-      snapshot && identifier(path) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : plain;
+      snapshot && identifier(path) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
     const pending: { value: unknown; name: boolean; path: string[] }[] = [
       { value, name: false, path: [] },
     ];
@@ -289,7 +314,7 @@ function programHasPersonalText(
       const named =
         parent?.value === value &&
         /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(String(slot));
-      if (changed(text, key ? "key" : named || context === "name" ? "name" : plain)) return true;
+      if (changed(text, key ? "key" : named || context === "name" ? "name" : "text")) return true;
       if (typeof node.start === "number" && typeof node.end === "number")
         spans.push({ start: node.start, end: node.end });
       continue;
@@ -334,9 +359,8 @@ export function replaceWebsitePersonalArtifacts(
   trustedCompilerOutput = false,
 ): void {
   if (context.contentMode === "full") return;
-  const compiler = trustedCompilerOutput
-    ? compilerIdentity(dir, context)
-    : new Map<string, { actual: string; neutral: string }>();
+  const compiler = trustedCompilerOutput ? compilerIdentity(dir, context) : undefined;
+  const withoutFixed = compiler && withoutFixedWords(compiler.inputs, context.personalMap);
   const replacePersonal = personalReplacer(context.personalMap);
   let count = 0;
   const visit = (path: string, relative: string) => {
@@ -390,7 +414,7 @@ export function replaceWebsitePersonalArtifacts(
           // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
           starterSources()[name] !== source
         ) {
-          const expected = compiler.get(name);
+          const expected = compiler?.files.get(name);
           const checkedSource = expected?.actual === source ? expected.neutral : source;
           const matchContext = expected?.actual !== source ? fileMatchContext(name) : "code";
           const personal = /\.(?:[cm]?[jt]sx?|json)$/i.test(name)
@@ -398,7 +422,7 @@ export function replaceWebsitePersonalArtifacts(
                 checkedSource,
                 name,
                 replacePersonal,
-                expected?.actual === source,
+                expected?.actual === source ? withoutFixed : undefined,
               )
             : replacePersonal(checkedSource, matchContext) !== checkedSource;
           if (
