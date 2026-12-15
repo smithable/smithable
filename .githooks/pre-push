@@ -116,8 +116,9 @@ while read -r _ lsha rref rsha; do
   git show origin/main:.github/gitleaks.toml > "$rules" 2>/dev/null ||
     printf '[extend]\nuseDefault = true\n' > "$rules"
   # The repository's objects are in the main checkout's .git, whichever worktree this runs in.
+  # Include each merge's patch against its first parent while still walking all parents.
   if ! docker run --rm -v "$(dirname "$common"):/repo:ro" -v "$rules:/cfg.toml:ro" "$image" \
-    git /repo --no-banner --config /cfg.toml --log-opts="$lsha --not --remotes=$remote" >&2; then
+    git /repo --no-banner --config /cfg.toml --log-opts="--diff-merges=first-parent $lsha --not --remotes=$remote" >&2; then
     rm -f "$rules"
     refuse "the secret scan found something in these commits (above), or could not run." \
       "remove the secret from the commits (a new commit is not enough), then push again"

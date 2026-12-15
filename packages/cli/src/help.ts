@@ -62,6 +62,7 @@ export const COMMANDS: Command[] = [
       'or --describe "a booking site for a yoga studio": a model may ask up to three questions,',
       'picks the starter to adapt, drafts the app, and you confirm the result. --answers "a; b"',
       "answers the questions in order; --yes asks nothing and creates the app directly;",
+      "if a preview asks you to run again, repeat the same command with --yes to build its saved draft.",
       "--no-sample-data starts with an empty database (no samples/ folder, nothing seeded).",
       "--from <url> reads bounded pages on one site and drafts from their facts (needs a model);",
       "--content sample uses rewritten sample copy (default); --content full keeps the site's own copy and requires --from;",

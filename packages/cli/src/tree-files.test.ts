@@ -29,6 +29,7 @@ const WRITES_ITSELF: Record<string, string> = {
     "the look sheet in the cache folder, checked on real paths never to be the project",
   "managed.ts": "its own scratch folder (wx)",
   "media-cache.ts": "inside asProject, under public/media only",
+  "new-preview.ts": "a private local preview cache outside the project",
   "new.ts": "a new folder, or the folder beside the project a replacement is made in",
   "old-version.ts":
     "the old version's worktree in the CLI's cache; its record goes through changeTree",
