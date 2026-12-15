@@ -1786,12 +1786,13 @@ try {
         .getByText(/^On any records of their own they may also run: .*\bship now\b.* \(orders\)/)
         .waitFor({ timeout: 60000 * P });
       const stopAll = can.getByRole("button", { name: "Stop all actions for teachers…" });
-      let asked = "";
-      page.once("dialog", (d) => {
-        asked = d.message();
-        void d.dismiss();
+      // Asked in the grid's turn, so after the tick before it is answered: waited for.
+      const question = page.waitForEvent("dialog", { timeout: 60000 * P }).then(async (d) => {
+        await d.dismiss();
+        return d.message();
       });
       await stopAll.click();
+      const asked = await question;
       if (
         !/^Teachers will run no action at all: no longer .*\bship now\b.* on their own records/.test(
           asked,
