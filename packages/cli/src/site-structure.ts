@@ -34,8 +34,8 @@ function blockKind(block: HTMLElement, first: boolean): BlockKind {
   if (block.querySelector("form")) return "form";
   if (first && block.querySelector("h1")) return "hero";
   const pictures = block.querySelectorAll("img").length;
-  // Three or more children alike (each with a heading or a picture) are cards.
-  const alike = block.querySelectorAll("*").filter((element) => {
+  // Three or more children alike (each with a heading or a picture) are cards, the block's own too.
+  const alike = [block, ...block.querySelectorAll("*")].filter((element) => {
     const children = element.children.filter((child) => child.querySelector(`${HEADINGS}, img`));
     return children.length >= 3;
   });
@@ -54,22 +54,33 @@ function apart(heading: HTMLElement, parent: HTMLElement): boolean {
 }
 
 /**
- * A heading's block, widened to a parent whose other headings are only below it (cards under a
- * title), never to a wrapper around several sections: one with another section that has a heading,
- * or, for a page's title over section titles, one that is not itself a section.
+ * Whether `parent` is a wrapper around more blocks than this heading's: it holds a heading of the
+ * same level or above, one in a section of its own, or, under a page's title, a section's title
+ * when it is not itself a section. Headings right beside this one (a plain document) are its own.
  */
-function outerBlock(heading: HTMLElement): HTMLElement {
+function wraps(parent: HTMLElement, heading: HTMLElement): boolean {
+  const level = Number(heading.tagName[1]);
+  const section = /^(SECTION|ARTICLE|HEADER)$/u.test(parent.tagName);
+  return parent.querySelectorAll(HEADINGS).some((other) => {
+    if (other === heading || (other.parentNode === parent && heading.parentNode === parent))
+      return false;
+    const below = Number(other.tagName[1]);
+    return below <= level || (level === 1 && below === 2 && !section) || apart(other, parent);
+  });
+}
+
+/**
+ * A heading's block, widened to a parent whose other headings are only below it (cards under a
+ * title), never to a wrapper around several blocks. None when the heading stands right in such a
+ * wrapper (a title above the page's sections): it is a block alone.
+ */
+function outerBlock(heading: HTMLElement): HTMLElement | undefined {
+  if (heading.parentNode && wraps(heading.parentNode, heading)) return undefined;
   let block = blockFor(heading);
   for (let step = 0; step < 3; step++) {
     const parent = block.parentNode;
     if (!parent?.tagName || /^(BODY|MAIN|HTML)$/u.test(parent.tagName)) break;
-    const inside = parent.querySelectorAll(HEADINGS);
-    if (inside[0] !== heading) break;
-    const below = inside.slice(1);
-    if (below.some((h) => Number(h.tagName[1]) <= Number(heading.tagName[1]))) break;
-    const titles = heading.tagName === "H1" && below.some((h) => h.tagName === "H2");
-    if (titles && !/^(SECTION|ARTICLE|HEADER)$/u.test(parent.tagName)) break;
-    if (below.some((h) => apart(h, parent))) break;
+    if (parent.querySelector(HEADINGS) !== heading || wraps(parent, heading)) break;
     block = parent;
   }
   return block;
@@ -123,8 +134,10 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
       if (covered.has(heading)) continue;
       const block = outerBlock(heading);
       covered.add(heading);
-      for (const inside of block.querySelectorAll(HEADINGS)) covered.add(inside);
-      blocks.push(blockKind(block, blocks.length === 0));
+      for (const inside of block?.querySelectorAll(HEADINGS) ?? []) covered.add(inside);
+      const first = blocks.length === 0;
+      if (block) blocks.push(blockKind(block, first));
+      else blocks.push(first && heading.tagName === "H1" ? "hero" : "prose");
     }
     const buttons = body
       .querySelectorAll("a[href], form[action]")

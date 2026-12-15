@@ -152,6 +152,16 @@ test("a wrapper around the page's sections is not one block, and its form is onl
     blocks(`<main><div><section><h1>Title</h1></section><section><h3>Write</h3>${form}</section>
       </div></main>`),
   ).toEqual(["hero", "form"]);
+  // Cards beside their title, with no wrapper of their own.
+  const beside = cards.replace(/div>/gu, "article>");
+  for (const tag of ["section", "div"])
+    expect(
+      blocks(`<main><h1>Title</h1><${tag}><h2>What</h2>${beside}</${tag}>
+        <${tag}><h2>Write</h2>${form}</${tag}></main>`),
+      tag,
+    ).toEqual(["hero", "cards", "form"]);
+  // A plain document, its headings side by side, is one block.
+  expect(blocks("<main><h1>Terms</h1><h2>A</h2><p>a</p><h2>B</h2><p>b</p></main>")).toHaveLength(1);
   // A title over its own cards, in one section, is one block.
   expect(
     blocks(
