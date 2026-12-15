@@ -27,6 +27,8 @@ export interface StructurePage {
 }
 
 const HEADINGS = "h1, h2, h3";
+/** The most blocks read of one page: each costs a look through its parents. */
+const BLOCK_CAP = 200;
 
 function blockKind(block: HTMLElement, first: boolean): BlockKind {
   if (block.querySelector("form")) return "form";
@@ -99,18 +101,16 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
     const body = root.querySelector("main") ?? root.querySelector("body") ?? root;
     const headings = body.querySelectorAll(HEADINGS).filter((h) => !h.closest("nav, footer"));
     // A heading inside a block already taken (a card's title) is part of it, not a block.
-    const taken: HTMLElement[] = [];
-    const blocks = headings.flatMap((heading) => {
-      if (
-        taken.some(
-          (block) => block === heading || block.querySelectorAll(HEADINGS).includes(heading),
-        )
-      )
-        return [];
+    const covered = new Set<HTMLElement>();
+    const blocks: BlockKind[] = [];
+    for (const heading of headings) {
+      if (blocks.length >= BLOCK_CAP) break;
+      if (covered.has(heading)) continue;
       const block = outerBlock(heading);
-      taken.push(block);
-      return [blockKind(block, taken.length === 1)];
-    });
+      covered.add(heading);
+      for (const inside of block.querySelectorAll(HEADINGS)) covered.add(inside);
+      blocks.push(blockKind(block, blocks.length === 0));
+    }
     const buttons = body
       .querySelectorAll("a[href], form[action]")
       .filter((element) => !element.closest("nav, footer"))

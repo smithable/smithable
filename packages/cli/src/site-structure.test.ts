@@ -120,3 +120,15 @@ test("a button keeps its query", () => {
   ]);
   expect(first?.buttons).toEqual([{ kind: "page", path: "/page?id=2" }]);
 });
+
+test("a very long page is read to a cap of blocks, its headings all counted", () => {
+  const sections = Array.from({ length: 1000 }, (_, i) => `<section><h2>T${i}</h2></section>`);
+  const [read] = sourceStructure([
+    {
+      url: "https://site.example.test/",
+      html: `<body><main>${sections.join("")}</main></body>`,
+    } as Parameters<typeof sourceStructure>[0][number],
+  ]);
+  expect(read?.headings).toBe(1000);
+  expect(read?.blocks).toHaveLength(200);
+});
