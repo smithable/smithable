@@ -10,7 +10,7 @@ type Proposal = Awaited<ReturnType<typeof api.proposal>>;
 
 /** Where a placed file is in the app, in words. */
 const placeOf = (file: string) =>
-  file === "hero.webp"
+  file === "hero.webp" || file.startsWith("library/")
     ? "The landing page's picture"
     : file === "logo.webp"
       ? "The mark"
