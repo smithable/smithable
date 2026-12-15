@@ -650,11 +650,12 @@ function splice(text: string, edits: readonly TextEdit[]): string | undefined {
 /** Whether a YAML text reads as the document's own records. */
 function sameRecords(text: string, doc: ReturnType<typeof parseDocument>): boolean {
   const read = parseDocument(text);
-  return (
-    doc.errors.length === 0 &&
-    read.errors.length === 0 &&
-    JSON.stringify(read.toJS()) === JSON.stringify(doc.toJS())
-  );
+  if (doc.errors.length > 0 || read.errors.length > 0) return false;
+  try {
+    return JSON.stringify(read.toJS()) === JSON.stringify(doc.toJS());
+  } catch {
+    return false; // a record that holds an alias to itself has no JSON
+  }
 }
 
 /** Sample records as a sample file's text (samples/<Model>.yml), under a comment line. */

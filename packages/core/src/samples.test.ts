@@ -641,3 +641,9 @@ test("a reference in block text is moved with the file written anew", () => {
     { title: "Stew", chef: "Di" },
   ]);
 });
+
+test("a record that holds an alias to itself is still moved", () => {
+  const text = remapDishes("- &row { title: Soup, chef: Ann, extra: *row }\n", ["Cy", "Di"]);
+  expect(text).toContain("chef: Cy");
+  expect(text).toContain("extra: *row");
+});
