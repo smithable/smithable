@@ -4,6 +4,7 @@
 // browser (Playwright); the caller says what happens without one.
 import { allowedByRobots, get } from "./from-page.js";
 import { sameSiteAddress } from "./site-fetch-policy.js";
+import { normalPath } from "./site-structure.js";
 import { VERSION } from "./version.js";
 
 /** What a page looks like in one color scheme, as its computed styles say. */
@@ -440,11 +441,24 @@ export async function readPageLook(
   }
 }
 
+/**
+ * Whether a page is still the one opened: not moved by its own script to another site, another
+ * page (a sign-in page, say) or the browser's error page. It may add to its query.
+ */
+function stillAt(now: string, opened: string): boolean {
+  if (!sameSiteAddress(now, opened)) return false;
+  const at = new URL(now);
+  const want = new URL(opened);
+  return (
+    normalPath(at.pathname) === normalPath(want.pathname) &&
+    [...want.searchParams].every(([key, value]) => at.searchParams.getAll(key).includes(value))
+  );
+}
+
 async function samplePage(page: LookPage, href: string, withType: boolean): Promise<PageRead> {
   const sample = async (script: string) => {
     const value = await page.evaluate(script);
-    // Moved off the site, or to the browser's own error page: that is not this page's look.
-    if (!sameSiteAddress(page.url(), href)) throw new Error("the page moved to another address");
+    if (!stillAt(page.url(), href)) throw new Error("the page moved to another address");
     return value;
   };
   const read = async (colorScheme: "light" | "dark") => {

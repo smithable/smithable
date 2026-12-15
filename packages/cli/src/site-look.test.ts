@@ -151,10 +151,19 @@ test("a page whose script never yields is given up, and one that left its site i
     close: async () => {},
   };
   const read = (p: typeof page) =>
-    readPageLook(p, "https://site.example.test/", { type: true, limit: 50 });
+    readPageLook(p, "https://site.example.test/services?id=1", { type: true, limit: 50 });
   await expect(read(page)).rejects.toThrow("the page took too long");
-  for (const url of ["https://elsewhere.example.test/", "chrome-error://chromewebdata/"])
+  for (const url of [
+    "https://elsewhere.example.test/services?id=1",
+    "chrome-error://chromewebdata/",
+    "https://site.example.test/login",
+    "https://site.example.test/services?id=2",
+  ])
     await expect(read({ ...page, evaluate: async () => ({}), url: () => url })).rejects.toThrow(
       "the page moved to another address",
     );
+  // A fragment, a closing slash or a parameter of its own does not make it another page.
+  const url = () => "https://site.example.test/services/?id=1&tab=a#top";
+  const look = await read({ ...page, evaluate: async () => ({ background: "#ffffff" }), url });
+  expect(look.light.background).toBe("#ffffff");
 });
