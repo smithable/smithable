@@ -140,7 +140,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### The engine
 
-- A draft from a website with its details replaced (`--from`) no longer fails when a picture's label or a heading holds a word the app is named with: a model called `Booking` stays `Booking`, where a label such as "Class Booking Discounts" put a sample person's name in its place. Visible texts are replaced as before.
+- A draft from a website with its details replaced (`--from`) keeps the names of its models, fields and pages when a picture's label or a heading holds the same word: `Booking` stays `Booking` beside a label such as "Class Booking Discounts". Visible texts are replaced as before. The last check lets the engine's own words pass, and still stops an app whose names hold such a word.
 
 - Local website imports turn heading blocks into ordered landing sections on both content tracks, choose a main action and look for a hero picture by trade. Website photos get smaller screen sizes when a WebP encoder is available.
 
