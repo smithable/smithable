@@ -350,7 +350,10 @@ test("a sensitive path needs a fable approve or two other families' approving re
   // A fable approve on the head carries it.
   const f = mergeGreen({ ...sens, NO_READ: 1, NOT_RUN: 1 });
   mkdirSync(join(f.dir, "reads", "o__r"), { recursive: true });
-  writeFileSync(join(f.dir, "reads", "reader-families"), "fable p\nsonnet p\n@approver fable\n@default p\n");
+  writeFileSync(
+    join(f.dir, "reads", "reader-families"),
+    "fable p\nsonnet p\n@approver fable\n@default p\n",
+  );
   for (const h of ["old", "new"])
     writeFileSync(
       join(f.dir, "reads", "o__r", h),
