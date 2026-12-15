@@ -6522,8 +6522,19 @@ async function askPanelFlow(dir, base) {
     // Ask is the shared chat's launcher (T2775): a round button named Ask, the hint beside it.
     const hint = page.locator('[data-chat="hint"]');
     await hint.waitFor({ timeout: 10000 * P });
-    if ((await page.locator('[data-kit="ask-launch"]').getAttribute("aria-label")) !== "Ask")
+    const askLauncher = page.locator('[data-kit="ask-launch"]');
+    if ((await askLauncher.getAttribute("aria-label")) !== "Ask")
       throw new Error("Ask's launcher is not named Ask");
+    await page.mouse.move(0, 0);
+    const rim = await askLauncher.evaluate((button) => getComputedStyle(button).borderTopColor);
+    await askLauncher.hover();
+    await page.waitForFunction(
+      (rest) =>
+        getComputedStyle(document.querySelector('[data-kit="ask-launch"]')).borderTopColor !== rest,
+      rim,
+      { timeout: 5000 },
+    );
+    await page.mouse.move(0, 0);
     // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
     // is their own row, never a link, a button, a field or a table cell; at the top and at the end
     // of the page, on a desktop and on a phone.
@@ -6641,11 +6652,23 @@ async function askPanelFlow(dir, base) {
     // speed is numeric, and closing the panel stops its reader. All speech is a local stand-in.
     const label = sheet.locator("[data-ask-label]");
     const geometry = await label.evaluate((node) => {
-      const icon = node.querySelector("[data-ask-icon]").getBoundingClientRect();
-      const text = node.lastElementChild.getBoundingClientRect();
-      return icon.left < text.left && icon.bottom > text.bottom;
+      const icon = node.querySelector("[data-ask-icon]");
+      const text = node.lastElementChild;
+      const cap = document.createElement("span");
+      cap.style.cssText = "display:inline-block;width:0;height:1cap;vertical-align:baseline";
+      text.prepend(cap);
+      const letter = cap.getBoundingClientRect();
+      cap.remove();
+      const stars = [...icon.querySelectorAll("path")].map((path) => path.getBoundingClientRect());
+      const center =
+        (Math.min(...stars.map((r) => r.top)) + Math.max(...stars.map((r) => r.bottom))) / 2;
+      return (
+        stars.length === 3 &&
+        icon.getBoundingClientRect().right <= letter.left &&
+        Math.abs(center - (letter.top + letter.bottom) / 2) <= 1
+      );
     });
-    if (!geometry) throw new Error("Ask's open-panel icon is not at the label's lower left");
+    if (!geometry) throw new Error("Ask's stars should sit left of the label at capital height");
     if (await sheet.getByRole("button", { name: /mic|microphone/i }).count())
       throw new Error("Ask offers a microphone");
     await answered.getByLabel("Speaking speed").selectOption("1.5");
