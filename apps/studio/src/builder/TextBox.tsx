@@ -1,5 +1,5 @@
-import { useId, useState } from "react";
-import { usePendingEdit } from "./pending-edit";
+import { useId } from "react";
+import { settle, typed, useBoxText, usePendingEdit } from "./pending-edit";
 
 export const box = "block h-7 w-full rounded-md border border-line bg-panel px-2 text-sm text-fg";
 
@@ -23,28 +23,27 @@ export function TextBox({
 }) {
   const shown =
     value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
-  const [text, setText] = useState(shown);
-  usePendingEdit(
-    text !== shown &&
-      JSON.stringify(
-        text.trim() === ""
-          ? undefined
-          : numeric && !Number.isNaN(Number(text.trim()))
-            ? Number(text.trim())
-            : text.trim(),
-      ) !== JSON.stringify(value),
-  );
+  const [state, setState] = useBoxText(shown);
+  const trimmed = state.text.trim();
+  const next =
+    trimmed === ""
+      ? undefined
+      : numeric && !Number.isNaN(Number(trimmed))
+        ? Number(trimmed)
+        : trimmed;
+  const changed = state.text !== shown && JSON.stringify(next) !== JSON.stringify(value);
+  const edited = typed(state);
+  usePendingEdit(changed || (state.write !== undefined && edited));
   const commit = () => {
-    if (text === shown) return;
-    const trimmed = text.trim();
-    const next =
-      trimmed === ""
-        ? undefined
-        : numeric && !Number.isNaN(Number(trimmed))
-          ? Number(trimmed)
-          : trimmed;
-    void onCommit(next).then((ok) => {
-      if (!ok) setText(shown);
+    if (!edited) return;
+    // The saved value typed another way (spaces around it, 05 for 5) is nothing to write.
+    if (!changed && !state.write) return setState({ seen: shown, text: shown });
+    const write = { text: state.text, was: shown };
+    setState((now) => ({ ...now, write }));
+    const answered = (ok: boolean) => setState((now) => settle(now, write, ok));
+    void onCommit(next).then(answered, (error) => {
+      answered(false);
+      throw error;
     });
   };
   const listId = useId();
@@ -53,11 +52,14 @@ export function TextBox({
       <input
         aria-label={label}
         className={box}
-        value={text}
+        value={state.text}
         placeholder={placeholder ?? "Not set"}
         inputMode={numeric ? "numeric" : undefined}
         list={suggestions ? listId : undefined}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          const text = e.target.value;
+          setState((now) => ({ ...now, text }));
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") commit();
