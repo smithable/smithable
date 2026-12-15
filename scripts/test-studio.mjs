@@ -1762,6 +1762,33 @@ try {
       await roles.getByLabel("New users get").selectOption("teacher");
       changes++;
       await waitAuth((t) => /defaultRole: teacher/.test(t), "defaultRole: teacher");
+      // An action a role runs only as the owner of its records is said at the role, and stopping
+      // the role's actions asks first: refused, nothing is written (T3527).
+      await op("addAction", { action: "shipNow", on: "Order", set: { status: "shipped" } });
+      changes++;
+      await tick("teacher may add orders", (t) => /create: \[Order\]/.test(t), "create: [Order]");
+      const can = page.getByRole("list", { name: "What each can do" });
+      await can
+        .getByText("On their own records they may also run: ship now (orders).")
+        .waitFor({ timeout: 60000 * P });
+      const stopAll = can.getByRole("button", { name: "Stop all actions for teachers…" });
+      let asked = "";
+      page.once("dialog", (d) => {
+        asked = d.message();
+        void d.dismiss();
+      });
+      await stopAll.click();
+      if (!asked.startsWith("Teachers will run no action at all: no longer ship now"))
+        throw new Error(`stopping a role's actions asked: ${asked}`);
+      if (/actions: none/.test(readFileSync(authFile, "utf8")))
+        throw new Error("the role's actions were stopped before it was confirmed");
+      page.once("dialog", (d) => void d.accept());
+      await stopAll.click();
+      changes++;
+      await waitAuth((t) => /actions: none/.test(t), "actions: none");
+      await can
+        .getByText("Run no action, not on their own records either.")
+        .waitFor({ timeout: 60000 * P });
       // Ask, the assistant in the app: on for everyone who signs in, its button in the preview,
       // then off again.
       const asking = page.getByRole("region", { name: "Ask, the assistant in the app" });

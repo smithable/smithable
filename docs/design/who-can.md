@@ -51,6 +51,13 @@ Builder's tabs become **What it does · Look · Who can · Changes** (Changes fr
    confirmation that names what it loses; the people who have it are the users page's matter
    (their role is changed there), which the confirmation says.
 
+The summary also says, under a role's sentence, the standard actions it runs on its own records by
+the owner's rule and not by a grant ("On their own records they may also run: close (support
+cases)"), for a role that may add such a record or that the record can name as its owner. "Stop all
+actions for …" beside it writes `grant <role> actions none`, which covers the whole role: what goes
+is said and asked first. Unticking a role's last custom action in the grid writes the same, so it
+asks the same question when the role would lose more than that action (T3527).
+
 Nothing here is for other programs or the assistant (`api`, `assistant`): they are not people,
 and the Change tab's forms stay for them. A sentence under Roles says so, with a link to the
 form.

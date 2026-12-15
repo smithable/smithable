@@ -32,6 +32,9 @@ import {
   grantQueueOf,
   gridWarnings,
   headerState,
+  noActionsQuestion,
+  ownActionsSentence,
+  roleActions,
   roleSentence,
   roleWarnings,
   roleWords,
@@ -106,6 +109,7 @@ export function WhoCan({
               <li key={r.name}>
                 <span className="font-medium">{humanize(plural(r.name))}</span>:{" "}
                 {roleSentence(ir, r.grants, auth.defaultAccess === "shared")}
+                <OwnActions ir={ir} auth={auth} role={r.name} run={run} scope={scope} />
                 {roleWarnings(warnings, r.name).map((text) => (
                   <span key={text} role="note" className="block text-xs text-warning">
                     {text}
@@ -149,6 +153,54 @@ export function WhoCan({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * What a role runs on its own records without a grant, and the way to stop it: `actions: none`,
+ * which is every action of the role, so that is asked first (T3527).
+ */
+function OwnActions({
+  ir,
+  auth,
+  role,
+  run,
+  scope,
+}: {
+  ir: SpecIR;
+  auth: AuthIR;
+  role: string;
+  run: Run;
+  scope: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const sentence = ownActionsSentence(ir, auth, role);
+  if (!sentence) return null;
+  const question = roleActions(ir, auth, role).own.length && noActionsQuestion(ir, auth, role);
+  const stop = async () => {
+    if (!question || !confirm(question)) return;
+    setBusy(true);
+    // In the grid's turn: a tick of the same grant being sent is not written over.
+    await grantQueueOf(scope, auth)
+      .send({ role, key: "actions", change: () => ["none"] }, (names) =>
+        run("grant", { role, what: "actions", names }),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <span className="block text-xs text-muted">
+      {sentence}
+      {question && (
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => void stop()}
+          className="ml-1 px-1 py-0 text-xs text-accent"
+        >
+          Stop all actions for {roleWords(plural(role))}…
+        </Button>
+      )}
+    </span>
   );
 }
 
@@ -411,8 +463,16 @@ function Grid({
         ?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [marked]);
 
-  const grant = (role: string, key: GrantKey, change: GrantEdit["change"]) =>
+  const grant = (role: string, key: GrantKey, change: GrantEdit["change"]) => {
+    // The last action unticked is written as `actions: none`, which takes the role's actions on
+    // its own records too: asked first (T3527).
+    const held = auth.roles.find((r) => r.name === role)?.grants;
+    if (key === "actions" && held && held !== "all" && change(held.actions)[0] === "none") {
+      const question = noActionsQuestion(ir, auth, role, actions);
+      if (question && !confirm(question)) return;
+    }
     void send({ role, key, change }, (names) => run("grant", { role, what: key, names }));
+  };
   /** Opens or closes one name to anyone, in the spec's order. */
   const setPublic = (key: "pages" | "read" | "create", name: string, on: boolean) =>
     void send(

@@ -1,5 +1,6 @@
 import {
   type AuthIR,
+  applyOperations,
   type RoleGrants,
   type SpecIR,
   validateAuth,
@@ -10,6 +11,8 @@ import bookingAuth from "../../../../examples/booking/smithable.auth.yml?raw";
 import bookingSpec from "../../../../examples/booking/smithable.yml?raw";
 import crmAuth from "../../../../examples/crm/smithable.auth.yml?raw";
 import crmSpec from "../../../../examples/crm/smithable.yml?raw";
+import supportAuth from "../../../../examples/support/smithable.auth.yml?raw";
+import supportSpec from "../../../../examples/support/smithable.yml?raw";
 import {
   type GrantEdit,
   granted,
@@ -17,6 +20,9 @@ import {
   grantQueueOf,
   gridWarnings,
   headerState,
+  noActionsQuestion,
+  ownActionsSentence,
+  roleActions,
   roleSentence,
   roleWarnings,
   ruleChange,
@@ -293,4 +299,62 @@ test("a grid opened again while a tick is being sent waits for it and keeps it",
   await Promise.all([first, second]);
   expect(sent.at(-1)).toEqual(["Customer", "Order"]);
   expect(grantQueueOf("another", start)).not.toBe(again);
+});
+
+test("a customer role added to the support starter by hand: what it runs on its own cases, and none (T3527)", () => {
+  const apply = (auth: string, operations: Parameters<typeof applyOperations>[1]) => {
+    const result = applyOperations({ spec: supportSpec, auth }, operations);
+    if (!result.ok) throw new Error(result.message);
+    return result.files.auth ?? auth;
+  };
+  const ir = validateSpec({ path: "smithable.yml", text: supportSpec }).ir as SpecIR;
+  const rules = (text: string) =>
+    validateAuth({ path: "smithable.auth.yml", text }, ir).auth as AuthIR;
+  const names = (auth: AuthIR, role: string) => {
+    const { own, granted } = roleActions(ir, auth, role);
+    return { own: own.map((a) => a.name), granted: granted.map((a) => a.name) };
+  };
+  const all = ["assignToMe", "assignTo", "startWork", "close", "reopen"];
+  // The starter as it is: the team runs them on every case, so there is nothing more to say.
+  expect(ownActionsSentence(ir, rules(supportAuth), "agent")).toBeUndefined();
+
+  const bare = apply(supportAuth, [
+    {
+      op: "setRoles",
+      args: { roles: { agent: "", customer: "Has cases." }, defaultRole: "customer" },
+    },
+    { op: "setDefaultAccess", args: { access: "private" } },
+  ]);
+  // A role that adds no case owns none.
+  expect(ownActionsSentence(ir, rules(bare), "customer")).toBeUndefined();
+  const before = apply(bare, [
+    { op: "grant", args: { role: "customer", what: "create", names: ["SupportCase"] } },
+  ]);
+  expect(names(rules(before), "customer")).toEqual({ own: all, granted: [] });
+  expect(ownActionsSentence(ir, rules(before), "customer")).toBe(
+    "On their own records they may also run: assign to me, assign to, start work, close and reopen (support cases).",
+  );
+  expect(noActionsQuestion(ir, rules(before), "customer")).toMatch(
+    /^Customers will run no action at all: no longer assign to me, assign to, start work, close or reopen on their own records, and no action added later\./,
+  );
+
+  const after = apply(before, [
+    { op: "grant", args: { role: "customer", what: "actions", names: ["none"] } },
+  ]);
+  expect(names(rules(after), "customer")).toEqual({ own: [], granted: [] });
+  expect(names(rules(after), "agent")).toEqual({ own: [], granted: all });
+  expect(ownActionsSentence(ir, rules(after), "customer")).toBe(
+    "Run no action, not on their own records either.",
+  );
+  expect(noActionsQuestion(ir, rules(after), "customer")).toBeUndefined();
+});
+
+test("unticking the last action names what else goes, and asks nothing where nothing does (T3527)", () => {
+  const { ir, auth } = read("crm");
+  const custom = ir.actions.filter((a) => a.custom).map((a) => a.name);
+  const { own, granted } = roleActions(ir, auth, "sales");
+  const others = [...own, ...granted].filter((a) => !custom.includes(a.name));
+  const question = noActionsQuestion(ir, auth, "sales", custom);
+  expect(question !== undefined).toBe(others.length > 0);
+  for (const name of custom) expect(question ?? "").not.toContain(name);
 });

@@ -2,16 +2,20 @@
 // shows, the list a tick writes, and the warnings it shows in place. Pure, so it is tested
 // alone; the validator keeps its own copy of the same rules, with line numbers.
 import {
+  type ActionIR,
   type AuthIR,
+  actionAccess,
   GRANT_KEYS,
   type GrantKey,
   type GrantNames,
   humanize,
+  modelAccess,
   type PageIR,
   patternInfo,
   plural,
   type RoleGrants,
   type SpecIR,
+  type StandardActionIR,
   USER_MODEL,
 } from "@smithable/core";
 
@@ -357,6 +361,76 @@ export function roleSentence(ir: SpecIR, grants: "all" | RoleGrants, shared = fa
     return names.length ? [`${VERBS[key]} ${things(key, names)}`] : [];
   });
   return parts.length ? `May ${parts.join("; ")}.` : "May do nothing beyond their own records.";
+}
+
+/**
+ * The actions a role runs: `own`, only on the records it owns, by the owner's rule and not by a
+ * grant, and `granted`, the others (T3527). A record is a role's own when the role may add one or
+ * the record names its owner; one owned through another record keeps its actions to who added it.
+ */
+export function roleActions(
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string,
+): { own: StandardActionIR[]; granted: ActionIR[] } {
+  const owns = (name: string) => {
+    const model = ir.models.find((m) => m.name === name);
+    if (!model) return false;
+    const { create } = modelAccess(model, auth);
+    return (
+      create.public ||
+      create.roles.includes(role) ||
+      (model.ownerKind !== undefined && model.ownerKind !== "through")
+    );
+  };
+  const own: StandardActionIR[] = [];
+  const granted: ActionIR[] = [];
+  for (const action of ir.actions) {
+    const may = actionAccess(action, auth, ir.models);
+    if (may.roles.includes(role)) granted.push(action);
+    else if (!action.custom && may.owner && (may.among?.includes(role) ?? true) && owns(action.on))
+      own.push(action);
+  }
+  return { own, granted };
+}
+
+const actionWords = (actions: ActionIR[], and = "and") =>
+  listed(
+    actions.map((a) => humanize(a.name).toLowerCase()),
+    and,
+  );
+
+/** What a role runs on its own records, in one sentence; nothing to say where it is none by grant. */
+export function ownActionsSentence(ir: SpecIR, auth: AuthIR, role: string): string | undefined {
+  if (auth.roles.find((r) => r.name === role)?.actionsNone)
+    return "Run no action, not on their own records either.";
+  const { own } = roleActions(ir, auth, role);
+  const models = [...new Set(own.map((a) => a.on))];
+  if (!models.length) return undefined;
+  return `On their own records they may also run: ${models
+    .map((m) => `${actionWords(own.filter((a) => a.on === m))} (${kinds([m])})`)
+    .join("; ")}.`;
+}
+
+/**
+ * What `actions: none` takes from a role, asked before it is written (T3527): it covers the whole
+ * role, not one action. Undefined where the role runs nothing that is not in `leaving`, the names
+ * the person is taking away themselves.
+ */
+export function noActionsQuestion(
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string,
+  leaving: string[] = [],
+): string | undefined {
+  const { own, granted } = roleActions(ir, auth, role);
+  const others = granted.filter((a) => !leaving.includes(a.name));
+  if (!own.length && !others.length) return undefined;
+  const lost = [
+    own.length && `${actionWords(own, "or")} on their own records`,
+    others.length && `${actionWords(others, "or")} on any record`,
+  ].filter(Boolean);
+  return `${humanize(plural(role))} will run no action at all: no longer ${lost.join(", nor ")}, and no action added later. They still see, change and delete the records they could before, so a field an action sets may still be theirs to edit. Undo puts it back.`;
 }
 
 /** What a visitor who has not signed in may do, in one sentence. */
