@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   failSecond: false,
   read: true,
   bad: false,
+  better: false,
 }));
 const URL_ = "https://business.example/";
 
@@ -90,6 +91,15 @@ vi.mock("./look-sheet.js", () => {
     },
     measureFromWebsite: async (...args: unknown[]) => {
       state.steps.push(`measure ${args[4] ? "with that reading" : "afresh"}`);
+      if (state.better) {
+        const contrast = { checked: 9, failing: 4, lowest: 2 };
+        const site = { ...look, colors: { ...look.colors, contrast } };
+        return {
+          map: [{ source: "/", app: "/" }],
+          source: { looks: [site] },
+          app: { looks: [look] },
+        };
+      }
       return state.read
         ? { map: [], source: { looks: [look] }, app: { looks: [look] } }
         : undefined;
@@ -120,16 +130,19 @@ beforeEach(() => {
   state.failSecond = false;
   state.read = true;
   state.bad = false;
+  state.better = false;
 });
 
 test("the site is read once the packages are in, its theme generated, and the app measured last", async () => {
-  const { dir } = await make();
+  const { dir, said } = await make();
   expect(state.steps).toEqual([
     "generate",
     "read the site",
     "generate changed ruled",
     "measure with that reading",
   ]);
+  // Nothing measured got better: no list.
+  expect(said).not.toContain("Better than your site");
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("website-type");
   expect(existsSync(join(dir, "data/.smithable/from-website.json"))).toBe(true);
 });
@@ -160,4 +173,12 @@ test("without a reading the draft's theme stays and nothing is generated twice",
   const { dir } = await make();
   expect(state.steps).toEqual(["generate", "read the site", "measure afresh"]);
   expect(existsSync(join(dir, "data/.smithable/from-website.json"))).toBe(false);
+});
+
+test("what got better than the site is the last thing said", async () => {
+  state.better = true;
+  const { said } = await make();
+  expect(said.slice(said.indexOf("Better than your site"))).toMatch(
+    /^Better than your site, though not seen at once:\n {2}- .*: 4 texts were hard to read on your site, none now\.\nWhat your new site can do:\n( {2}- .*\n)+$/,
+  );
 });

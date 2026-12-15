@@ -56,6 +56,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 - Generated apps with a conversation: its message counts and unread marks take only the messages the viewer may read, as the messages' own model reads them (`fixes/thread-counts-read-rule.yml`).
 - Generated apps with push: turning notifications on asks the browser in the tap itself, as Safari wants, and an iPhone or iPad browser is told to add the app to the home screen first (`fixes/push-iphone.yml`).
+- An app made from a website (`new --from`, where the look is measured) lists what got better than the site, with the figures, as the command's last lines and on Studio's first screen.
 - New drafts leave Export CSV off public lists and keep team assignment actions away from submitters in a private request workflow. Picture lists explain what the description field is for (fix `picture-description-label`).
 
 - On a public record page, a related list's Add button shows only to whoever may open the form it leads to; a visitor goes to a public order page into that model instead, when there is one, and `smithable validate` warns when visitors may add a model that no public page lets them add (`fixes/visitor-add-closed.yml`).

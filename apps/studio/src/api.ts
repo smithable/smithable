@@ -177,6 +177,8 @@ export interface Project {
   trace: TraceEntry[];
   /** The app is as it was made, with no change since (first-look.md §1): the look picker opens by itself. */
   asMade?: true;
+  /** Made from a website: what was measured to be better than it, and what the app can do. */
+  improvements?: { title: string; lines: string[] }[];
   /** Redo would make again the last change undone (none made since). */
   canRedo?: boolean;
   preview: string;

@@ -1115,7 +1115,12 @@ export async function create(
       const sheet = await measureFromWebsite(dir, io, site, {}, sourceRead);
       if (sheet && !sheet.notMeasured) {
         const { MARKS, marksFile } = await import("./look-rules.js");
-        changeTree([{ path: join(dir, MARKS), data: marksFile(sheet) }]);
+        const kept = marksFile(sheet);
+        changeTree([{ path: join(dir, MARKS), data: kept }]);
+        const { improvementLines, improvements } = await import("./improvements.js");
+        const { auth } = loadSpec(dir, { out: () => {}, err: () => {} });
+        const better = improvements(kept, auth);
+        if (better) io.out(improvementLines(better));
       }
     } catch (error) {
       io.out(`The look was not measured (${(error as Error).message.split("\n")[0]}).\n`);

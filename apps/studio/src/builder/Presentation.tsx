@@ -1,6 +1,6 @@
 import type { Part } from "@smithable/index";
 import { Fragment, useEffect, useState } from "react";
-import type { Assumption } from "../api";
+import type { Assumption, Project } from "../api";
 import { cx } from "../ui";
 import { CHIP, CHIP_MAIN, SMITHS } from "./chat-style";
 import type { Ready } from "./Ready";
@@ -43,6 +43,7 @@ export function Greeting({
  */
 export function Presentation({
   parts,
+  improvements = [],
   going,
   last,
   overlay,
@@ -57,6 +58,8 @@ export function Presentation({
   onAnswer,
 }: {
   parts: Part[];
+  /** Made from a website: what got better, under the first part (from-website-looks.md §3). */
+  improvements?: Project["improvements"];
   going: boolean;
   /** The last part is said. */
   last: boolean;
@@ -96,6 +99,17 @@ export function Presentation({
             <li className="space-y-3">
               <div data-part={p.part} className={cx(SMITHS, "space-y-2")}>
                 <p>{p.text}</p>
+                {i === 0 &&
+                  improvements.map(({ title, lines }) => (
+                    <div key={title} data-improvements className="space-y-1">
+                      <p className="font-medium">{title}</p>
+                      <ul className="list-disc space-y-0.5 pl-5">
+                        {lines.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
                 {current && !overlay && (
                   <div className="flex flex-wrap gap-1.5">
                     {!open && (

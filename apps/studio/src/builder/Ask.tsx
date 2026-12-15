@@ -3,7 +3,14 @@
 // design); Discard, or Refine it in a few more words (ARCHITECTURE §9.4).
 
 import { useEffect, useId, useRef, useState } from "react";
-import { type Assumption, api, type Proposal, type StyleProposal, type TraceEntry } from "../api";
+import {
+  type Assumption,
+  api,
+  type Project,
+  type Proposal,
+  type StyleProposal,
+  type TraceEntry,
+} from "../api";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -82,6 +89,7 @@ export function Ask({
   aiEu,
   aiPrivacy,
   assumptions = [],
+  improvements,
   show,
   stage = "window",
   previewRuns = false,
@@ -151,6 +159,8 @@ export function Ask({
   onClose?: () => void;
   /** What the draft assumed, asked at the part each concerns (smith-first.md §4). */
   assumptions?: Assumption[];
+  /** Made from a website: what got better, said with the app's first part. */
+  improvements?: Project["improvements"];
   /** Where Smith's requests may go, for his AI notice (legal-1.0 U6); empty: no model in use. */
   ai?: string[];
   /** Every model Smith may use runs in the EU (the service says so): the notice says it. */
@@ -904,6 +914,7 @@ export function Ask({
         {ready && !making && show && partsSaid > 0 && (
           <Presentation
             parts={parts.slice(0, partsSaid)}
+            improvements={improvements}
             going={presenting}
             last={partsSaid >= parts.length}
             overlay={overlay}
