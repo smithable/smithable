@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -12,7 +20,7 @@ import { type Outcome, runOperation } from "./op.js";
 import { beginOp, runtimeDependencyBackup } from "./op-recovery.js";
 import { projectRevision } from "./project-revision.js";
 import { captureIo } from "./test-io.js";
-import { undoChange, undoLatest } from "./undo.js";
+import { undoableChanges, undoLatest } from "./undo.js";
 import { VERSION } from "./version.js";
 
 vi.mock("./generate.js", async (original) => ({
@@ -92,6 +100,7 @@ if (phase === 'install') {
   if (fs.readFileSync('pnpm-lock.yaml', 'utf8').trim() !== version) process.exit(1);
   fs.mkdirSync('node_modules/demo', {recursive:true});
   fs.writeFileSync('node_modules/demo/index.cjs', 'module.exports = ' + JSON.stringify(version) + ';');
+  if (fs.existsSync(require('node:path').join(__dirname, 'fail-undo-install'))) process.exit(1);
 }
 `,
     { mode: 0o755 },
@@ -109,8 +118,11 @@ const installed = (dir: string) => {
   return require(path);
 };
 
-test("keeps the runtime on app undo and independently restores generated files, lock and usable packages", async () => {
+test("runtime undo keeps the current runtime on install failure and retries the same change", async () => {
   const dir = fixture();
+  writeFileSync(join(dir, "note.txt"), "A prior edit\n");
+  expect(git(dir, ["add", "note.txt"]).ok).toBe(true);
+  expect(git(dir, ["commit", "-m", "smithable: Add a note"]).ok).toBe(true);
   const before = head(dir);
   const originalLock = readFileSync(join(dir, "smithable.lock"), "utf8");
   const outcome: Outcome = {};
@@ -131,11 +143,62 @@ test("keeps the runtime on app undo and independently restores generated files, 
   expect(installed(dir)).toBe("2.0.0");
   expect(await undoLatest(dir, io), io.stderr).toBe(0);
   expect(readFileSync(join(dir, "generated.txt"), "utf8")).toBe("candidate runtime\n");
-  expect(await undoChange(dir, io, runtime), io.stderr).toBe(0);
+  const beforeUndo = head(dir);
+  const failInstall = join(dir, "..", "bin", "fail-undo-install");
+  writeFileSync(failInstall, "");
+  const failed = captureIo();
+  expect(await undoLatest(dir, failed)).toBe(1);
+  expect(failed.stderr).toContain("reinstalling the packages failed");
+  expect(head(dir)).toBe(beforeUndo);
+  expect(undoableChanges(dir)[0]?.sha).toBe(runtime);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  expect(git(dir, ["rev-parse", "-q", "--verify", "REVERT_HEAD"]).ok).toBe(false);
+  expect(readFileSync(join(dir, "generated.txt"), "utf8")).toBe("candidate runtime\n");
+  expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("2.0.0\n");
+  expect(installed(dir)).toBe("2.0.0");
+  expect(existsSync(runtimeDependencyBackup(dir))).toBe(false);
+  rmSync(failInstall);
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(undoableChanges(dir)[0]?.sha).toBe(before);
+  expect(readFileSync(join(dir, "note.txt"), "utf8")).toBe("A prior edit\n");
   expect(readFileSync(join(dir, "generated.txt"), "utf8")).toBe("prior runtime\n");
   expect(readFileSync(join(dir, "smithable.lock"), "utf8")).toBe(originalLock);
   expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("1.0.0\n");
   expect(installed(dir)).toBe("1.0.0");
+});
+
+test("a retry after a committed runtime undo only finishes recovery", async () => {
+  const dir = fixture();
+  writeFileSync(join(dir, "note.txt"), "A prior edit\n");
+  expect(git(dir, ["add", "note.txt"]).ok).toBe(true);
+  expect(git(dir, ["commit", "-m", "smithable: Add a note"]).ok).toBe(true);
+  const earlier = head(dir);
+  writeFileSync(join(dir, "generated.txt"), "changed\n");
+  expect(git(dir, ["add", "generated.txt"]).ok).toBe(true);
+  expect(
+    git(dir, ["commit", "-m", "smithable: Update app runtime\n\nSmithable-Runtime: test"]).ok,
+  ).toBe(true);
+  const runtime = head(dir);
+  const id = "runtime-undo-test";
+  expect(
+    beginOp(dir, { id, snapshot: false, importing: false, runtime: "keep", runtimeUndo: runtime }),
+  ).toBe(true);
+  expect(git(dir, ["revert", "--no-commit", runtime]).ok).toBe(true);
+  expect(git(dir, ["revert", "--quit"]).ok).toBe(true);
+  expect(
+    git(dir, [
+      "commit",
+      "-m",
+      `Revert "smithable: Update app runtime"\n\nThis reverts commit ${runtime}.\n\nSmithable-Runtime-Undo: ${id}`,
+    ]).ok,
+  ).toBe(true);
+  const reverted = head(dir);
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(1);
+  expect(io.stderr).toContain("prior runtime undo was already committed");
+  expect(head(dir)).toBe(reverted);
+  expect(undoableChanges(dir)[0]?.sha).toBe(earlier);
+  expect(readFileSync(join(dir, "note.txt"), "utf8")).toBe("A prior edit\n");
 });
 
 test("a retry resumes a published runtime and applies the same edit at most once", async () => {

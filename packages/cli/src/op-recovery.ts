@@ -26,6 +26,8 @@ export interface OpMarker {
   /** It was importing data (its kept file is dropped on rollback). */
   importing: boolean;
   runtime?: RuntimeDependencies;
+  /** The runtime commit being reverted. */
+  runtimeUndo?: string;
 }
 
 /** Inside the repository's own folder, where status, clean and commits never see it. */
@@ -83,10 +85,14 @@ export function finishRuntimeDependencies(
 /** Recover a runtime publication before any subsequent writer touches its files or packages. */
 export function recoverRuntime(dir: string, io: Io): boolean {
   const path = markerPath(dir);
-  if (!path || !readMarker(path)?.runtime) return true;
+  const marker = path ? readMarker(path) : undefined;
+  if (!path || !marker?.runtime) return true;
   try {
+    const finishedUndo = marker.runtimeUndo && git(dir, ["rev-parse", "HEAD"]).out !== marker.base;
     const recovered = recoverCutOff(dir);
     if (recovered) io.err(recovered);
+    // The attempted undo did commit. An unqualified retry must not undo the preceding change.
+    if (finishedUndo) return false;
     return !existsSync(path);
   } catch (error) {
     io.err(
@@ -113,7 +119,11 @@ function readMarker(path: string): OpMarker | undefined {
       m.clean === true &&
       typeof m.snapshot === "boolean" &&
       typeof m.importing === "boolean" &&
-      (m.runtime === undefined || ["keep", "present", "missing"].includes(m.runtime));
+      (m.runtime === undefined || ["keep", "present", "missing"].includes(m.runtime)) &&
+      (m.runtimeUndo === undefined ||
+        (m.runtime !== undefined &&
+          typeof m.runtimeUndo === "string" &&
+          /^[0-9a-f]{40,64}$/.test(m.runtimeUndo)));
     return ok ? (m as OpMarker) : undefined;
   } catch {
     return undefined;
@@ -136,19 +146,37 @@ export function recoverCutOff(dir: string): string | undefined {
     if (
       branchOf(dir) !== marker.branch ||
       parent.out !== marker.base ||
-      !trailer(message.out, "Smithable-Runtime")
+      (marker.runtimeUndo
+        ? trailer(message.out, "Smithable-Runtime-Undo") !== marker.id
+        : !trailer(message.out, "Smithable-Runtime"))
     ) {
       throw new Error(
         "The branch changed during a runtime update. Return to that branch before writing again.",
       );
     }
     finishRuntimeDependencies(dir, marker.runtime, true);
+    if (marker.runtimeUndo) {
+      endOp(dir);
+      return "The prior runtime undo was already committed. Review Changes before undoing again.\n";
+    }
   }
   // Not a marker this code wrote, or the change's commit landed before it could remove it:
   // nothing to put back.
   if (!marker || !head.ok || head.out !== marker.base || branchOf(dir) !== marker.branch) {
     rmSync(path, { force: true });
     return undefined;
+  }
+  if (marker.runtimeUndo) {
+    const revert = git(dir, ["rev-parse", "-q", "--verify", "REVERT_HEAD"]);
+    if (revert.ok) {
+      // An unmerged index cannot be kept by write-tree. Abort only our own conflicted revert.
+      const conflicted = git(dir, ["ls-files", "-u"]).out;
+      if (
+        revert.out !== marker.runtimeUndo ||
+        !git(dir, ["revert", conflicted ? "--abort" : "--quit"]).ok
+      )
+        throw new Error("The interrupted revert state could not be cleared.");
+    }
   }
   const files = uncommitted(dir);
   const said: string[] = [];

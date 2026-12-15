@@ -90,8 +90,18 @@ export function execQuiet(command: string, args: string[], cwd: string): number 
 }
 
 /** Runs a command with inherited output. Returns its exit code. */
-export function exec(command: string, args: string[], cwd: string): number {
+export function exec(
+  command: string,
+  args: string[],
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
+): number {
   const [run, given, shell] = spawned(command, args);
-  const result = spawnSync(run, given, { ...childOptions(), cwd, stdio: childStdio, ...shell });
+  const result = spawnSync(run, given, {
+    ...childOptions(process.env, env),
+    cwd,
+    stdio: childStdio,
+    ...shell,
+  });
   return result.status ?? 1;
 }

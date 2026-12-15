@@ -229,6 +229,7 @@ test("only the sites whose child writes in it have a writable scratch folder, an
     "pitr.ts",
     "runtime-preflight.ts",
     "theme-lab.ts",
+    "undo.ts",
   ]);
   // The lab's folder is its app, changed by the generator's child for as long as the lab runs.
   // The coder seals the parent as soon as Git creates the draft. The coder writes inside it.
@@ -237,6 +238,7 @@ test("only the sites whose child writes in it have a writable scratch folder, an
     ["backup.ts", "takeBack("],
     ["code.ts", "await coder.run("],
     ["pitr.ts", "copyBack("],
+    ["undo.ts", "copyCoderPackages("],
   ] as const) {
     const text = readFileSync(join(here, f), "utf8");
     expect(text.indexOf("sealScratch(")).toBeGreaterThan(-1);
