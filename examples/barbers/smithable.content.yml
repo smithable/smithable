@@ -16,10 +16,9 @@ pages:
       subtitle: Two barbers, two chairs, a short walk from the western harbour. Choose a service and a barber, then a free time. We confirm by mail, usually within the hour on a working day.
       button: Book a time
       image:
-        src: images/hero/hero-salon-b.webp
-        alt: A hair salon with mirrors, chairs and plants in daylight
-        generated: true
-        kind: ai-realistic
+        src: images/hero/hairdresser-cutting-p.webp
+        alt: Two hands cutting a length of dark wet hair with scissors and a comb
+        kind: photograph
     services:
       eyebrow: What we do
       title: Services

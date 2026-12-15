@@ -10467,7 +10467,7 @@ for (const [index, example] of examples.entries()) {
         run("pnpm", ["build"], dir);
         const left = readdirSync(join(dir, "dist/client/images/samples"));
         if (left.length >= entries.length) throw new Error("no sample picture was left out");
-        if (!left.includes("food-soup-b.webp"))
+        if (!left.includes("food-burger-p.webp"))
           throw new Error("the /where page's picture is gone");
       }
       const placed = existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : {};

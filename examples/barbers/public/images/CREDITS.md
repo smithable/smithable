@@ -1,6 +1,5 @@
 # Picture credits
 
-These illustrative images were generated for the Smithable image library and are available under CC0 1.0. They do not depict the named sample people or business.
+The photograph comes from the Smithable image library. It does not show the sample business.
 
-Library revision `8b279a1e36032737df61c52f61aba050dd715a03`.
-- `hero/hero-salon-b.webp`: A hair salon with mirrors, chairs and plants in daylight
+- `hero/hairdresser-cutting-p.webp` is [a haircut](https://pixabay.com/photos/hairdressing-cutting-hair-haircut-1516352/) by Jo_Johnston on Pixabay, CC0 1.0.
