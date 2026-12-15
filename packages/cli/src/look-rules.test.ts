@@ -181,6 +181,23 @@ test("the site's theme: its brand colour, fonts of its classes, its scale, a der
   if (!night?.ok) throw new Error(JSON.stringify(night));
   const dark = parseTheme({ path: "themes/website-type.yml", text: night.added[0]?.text ?? "" });
   expect(hexOf(dark.theme?.dark.foreground ?? "#000000")).toBe("#f0f4f8");
+  // It is the whole app's, over a colour the draft set itself, also where no landing page is at "/".
+  const shop = {
+    ...files,
+    "smithable.yml": files["smithable.yml"].replace("route: /,", "route: /welcome,"),
+    "smithable.ux.yml":
+      'smithableUx: 0.1\ntheme: { preset: minimal, brand: { primary: "#aa0000" } }\n',
+  };
+  const shopIr = validateSpec({ path: "smithable.yml", text: shop["smithable.yml"] }).ir;
+  if (!shopIr) throw new Error("the spec did not validate");
+  const all = siteTheme(home({ themeColor: "#006961" }), shop, shopIr);
+  if (!all?.ok) throw new Error(JSON.stringify(all));
+  const own = parseTheme({ path: "themes/website-type.yml", text: all.added[0]?.text ?? "" }).theme;
+  if (!own) throw new Error("the theme did not parse");
+  const { ux } = validateUx({ path: "smithable.ux.yml", text: all.files.ux ?? "" }, shopIr, [own]);
+  if (!ux) throw new Error("the ux did not validate");
+  for (const page of [undefined, "home", "messages"])
+    expect(hexOf(resolveLook(ux, [own], page).tokens.light.primary)).toBe("#006961");
   // A grey site keeps the draft's own primary.
   const { theme: draft } = resolveLook(
     validateUx({ path: "smithable.ux.yml", text: files["smithable.ux.yml"] }, ir).ux as never,

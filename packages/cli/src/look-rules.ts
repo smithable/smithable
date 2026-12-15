@@ -88,14 +88,13 @@ export function siteTheme(
   ir: SpecIR,
   themes: ThemeIR[] = [],
 ) {
-  const page = ir.pages.find((page) => page.route === "/" && page.pattern.kind === "landing");
   const { ux } = validateUx(
     { path: "smithable.ux.yml", text: files["smithable.ux.yml"] ?? "smithableUx: 0.1\n" },
     ir,
     themes,
   );
-  if (!home.colors || !page || !ux) return undefined;
-  const draft = resolveLook(ux, themes, page.id).theme;
+  if (!home.colors || !ux) return undefined;
+  const draft = resolveLook(ux, themes).tokens;
   const brand = brandColor(home.colors);
   const { text } = themeFromLook(
     "the site",

@@ -1008,10 +1008,10 @@ export async function create(
           ? {
               dress: async () => {
                 const { readSourceLook } = await import("./look-sheet.js");
-                sourceRead = await readSourceLook(at, io, site);
+                sourceRead = await readSourceLook(at, site);
                 const path = pageKey(site.url);
                 const look = sourceRead?.looks.find((look) => look.path === path);
-                return look ? themeFromSite(at, io, look) : undefined;
+                return look ? themeFromSite(at, look) : undefined;
               },
             }
           : {}),
@@ -1329,12 +1329,8 @@ export async function buildDraft(
  * The site's own colours, fonts and type scale by rule (from-website-looks.md §2.1, §2.2) in place
  * of the draft's theme. Returns how to put the draft's back; undefined when nothing was changed.
  */
-async function themeFromSite(
-  dir: string,
-  io: Io,
-  look: PageLook,
-): Promise<(() => void) | undefined> {
-  const { ir, themes } = loadSpec(dir, io);
+async function themeFromSite(dir: string, look: PageLook): Promise<(() => void) | undefined> {
+  const { ir, themes } = loadSpec(dir, { out: () => {}, err: () => {} });
   if (!ir) return undefined;
   const read = (file: string) =>
     existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : undefined;

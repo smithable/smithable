@@ -215,12 +215,13 @@ export function sourceFontTheme(
   const sourceHeading = measured?.heading ?? hosted(home.headingFont);
   const known = FONTS.find((font) => font === sourceHeading);
   if (!known && !measured) return undefined;
-  const page = ir.pages.find((page) => page.route === "/" && page.pattern.kind === "landing");
-  if (!page) return undefined;
+  const landings = ir.pages.filter((page) => page.pattern.kind === "landing");
+  const page = landings.find((page) => page.route === "/") ?? (measured && landings[0]);
+  if (!page && !measured) return undefined;
   const uxText = files["smithable.ux.yml"] ?? "smithableUx: 0.1\n";
   const { ux } = validateUx({ path: "smithable.ux.yml", text: uxText }, ir, themes);
   if (!ux) return undefined;
-  const { theme, font, settings } = resolveLook(ux, themes, page.id);
+  const { theme, font, settings } = resolveLook(ux, themes, page?.id);
   const heading =
     known ?? FONTS.find((own) => own === (theme.style.headingFont ?? font)) ?? "Inter";
   const sourceBody = measured?.body ?? hosted(home.bodyFont);
@@ -261,16 +262,30 @@ export function sourceFontTheme(
     },
     [
       { op: "addTheme", args: { name, text: yaml.text } },
-      {
-        op: "setTheme",
-        args: {
-          page: page.id,
-          preset: name,
-          font: body,
-          density: settings.density,
-          motion: settings.motion,
-        },
-      },
+      // Measured, it is the whole app's theme: no colour the draft set itself stays over it.
+      ...(measured
+        ? [
+            {
+              op: "setTheme",
+              args: { preset: name, font: body, primary: "none", background: "none" },
+            },
+          ]
+        : []),
+      // The font pair alone is the landing page's; a landing page with a theme of its own follows.
+      ...(page && (!measured || ux.pages[page.id]?.theme)
+        ? [
+            {
+              op: "setTheme",
+              args: {
+                page: page.id,
+                preset: name,
+                font: body,
+                density: settings.density,
+                motion: settings.motion,
+              },
+            },
+          ]
+        : []),
     ],
   );
 }

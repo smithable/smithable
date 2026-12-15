@@ -111,11 +111,11 @@ async function readSourceSide(
  */
 export async function readSourceLook(
   dir: string,
-  io: Io,
   site: Site,
   deps: Deps = {},
 ): Promise<SourceRead | undefined> {
-  const { ir } = loadSpec(dir, io);
+  // What the files warn of is said by the build.
+  const { ir } = loadSpec(dir, { out: () => {}, err: () => {} });
   if (!ir) return undefined;
   let browser: LookBrowser | undefined;
   try {
