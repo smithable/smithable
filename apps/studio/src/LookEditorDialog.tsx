@@ -7,8 +7,13 @@ import { PendingEdits, usePendingEdits } from "./builder/pending-edit";
 import { UxSource } from "./builder/UxSource";
 import type { Spec } from "./engine";
 import type { LookSession } from "./first-look";
+import { lookPage } from "./look-page";
+import { keptPage } from "./shared";
 import { Tabs } from "./ui";
 import "@smithable/look-editor/styles.css";
+
+/** How long the editor waits for a preview that is still starting or signing in. */
+const SETTLE_MS = 60_000;
 
 export default function LookEditorDialog({
   project: initialProject,
@@ -17,7 +22,8 @@ export default function LookEditorDialog({
   run,
   liveBusy,
   initialTarget,
-  path,
+  path: openedAt,
+  previewSettled,
   fromLook,
   onClose,
 }: {
@@ -28,6 +34,8 @@ export default function LookEditorDialog({
   liveBusy: boolean;
   initialTarget?: string | null;
   path: string;
+  /** The preview is up and signed in (look-page.ts): the editor's own frames may load. */
+  previewSettled: boolean;
   /**
    * Opened by Look's Customize (T1195): a draft of the theme tried on there, when one was, and
    * Look's changes still undoable, so Cancel here undoes them and the lab's own Apply together.
@@ -42,10 +50,20 @@ export default function LookEditorDialog({
     fromLook?.theme ? "customize" : "settings",
   );
   const [target, setTarget] = useState<string | null>(initialTarget ?? null);
+  // The page the preview ends up on, taken once: as this opened it may still have been starting.
+  const [settledAt, setSettledAt] = useState(previewSettled ? lookPage(openedAt) : undefined);
+  useEffect(() => {
+    if (settledAt !== undefined) return;
+    if (previewSettled) return setSettledAt(lookPage(keptPage()));
+    // A preview that does not come up is not waited for longer: the editor says what is wrong.
+    const timer = setTimeout(() => setSettledAt(lookPage(keptPage())), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [previewSettled, settledAt]);
+  const path = settledAt ?? lookPage(openedAt);
   const draftPath = (page: string | null) =>
-    page ? (spec.ir?.pages.find((p) => p.id === page)?.route ?? path) : path;
+    page ? spec.ir?.pages.find((p) => p.id === page)?.route : undefined;
   const [draft, setDraft] = useState<
-    { theme?: string; target: string | null; path: string } | undefined
+    { theme?: string; target: string | null; path?: string } | undefined
   >(() =>
     fromLook?.theme
       ? {
@@ -330,7 +348,12 @@ export default function LookEditorDialog({
           </fieldset>
         </div>
         <div hidden={tab !== "customize"} className="min-h-0 flex-1">
-          {draft && (
+          {draft && settledAt === undefined && (
+            <p role="status" className="p-3 text-sm text-quiet">
+              Waiting for the preview to start…
+            </p>
+          )}
+          {draft && settledAt !== undefined && (
             <LookEditor
               key={instance}
               host={host}
