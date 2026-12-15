@@ -1220,27 +1220,30 @@ function HeroView({
                   >
                     {s.image ? (
                       // A tile is a card: an AI's picture carries the small mark, over its scrim.
-                      <AiMarked
-                        generated={s.image.generated}
-                        kind={s.image.kind}
-                        className="absolute inset-0 -z-10"
-                      >
-                        <img
-                          src={s.image.src}
-                          alt=""
-                          srcSet={s.image.srcSet}
-                          sizes={s.image.srcSet && "(min-width: 1024px) 33vw, 100vw"}
-                          width={800}
-                          height={600}
-                          loading="lazy"
-                          data-link-card-image=""
-                          className="size-full object-cover"
-                        />
-                        <span
-                          aria-hidden
-                          className="absolute inset-0 bg-linear-to-t from-black/85 via-black/35 to-transparent"
-                        />
-                      </AiMarked>
+                      // The layer is the picture's own, marked or not: the label stands over it.
+                      <span className="absolute inset-0 -z-10">
+                        <AiMarked
+                          generated={s.image.generated}
+                          kind={s.image.kind}
+                          className="size-full"
+                        >
+                          <img
+                            src={s.image.src}
+                            alt=""
+                            srcSet={s.image.srcSet}
+                            sizes={s.image.srcSet && "(min-width: 1024px) 33vw, 100vw"}
+                            width={800}
+                            height={600}
+                            loading="lazy"
+                            data-link-card-image=""
+                            className="size-full object-cover"
+                          />
+                          <span
+                            aria-hidden
+                            className="absolute inset-0 bg-linear-to-t from-black/85 via-black/35 to-transparent"
+                          />
+                        </AiMarked>
+                      </span>
                     ) : (
                       <span aria-hidden className="absolute inset-0 -z-10 bg-primary" />
                     )}

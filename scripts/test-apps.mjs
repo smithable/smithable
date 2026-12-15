@@ -1619,11 +1619,25 @@ async function kioskLandingFlow(dir, base) {
         if (n === 40 * P) throw new Error(`tile ${i + 1}'s picture did not load`);
         await page.waitForTimeout(250);
       }
+      // Its words are on it: a photograph, with no AI label around it, once pushed them out.
+      const shown = await tiles.nth(i).evaluate((tile) => {
+        const words = document.createRange();
+        words.selectNodeContents(tile.querySelector("a > span:last-child"));
+        const [t, w] = [tile.getBoundingClientRect(), words.getBoundingClientRect()];
+        return (
+          w.width > 0 &&
+          w.left >= t.left &&
+          w.right <= t.right &&
+          w.top >= t.top &&
+          w.bottom <= t.bottom
+        );
+      });
+      if (!shown) throw new Error(`tile ${i + 1}'s words are not on it`);
     }
     // The stops' picture taken out of the content by hand, then put back.
     const content = join(dir, "smithable.content.yml");
     const texts = readFileSync(content, "utf8");
-    const pictured = /\n {8}stops:\n {10}image: .*harbour\.webp.*/.exec(texts)?.[0];
+    const pictured = /\n {8}stops:\n {10}image: .*archipelago-boats-p\.webp.*/.exec(texts)?.[0];
     if (!pictured) throw new Error("the stops tile's picture moved");
     const stops = async (text, pictures) => {
       writeFileSync(content, text);

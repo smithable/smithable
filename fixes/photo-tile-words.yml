@@ -1,0 +1,8 @@
+id: photo-tile-words
+title: A tile at the top of a page lost its words when its picture was a photograph and not made by an AI.
+severity: fix
+exposure: Visitors saw picture tiles without the name of the page each one leads to.
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none
