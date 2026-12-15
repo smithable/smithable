@@ -29,6 +29,7 @@ function run(
     base,
     text = "x\n",
     biome = false,
+    biomeStatus = 0,
     envx = {},
     extra = [],
   } = {},
@@ -64,12 +65,23 @@ function run(
     if (step) write("gate-home/.gate-lock.step", `${step}\n`);
     write(
       "bin/pnpm",
-      `#!/bin/sh\necho "$*" >> calls\necho "$1 $(nice) \${BIOME_THREADS:-all}" >> priority\n[ "$1" != build ] || exit ${build}\n[ "$1" != exec ] || exit ${vitest}\n`,
+      `#!/bin/sh
+echo "$*" >> calls
+echo "$1 $(nice) \${BIOME_THREADS:-all}" >> priority
+if [ "$1" = exec ] && [ "$2" = biome ]; then
+  shift 5
+  printf '%s\\0' "$@" >> biome-args
+  printf '\\0' >> biome-args
+  exit ${biomeStatus}
+fi
+[ "$1" != build ] || exit ${build}
+[ "$1" != exec ] || exit ${vitest}
+`,
       0o755,
     );
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
-    write(".gitignore", "calls\npriority\ngate-home\nloadavg\n");
+    write(".gitignore", "calls\npriority\nbiome-args\ngate-home\nloadavg\n");
     // biome: the real Biome answers `pnpm exec biome` and `pnpm lint`, over files of the test's own (T2821).
     if (biome) {
       write("biome.json", '{"vcs":{"enabled":true,"clientKind":"git","useIgnoreFile":true}}');
@@ -85,9 +97,10 @@ function run(
     git("add", "-A");
     git("commit", "-qm", "main");
     if (main) git("update-ref", "refs/remotes/origin/main", "HEAD");
-    write(changed, text);
+    const changes = Array.isArray(changed) ? changed : [changed];
+    for (const file of changes) write(file, text);
     if (commit) {
-      git("add", changed);
+      git("add", "--", ...changes);
       git("commit", "-qm", "branch");
     }
     // A low load of its own, so no run waits on the machine's real load; the wait test overrides it (T2997).
@@ -114,6 +127,12 @@ function run(
       out: r.stdout,
       err: r.stderr,
       priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
+      biomeBatches: existsSync(join(dir, "biome-args"))
+        ? readFileSync(join(dir, "biome-args"), "utf8")
+            .split("\0\0")
+            .filter(Boolean)
+            .map((batch) => batch.split("\0"))
+        : [],
       calls: existsSync(calls)
         ? readFileSync(calls, "utf8")
             .trim()
@@ -314,6 +333,7 @@ test("the unit tests are the test files the change touched, never a package's wh
     noMain.out,
     /verify: the changed files cannot be listed: no unit tests and no end marker/,
   );
+  assert.doesNotMatch(noMain.out, /the generated-code snapshot's test did not run here/);
   assert.deepEqual(vitest(noMain), []);
   assert.ok(noMain.calls.includes("lint"), noMain.calls.join());
   assert.ok(noMain.calls.includes("marked"), noMain.calls.join());
@@ -340,6 +360,21 @@ test("the unit tests are the test files the change touched, never a package's wh
 // A fault Biome finds: a debugger statement.
 const bad = "debugger;\n";
 const lintBase = JSON.stringify({ scripts: { lint: "biome check . && true" } });
+
+test("--lint batches long changed lists without splitting paths or marking a failed batch", () => {
+  const files = [
+    '-space " café\n.js',
+    ...Array.from({ length: 650 }, (_, i) => `dir/${i}-${"a".repeat(220)}.js`),
+  ];
+  const passed = run(files, { base: lintBase });
+  assert.equal(passed.status, 0, passed.err);
+  assert.ok(passed.biomeBatches.length > 1, "Biome should receive more than one batch");
+  assert.deepEqual(passed.biomeBatches.flat().sort(), files.map((file) => `./${file}`).sort());
+  assert.ok(passed.calls.includes("marked"));
+  const failed = run(files, { base: lintBase, biomeStatus: 1 });
+  assert.notEqual(failed.status, 0);
+  assert.ok(!failed.calls.includes("marked"));
+});
 
 test("--lint's Biome reads only the files changed against origin/main, committed or not (T2821, T3226)", () => {
   const extra = [["old.js", bad]];
