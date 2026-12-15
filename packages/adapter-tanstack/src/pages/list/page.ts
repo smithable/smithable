@@ -8,6 +8,7 @@ import {
   importOffer,
   kebab,
   type ModelIR,
+  orderOnly,
   type PageIR,
   pageIcon,
   pascal,
@@ -142,19 +143,9 @@ export function listParts(
       }
     : undefined;
   const cards = presentation?.view === "cards";
-  // A whole number that only sets the order ("sort: order"): optional, with no bounds, default or
-  // formula, smallest first, and not among the columns the page names. A card leaves it out.
-  const sorter = model.fields.find((f) => key(f.name) === sort?.field);
-  const orderedBy =
-    sorter?.type.kind === "scalar" &&
-    sorter.type.name === "int" &&
-    !sort?.descending &&
-    !sorter.required &&
-    !sorter.formula &&
-    [sorter.min, sorter.max, sorter.default].every((v) => v === undefined) &&
-    !presentation?.columns?.includes(sorter.name)
-      ? sort?.field
-      : undefined;
+  // The number that only sets the order: left out of a card (orderOnly, as validate --explain says).
+  const sorter = orderOnly(model, presentation);
+  const orderedBy = sorter && key(sorter.name);
   // The cards' cover, named or by rule (cardCover, as validate --explain says), and whether a
   // card's picture opens whole.
   const cover = cards ? cardCover(model, presentation) : undefined;

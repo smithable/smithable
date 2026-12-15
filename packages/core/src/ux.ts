@@ -41,6 +41,7 @@ export {
   controlUnfit,
   inlineFields,
   notPickable,
+  orderOnly,
   RECORD_LISTS,
   type RecordList,
   recordPicture,

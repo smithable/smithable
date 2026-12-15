@@ -134,7 +134,8 @@ function SiteMenu({ menu, onField }: { menu: LandingLink[]; onField: boolean }) 
         className={cn(
           "flex h-11 flex-wrap content-start gap-x-6",
           fits === undefined && "overflow-hidden",
-          shown === 0 && "hidden",
+          // Out of the row with nothing to show, and its entries still measured.
+          shown === 0 && "absolute",
         )}
       >
         {menu.map((m, i) => (

@@ -8464,6 +8464,8 @@ async function siteHeaderFlow(base) {
     await open(page, base);
     await check("signed out", [320, 390, ...wide], "Sign in");
     await page.setViewportSize({ width: 1024, height: 800 });
+    // The room is measured again on the next frames.
+    await page.waitForTimeout(300);
     const site = page.getByRole("banner").getByRole("navigation", { name: "Site" });
     const more = site.locator('[data-part="menu-more"]');
     const inRow = await site.locator('[data-part="menu-entry"]:visible').count();

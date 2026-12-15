@@ -2843,7 +2843,7 @@
           },
           "export": {
             "const": false,
-            "description": "false: the list has no Export CSV button, for anyone; who may read the records does not change. Unsaid, it has one."
+            "description": "false: the list has no Export CSV button, for anyone; who may read the records does not change. Unsaid, a list shown as a table has one; one shown as cards never has."
           },
           "import": {
             "type": "boolean",

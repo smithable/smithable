@@ -351,7 +351,7 @@ export function ModelTable<R extends Row>({
   // with its label, which a column has in its header.
   const stacked = (field: RecordFieldUi<R>, row: R, labelled = false) => {
     const other = second(field);
-    return other ? (
+    return other && !(labelled && said.includes(other.name)) ? (
       <>
         <span className="block">{cell(field, row, labelled)}</span>
         <span className="block text-muted-foreground">{cell(other, row, labelled)}</span>
