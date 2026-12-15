@@ -339,6 +339,17 @@ need_read() {
   found=$(open_findings "$read_head") || refuse "head $read_head: $found"
   sensitive_read
 }
+# Whether commit $1 (parents $2, comma-separated) only merges main in: its second parent is on main and git, merging
+# the two by itself, gets the same files. Who made or signed it proves nothing: GitHub signs its conflict editor's
+# commits too. A commit this clone cannot get counts as one that is not.
+plain_merge() {
+  local p1=${2%%,*} p2=${2#*,} tree
+  case "$2" in *,*,*) return 1 ;; *,*) ;; *) return 1 ;; esac
+  git fetch -q origin "refs/heads/main:refs/remotes/origin/main" "$1" >/dev/null 2>&1 || return 1
+  git merge-base --is-ancestor "$p2" refs/remotes/origin/main 2>/dev/null || return 1
+  tree=$(git merge-tree --write-tree "$p1" "$p2" 2>/dev/null) || return 1
+  [ "$tree" = "$(git rev-parse "$1^{tree}" 2>/dev/null)" ]
+}
 # A path on the sensitive list (scripts/sensitive-paths.txt on the base branch, T2529) needs a stronger read than any
 # one: see scripts/sensitive-read.mjs. No list on the base branch: nothing is listed. A list that cannot be read, or
 # the pull request's files or commits that cannot, refuse: in doubt it is sensitive.
@@ -349,8 +360,11 @@ sensitive_read() {
     { case "$list" in *"Not Found"*|*404*) rm -rf "$d"; return 0 ;; esac; rm -rf "$d"; refuse "the sensitive list could not be read: $list"; }
   printf '%s\n' "$list" > "$d/list"
   gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' > "$d/paths" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
-  # One JSON string per commit, so each is judged on its own. A merge of main GitHub itself made and signed has no author to name.
-  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | select(((.parents | length) > 1 and .committer.login == "web-flow" and .commit.verification.verified) | not) | .commit.message | @json' > "$d/msgs" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
+  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
+  # One JSON string per commit, so each is judged on its own; a plain merge of main holds nobody's work.
+  while read -r sha parents msg; do
+    plain_merge "$sha" "$parents" || printf '%s\n' "$msg"
+  done < "$d/commits" > "$d/msgs"
   branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { rm -rf "$d"; refuse "the pull request's branch could not be read."; }
   why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || true
   # Only the check's own `ok` is a pass: no output, or any other, refuses.

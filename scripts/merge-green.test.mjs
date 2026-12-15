@@ -81,7 +81,7 @@ case "$a" in
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   "api --paginate repos/o/r/pulls/587/files"*previous_filename*) printf '%s\\n%s\\n' "\${CHANGED:-docs/a.md}" "\${PREV:-}" ;;
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
-  "api --paginate repos/o/r/pulls/587/commits"*) printf '%s\\n' '"x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"' ;;
+  "api --paginate repos/o/r/pulls/587/commits"*) printf '%s\\n' 'old base "x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"' ;;
   "pr list"*) ;;
   *"--auto"*) touch "$d/armed" ;;
   *"--disable-auto"*) touch "$d/disarmed" ;;
@@ -314,6 +314,45 @@ test("a rejected push puts the branch back where it was", () => {
   const run = mergeMain("rejected");
   assert.match(run.stdout, /the push of the merge failed/);
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
+});
+
+// Only a merge git makes by itself holds nobody's work. GitHub signs the merges of its conflict editor too, so the
+// commit's maker and signature are not asked (T3443).
+test("a merge of main is plain only when git alone gets the same files", () => {
+  const dir = scratchDir("plain-merge-");
+  const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
+    /^plain_merge\(\) \{[\s\S]*?^\}$/m,
+  )[0];
+  const sh = `set -e
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2>/dev/null; cd w
+git config user.email t@example.invalid; git config user.name t
+save() { git add -A; git commit -q -m "$1"; }
+echo a > both.md; save base; git push -q origin HEAD:main
+git checkout -q -b clean; echo b > own.md; save own
+git checkout -q -b clash; echo branch > both.md; save clash
+git checkout -q -b other main; echo o > other.md; save other
+git checkout -q main; echo main > both.md; echo m > main.md; save main; git push -q origin main
+${fn}
+say() { plain_merge "$(git rev-parse HEAD)" "$(git log -1 --format=%P | tr ' ' ,)" && echo "$1 plain" || echo "$1 work"; }
+git checkout -q clean; git merge -q --no-edit main; git push -q origin clean; say untouched
+git checkout -q -b edited; echo slipped > own.md; git add -A; git commit -q --amend --no-edit; git push -q origin edited; say edited
+git checkout -q clash; git merge -q main >/dev/null || true; echo resolved > both.md; save resolved; git push -q origin clash; say resolved
+git checkout -q -b foreign clean; git merge -q --no-edit other; git push -q origin foreign; say foreign
+git checkout -q other; git push -q origin other; say single`;
+  const run = spawnSync("bash", ["-c", sh], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expectLines(run, [
+    "untouched plain",
+    "edited work",
+    "resolved work",
+    "foreign work",
+    "single work",
+  ]);
 });
 
 test("a merged pull request labelled release-fix starts main's full check once; an unlabelled one starts nothing (T2132)", () => {
