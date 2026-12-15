@@ -55,6 +55,10 @@ esac
   // The hook asks GitHub nothing (T3223): a call would leave this note.
   writeFileSync(join(bin, "gh"), '#!/usr/bin/env bash\necho "$*" >> "$GH_LOG"\n');
   chmodSync(join(bin, "gh"), 0o755);
+  writeFileSync(
+    join(dir, "reader-families"),
+    "zorblax q\nquux q\ngpt q\nclaude p\nopus p\n@approver quux\n",
+  );
   const work = join(dir, "work");
   const env = {
     ...process.env,
@@ -66,6 +70,7 @@ esac
     FAKE_DOWN: "",
     FAKE_LEAK: "",
     GH_LOG: join(dir, "gh.log"),
+    SMITHABLE_READS: dir,
   };
   delete env.GIT_DIR;
   delete env.GIT_INDEX_FILE;
@@ -86,7 +91,7 @@ esac
 `,
   );
   chmodSync(join(work, ".githooks", "commit-msg"), 0o755);
-  for (const script of ["mark-verified.sh", "walk-record.mjs"])
+  for (const script of ["mark-verified.sh", "walk-record.mjs", "commit-model.sh"])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
@@ -393,6 +398,10 @@ test("a Co-Authored-By line may name a model on the outside list; the same name 
   run("git reset -q --hard HEAD~1");
   commit(23, "a fix", `${by}\nRead-by: Zorblax`);
   assert.match(run("git push -q origin c/x", extra).stderr, /names a reviewer/);
+  run("git reset -q --hard HEAD~1");
+  // A line that only looks like the trailer, in the text.
+  commit(24, "a fix", `Co-Authored-By: zorblax found it\n\nAnd fixed.\n\n${by}`);
+  assert.match(run("git push -q origin c/x", extra).stderr, /names a reviewer/);
 });
 
 test("a commit whose last paragraph lacks its model or its task is refused, with the lines to add (T3449)", () => {
@@ -413,6 +422,11 @@ test("a commit whose last paragraph lacks its model or its task is refused, with
     ["Co-Authored-By: Claude <t@example.invalid>\nTask: T12", "the model"],
     ["Co-Authored-By: Claude 5.5 <t@example.invalid>\nTask: T12", "the model"],
     ["Co-Authored-By: A Person <p@example.invalid>\nTask: T12", "the model"],
+    // Any word with a number is no model, nor is a family, a tool or a version under another's name.
+    ["Co-Authored-By: Person 2 <p@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: GPT 6.2 <t@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: Claude Quux 6.3 <t@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: Claude Opus <t@example.invalid>\nTask: T12", "the model"],
     // A line with no model hides nothing beside one that names it.
     [`${by}\nCo-Authored-By: Claude <t@example.invalid>\nTask: T12`, "the model"],
     [by, "its task"],
@@ -427,14 +441,14 @@ test("a commit whose last paragraph lacks its model or its task is refused, with
   }
   for (const body of [
     `${by}\nTask: T12`,
-    "Signed-off-by: A Person <p@example.invalid>\nCo-Authored-By: Astra 6.3 <t@example.invalid>\nTask: T12, T13\nSession: https://example.invalid/x",
+    "Signed-off-by: A Person <p@example.invalid>\nCo-Authored-By: Quux 6.3 <t@example.invalid>\nTask: T12, T13\nSession: https://example.invalid/x",
     `Co-Authored-By: A Person <p@example.invalid>\n${by}\nTask: T12`,
   ]) {
     const r = push(body);
     assert.equal(r.status, 0, r.stderr);
   }
-  // What GitHub or a bot committed.
-  assert.equal(push("x", { GIT_COMMITTER_EMAIL: "noreply@github.com" }).status, 0);
+  // A bot's commit passes; an edit made on GitHub's site is somebody's work.
+  assert.match(push("x", { GIT_COMMITTER_EMAIL: "noreply@github.com" }).stderr, /the model/);
   assert.equal(push("x", { GIT_AUTHOR_EMAIL: "1+dep[bot]@users.noreply.github.com" }).status, 0);
 });
 
@@ -466,6 +480,10 @@ git switch -q -c c/m main~1 && echo y > y.ts && git add -A && git commit -qm y`)
   r = run("git push -q origin c/h");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /does not name the model/);
+  // GitHub made that same merge itself: its own, never asked.
+  run("git commit -q --amend --no-edit", { ...bare, GIT_COMMITTER_EMAIL: "noreply@github.com" });
+  r = run("git push -q origin c/h");
+  assert.equal(r.status, 0, r.stderr);
   // A commit the remote already has is not asked again.
   run("git switch -q -c c/o main && git commit -q --allow-empty -m old", bare);
   run(

@@ -259,7 +259,7 @@ git add -A; git commit -q -m base; git push -q origin HEAD:main
 git checkout -q -b c/x
 ${gen ? "echo 2 > packages/cli/src/starters.gen.ts" : ""}
 echo branch > ${mode === "beyond" ? "notes.md" : "own.md"}
-git add -A; git commit -q -m branch ${mode === "signed" ? '-m "Co-Authored-By: Claude Opus 5.5 <t@example.invalid>\nTask: T12"' : ""}
+git add -A; git commit -q -m branch ${mode === "signed" ? '-m "Co-Authored-By: A Person 2 <p@example.invalid>\nCo-Authored-By: Claude Opus 5.5 <t@example.invalid>\nTask: T12"' : ""}
 ${mode === "signed" ? "git checkout -q main; echo m > m.md; git add -A; git commit -q -m m; git push -q origin main; git checkout -q c/x; git merge -q --no-edit main" : ""}
 git push -q origin c/x
 git checkout -q main
@@ -278,7 +278,8 @@ echo "pushed $([ "$(git rev-parse HEAD)" = "$(git rev-parse origin/c/x)" ] && ec
 echo "file $(cat packages/cli/src/starters.gen.ts)"
 echo "clean $([ -z "$(git status --porcelain)" ] && [ ! -e .git/MERGE_HEAD ] && echo yes || echo no)"
 git log -1 --format=%B`;
-  return spawnSync("bash", ["-c", sh], {
+  // $0 is the script the function comes from: it finds commit-model.sh beside it.
+  return spawnSync("bash", ["-c", sh, join(process.cwd(), "scripts", "merge-green.sh")], {
     cwd: dir,
     encoding: "utf8",
     timeout: HANG,
@@ -303,6 +304,7 @@ test("the merge is signed as the branch's last own commit, also when its head is
   const run = mergeMain("signed");
   expectLines(run, ["status 0", "pushed yes", "Task: T12"]);
   assert.match(run.stdout, /^Co-Authored-By: Claude Opus 5\.5 </m);
+  assert.doesNotMatch(run.stdout, /A Person/, "the model, not the person named before it");
 });
 
 test("a branch that merges main cleanly still gets its merge commit and refreshed files", () => {

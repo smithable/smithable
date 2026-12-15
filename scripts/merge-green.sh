@@ -267,7 +267,7 @@ merge_generated() {
     { git reset -q --hard "$start"; echo "#$pr: the regenerated files could not be staged."; return 1; }
   # Signed as the branch's own last commit that is no merge (a plain merge names nobody): its model and its task.
   local by task
-  by=$(git log -1 --no-merges --format='%(trailers:key=Co-Authored-By,valueonly)' "$start" --not origin/main | head -n 1)
+  by=$(git log -1 --no-merges --format='%(trailers:key=Co-Authored-By,valueonly)' "$start" --not origin/main | "$(dirname "$0")/commit-model.sh")
   task=$(git log -1 --no-merges --format='%(trailers:key=Task,valueonly)' "$start" --not origin/main | head -n 1)
   git commit -q -s -m "Merged main: generated files refreshed" --trailer "Co-Authored-By: ${by:-Claude <noreply@anthropic.com>}" ${task:+--trailer "Task: $task"} ||
     { git reset -q --hard "$start"; echo "#$pr: the merge of main could not be committed."; return 1; }
