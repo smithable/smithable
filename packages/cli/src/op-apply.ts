@@ -18,6 +18,7 @@ import {
   refusedArgs,
   resolveLook,
   type SpecIR,
+  sectionImages,
   setCheck,
   slotName,
   translationPath,
@@ -63,6 +64,7 @@ import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./pi
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
 import { recordRule } from "./rules.js";
+import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
 import {
@@ -97,6 +99,7 @@ export async function applyAndCheckpoint(
   out: { r?: OperationResult },
 ): Promise<number> {
   let plan = typeof given === "function" ? undefined : given;
+  const requestedRevision = flags.expectedRevision;
   if (flags.projectCheck && !flags.projectCheck()) {
     io.err("The current project changed while this request waited. Reopen its editor.\n");
     return 1;
@@ -186,7 +189,15 @@ export async function applyAndCheckpoint(
       return 0;
     }
   }
-  if (flags.expectedRevision && projectRevision(dir) !== flags.expectedRevision) {
+  // An interruption after publishing the runtime leaves its commit at HEAD. First recover a
+  // possible half-written app edit on top of it, then use the runtime commit's original revision.
+  const revisionMoved = !!requestedRevision && projectRevision(dir) !== requestedRevision;
+  if (revisionMoved && name !== "applyTheme" && runtimeMatches(dir, requestedRevision)) {
+    const recovered = recoverCutOff(dir);
+    if (recovered) io.err(recovered);
+  }
+  const resumedRuntime = revisionMoved && runtimeContinues(dir, requestedRevision);
+  if (revisionMoved && !resumedRuntime) {
     io.err(
       name === "applyTheme"
         ? "The project source changed since this draft opened. Reload the saved look; the draft was not written.\n"
@@ -200,6 +211,39 @@ export async function applyAndCheckpoint(
     io.out("Nothing to change.\n");
     return 0;
   }
+  // Recover the prior authored operation before evaluating drift against its generation lock.
+  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
+  if (recovered) io.err(recovered);
+  if (replacesFile && recovered && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
+    io.err("The project changed during recovery. Reload the file before saving.\n");
+    return 1;
+  }
+  const runtime = await runtimePreflight(dir, io, flags.setup, flags.runtimeChecking);
+  if (runtime.update && flags.outcome)
+    flags.outcome.runtime = { commit: runtime.update.commit, revision: projectRevision(dir) };
+  if (!runtime.ok) {
+    if (flags.outcome) flags.outcome.runtimeFailed = true;
+    return 1;
+  }
+  if (runtime.update || resumedRuntime) {
+    const revision = projectRevision(dir);
+    if (
+      (flags.projectCheck && !flags.projectCheck()) ||
+      (runtime.update && !runtimeContinues(dir, runtime.update.base))
+    ) {
+      io.err(
+        "The app changed during the runtime update. Review the current app before applying the pending edit.\n",
+      );
+      return 1;
+    }
+    flags = {
+      ...flags,
+      expectedRevision: revision,
+      ...(flags.confirmation
+        ? { confirmation: { ...flags.confirmation, mediaChoice: false } }
+        : {}),
+    };
+  }
   if (typeof given === "function") {
     const built = given(dir);
     if (typeof built === "string") {
@@ -211,15 +255,6 @@ export async function applyAndCheckpoint(
   lap("start");
   if (name !== "applyTheme") ensureRepository(dir);
   lap("repository");
-  // A change cut off before (killed mid-way) is put back first, under this lock (T1996). A plan a
-  // caller built before the lock from the half-written files is refused by its revision check
-  // first, so the person may see that conflict before this recovery's message: retrying works.
-  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
-  if (recovered) io.err(recovered);
-  if (replacesFile && recovered && projectRevision(dir) !== flags.expectedRevision) {
-    io.err("The project changed during recovery. Reload the file before saving.\n");
-    return 1;
-  }
   const own = ownRepository(dir);
   const refused = own
     ? uncommittedRefusal(dir, "so the operation can be undone on its own")
@@ -379,7 +414,13 @@ export async function applyAndCheckpoint(
   if (placing?.recolour) {
     const themeSource = result.files.ux ?? files.ux;
     const themes = files.themes ?? [];
-    const ux = themeSource && validateUx({ path: UX, text: themeSource }, after, themes).ux;
+    const contentText = result.files.content ?? files.content;
+    const content = contentText
+      ? validateContent({ path: CONTENT, text: contentText }, after).content
+      : undefined;
+    const ux =
+      themeSource &&
+      validateUx({ path: UX, text: themeSource }, after, themes, auth, sectionImages(content)).ux;
     if (!ux) {
       io.err("The current theme could not be read for recolouring.\n");
       return 1;
@@ -755,7 +796,7 @@ export async function applyAndCheckpoint(
     // envelope, in a trailer of their own (the retry check reads it), not in the operation's record.
     const applied =
       name === "applyTheme" && flags.requestId
-        ? `Smithable-Apply: ${JSON.stringify({ requestId: flags.requestId, revision: applyBaseRevision })}\n`
+        ? `Smithable-Apply: ${JSON.stringify({ requestId: flags.requestId, revision: requestedRevision ?? applyBaseRevision })}\n`
         : "";
     // A look is presentation only: its snapshot rolls back a failed apply, but its undo puts no
     // database back and asks nothing about records added since, a sign-in among them (T2846).

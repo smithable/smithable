@@ -144,9 +144,11 @@ export function oldEnvironment(
     Object.entries(from).filter(
       ([name]) =>
         ["PATH", "LANG", "LC_ALL", "TZ", "TERM", "TMPDIR"].includes(name) ||
-        // Node's own, and where the machine's package store is.
+        // Node and the local package and package-manager caches.
         (name.startsWith("NODE_") && name !== "NODE_OPTIONS") ||
-        /^(pnpm_config_store_dir|pnpm_config_virtual_store_dir|PNPM_HOME)$/.test(name),
+        /^(pnpm_config_(?:store|virtual_store)_dir|PNPM_HOME|COREPACK_(?:HOME|ENABLE_DOWNLOAD_PROMPT))$/.test(
+          name,
+        ),
     ),
   );
   return {

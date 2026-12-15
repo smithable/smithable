@@ -20,7 +20,7 @@ import { contextOperations } from "./sections/context-operations.js";
 import { peopleOperations } from "./sections/people-operations.js";
 import { uxOperations } from "./sections/ux-operations.js";
 import { placeholdersOf } from "./template.js";
-import { validateUx } from "./ux.js";
+import { sectionImages, validateUx } from "./ux.js";
 
 export interface Companion {
   key: Exclude<keyof Editors, "spec" | "themes" | "translations">;
@@ -201,15 +201,27 @@ const ux: Companion = {
   key: "ux",
   file: "smithable.ux.yml",
   empty: "smithableUx: 0.1\n",
-  check: (text, ir, files) =>
-    validateUx(
+  check: (text, ir, files) => {
+    const auth = files?.auth
+      ? validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth
+      : undefined;
+    const content =
+      files?.content && ir.pages.some((p) => p.sections.some((s) => s.kind === "callToAction"))
+        ? validateContent(
+            { path: "smithable.content.yml", text: files.content },
+            ir,
+            undefined,
+            auth,
+          ).content
+        : undefined;
+    return validateUx(
       { path: "smithable.ux.yml", text },
       ir,
       files?.themes,
-      files?.auth
-        ? validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth
-        : undefined,
-    ).diagnostics,
+      auth,
+      sectionImages(content),
+    ).diagnostics;
+  },
   operations: uxOperations,
   follow(editor, effect, ir) {
     if (effect.kind === "rename-page") {

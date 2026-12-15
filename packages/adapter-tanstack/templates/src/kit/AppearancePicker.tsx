@@ -33,7 +33,7 @@ export function AppearancePicker({ className, icon }: { className?: string; icon
   };
   if (icon) {
     const Icon = ICON[choice];
-    const name = `${w.appearance}: ${names[choice]}`;
+    const name = w.appearanceButton(names[choice], names[NEXT[choice]]);
     return (
       <button
         type="button"
@@ -41,7 +41,8 @@ export function AppearancePicker({ className, icon }: { className?: string; icon
         data-choice={choice}
         aria-label={name}
         title={name}
-        onClick={() => choose(NEXT[choice])}
+        // From the kept choice: a click can come before the effect has read it.
+        onClick={() => choose(NEXT[storedAppearance()])}
         className={`inline-flex size-11 items-center justify-center rounded-md hover:text-foreground lg:size-8 ${className ?? ""}`}
       >
         <Icon aria-hidden className="size-4" />

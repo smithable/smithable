@@ -90,6 +90,7 @@ export const w = {
   anything: "Vad som helst",
   apiIsAt: "API:et finns på",
   appearance: "Utseende",
+  appearanceButton: (now: string, next: string) => `Utseende: ${now}. Byt till ${next}`,
   appearanceDark: "Mörkt",
   appearanceLight: "Ljust",
   appearanceSystem: "System",

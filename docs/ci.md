@@ -31,7 +31,7 @@ sudo install -d -o "$USER" -g smithable-gate -m 2775 /var/lib/smithable-gate
 # Node and pnpm for that user, where the job looks for them (fnm's default alias)
 sudo -u smithable-ci -H bash -c 'curl -fsSL https://fnm.vercel.app/install | bash -s -- --skip-shell &&
   ~/.local/share/fnm/fnm install --lts && ~/.local/share/fnm/fnm default lts-latest &&
-  PATH=$HOME/.local/share/fnm/aliases/default/bin:$PATH corepack enable'
+  PATH=$HOME/.local/share/fnm/aliases/default/bin:$PATH npm install --global pnpm'
 
 # The runner
 ver=$(gh api repos/actions/runner/releases/latest --jq .tag_name | sed 's/^v//')

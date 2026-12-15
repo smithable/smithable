@@ -448,6 +448,7 @@ export {
   recordPicture,
   recordSummary,
   SECTION_LOOKS,
+  sectionImages,
   stagePage,
   THEME_PRESETS,
   TONES,

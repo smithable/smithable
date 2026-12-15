@@ -11,6 +11,7 @@ import {
   type ContentIR,
   paymentProviderOf,
   type SpecIR,
+  sectionImages,
   type UxIR,
   validateAuth,
   validateContent,
@@ -67,7 +68,13 @@ function reviewsOf(files: Files) {
         | undefined)
     : undefined;
   const ux = files.ux
-    ? (validateUx({ path: "smithable.ux.yml", text: files.ux }, ir).ux as UxIR | undefined)
+    ? (validateUx(
+        { path: "smithable.ux.yml", text: files.ux },
+        ir,
+        [],
+        auth,
+        sectionImages(content),
+      ).ux as UxIR | undefined)
     : undefined;
   return reviewsFor(ir, auth, content, ux, files.context);
 }

@@ -132,12 +132,13 @@ running() {
 
 # The unit runs now going (scripts/verify.sh keeps a note "$home/.verify.<pid>" while it runs): one line
 # "<session><TAB><worktree>" each. A note whose run is gone is dropped (T2417).
+# GATE_VERIFY_PROC names a fixture directory for the tests.
 verifying() {
   local t pid who where
   for t in "$home"/.verify.*; do
     [ -e "$t" ] || continue
     pid=${t##*.}
-    if [[ $pid =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'verify\.sh'; then
+    if [[ $pid =~ ^[0-9]+$ ]] && tr '\0' ' ' 2>/dev/null < "${GATE_VERIFY_PROC:-/proc}/$pid/cmdline" | grep -q 'verify\.sh'; then
       IFS=$'\t' read -r who where < "$t" || continue
       printf '%s\t%s\n' "$who" "$where"
     else

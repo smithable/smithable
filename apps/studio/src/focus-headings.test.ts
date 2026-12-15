@@ -16,7 +16,9 @@ const openingTags = (text: string, name: RegExp) => {
     let quote = "";
     for (let i = start.index; i < text.length; i++) {
       const c = text[i];
-      if (quote) quote = c === quote ? "" : quote;
+      // A backslash escapes in an expression's string only; in a plain attribute it is a character.
+      if (quote && depth > 0 && c === "\\") i++;
+      else if (quote) quote = c === quote ? "" : quote;
       else if (c === '"' || c === "'" || c === "`") quote = c;
       else if (c === "{") depth++;
       else if (c === "}") depth--;
@@ -43,5 +45,11 @@ test("a heading Studio focuses draws no focus outline", () => {
   expect(openingTags('<h2 ref={(el) => save(el)} tabIndex={-1} className="a">', /<h2/g)).toEqual([
     '<h2 ref={(el) => save(el)} tabIndex={-1} className="a">',
   ]);
+  for (const tag of [
+    String.raw`<h2 title={'It\'s > "here"'} tabIndex={-1}>`,
+    String.raw`<h2 title={"a \\"} tabIndex={-1}>`,
+    String.raw`<h2 title="C:\" tabIndex={-1}>`,
+  ])
+    expect(openingTags(`${tag}It's</h2><p>`, /<h2/g)).toEqual([tag]);
   expect(plain('<h2 className="hover:outline-none">')).toBe(false);
 });

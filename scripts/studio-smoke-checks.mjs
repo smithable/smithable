@@ -71,9 +71,9 @@ async function checkBuilder(page, phone) {
     .first();
   if (!(await pages.evaluate((details) => details.open)))
     await pages.locator("summary").first().click();
-  const start = await openFormEntry(page, pages, "Start");
+  const start = await openFormEntry(pages, "start");
   // The page's own title, listed before its sections' (whose heroes have a title too, T2472).
-  const title = start.getByRole("textbox", { name: "title", exact: true }).first();
+  const title = start.getByRole("textbox", { name: "Title", exact: true }).first();
   await title.fill("Edited in No code");
   await title.press("Tab");
   await showPreview();
@@ -269,7 +269,18 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
           content: '[data-guide="preview"] { display: none; }',
         });
         await page.locator("[data-guide-card]").waitFor({ state: "detached" });
+        assert.equal(
+          await page.evaluate(() =>
+            Object.keys(localStorage).some((key) => key.startsWith("guideDone:")),
+          ),
+          false,
+          "losing the target should leave the guide unfinished",
+        );
         await hidden.evaluate((style) => style.remove());
+        await openStudioGuide(page);
+        const guide = page.locator('[data-guide-card="preview"]:visible');
+        await guide.getByRole("button", { name: "Skip guide", exact: true }).click();
+        await page.locator("[data-guide-card]").waitFor({ state: "detached" });
       } else {
         await openSmith(page);
         await page.getByRole("button", { name: "Skip the guide", exact: true }).click();

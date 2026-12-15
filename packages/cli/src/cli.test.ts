@@ -83,6 +83,45 @@ test("new requires a directory and a known starter", async () => {
   );
 });
 
+test("website content accepts --no-sample-data", async () => {
+  const project = await import("./new.js");
+  const create = vi.spyOn(project, "create").mockResolvedValue(0);
+  const io = captureIo();
+  try {
+    const site = "https://example.test";
+    expect(await run(["content", "--from", site, "app", "--no-sample-data"], io), io.stderr).toBe(
+      0,
+    );
+    expect(create).toHaveBeenCalledWith(
+      "app",
+      io,
+      undefined,
+      expect.objectContaining({ from: site, stopAt: "content", sampleData: false }),
+    );
+  } finally {
+    create.mockRestore();
+  }
+});
+
+test("new accepts --no-pictures with a full website import", async () => {
+  const project = await import("./new.js");
+  const create = vi.spyOn(project, "create").mockResolvedValue(0);
+  const io = captureIo();
+  try {
+    const site = "https://example.test";
+    const args = ["new", "app", "--from", site, "--content", "full", "--no-pictures"];
+    expect(await run(args, io), io.stderr).toBe(0);
+    expect(create).toHaveBeenCalledWith(
+      "app",
+      io,
+      undefined,
+      expect.objectContaining({ from: site, contentMode: "full", noPictures: true }),
+    );
+  } finally {
+    create.mockRestore();
+  }
+});
+
 test("a command's own help, an operation's help from its schema, and the completion script", async () => {
   const io = captureIo();
   expect(await run(["deploy", "--help"], io)).toBe(0);

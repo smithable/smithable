@@ -299,6 +299,8 @@ export type Proposal = { usage: string; id: string } & (
 export interface Result {
   ok: boolean;
   output: string;
+  runtime?: { commit: string; revision: string };
+  retry?: boolean;
   /** Structured validation refusals, including a plain sentence and editor target when known. */
   diagnostics?: import("@smithable/core").Diagnostic[];
   /** A change that loses data: ask, then send it again confirmed. */
@@ -446,7 +448,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 export const EXPECT_RELOAD = "smithable:expect-reload";
 const changing = async <R extends Result>(result: Promise<R>): Promise<R> => {
   const r = await result;
-  if (r.ok) window.dispatchEvent(new Event(EXPECT_RELOAD));
+  if (r.ok || r.runtime) window.dispatchEvent(new Event(EXPECT_RELOAD));
   return r;
 };
 
@@ -786,7 +788,7 @@ export const api = {
     call<{ ok: boolean; waiting: string[] }>("/api/waiting", change),
   events(
     onEvent: (
-      event: "changed" | "log" | "open" | "making" | "waiting" | "beta" | "people",
+      event: "changed" | "log" | "open" | "making" | "waiting" | "beta" | "people" | "runtime",
       data: unknown,
     ) => void,
   ): () => void {
@@ -795,6 +797,9 @@ export const api = {
     source.addEventListener("open", () => onEvent("open", null));
     source.addEventListener("changed", (e) =>
       onEvent("changed", JSON.parse((e as MessageEvent).data)),
+    );
+    source.addEventListener("runtime", (e) =>
+      onEvent("runtime", (e as MessageEvent).data === "true"),
     );
     source.addEventListener("log", (e) => onEvent("log", JSON.parse((e as MessageEvent).data)));
     source.addEventListener("making", (e) =>

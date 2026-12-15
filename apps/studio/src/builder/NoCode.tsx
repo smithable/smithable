@@ -240,6 +240,18 @@ export function NoCode({
   useEffect(() => {
     if (pending.current) schedule();
   });
+  // A place the user opens in the panel wins over a page the preview reported before it: the
+  // follow waiting for focus to leave would otherwise close what they are working in (T2051).
+  useEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const chose = (event: MouseEvent) => {
+      if (event.isTrusted && (event.target as Element | null)?.closest?.("summary"))
+        pending.current = undefined;
+    };
+    node.addEventListener("click", chose, true);
+    return () => node.removeEventListener("click", chose, true);
+  }, []);
   useEffect(() => {
     const changed = () => schedule();
     const receive = (event: MessageEvent) => {
@@ -525,7 +537,7 @@ export function NoCode({
                 />
               </UxSource>
             ) : sub === "who" ? (
-              <WhoCan spec={spec} run={run} authText={project.files.auth} />
+              <WhoCan spec={spec} run={run} authText={project.files.auth} scope={project.name} />
             ) : (
               <div className="divide-y divide-line">
                 <ContentIdentity spec={spec} run={run} />

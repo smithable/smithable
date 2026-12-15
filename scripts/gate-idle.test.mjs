@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { on, once } from "node:events";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -29,6 +29,11 @@ process.on("exit", () => rmSync(ownTmp, { recursive: true, force: true }));
 delete process.env.GATE_IDLE_GATES_ONLY;
 // The machine's own load must not hold these gates up (T2817): the one test of the wait sets it itself.
 process.env.GATE_LOAD_WAIT = "0";
+// Tests of the boot sweep provide their own systemctl. Other tests have no boot in progress.
+const ownBin = join(ownTmp, "bin");
+mkdirSync(ownBin);
+writeFileSync(join(ownBin, "systemctl"), "#!/bin/sh\necho active\n", { mode: 0o755 });
+process.env.PATH = `${ownBin}:${process.env.PATH}`;
 // Out of any repository too: in a worktree, gate.sh first lints the files it changed against main,
 // minutes on a loaded machine and a branch far behind main. The one test of that lint (T1780) makes
 // a repository of its own.
@@ -91,22 +96,31 @@ test("an argument it does not know exits 2 and queues no gate", () => {
 test("while its checks run, the log gets the load and the busiest processes", () => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-load-"));
   try {
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    // Let the sampler reach top before the job ends, even if the sampler starts late.
+    writeFileSync(
+      join(bin, "top"),
+      '#!/bin/sh\nprintf "top - first\ntop - second\n999999999 x x x x x x x 12.5\n"\necho sampled > "$GATE_HOME/left"\n',
+      { mode: 0o755 },
+    );
     const r = spawnSync("bash", [gate], {
       env: {
         ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
         GATE_HOME: home,
         SESSION: "t",
-        GATE_RUN: "sleep 3.5",
+        GATE_RUN: untilLeft(),
         GATE_LOAD_EVERY: "1",
       },
       encoding: "utf8",
+      timeout: HANG,
     });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /gate\.sh: \d\d:\d\d load [\d.]+ [\d.]+ [\d.]+; busiest:\n/);
-    // Under heavy load top may not finish before the gate ends, or a process may exit between top and
-    // ps, so rows are optional (T1553); each row that is there has its pid, its share and a folder.
-    for (const row of r.stdout.split("\n").filter((l) => l.startsWith("  "))) {
-      assert.match(row, /^ {2}\d+ [\d.]+% .* in /);
+    // The gate can finish while the sampler formats its rows (T1553).
+    for (const row of r.stdout.split("\n").filter((line) => line.startsWith("  "))) {
+      assert.match(row, /^ {2}999999999 12\.5% .* in -$/);
     }
     assert.doesNotMatch(r.stdout, / in \//, "no full path");
     assert.equal(idle(home), 0, "the lock is free again");
@@ -170,18 +184,17 @@ test("the wait for that file ends without it, and when its folder goes (T2325)",
       timeout: HANG / 2,
     });
     t.after(() => job.kill());
-    const ended = new Promise((done, fail) => job.on("error", fail).on("close", done));
-    await Promise.race([
-      new Promise((done) => job.stdout.once("data", done)),
-      ended.then((code) => assert.fail(`ended (${code}) before a turn`)),
-    ]);
-    await new Promise((done) => setTimeout(done, 1000));
-    assert.equal(job.exitCode, null, "it waits while the folder is there");
-    rmSync(folder, { recursive: true });
-    // A job that misses it fails the test in seconds, not at the timeout above (T2338).
-    const late = setTimeout(() => job.kill(), 10_000);
-    assert.equal(await ended, 1, "no folder, no wait");
-    clearTimeout(late);
+    const ended = once(job, "close");
+    let turns = 0;
+    for await (const line of createInterface({ input: job.stdout })) {
+      assert.equal(line, "up");
+      if (++turns === 2) {
+        rmSync(folder, { recursive: true });
+        break;
+      }
+    }
+    assert.equal(turns, 2, "it checks again while the folder is there");
+    assert.deepEqual(await ended, [1, null], "no folder, no wait");
     writeFileSync(join(home, "left"), "1\n");
     assert.equal(wait(home, 2).status, 0, "the file is there");
   } finally {
@@ -283,6 +296,7 @@ test("a gate waits for the load to fall below the cores, no longer than its limi
     new Promise((resolve) => {
       writeFileSync(loadfile, `${load} 1.00 1.00 1/100 1\n`);
       const child = spawn("bash", [gate], {
+        timeout: HANG,
         env: {
           ...process.env,
           GATE_HOME: home,
@@ -418,111 +432,86 @@ test("a format error in a changed file stops a heavy run before it queues (T1780
   }
 });
 
-// A unit run (scripts/verify.sh) names itself beside the lock; the test's stand-in is any live process
-// whose command line says verify.sh (T2417).
-const unitRun = async (home, t) => {
-  const run = spawn("bash", ["-c", `exec -a verify.sh "$BASH" -c 'echo ready; read -r _'`]);
-  t.after(() => run.kill());
-  await once(run.stdout, "data", { signal: AbortSignal.timeout(HANG) });
-  writeFileSync(join(home, `.verify.${run.pid}`), "x\t/tmp/wt-x\n");
-  return run;
+// A unit run names itself beside the lock and has a matching process command line (T2417).
+const verifier = (home, command = "verify.sh") => {
+  const pid = "123";
+  const proc = join(home, "proc");
+  const cmdline = join(proc, pid, "cmdline");
+  mkdirSync(join(proc, pid), { recursive: true });
+  writeFileSync(cmdline, `bash\0${command}\0`);
+  writeFileSync(join(home, `.verify.${pid}`), "x\t/tmp/wt-x\n");
+  return { proc, cmdline, note: join(home, `.verify.${pid}`) };
 };
 
-test("a unit run counts as busy for --idle and --queue, not for the gates' own check; a stale note goes (T2417)", async (t) => {
+test("a unit run counts as busy for --idle and --queue, not for the gates' own check; a stale note goes (T2417)", (t) => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-verify-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const env = { ...process.env, GATE_HOME: home, SESSION: "t" };
-  const run = await unitRun(home, t);
-  assert.equal(idle(home), 1, "a unit run goes");
-  const gatesOnly = spawnSync("bash", [gate, "--idle"], {
-    env: { ...env, GATE_IDLE_GATES_ONLY: "1" },
-  });
-  assert.equal(gatesOnly.status, 0, "verify.sh's own check asks about gates alone");
-  const queue = spawnSync("bash", [gate, "--queue"], { env, encoding: "utf8" });
-  assert.match(queue.stdout, /^unit run: x in \/tmp\/wt-x$/m);
-  const exited = once(run, "exit");
-  run.stdin.end();
-  await exited;
-  assert.equal(idle(home), 0, "it ended: its note does not count");
-  assert.equal(existsSync(join(home, `.verify.${run.pid}`)), false, "and is dropped");
-  // A note whose pid is some other live process (a reused pid) does not count either.
-  writeFileSync(join(home, `.verify.${process.pid}`), "x\t/tmp/wt-x\n");
-  assert.equal(idle(home), 0, "not a verify.sh");
+  const { proc, cmdline, note } = verifier(home);
+  const env = { ...process.env, GATE_HOME: home, GATE_VERIFY_PROC: proc, SESSION: "t" };
+  const ask = (flag, overrides) =>
+    spawnSync("bash", [gate, flag], { env: { ...env, ...overrides }, timeout: HANG });
+
+  assert.equal(ask("--idle").status, 1, "a unit run goes");
+  assert.equal(
+    ask("--idle", { GATE_IDLE_GATES_ONLY: "1" }).status,
+    0,
+    "verify.sh's own check asks about gates alone",
+  );
+  assert.match(ask("--queue").stdout.toString(), /^unit run: x in \/tmp\/wt-x$/m);
+  rmSync(cmdline);
+  assert.equal(ask("--idle").status, 0, "it ended: its note does not count");
+  assert.equal(existsSync(note), false, "and is dropped");
+
+  verifier(home, "some-other-command");
+  assert.equal(ask("--idle").status, 0, "a reused pid is not a verify.sh run");
 });
 
 test("a job in the gate's turn waits for a unit run, up to GATE_VERIFY_MAX (T2417)", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "smithable-gate-verifywait-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const bin = join(home, "bin");
-  mkdirSync(bin);
-  // Make the first process probe cross a SECONDS tick even on an idle machine.
-  writeFileSync(
-    join(bin, "tr"),
-    `#!/bin/bash
-if [ "$1" = '\\0' ] && [ ! -e "$GATE_HOME/probed" ]; then
-  : > "$GATE_HOME/probed"
-  sleep 1.1
-fi
-PATH=\${PATH#*:} exec tr "$@"
-`,
-    { mode: 0o755 },
-  );
-  // Release the verifier only after the gate actually enters its polling sleep.
-  writeFileSync(
-    join(bin, "sleep"),
-    `#!/bin/bash
-if [ "$1" = 2 ] && [ -e "$GATE_HOME/probed" ]; then
-  echo 'fixture: gate entered the wait'
-fi
-PATH=\${PATH#*:} exec sleep "$@"
-`,
-    { mode: 0o755 },
-  );
-  const env = { ...process.env, GATE_HOME: home, SESSION: "t", GATE_RUN: "echo job-ran" };
-  const run = await unitRun(home, t);
+  const { proc, cmdline } = verifier(home);
+  const env = {
+    ...process.env,
+    GATE_HOME: home,
+    GATE_VERIFY_PROC: proc,
+    UNIT_CMDLINE: cmdline,
+    SESSION: "t",
+  };
   const gateRun = spawn("bash", [gate], {
-    env: {
-      ...env,
-      PATH: `${bin}:${process.env.PATH}`,
-      UNIT_PID: String(run.pid),
-      GATE_RUN: `! grep -aq 'verify\\.sh' "/proc/$UNIT_PID/cmdline" 2>/dev/null && echo job-ran`,
-    },
+    env: { ...env, GATE_RUN: 'test ! -e "$UNIT_CMDLINE" && echo job-ran' },
+    timeout: HANG,
   });
   t.after(() => gateRun.kill());
   let out = "";
-  gateRun.stdout.on("data", (d) => (out += d));
-  const lines = createInterface({ input: gateRun.stdout });
+  gateRun.stdout.on("data", (chunk) => (out += chunk));
   const ended = once(gateRun, "close");
-  const entered = async () => {
-    for await (const [line] of on(lines, "line", { signal: AbortSignal.timeout(HANG) })) {
-      if (line === "fixture: gate entered the wait") return;
-    }
-  };
-  await Promise.race([
-    entered(),
-    ended.then(() => assert.fail(`Gate exited before its wait message: ${out}`)),
-  ]);
-  assert.match(out, /waiting for a unit run to end \(x\s+\/tmp\/wt-x/);
-  assert.doesNotMatch(out, /job-ran\n/, "the job waits while the unit run goes");
-  run.stdin.end();
+  let waited = false;
+  for await (const line of createInterface({ input: gateRun.stdout })) {
+    if (!line.includes("waiting for a unit run to end")) continue;
+    assert.match(line, /waiting for a unit run to end \(x\s+\/tmp\/wt-x/);
+    assert.doesNotMatch(out, /^job-ran$/m, "the job waits while the unit run goes");
+    rmSync(cmdline);
+    waited = true;
+    break;
+  }
+  assert.ok(waited, `Gate exited before its wait message: ${out}`);
   assert.deepEqual(await ended, [0, null]);
   assert.equal(out.match(/waiting for a unit run to end/g)?.length, 1);
   assert.match(out, /^job-ran$/m, "it ran once the unit run ended");
-  // The cap: a unit run that never ends holds the job for GATE_VERIFY_MAX seconds, not for ever.
-  const stuck = await unitRun(home, t);
+
+  const stuck = verifier(home);
   const capped = spawnSync("bash", [gate], {
-    env: { ...env, GATE_VERIFY_MAX: "1" },
+    env: {
+      ...env,
+      GATE_VERIFY_MAX: "1",
+      GATE_RUN: 'test -e "$UNIT_CMDLINE" && echo job-ran',
+    },
     encoding: "utf8",
     timeout: HANG,
   });
-  assert.equal(capped.status, 0, capped.stderr);
-  assert.match(capped.stdout, /^job-ran$/m);
-  assert.equal(
-    stuck.exitCode,
-    null,
-    "the fixture was still running when the cap let the job start",
-  );
-  stuck.stdin.end();
+  assert.equal(capped.status, 0, capped.stderr || capped.error?.message);
+  assert.match(capped.stdout, /^job-ran$/m, "the cap let the job start");
+  assert.ok(existsSync(stuck.cmdline), "the fixture was still running");
 });
 
 test("verify.sh keeps its note while the unit run goes and removes it after (T2417)", (t) => {

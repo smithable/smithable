@@ -386,7 +386,9 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         : readWebsiteAssetReviewCommand(dir, io);
     case "content": {
       const known = new Set(COMMANDS.find((entry) => entry.name === "content")?.options);
-      const unused = Object.keys(values).find((option) => !known.has(option));
+      const unused = Object.keys(values).find(
+        (option) => !known.has(option) && !known.has(`no-${option}`),
+      );
       if (unused) {
         io.err(
           `Unknown option for content: --${unused}. Run "smithable content --help" for its options.\n`,
@@ -405,7 +407,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         const code = await create(args[0], io, undefined, {
           from: values.from,
           stopAt: "content",
-          sampleData: values["no-sample-data"] !== true,
+          sampleData: values["sample-data"] !== false,
           ...(values.admin ? { admin: values.admin } : {}),
           ...(values.name ? { name: values.name } : {}),
           ...(values.timezone ? { timezone: values.timezone } : {}),
@@ -422,7 +424,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       const code = await create(args[1], io, undefined, {
         describe: args[0],
         stopAt: "content",
-        sampleData: values["no-sample-data"] !== true,
+        sampleData: values["sample-data"] !== false,
         ...(values.admin ? { admin: values.admin } : {}),
         ...(values.name ? { name: values.name } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
@@ -432,7 +434,9 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     }
     case "new": {
       const known = new Set(COMMANDS.find((entry) => entry.name === "new")?.options);
-      const unused = Object.keys(values).find((option) => !known.has(option));
+      const unused = Object.keys(values).find(
+        (option) => !known.has(option) && !known.has(`no-${option}`),
+      );
       if (unused) {
         io.err(
           `Unknown option for new: --${unused}. Run "smithable new --help" for its options.\n`,
@@ -488,10 +492,11 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.admin ? { admin: values.admin } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
         withPictures: values["with-pictures"] === true,
-        noPictures: values["no-pictures"] === true,
+        noPictures: values.pictures === false,
         interpretSiteImages: values["interpret-site-images"] === true,
         yes: values.yes === true,
-        sampleData: values["no-sample-data"] !== true,
+        sampleData: values["sample-data"] !== false,
+        measureLook: true,
       });
     }
     case "clarify":
@@ -633,18 +638,19 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
 
 const CONFIG = {
   allowPositionals: true,
+  // parseArgs returns the positive key with false for a negated boolean.
   allowNegative: true,
   options: {
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },
     force: { type: "boolean" },
-    "no-sample-data": { type: "boolean" },
+    "sample-data": { type: "boolean" },
     name: { type: "string" },
     admin: { type: "string" },
     timezone: { type: "string" },
     use: { type: "boolean" },
     "with-pictures": { type: "boolean" },
-    "no-pictures": { type: "boolean" },
+    pictures: { type: "boolean" },
     "from-draft": { type: "boolean" },
     restyle: { type: "string" },
     style: { type: "string" },

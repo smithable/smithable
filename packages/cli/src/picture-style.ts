@@ -655,7 +655,7 @@ export async function placeStyle(
 }
 
 /** The width and height of a WebP file, from its header (as the app kit's uploads.ts reads it). */
-function webpSize(bytes: Uint8Array): { width: number; height: number } | undefined {
+export function webpSize(bytes: Uint8Array): { width: number; height: number } | undefined {
   const text = (at: number, n: number) => String.fromCharCode(...bytes.subarray(at, at + n));
   if (bytes.length < 30 || text(0, 4) !== "RIFF" || text(8, 4) !== "WEBP") return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -798,6 +798,7 @@ export function pictureWords(
   key: "src" | "file",
   name: string,
   entry: Pick<VersionEntry, "alt" | "generated">,
+  replacement?: string,
 ): string | undefined {
   if (!existsSync(path)) return undefined;
   const editor = new YamlEditor(treeText(path));
@@ -813,6 +814,7 @@ export function pictureWords(
   for (const at of found) {
     const put = (k: string, v: string | boolean) =>
       editor.has([...at, k]) ? editor.set([...at, k], v) : editor.add(at, k, v);
+    if (replacement) put(key, replacement);
     put("alt", entry.alt);
     put("generated", entry.generated ?? true);
     for (const k of ["width", "widths", "kept"])

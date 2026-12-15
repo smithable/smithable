@@ -864,6 +864,8 @@ Four things change over time, each on its own track:
 
 Generation and maintenance report a known difference in `stackPinsHash` on its own line. The hash covers the package manager, managed package groups, overrides and retired override keys. A legacy lock without a hash has unknown pins. The hosted prepared package set uses its own key for the complete project's install inputs.
 
+A known engine, kit or pins difference on the same stack profile is applied in a [checked runtime commit](design/runtime-preflight.md) before the next operation that generates the app. A failed runtime check leaves the edit unapplied. A successful runtime update stays in history when the edit stops or is undone. Hosted startup uses the recorded runtime. Standalone `generate`, `run` and `preview` direct the user to `smithable upgrade` when they detect a difference.
+
 `smithable upgrade` goes through the normal change pipeline (§8), so it is checkpointed, tested and undoable:
 
 ```text

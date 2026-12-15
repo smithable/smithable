@@ -5,6 +5,7 @@ export { recordSummary } from "./record-emphasis.js";
 
 import { isScalar, LineCounter, type ParsedNode, parseDocument } from "yaml";
 import type { AuthIR } from "./auth.js";
+import type { ContentIR } from "./content.js";
 import "./brand.js";
 import { checkKeys, mapEntries, readBoolean, readNameList, readString } from "./context.js";
 import { UxDefaultContext } from "./default-context.js";
@@ -349,6 +350,18 @@ export function emptyUx(): UxIR {
   };
 }
 
+/** Only section names need to travel with the theme editor's project snapshot. */
+export function sectionImages(content?: ContentIR): Record<string, string[]> {
+  return Object.fromEntries(
+    Object.entries(content?.pages ?? {}).map(([id, page]) => [
+      id,
+      Object.entries(page.sections ?? {})
+        .filter(([, section]) => section.image)
+        .map(([name]) => name),
+    ]),
+  );
+}
+
 /** Parses smithable.ux.yml and checks every page and field it names against the spec. */
 export function validateUx(
   file: { path: string; text: string },
@@ -360,6 +373,7 @@ export function validateUx(
    * that refusal cannot fire, so a caller with the auth file passes it.
    */
   auth?: AuthIR,
+  images?: Record<string, string[]>,
 ): { ux?: UxIR; diagnostics: Diagnostic[] } {
   const lines = new LineCounter();
   const doc = parseDocument(file.text, {
@@ -1411,7 +1425,7 @@ export function validateUx(
     if (problem) ctx.prepared?.skipped.set(fact, problem);
   }
   checkBands(ctx, ux, bands, themes);
-  checkFields(ctx, ux, fieldLooks, themes);
+  checkFields(ctx, ux, fieldLooks, themes, ir, auth, images);
   // Glass where it is written: a section's own, else its page's (inherited, the page's line).
   checkGlass(ctx, ux, themes, (page, section) =>
     section === undefined

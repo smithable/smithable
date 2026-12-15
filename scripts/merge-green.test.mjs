@@ -37,6 +37,8 @@ case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
+  "api repos/o/r/pulls/587 --jq "*.changed_files*)
+    n=$(printf '%s\\n' "\${CHANGED:-docs/a.md}" | grep -c ''); echo "\${LISTED_HEAD:-$(head)} \${TOTAL:-1} \${FILES:-$n}" ;;
   "api repos/o/r/pulls/587 --jq "*)
     [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] || exit 1
     [ -z "$MERGED_HEAD_UNREADABLE" ] || exit 1
@@ -75,12 +77,14 @@ case "$a" in
   *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   *"--json baseRefName -q"*) echo main ;;
+  *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
   # The sensitive list (T2529): none on main unless the test gives one.
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
-  "api --paginate repos/o/r/pulls/587/files"*previous_filename*) printf '%s\\n%s\\n' "\${CHANGED:-docs/a.md}" "\${PREV:-}" ;;
+  "api --paginate repos/o/r/pulls/587/files"*previous_filename*)
+    printf '%s\\n' "\${CHANGED:-docs/a.md}" | sed 's/^/+/'; [ -z "$PREV" ] || echo "-$PREV" ;;
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
-  "api --paginate repos/o/r/pulls/587/commits"*) printf 'x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\\n' ;;
+  "api --paginate repos/o/r/pulls/587/commits"*) echo "$(head)"' base "x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"' ;;
   "pr list"*) ;;
   *"--auto"*) touch "$d/armed" ;;
   *"--disable-auto"*) touch "$d/disarmed" ;;
@@ -98,6 +102,8 @@ const fakeEnv = (dir) => ({
   MERGE_LOCK: join(dir, "lock"),
   SMITHABLE_READS: join(dir, "reads"),
   SESSION: "test",
+  // Never the machine's own recorder.
+  RECORD_MERGE: join(dir, "none"),
 });
 // The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
 const withRead = (dir, head = "old") => {
@@ -140,6 +146,45 @@ test("merge-green waits for the new head's checks after updating the branch (clo
   assert.ok(!existsSync(join(dir, "disarmed")), "a merged run disarms nothing");
 });
 
+// merge-green in the background, in a process group of its own; `then` runs once it watches the checks
+// (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself a
+// little before that: a run that hangs is killed (status 137) and leaves nothing behind (T3197). It is
+// named by its job, %1, which bash knows has ended: never by a number another process may have by then.
+function inBackground(dir, then, env, hang = HANG) {
+  const sh = `set -m
+bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
+echo "group $pid"
+ended() { [ -z "$(jobs -r)" ]; }
+turn() { /bin/sleep 0.05; [ $SECONDS -lt ${Math.floor((hang * 0.95) / 1000)} ] || kill -KILL %1 2>/dev/null; }
+until [ -s "$FAKE_GH/watching" ] || ended; do turn; done
+${then}
+until ended; do turn; done
+wait $pid; echo $?`;
+  const run = spawnSync("bash", ["-c", sh], {
+    encoding: "utf8",
+    timeout: hang,
+    env: { ...fakeEnv(dir), ...env },
+  });
+  return {
+    run,
+    status: run.stdout.trim().split("\n").at(-1),
+    group: Number(/^group (\d+)$/m.exec(run.stdout)?.[1]),
+    out: readFileSync(join(dir, "out"), "utf8"),
+  };
+}
+
+test("a merge-green that hangs before it watches is ended with its whole group (T3197)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\n/bin/sleep 600\n");
+  const { run, status, group } = inBackground(dir, ":", {}, 5_000);
+  assert.equal(status, "137", run.stdout + run.stderr);
+  assert.ok(group > 1);
+  // Its children are killed with it, and gone once init has taken them in.
+  const left = () => spawnSync("bash", ["-c", `kill -0 -- -${group}`]).status === 0;
+  for (let i = 0; i < 200 && left(); i++) spawnSync("/bin/sleep", ["0.05"]);
+  assert.ok(!left());
+});
+
 // Stopped as a plain `kill PID` stops it, while it watches the checks, or as a task stop does (the
 // whole process group): the auto-merge it armed is disarmed and the lock is gone (cloud #625).
 for (const [how, target] of [
@@ -148,18 +193,8 @@ for (const [how, target] of [
 ]) {
   test(`a stopped merge-green disarms its auto-merge: ${how}`, () => {
     const { dir } = mergeGreen({ NOT_RUN: "1" });
-    const sh = `set -m
-bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
-until [ -s "$FAKE_GH/watching" ]; do kill -0 $pid 2>/dev/null || break; /bin/sleep 0.05; done
-kill -TERM ${target}
-wait $pid; echo $?`;
-    const run = spawnSync("bash", ["-c", sh], {
-      encoding: "utf8",
-      timeout: HANG,
-      env: { ...fakeEnv(dir), HOLD_WATCH: "1" },
-    });
-    const out = readFileSync(join(dir, "out"), "utf8");
-    assert.equal(run.stdout.trim().split("\n").at(-1), "130", out + run.stderr);
+    const { run, status, out } = inBackground(dir, `kill -TERM ${target}`, { HOLD_WATCH: "1" });
+    assert.equal(status, "130", out + run.stderr);
     assert.ok(existsSync(join(dir, "disarmed")), out);
     assert.ok(!existsSync(join(dir, "lock")), out);
   });
@@ -244,7 +279,7 @@ function mergeMain(mode) {
     '#!/usr/bin/env bash\nf=packages/cli/src/starters.gen.ts\n[ "$1" = build ] && grep -qx 3 $f && echo built > $f\nexit 0\n',
   );
   for (const f of ["gh", "pnpm"]) chmodSync(join(dir, f), 0o755);
-  const gen = mode === "clash" || mode === "rejected";
+  const gen = mode !== "clean" && mode !== "beyond";
   const sh = `set -e
 git init -q --bare -b main origin.git
 git clone -q origin.git w 2>/dev/null; cd w
@@ -255,7 +290,9 @@ git add -A; git commit -q -m base; git push -q origin HEAD:main
 git checkout -q -b c/x
 ${gen ? "echo 2 > packages/cli/src/starters.gen.ts" : ""}
 echo branch > ${mode === "beyond" ? "notes.md" : "own.md"}
-git add -A; git commit -q -m branch; git push -q origin c/x
+git add -A; git commit -q -m branch ${mode === "signed" ? '-m "Co-Authored-By: A Person 2 <p@example.invalid>\nCo-Authored-By: Claude Opus 5.5 <t@example.invalid>\nTask: T12"' : ""}
+${mode === "signed" ? "git checkout -q main; echo m > m.md; git add -A; git commit -q -m m; git push -q origin main; git checkout -q c/x; git merge -q --no-edit main" : ""}
+git push -q origin c/x
 git checkout -q main
 echo 3 > packages/cli/src/starters.gen.ts; echo main > notes.md
 git add -A; git commit -q -m main; git push -q origin main
@@ -272,7 +309,8 @@ echo "pushed $([ "$(git rev-parse HEAD)" = "$(git rev-parse origin/c/x)" ] && ec
 echo "file $(cat packages/cli/src/starters.gen.ts)"
 echo "clean $([ -z "$(git status --porcelain)" ] && [ ! -e .git/MERGE_HEAD ] && echo yes || echo no)"
 git log -1 --format=%B`;
-  return spawnSync("bash", ["-c", sh], {
+  // $0 is the script the function comes from: it finds commit-model.sh beside it.
+  return spawnSync("bash", ["-c", sh, join(process.cwd(), "scripts", "merge-green.sh")], {
     cwd: dir,
     encoding: "utf8",
     timeout: HANG,
@@ -291,6 +329,13 @@ test("a clash in generated files alone is resolved by merging main in, pushed wi
   assert.match(run.stdout, /main merged in and pushed/);
   expectLines(run, ["status 0", "parents 3", "back no", "pushed yes", "file built", "clean yes"]);
   assert.match(run.stdout, /Co-Authored-By: Claude/);
+});
+
+test("the merge is signed as the branch's last own commit, also when its head is a merge of main (T3449)", () => {
+  const run = mergeMain("signed");
+  expectLines(run, ["status 0", "pushed yes", "Task: T12"]);
+  assert.match(run.stdout, /^Co-Authored-By: Claude Opus 5\.5 </m);
+  assert.doesNotMatch(run.stdout, /A Person/, "the model, not the person named before it");
 });
 
 test("a branch that merges main cleanly still gets its merge commit and refreshed files", () => {
@@ -313,6 +358,45 @@ test("a rejected push puts the branch back where it was", () => {
   const run = mergeMain("rejected");
   assert.match(run.stdout, /the push of the merge failed/);
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
+});
+
+// Only a merge git makes by itself holds nobody's work. GitHub signs the merges of its conflict editor too, so the
+// commit's maker and signature are not asked (T3443).
+test("a merge of main is plain only when git alone gets the same files", () => {
+  const dir = scratchDir("plain-merge-");
+  const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
+    /^plain_merge\(\) \{[\s\S]*?^\}$/m,
+  )[0];
+  const sh = `set -e
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2>/dev/null; cd w
+git config user.email t@example.invalid; git config user.name t
+save() { git add -A; git commit -q -m "$1"; }
+echo a > both.md; save base; git push -q origin HEAD:main
+git checkout -q -b clean; echo b > own.md; save own
+git checkout -q -b clash; echo branch > both.md; save clash
+git checkout -q -b other main; echo o > other.md; save other
+git checkout -q main; echo main > both.md; echo m > main.md; save main; git push -q origin main
+${fn}
+say() { plain_merge "$(git rev-parse HEAD)" "$(git log -1 --format=%P | tr ' ' ,)" && echo "$1 plain" || echo "$1 work"; }
+git checkout -q clean; git merge -q --no-edit main; git push -q origin clean; say untouched
+git checkout -q -b edited; echo slipped > own.md; git add -A; git commit -q --amend --no-edit; git push -q origin edited; say edited
+git checkout -q clash; git merge -q main >/dev/null || true; echo resolved > both.md; save resolved; git push -q origin clash; say resolved
+git checkout -q -b foreign clean; git merge -q --no-edit other; git push -q origin foreign; say foreign
+git checkout -q other; git push -q origin other; say single`;
+  const run = spawnSync("bash", ["-c", sh], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expectLines(run, [
+    "untouched plain",
+    "edited work",
+    "resolved work",
+    "foreign work",
+    "single work",
+  ]);
 });
 
 test("a merged pull request labelled release-fix starts main's full check once; an unlabelled one starts nothing (T2132)", () => {
@@ -349,7 +433,10 @@ test("a sensitive path needs a fable approve or two other families' approving re
   // A fable approve on the head carries it.
   const f = mergeGreen({ ...sens, NO_READ: 1, NOT_RUN: 1 });
   mkdirSync(join(f.dir, "reads", "o__r"), { recursive: true });
-  writeFileSync(join(f.dir, "reads", "reader-families"), "fable p\n@approver fable\n@default p\n");
+  writeFileSync(
+    join(f.dir, "reads", "reader-families"),
+    "fable p\nsonnet p\n@approver fable\n@default p\n",
+  );
   for (const h of ["old", "new"])
     writeFileSync(
       join(f.dir, "reads", "o__r", h),
@@ -362,6 +449,18 @@ test("a sensitive path needs a fable approve or two other families' approving re
     env: { ...fakeEnv(f.dir), ...sens },
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  // The branch reaches the check: on its own session's branch that approve does not count.
+  writeFileSync(
+    join(f.dir, "reads", "reader-families"),
+    "fable p\nsonnet p\nrx q\n@approver rx fable\n@default p\n",
+  );
+  const own = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(f.dir), ...sens, HEAD_REF: "fable-1/x" },
+  });
+  assert.equal(own.status, 1, own.stdout + own.stderr);
+  assert.match(own.stdout + own.stderr, /needs an approve by rx, or/);
   // A rename out of a listed path shows its old name too, and that counts.
   const moved = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "docs/x.md", PREV: "LICENSE" });
   assert.notEqual(moved.run.status, 0);
@@ -373,7 +472,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
   chmodSync(join(mute.dir, "node"), 0o755);
   writeFileSync(
     join(mute.dir, "reads", "reader-families"),
-    "fable p\n@approver fable\n@default p\n",
+    "fable p\nsonnet p\n@approver fable\n@default p\n",
   );
   for (const h of ["old", "new"])
     writeFileSync(
@@ -391,6 +490,12 @@ test("a sensitive path needs a fable approve or two other families' approving re
   assert.match(silent.stdout + silent.stderr, /printed nothing/);
   // A change off the list is as before.
   assert.equal(mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md" }).run.status, 0);
+  // GitHub lists at most 250 commits and 3000 files, for the head it has then: any difference refuses (T3443).
+  for (const env of [{ TOTAL: "251" }, { FILES: "3001" }, { LISTED_HEAD: "pushed" }]) {
+    const cut = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md", ...env });
+    assert.equal(cut.run.status, 1, JSON.stringify(env));
+    assert.match(cut.run.stdout + cut.run.stderr, /could not all be listed for head/);
+  }
 });
 
 test("a pull request with no recorded read of its head is refused, and nothing is armed (T2231)", () => {
@@ -438,9 +543,26 @@ test("the read is asked for after the plain-documents path, which needs none (T2
 });
 
 // T2240: the read of the head before the branch update carries to the head GitHub made only for a merge of main.
+const realGit = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+const withGit = (dir) => {
+  // The heads are no real commits: git answers for plain_merge, whose own test runs on a real repository.
+  writeFileSync(
+    join(dir, "git"),
+    `#!/usr/bin/env bash
+case "$*" in
+  "fetch -q origin refs/heads/main:"*" new"|"merge-base --is-ancestor abc123 "*) exit 0 ;;
+  "merge-tree --write-tree old abc123") echo tree ;;
+  "rev-parse new^{tree}") echo "\${TREE:-tree}" ;;
+  *) exec ${realGit} "$@" ;;
+esac
+`,
+  );
+  chmodSync(join(dir, "git"), 0o755);
+};
 const onlyOld = (env) => {
   const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
   withRead(dir, "old");
+  withGit(dir);
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
     timeout: HANG,
@@ -466,6 +588,8 @@ test("a read does not carry when the new head is not a merge of the read head wi
     // A parent list binds no tree: a head GitHub did not make and sign is no carried read.
     { PARENTS: "old abc123", COMPARE: "behind", MADE: "someone@example.invalid false" },
     { PARENTS: "old abc123", COMPARE: "behind", MADE: "noreply@github.com false" },
+    // GitHub's conflict editor signs its merges too: a file git would not have made is somebody's work (T3449).
+    { PARENTS: "old abc123", COMPARE: "behind", TREE: "edited" },
   ]) {
     const { run, dir } = onlyOld(env);
     assert.equal(run.status, 1, JSON.stringify(env) + run.stdout + run.stderr);
@@ -572,6 +696,7 @@ test("a carried read keeps its findings and its weighed lines (T2372)", () => {
       join(dir, "reads", "o__r", "old"),
       lines.map((l) => `o/r #587 old ${l}\n`).join(""),
     );
+    withGit(dir);
     const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
       encoding: "utf8",
       timeout: HANG,
@@ -591,17 +716,8 @@ test("a finding recorded while the merge waits disarms it and refuses (T2372)", 
         `echo "o/r #587 ${h} late 2026-12-04T03:00:00Z verdict=high found late" >> "$FAKE_GH/reads/o__r/${h}"`,
     )
     .join("; ");
-  const sh = `bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
-until [ -s "$FAKE_GH/watching" ]; do kill -0 $pid 2>/dev/null || break; /bin/sleep 0.05; done
-${adds}
-wait $pid; echo $?`;
-  const run = spawnSync("bash", ["-c", sh], {
-    encoding: "utf8",
-    timeout: HANG,
-    env: { ...fakeEnv(dir), HOLD_WATCH: "1", FAIL_WATCH: "1" },
-  });
-  const out = readFileSync(join(dir, "out"), "utf8");
-  assert.equal(run.stdout.trim().split("\n").at(-1), "1", out);
+  const { status, out } = inBackground(dir, adds, { HOLD_WATCH: "1", FAIL_WATCH: "1" });
+  assert.equal(status, "1", out);
   assert.match(out, /found late/);
   assert.ok(existsSync(join(dir, "disarmed")), out);
 });
@@ -626,4 +742,42 @@ test("a read without a verdict counts only when older than verdict-since (T2372)
     });
     assert.equal(run.status, status, run.stdout + run.stderr);
   }
+});
+
+test("a merge is recorded on its tasks once, a failure to record never fails it (T3449)", () => {
+  const script = (dir, body) => {
+    writeFileSync(
+      join(dir, "record"),
+      `#!/usr/bin/env bash\necho "$*" >> "${dir}/recorded"\n${body}\n`,
+    );
+    chmodSync(join(dir, "record"), 0o755);
+  };
+  for (const [body, says] of [
+    ["echo kept", /kept/],
+    ["echo no such task >&2; exit 1", /the merge is not recorded on its task/],
+    // One that ignores TERM is ended all the same.
+    ["trap '' TERM; while :; do /bin/sleep 0.2; done", /the merge is not recorded on its task/],
+  ]) {
+    const { dir } = mergeGreen({ NOT_RUN: "1" });
+    script(dir, body);
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: HANG,
+      env: { ...fakeEnv(dir), RECORD_MERGE: join(dir, "record"), RECORD_MERGE_SECONDS: "3" },
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /Merged #587\./);
+    assert.match(run.stdout, says);
+    assert.equal(readFileSync(join(dir, "recorded"), "utf8"), "o/r 587\n");
+  }
+  // One that was not merged is not recorded.
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  script(dir, "echo kept");
+  const failed = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(dir), RECORD_MERGE: join(dir, "record"), FAIL_WATCH: "1" },
+  });
+  assert.equal(failed.status, 1);
+  assert.ok(!existsSync(join(dir, "recorded")));
 });
