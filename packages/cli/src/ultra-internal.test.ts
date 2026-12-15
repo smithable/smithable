@@ -30,4 +30,5 @@ test("smithable new --starter ultra still makes the app", async () => {
   const io = captureIo();
   expect(await run(["new", dir, "--starter", "ultra"], io), io.stderr).toBe(0);
   expect(existsSync(join(dir, "smithable.yml"))).toBe(true);
-});
+  // The largest example: 6 s where nothing else runs, past the usual limit on a busy machine.
+}, 120_000);
