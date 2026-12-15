@@ -8637,17 +8637,42 @@ async function cardWordsFlow(base) {
  * The AI label of a hero with text over its picture (T3602): shown on a phone and a wide screen,
  * and over no text, button or shortcut.
  */
-async function heroLabelFlow(base) {
+async function heroLabelFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
+  const content = join(dir, "smithable.content.yml");
+  const before = readFileSync(content, "utf8");
+  const write = (text) => {
+    writeFileSync(content, text);
+    const made = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
+    if (made.status !== 0) throw new Error(made.stderr);
+  };
+  const hero = page.locator('[data-hero][data-layout="photo"]');
+  const label = hero.locator('[data-part="ai-mark"]');
+  // The app reloads itself after a change: a load it interrupts is one more try.
+  const until = async (ready, why) => {
+    for (let i = 0; ; i++) {
+      await open(page, base).catch(() => {});
+      if (await ready().catch(() => false)) return;
+      if (i === 20 * P) throw new Error(why);
+      await page.waitForTimeout(500);
+    }
+  };
   try {
+    // The example's own picture is a photograph: nothing to say about it.
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await open(page, base);
-      const hero = page.locator('[data-hero][data-layout="photo"]');
-      const label = hero.locator('[data-part="ai-mark"]');
-      if (!(await label.isVisible()))
-        throw new Error(`the hero's picture has no label at ${width}`);
+      await hero.locator("img").first().waitFor();
+      if (await label.count()) throw new Error(`the hero's photograph has a label at ${width}`);
+    }
+    // The same picture, said to be made by an AI.
+    const own = /^( {4}hero:\n(?: {6}.*\n)*? {6}image: \{.*), kind: photograph \}$/m;
+    if (!own.test(before)) throw new Error("no hero with a photograph in the content file");
+    write(before.replace(own, "$1, generated: true, kind: ai-realistic }"));
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await until(() => label.isVisible(), `the hero's picture has no label at ${width}`);
       const over = await label.evaluate((mark) => {
         const m = mark.getBoundingClientRect();
         const parts = '[data-hero] :is(h1, p, a, button), [data-part="shortcut"] a';
@@ -8660,13 +8685,16 @@ async function heroLabelFlow(base) {
       });
       if (over.length) throw new Error(`the hero's label is over ${over} at ${width}`);
     }
-    console.log("  ✓ browser: the hero's AI label shows at every width, over no text or button");
+    console.log(
+      "  ✓ browser: a hero's photograph has no AI label; made by an AI it shows one at every width, over no text or button",
+    );
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
     );
     failures.push("hero label");
   } finally {
+    write(before);
     await browser.close();
   }
 }
@@ -8677,7 +8705,7 @@ async function pictureDialogFlow(base) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     // The example's gallery has only landscape pictures: the bicycle's file answers with a portrait.
-    await page.route("**/city-bike*", (route) =>
+    await page.route("**/ultra-home-gallery-bike*", (route) =>
       route.fulfill({
         contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"><rect width="900" height="1600" fill="teal"/></svg>',
@@ -8687,8 +8715,8 @@ async function pictureDialogFlow(base) {
     const dialog = page.locator("dialog[open]");
     const picture = dialog.locator("img");
     for (const [shape, alt] of [
-      ["landscape", "A sunlit carpenter's workbench"],
-      ["portrait", "A city bicycle"],
+      ["landscape", "Worn chisels and gouges lying among shavings on a workbench"],
+      ["portrait", "A dark bicycle parked on grass beside a pond at sunset"],
     ]) {
       const show = async () => {
         await page
@@ -11767,7 +11795,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "ultra") {
         await siteHeaderFlow(base);
         await pictureDialogFlow(base);
-        await heroLabelFlow(base);
+        await heroLabelFlow(dir, base);
         await cardWordsFlow(base);
       }
       if (example === "restaurant") await restaurantFlow(base);

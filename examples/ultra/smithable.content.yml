@@ -48,7 +48,7 @@ pages:
     hero:
       title: Learn to mend what you use
       subtitle: Bring a torn seam, a wobbly stool, or a squeaky bike. Learn what went wrong and practice the fix beside a mentor.
-      image: { src: images/ultra/workbench.webp, alt: Hand tools above a carpenter's workbench, generated: true, kind: ai-realistic }
+      image: { src: images/ultra/ultra-home-hero.webp, alt: Wood-handled carving tools lying across a sunlit plank, kind: photograph }
     nextClasses:
       title: Upcoming sessions
     callToAction:
@@ -67,10 +67,10 @@ pages:
     gallery:
       title: At the bench
       items:
-        - caption: Hand tools for furniture repairs
-          image: { src: images/ultra/workbench.webp, alt: A sunlit carpenter's workbench, generated: true, kind: ai-realistic }
-        - caption: Bikes for maintenance practice
-          image: { src: images/ultra/city-bike.webp, alt: A city bicycle, generated: true, kind: ai-realistic }
+        - caption: Woodworking chisels and gouges
+          image: { src: images/ultra/ultra-home-gallery-tools.webp, alt: Worn chisels and gouges lying among shavings on a workbench, kind: photograph }
+        - caption: A city bike at sunset
+          image: { src: images/ultra/ultra-home-gallery-bike.webp, alt: A dark bicycle parked on grass beside a pond at sunset, kind: photograph }
     contact:
       title: Ask the repair desk
       text: Tell us what needs fixing and when you could bring it in.
@@ -104,7 +104,7 @@ pages:
     hero:
       title: A bench, a mentor, and time to practice
       subtitle: We keep classes small so everyone gets a turn with the tools and time to ask questions.
-      image: { src: images/ultra/workbench.webp, alt: Hand tools and wood shavings at the workshop bench, generated: true, kind: ai-realistic }
+      image: { src: images/ultra/ultra-about-hero.webp, alt: Hands marking a block of wood with a pencil and a square beside a clamp, kind: photograph }
     office:
       title: What happens at a session
       text: A mentor demonstrates the repair first. You practice on a sample, then try it on your own item with help nearby.
