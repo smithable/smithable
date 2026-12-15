@@ -319,7 +319,20 @@ export async function guardVisitor(context: LookContext, site: string): Promise<
             throw new Error("a redirect");
           return fetched(next, left - 1);
         };
-        const { response } = await fetched(url, hops);
+        const { response, url: end } = await fetched(url, hops);
+        // A stylesheet moved to another folder is imported from there (through here again), so
+        // what it names relative to itself is found.
+        if (
+          /^text\/css\b/iu.test(response.headers.get("content-type") ?? "") &&
+          new URL(".", end).href !== new URL(".", url).href
+        ) {
+          response.stream.destroy();
+          return route.fulfill({
+            status: 200,
+            headers: { "content-type": "text/css", "access-control-allow-origin": "*" },
+            body: Buffer.from(`@import url("${end.href}");`),
+          });
+        }
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const c of response.stream) {

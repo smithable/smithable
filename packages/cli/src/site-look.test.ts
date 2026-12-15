@@ -6,14 +6,20 @@ import { guardOrigin, guardVisitor, type LookContext, type LookRoute } from "./s
 
 /** Every address the guarded fetch was asked for; the fetch is the real one but for `canned`. */
 const asked: string[] = [];
-const canned = new Map<string, { status: number; location?: string; body?: string }>();
+const canned = new Map<
+  string,
+  { status: number; location?: string; body?: string; css?: boolean }
+>();
 vi.mock("./from-page.js", async (original) => {
   const real = await original<typeof import("./from-page.js")>();
   const get: typeof real.get = (url, ...rest) => {
     asked.push(url.href);
     const answer = canned.get(url.href);
     if (answer) {
-      const headers = answer.location ? { location: answer.location } : {};
+      const headers = {
+        ...(answer.location ? { location: answer.location } : {}),
+        ...(answer.css ? { "content-type": "text/css" } : {}),
+      };
       const stream = Object.assign(Readable.from([Buffer.from(answer.body ?? "")]), { headers });
       const response = {
         status: answer.status,
@@ -58,11 +64,13 @@ function fake() {
         continue: async () => done("continue"),
         fulfill: async (response) =>
           done(
-            response.headers["set-cookie"]
-              ? `fulfill ${response.status} ${response.headers["set-cookie"]}`
-              : url.endsWith("/echo")
-                ? `fulfill ${response.status} ${response.body.toString()}`
-                : `fulfill ${response.status} ${response.body.length}`,
+            url.endsWith("/moved.css")
+              ? response.body.toString()
+              : response.headers["set-cookie"]
+                ? `fulfill ${response.status} ${response.headers["set-cookie"]}`
+                : url.endsWith("/echo")
+                  ? `fulfill ${response.status} ${response.body.toString()}`
+                  : `fulfill ${response.status} ${response.body.length}`,
           ),
       });
     });
@@ -242,6 +250,8 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
     [`${cdn}/private/s.css`]: { status: 200, body: "body{}" },
     [`${site}/local.css`]: { status: 302, location: "http://127.0.0.1/s.css" },
     [`${site}/file.css`]: { status: 302, location: "file:///etc/hostname" },
+    [`${site}/moved.css`]: { status: 302, location: "/assets/v2/style.css" },
+    [`${site}/assets/v2/style.css`]: { status: 200, body: '@import "layout.css";', css: true },
     [`${site}/loop.css`]: { status: 302, location: "/loop.css" },
   }))
     canned.set(url, answer);
@@ -250,6 +260,9 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
     await guardVisitor(context, `${site}/`);
     expect(await send(`${site}/style.css`)).toBe("fulfill 200 6");
     expect(await send(`${site}/style.css`, "GET", true)).toBe("abort");
+    // A stylesheet moved to another folder keeps it: what it imports by a relative name is found.
+    expect(await send(`${site}/moved.css`)).toBe(`@import url("${site}/assets/v2/style.css");`);
+    expect(await send(`${site}/assets/v2/style.css`)).toBe("fulfill 200 21");
     for (const refused of ["hidden", "local", "file", "loop"])
       expect(await send(`${site}/${refused}.css`), refused).toBe("abort");
     expect(asked).not.toContain(`${cdn}/private/s.css`);
