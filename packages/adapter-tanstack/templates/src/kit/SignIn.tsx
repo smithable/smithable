@@ -1,6 +1,6 @@
 // Smithable app kit: the sign-in card: an address and then a code by mail, a button per other
 // sign-in provider, and in development signing in as any role without contacting a provider.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
@@ -51,11 +51,23 @@ export function SignIn({
   const [sentTo, setSentTo] = useState<string>();
   const [address, setAddress] = useState(invitation?.email ?? "");
   const [code, setCode] = useState("");
-  async function run(action: () => Promise<unknown>) {
+  // Back from a provider's page can show this one as it was left, its buttons off.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => e.persisted && setBusy(false);
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+  /**
+   * The buttons are off until the action is over, its way to the next page included; they are on
+   * again after it, for the page can still be here (the session did not hold). An action that
+   * `leaves` for a provider's site is over before the browser has gone: they stay off.
+   */
+  async function run(action: () => Promise<unknown>, leaves = false) {
     setBusy(true);
     setFailure(undefined);
     try {
       await action();
+      if (!leaves) setBusy(false);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : w.couldNotSignIn);
       setBusy(false);
@@ -174,7 +186,7 @@ export function SignIn({
             key={provider}
             className="w-full"
             disabled={busy}
-            onClick={() => run(() => onProvider(provider))}
+            onClick={() => run(() => onProvider(provider), true)}
           >
             {w.continueWith(PROVIDER_LABELS[provider] ?? provider)}
           </Button>
