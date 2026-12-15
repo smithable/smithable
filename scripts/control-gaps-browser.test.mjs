@@ -160,8 +160,8 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     const amount = field("gapAmount");
     await reveal(amount);
     if (!(await amount.evaluate((el) => el.open))) await amount.locator(":scope > summary").click();
-    const minimum = amount.getByRole("spinbutton", { name: "min", exact: true });
-    const maximum = amount.getByRole("spinbutton", { name: "max", exact: true });
+    const minimum = amount.getByRole("spinbutton", { name: "Smallest allowed", exact: true });
+    const maximum = amount.getByRole("spinbutton", { name: "Largest allowed", exact: true });
     await reveal(minimum);
     assert.equal(await minimum.getAttribute("max"), "9.5");
     assert.equal(await maximum.getAttribute("min"), "-3.5");
@@ -192,14 +192,14 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     await reveal(rules);
     before = operations.length;
     await rules.getByRole("button", { name: "Add a rule", exact: true }).click();
-    const saveRules = rules.getByRole("button", { name: "Save rules", exact: true });
+    const saveRules = rules.getByRole("button", { name: "Save Rules", exact: true });
     assert.ok(await saveRules.isDisabled());
     assert.equal(operations.length, before);
     await rules
       .getByRole("textbox", { name: "Rule 2", exact: true })
       .fill("Send a receipt for each order.");
     await outside();
-    await save(rules, "Save rules");
+    await save(rules, "Save Rules");
     await waitStored(
       ["models", "Order", "rules"],
       [{ id: "keepOrder", rule: "Keep every receipt." }, "Send a receipt for each order."],
@@ -215,15 +215,15 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     await reveal(appRuleKey);
     const appRules = appRuleKey.getByRole("group", { name: "Edit domain rules", exact: true });
     await appRules.getByRole("button", { name: "Add a rule", exact: true }).click();
-    assert.ok(await appRules.getByRole("button", { name: "Save rules", exact: true }).isDisabled());
+    assert.ok(await appRules.getByRole("button", { name: "Save Rules", exact: true }).isDisabled());
     await appRules
       .getByRole("textbox", { name: "Rule 1", exact: true })
       .fill("Keep the app simple.");
     await outside();
-    await save(appRules, "Save rules");
+    await save(appRules, "Save Rules");
     await waitStored(["app", "rules"], ["Keep the app simple."]);
     await appRules.getByRole("button", { name: "Remove rule 1", exact: true }).click();
-    await save(appRules, "Save rules");
+    await save(appRules, "Save Rules");
     await waitStored(["app", "rules"], undefined);
     await appRules.getByRole("button", { name: "Add a rule", exact: true }).click();
     await appRules.getByRole("button", { name: "Cancel changes", exact: true }).click();
@@ -232,13 +232,16 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     const customer = await entry("models", "Customer");
     const schedule = customer.locator('[data-key="schedule"]');
     await reveal(schedule.locator('[data-key="gap"]'));
-    const gap = schedule.getByRole("spinbutton", { name: "gap", exact: true });
+    const gap = schedule.getByRole("spinbutton", {
+      name: "Minutes kept free after each booking",
+      exact: true,
+    });
     assert.equal(await gap.getAttribute("min"), "0");
     before = operations.length;
     await gap.fill("-1");
     await outside();
     assert.ok(
-      await schedule.getByRole("button", { name: "Save schedule", exact: true }).isDisabled(),
+      await schedule.getByRole("button", { name: "Save Schedule", exact: true }).isDisabled(),
     );
     assert.equal(operations.length, before);
     await schedule.getByRole("button", { name: "Cancel changes", exact: true }).click();
@@ -246,17 +249,17 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     assert.equal(await gap.inputValue(), "");
     await gap.fill("5");
     await outside();
-    await save(schedule, "Save schedule");
+    await save(schedule, "Save Schedule");
     await waitStored(["models", "Customer", "schedule", "gap"], 5);
     console.log("PASS atomic parent refuses invalid numbers and Cancel resets local input");
 
     const pageEntry = await entry("pages", "orders");
-    const favorites = pageEntry.getByRole("combobox", { name: "favorites", exact: true });
+    const favorites = pageEntry.getByRole("combobox", { name: "Favorites", exact: true });
     await reveal(pageEntry.locator('[data-key="favorites"]'));
     for (const value of [true, "only", false]) {
       await favorites.selectOption(JSON.stringify(value));
-      const savePage = pageEntry.getByRole("button", { name: "Save orders", exact: true });
-      if (await savePage.isVisible()) await save(pageEntry, "Save orders");
+      const savePage = pageEntry.getByRole("button", { name: "Save Orders", exact: true });
+      if (await savePage.isVisible()) await save(pageEntry, "Save Orders");
       await waitStored(["pages", "orders", "favorites"], value);
     }
     console.log("PASS unset favorites offers typed boolean and only modes");
