@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { ThemeColor } from "./LookTheme";
+import { colorOrigin, ThemeColor } from "./LookTheme";
 import { UxSource } from "./UxSource";
 
 const render = (ux: string, value?: string) =>
@@ -28,4 +28,11 @@ test("a color the app does not set says it is the theme's own", () => {
   expect(html).toContain(">#2563EB</span>");
   expect(html).toContain(">Inherited (theme&#x27;s own)</span>");
   expect(html).not.toContain("App-wide override");
+});
+
+test("a picked color that is not applied yet claims neither origin", () => {
+  for (const present of [true, false])
+    expect(colorOrigin({ present, inherited: "Inherited (theme's own)" }, true)).toBe(
+      "Not applied yet",
+    );
 });

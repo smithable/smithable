@@ -45,6 +45,13 @@ export function ThemeSetting({
   );
 }
 
+/** What stands beside a theme color's hex: a picked color that is not saved yet has no origin. */
+export const colorOrigin = (
+  source: { present: boolean; inherited: string },
+  unapplied: boolean,
+): string =>
+  unapplied ? "Not applied yet" : source.present ? "App-wide override" : source.inherited;
+
 export function ThemeColor({
   which,
   label,
@@ -60,7 +67,8 @@ export function ThemeColor({
 }) {
   const [picked, setPicked] = useState<string>();
   const source = useUxSource(["theme", "brand", which], "theme");
-  usePendingEdit(picked !== undefined && picked !== value);
+  const unapplied = picked !== undefined && picked !== value;
+  usePendingEdit(unapplied);
   const shown = picked ?? value ?? fallback;
   const apply = async () => {
     const submitted = picked;
@@ -80,11 +88,9 @@ export function ThemeColor({
       <span className="text-xs text-muted">{label}</span>
       <span data-override-origin className="text-xs">
         <span className="font-mono">{shown.toUpperCase()}</span>{" "}
-        <span className="text-muted">
-          {source.present ? "App-wide override" : source.inherited}
-        </span>
+        <span className="text-muted">{colorOrigin(source, unapplied)}</span>
       </span>
-      {picked && picked !== value && (
+      {unapplied && (
         <button type="button" className="text-xs font-medium text-accent" onClick={apply}>
           Use this color
         </button>
