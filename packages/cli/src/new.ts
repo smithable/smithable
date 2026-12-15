@@ -787,7 +787,8 @@ export async function create(
     if (exported) {
       io.out(`${exported.said} ${exported.undo}\n`);
       const [made, ...rest] = draft.assumptions ?? [];
-      if (made) draft.assumptions = [{ ...made, chosen: `${made.chosen} ${exported.said}` }, ...rest];
+      if (made)
+        draft.assumptions = [{ ...made, chosen: `${made.chosen} ${exported.said}` }, ...rest];
     }
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;

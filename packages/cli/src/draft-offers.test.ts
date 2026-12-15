@@ -104,7 +104,9 @@ test("only a public list that visitors may read and that offers Export CSV is na
   );
   // Off already, a page whose records visitors may not read, or nothing public.
   expect(
-    publicExports(files("guides: { crud: Guide, export: false }", "{ pages: [guides], read: [Guide] }")),
+    publicExports(
+      files("guides: { crud: Guide, export: false }", "{ pages: [guides], read: [Guide] }"),
+    ),
   ).toBeUndefined();
   expect(publicExports(files(list, "{ pages: [guides], read: [] }"))).toBeUndefined();
   expect(publicExports(files(list, "{ pages: [], read: [] }"))).toBeUndefined();

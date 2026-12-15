@@ -209,7 +209,8 @@ const setExport: Operation<{ page: string; offered: "on" | "off" }> = {
       offered: {
         type: "string",
         enum: ["on", "off"],
-        description: "on: the list offers Export CSV; off: no button, for anyone. Who may read the records does not change.",
+        description:
+          "on: the list offers Export CSV; off: no button, for anyone. Who may read the records does not change.",
       },
     },
   },
