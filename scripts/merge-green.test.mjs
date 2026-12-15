@@ -140,6 +140,45 @@ test("merge-green waits for the new head's checks after updating the branch (clo
   assert.ok(!existsSync(join(dir, "disarmed")), "a merged run disarms nothing");
 });
 
+// merge-green in the background, in a process group of its own; `then` runs once it watches the checks
+// (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself a
+// little before that: a run that hangs is killed (status 137) and leaves nothing behind (T3197). It is
+// named by its job, %1, which bash knows has ended: never by a number another process may have by then.
+function inBackground(dir, then, env, hang = HANG) {
+  const sh = `set -m
+bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
+echo "group $pid"
+ended() { [ -z "$(jobs -r)" ]; }
+turn() { /bin/sleep 0.05; [ $SECONDS -lt ${Math.floor((hang * 0.95) / 1000)} ] || kill -KILL %1 2>/dev/null; }
+until [ -s "$FAKE_GH/watching" ] || ended; do turn; done
+${then}
+until ended; do turn; done
+wait $pid; echo $?`;
+  const run = spawnSync("bash", ["-c", sh], {
+    encoding: "utf8",
+    timeout: hang,
+    env: { ...fakeEnv(dir), ...env },
+  });
+  return {
+    run,
+    status: run.stdout.trim().split("\n").at(-1),
+    group: Number(/^group (\d+)$/m.exec(run.stdout)?.[1]),
+    out: readFileSync(join(dir, "out"), "utf8"),
+  };
+}
+
+test("a merge-green that hangs before it watches is ended with its whole group (T3197)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\n/bin/sleep 600\n");
+  const { run, status, group } = inBackground(dir, ":", {}, 5_000);
+  assert.equal(status, "137", run.stdout + run.stderr);
+  assert.ok(group > 1);
+  // Its children are killed with it, and gone once init has taken them in.
+  const left = () => spawnSync("bash", ["-c", `kill -0 -- -${group}`]).status === 0;
+  for (let i = 0; i < 200 && left(); i++) spawnSync("/bin/sleep", ["0.05"]);
+  assert.ok(!left());
+});
+
 // Stopped as a plain `kill PID` stops it, while it watches the checks, or as a task stop does (the
 // whole process group): the auto-merge it armed is disarmed and the lock is gone (cloud #625).
 for (const [how, target] of [
@@ -148,18 +187,8 @@ for (const [how, target] of [
 ]) {
   test(`a stopped merge-green disarms its auto-merge: ${how}`, () => {
     const { dir } = mergeGreen({ NOT_RUN: "1" });
-    const sh = `set -m
-bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
-until [ -s "$FAKE_GH/watching" ]; do kill -0 $pid 2>/dev/null || break; /bin/sleep 0.05; done
-kill -TERM ${target}
-wait $pid; echo $?`;
-    const run = spawnSync("bash", ["-c", sh], {
-      encoding: "utf8",
-      timeout: HANG,
-      env: { ...fakeEnv(dir), HOLD_WATCH: "1" },
-    });
-    const out = readFileSync(join(dir, "out"), "utf8");
-    assert.equal(run.stdout.trim().split("\n").at(-1), "130", out + run.stderr);
+    const { run, status, out } = inBackground(dir, `kill -TERM ${target}`, { HOLD_WATCH: "1" });
+    assert.equal(status, "130", out + run.stderr);
     assert.ok(existsSync(join(dir, "disarmed")), out);
     assert.ok(!existsSync(join(dir, "lock")), out);
   });
@@ -591,17 +620,8 @@ test("a finding recorded while the merge waits disarms it and refuses (T2372)", 
         `echo "o/r #587 ${h} late 2026-12-04T03:00:00Z verdict=high found late" >> "$FAKE_GH/reads/o__r/${h}"`,
     )
     .join("; ");
-  const sh = `bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
-until [ -s "$FAKE_GH/watching" ]; do kill -0 $pid 2>/dev/null || break; /bin/sleep 0.05; done
-${adds}
-wait $pid; echo $?`;
-  const run = spawnSync("bash", ["-c", sh], {
-    encoding: "utf8",
-    timeout: HANG,
-    env: { ...fakeEnv(dir), HOLD_WATCH: "1", FAIL_WATCH: "1" },
-  });
-  const out = readFileSync(join(dir, "out"), "utf8");
-  assert.equal(run.stdout.trim().split("\n").at(-1), "1", out);
+  const { status, out } = inBackground(dir, adds, { HOLD_WATCH: "1", FAIL_WATCH: "1" });
+  assert.equal(status, "1", out);
   assert.match(out, /found late/);
   assert.ok(existsSync(join(dir, "disarmed")), out);
 });
