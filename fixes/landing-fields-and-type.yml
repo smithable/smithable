@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/kit/looks/rays.css, src/kit/looks/aurora.css, src/styles.css]
+  kit: [src/kit/looks/rays.css, src/kit/looks/aurora.css, src/kit/Landing.tsx]
 migration: none
