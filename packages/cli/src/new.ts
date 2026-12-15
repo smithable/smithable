@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   renameSync,
   rmdirSync,
@@ -48,6 +49,7 @@ import {
 } from "./generation-budget.js";
 import { hostedLevel } from "./hosted-level.js";
 import type { Io } from "./io.js";
+import type { SourceRead } from "./look-sheet.js";
 import { type ModelProgress, nextModelHint, withProgress } from "./model-progress.js";
 import {
   type AccessChoice,
@@ -60,7 +62,7 @@ import {
   publicNote,
   starterFor,
 } from "./new-access.js";
-import { build, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
+import { build, KEPT_THEME, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
 import {
   BUILDING,
   copyable,
@@ -89,6 +91,7 @@ import { addLibraryPictures, placePictures } from "./pictures.js";
 import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
+import type { PageLook } from "./site-look.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
 import {
   OFFERED_STARTERS,
@@ -97,6 +100,8 @@ import {
   STARTER_SAMPLES,
   STARTERS,
 } from "./starters.gen.js";
+import { changeTree } from "./tree-files.js";
+import { loadSpec } from "./validate.js";
 import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-assets.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
@@ -292,29 +297,34 @@ export async function create(
     io.err("Full website content requires the hosted owner's recorded instruction.\n");
     return 1;
   }
-  const cache =
+  const previewProviders =
     options.keepPreview &&
     options.describe &&
     !options.from &&
     !options.websiteInput &&
     !hostedLevel()
-      ? previewPath(dir, {
-          description: options.describe,
-          starter,
-          answers: options.answers,
-          name: options.name,
-          admin: options.admin,
-          timezone: options.timezone,
-          sampleData: options.sampleData,
-          pictureData: options.pictureData,
-          draftMode: process.env.SMITHABLE_DRAFT,
-          repairs: process.env.SMITHABLE_REPAIRS,
-          harness: process.env.SMITHABLE_HARNESS,
-          samples: process.env.SMITHABLE_NO_SAMPLES,
-          pictures: process.env.SMITHABLE_NO_PICTURES,
-          today: process.env.SMITHABLE_TODAY,
-        })
+      ? providersFor()
       : undefined;
+  const cache = previewProviders
+    ? previewPath(dir, {
+        description: options.describe,
+        starter,
+        answers: options.answers,
+        name: options.name,
+        admin: options.admin,
+        timezone: options.timezone,
+        sampleData: options.sampleData,
+        pictureData: options.pictureData,
+        // A starter preview made without a model must not replace a model-backed draft.
+        hasModel: previewProviders.length > 0,
+        draftMode: process.env.SMITHABLE_DRAFT,
+        repairs: process.env.SMITHABLE_REPAIRS,
+        harness: process.env.SMITHABLE_HARNESS,
+        samples: process.env.SMITHABLE_NO_SAMPLES,
+        pictures: process.env.SMITHABLE_NO_PICTURES,
+        today: process.env.SMITHABLE_TODAY,
+      })
+    : undefined;
   const cached = cache && options.yes ? readPreview(cache) : undefined;
   const saved = cached && Object.hasOwn(STARTERS, cached.name) ? cached : undefined;
   const preview = cache && !options.yes && !process.stdin.isTTY ? cache : undefined;
@@ -379,6 +389,7 @@ export async function create(
   let website: WebsiteContext | undefined;
   let websiteAssets: WebsiteAsset[] = [];
   let websiteTheme: { path: string; text: string }[] = [];
+  let sourceRead: SourceRead | undefined;
   let websiteAssumptions: Assumption[] | undefined;
   if (options.contentMode === "full" && !options.from) {
     io.err("Full website content requires the explicit local --from workflow.\n");
@@ -473,7 +484,7 @@ export async function create(
   let description = saved?.description ?? options.describe;
   const rawAvailable =
     description && !saved
-      ? withProgress(providersFor(), io, { tell: options.onModelProgress })
+      ? withProgress(previewProviders ?? providersFor(), io, { tell: options.onModelProgress })
       : [];
   const available = privacy
     ? websitePrivateProviders(
@@ -989,6 +1000,10 @@ export async function create(
     if (budgetFailed()) return 1;
     repaired = replaceWebsitePersonalFiles(rewritten, website);
   }
+  const site =
+    options.measureLook && options.from && sourcePages
+      ? { url: options.from, pages: sourcePages }
+      : undefined;
   // Made in a folder of its own and moved in only when built (T2561).
   const built = await buildAside(
     dir,
@@ -1075,6 +1090,19 @@ export async function create(
         ...(options.installed ? { installed: true } : {}),
         ...(options.onStage ? { onStage: options.onStage } : {}),
         ...(options.onWebsite ? { onWebsite: options.onWebsite } : {}),
+        ...(site
+          ? {
+              dress: async () => {
+                const { readSourceLook } = await import("./look-sheet.js");
+                sourceRead = await readSourceLook(at, site);
+                if (!sourceRead?.home) return undefined;
+                // A look no theme can be made of never stops the app: the draft's theme stays.
+                const undo = await themeFromSite(at, sourceRead.home).catch(() => undefined);
+                if (!undo) io.out(KEPT_THEME);
+                return undo;
+              },
+            }
+          : {}),
       });
     },
     Boolean(options.installed),
@@ -1086,10 +1114,14 @@ export async function create(
       io.err("The saved preview could not be removed.\n");
     }
   }
-  if (built === 0 && options.measureLook && options.from && sourcePages)
+  if (built === 0 && site)
     try {
       const { measureFromWebsite } = await import("./look-sheet.js");
-      await measureFromWebsite(dir, io, { url: options.from, pages: sourcePages });
+      const sheet = await measureFromWebsite(dir, io, site, {}, sourceRead);
+      if (sheet && !sheet.notMeasured) {
+        const { MARKS, marksFile } = await import("./look-rules.js");
+        changeTree([{ path: join(dir, MARKS), data: marksFile(sheet) }]);
+      }
     } catch (error) {
       io.out(`The look was not measured (${(error as Error).message.split("\n")[0]}).\n`);
     }
@@ -1308,6 +1340,32 @@ export async function buildDraft(
   if (built === 0) aside.drop();
   else aside.restore();
   return built;
+}
+
+/**
+ * The site's own colours, fonts and type scale by rule (from-website-looks.md §2.1, §2.2) in place
+ * of the draft's theme. Returns how to put the draft's back; undefined when nothing was changed.
+ */
+async function themeFromSite(dir: string, look: PageLook): Promise<(() => void) | undefined> {
+  const { ir, themes } = loadSpec(dir, { out: () => {}, err: () => {} });
+  if (!ir) return undefined;
+  const read = (file: string) =>
+    existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : undefined;
+  const files = Object.fromEntries(
+    ["smithable.yml", "smithable.auth.yml", "smithable.content.yml", "smithable.ux.yml"].flatMap(
+      (file) => {
+        const text = read(file);
+        return text === undefined ? [] : [[file, text]];
+      },
+    ),
+  );
+  const { siteTheme } = await import("./look-rules.js");
+  const made = siteTheme(look, files, ir, themes);
+  if (!made?.ok || !made.files.ux) return undefined;
+  const changes = [{ path: "smithable.ux.yml", text: made.files.ux }, ...made.added];
+  const before = changes.map(({ path }) => ({ path: join(dir, path), data: read(path) ?? null }));
+  changeTree(changes.map(({ path, text }) => ({ path: join(dir, path), data: text })));
+  return () => changeTree(before);
 }
 
 /**

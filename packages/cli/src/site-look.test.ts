@@ -325,7 +325,7 @@ test("a role's type is the most used one, each text counted once, by what holds 
       [make("p", 16, 600), x(41)],
       [make("p", 18), x(50)],
     ]),
-  ).toEqual({ body: { size: 16, leading: 1.5, weight: 600, sizes: [16, 18] } });
+  ).toEqual({ body: { size: 16, middle: 16, leading: 1.5, weight: 600, sizes: [16, 18] } });
   // A paragraph partly in bold is still all of its size.
   const mixed = make("p", 16);
   expect(
@@ -334,7 +334,7 @@ test("a role's type is the most used one, each text counted once, by what holds 
       [make("strong", 16, 700, mixed), x(35)],
       [make("p", 18), x(50)],
     ]).body,
-  ).toEqual({ size: 16, leading: 1.5, weight: 400, sizes: [16, 18] });
+  ).toEqual({ size: 16, middle: 16, leading: 1.5, weight: 400, sizes: [16, 18] });
   // The role's size is its text's, whichever element it stands in.
   const split = make("p", 16);
   expect(
@@ -344,6 +344,14 @@ test("a role's type is the most used one, each text counted once, by what holds 
       [make("p", 18), x(20)],
     ]).body,
   ).toMatchObject({ size: 18, sizes: [16, 18] });
+  // A block of small print may be the most used size; the middle one says more of the whole.
+  expect(
+    sample([
+      [make("p", 13), x(43)],
+      [make("li", 15), x(40)],
+      [make("p", 17), x(30)],
+    ]).body,
+  ).toMatchObject({ size: 13, middle: 15 });
   // A list item around a paragraph has no text of its own; the spaces between are none.
   const item = make("li", 16);
   expect(
@@ -365,4 +373,19 @@ test("a role's type is the most used one, each text counted once, by what holds 
   expect(read.body).toBeUndefined();
   expect(read.small.size).toBe(12);
   expect(read.h1).toMatchObject({ size: 48, sizes: [48] });
+});
+
+test("a contrast just under what a text needs is not rounded up to it", async () => {
+  const { COLOR_SAMPLE, CONTRAST } = await import("./site-look.js");
+  expect(COLOR_SAMPLE).toContain(CONTRAST);
+  const { ratio, needs } = new Function(`${CONTRAST}return { ratio, needs };`)();
+  const white = [255, 255, 255];
+  const under = ratio([110, 121, 120], white);
+  expect(under).toBeCloseTo(4.4976, 4);
+  expect(under < needs(16, 400)).toBe(true);
+  expect(ratio([0, 0, 0], white)).toBeCloseTo(21, 10);
+  // Large text needs less: 24 pixels, or 18.66 and bold.
+  expect([needs(24, 400), needs(18.66, 700), needs(18.66, 400), needs(23.9, 400)]).toEqual([
+    3, 3, 4.5, 4.5,
+  ]);
 });
