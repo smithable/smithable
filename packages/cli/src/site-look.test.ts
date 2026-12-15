@@ -64,13 +64,15 @@ function fake() {
         continue: async () => done("continue"),
         fulfill: async (response) =>
           done(
-            url.endsWith("/moved.css")
-              ? response.body.toString()
-              : response.headers["set-cookie"]
-                ? `fulfill ${response.status} ${response.headers["set-cookie"]}`
-                : url.endsWith("/echo")
-                  ? `fulfill ${response.status} ${response.body.toString()}`
-                  : `fulfill ${response.status} ${response.body.length}`,
+            url.endsWith("/font.woff2")
+              ? `origins ${response.headers["access-control-allow-origin"]}`
+              : url.endsWith("/moved.css")
+                ? response.body.toString()
+                : response.headers["set-cookie"]
+                  ? `fulfill ${response.status} ${response.headers["set-cookie"]}`
+                  : url.endsWith("/echo")
+                    ? `fulfill ${response.status} ${response.body.toString()}`
+                    : `fulfill ${response.status} ${response.body.length}`,
           ),
       });
     });
@@ -252,6 +254,7 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
     [`${site}/file.css`]: { status: 302, location: "file:///etc/hostname" },
     [`${site}/moved.css`]: { status: 302, location: "/assets/v2/style.css" },
     [`${site}/assets/v2/style.css`]: { status: 200, body: '@import "layout.css";', css: true },
+    [`${cdn}/font.woff2`]: { status: 200, body: "font" },
     [`${site}/loop.css`]: { status: 302, location: "/loop.css" },
   }))
     canned.set(url, answer);
@@ -263,6 +266,8 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
     // A stylesheet moved to another folder keeps it: what it imports by a relative name is found.
     expect(await send(`${site}/moved.css`)).toBe(`@import url("${site}/assets/v2/style.css");`);
     expect(await send(`${site}/assets/v2/style.css`)).toBe("fulfill 200 21");
+    // A host that answers by origin sends no permission to a fetch without one.
+    expect(await send(`${cdn}/font.woff2`)).toBe("origins *");
     for (const refused of ["hidden", "local", "file", "loop"])
       expect(await send(`${site}/${refused}.css`), refused).toBe("abort");
     expect(asked).not.toContain(`${cdn}/private/s.css`);

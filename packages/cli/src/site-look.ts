@@ -348,6 +348,9 @@ export async function guardVisitor(context: LookContext, site: string): Promise<
         for (const [name, value] of Object.entries(response.stream.headers))
           if (value !== undefined && !HOP.has(name))
             headers[name] = Array.isArray(value) ? value.join(", ") : value;
+        // Fetched without the page's origin, so a host that names origins may have named none: a
+        // public file, read with no sign-in, is the page's to use (a stylesheet, a font).
+        headers["access-control-allow-origin"] ??= "*";
         return route.fulfill({ status: response.status, headers, body: Buffer.concat(chunks) });
       } catch {
         return route.abort();
