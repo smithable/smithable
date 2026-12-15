@@ -33,6 +33,7 @@ import {
   withoutSampleDomains,
   withTimeZone,
 } from "./new.js";
+import { publicExports } from "./new-access.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
 import { markChanged, removeTree, writeTreeFile } from "./tree-files.js";
@@ -52,6 +53,19 @@ export interface Replacement {
   admin?: string;
   /** The zone of the person who asked (their browser's): the app's, as with `new --timezone`. */
   timezone?: string;
+}
+
+/** Studio's notice for a starter that came unchanged, with what visitors may save from it (T3559). */
+export function starterNotice(dir: string, text: string): string {
+  const read = (name: string) => {
+    const path = join(dir, name);
+    return existsSync(path) ? treeText(path) : undefined;
+  };
+  const files = Object.fromEntries(
+    ["smithable.yml", "smithable.auth.yml", "smithable.content.yml"].map((f) => [f, read(f)]),
+  );
+  const said = publicExports(files)?.said;
+  return `${text}${said ? ` ${said}` : ""}\n`;
 }
 
 /**
@@ -435,7 +449,10 @@ export async function replaceProject(
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
       writeFileSync(
         join(beside, "data", ".smithable", "notice.txt"),
-        `The description could not be used this time: ${why}. This is the ${starter} starter; describe changes to it below.\n`,
+        starterNotice(
+          beside,
+          `The description could not be used this time: ${why}. This is the ${starter} starter; describe changes to it below.`,
+        ),
       );
     }
     // No model: the starter unchanged, said in Studio as its notice too (T778, Fable M647).
@@ -444,7 +461,10 @@ export async function replaceProject(
     )?.[0];
     if (made === 0 && unchanged) {
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
-      writeFileSync(join(beside, "data", ".smithable", "notice.txt"), `${unchanged}\n`);
+      writeFileSync(
+        join(beside, "data", ".smithable", "notice.txt"),
+        starterNotice(beside, unchanged),
+      );
     }
     return await arrive(async (paths) => {
       progress("arriving");

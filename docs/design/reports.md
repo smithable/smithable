@@ -80,8 +80,8 @@ what a spreadsheet can use: amounts plain decimals that sum, a reference by its 
 its label, the table's labels as the first row. Files and pictures are left out, and so is a list
 field (`bookings: Booking[]`); a count of one is a formula field, and that is exported as its number.
 
-`export: false` on a crud page takes the button away, from the list and the selection bar, for a
-page an owner wants kept in the app. It takes nothing from existing apps. The API's CSV is a separate
+`export: false` on a crud page takes the button away, from the list and the selection bar, for
+everyone. It is no access rule: who may read the records does not change. It takes nothing from existing apps. The API's CSV is a separate
 door, for a program with a key, and stays.
 
 ### 2.4 A period on a dashboard
