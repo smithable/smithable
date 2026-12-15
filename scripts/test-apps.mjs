@@ -7029,10 +7029,20 @@ async function filmFlow(dir, base) {
         () => false,
       );
   try {
-    // Booking's illustrated hero has no badge by default. Turn it on and prove
-    // it is visible before testing that playback hides it and fallback restores it.
+    // A missing element must not pass for a hidden badge. Check the same
+    // picture before and after enabling badges in this test's copy of Booking.
+    const visible = () => mark.isVisible();
+    await until(
+      `${base}/`,
+      async () => (await mark.getAttribute("data-kind", { timeout: 1000 })) === "ai-drawn",
+      "the illustrated hero has no badge element",
+    );
+    if (await visible()) throw new Error("the drawn hero is marked by default");
     change("setAiBadge", "on");
-    await until(`${base}/`, () => mark.isVisible(), "the hero picture has no mark before playback");
+    await until(`${base}/`, visible, "the hero picture has no mark before playback");
+    console.log(
+      "  ✓ browser: the drawn hero's mark is hidden by default and visible with badges on",
+    );
     writeFileSync(film, readFileSync(join(repo, "scripts", "fixtures", "film.mp4")));
     change("setSectionFilm", "home", "hero", "images/hero-film.mp4");
     // The dev server answers a part of the file, as a player asks for it.
