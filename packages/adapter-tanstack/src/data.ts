@@ -317,6 +317,7 @@ export const ${n.options} = createServerFn().handler(async () =>
   // everyone's; anyone else makes their own (ownerFor), so the form leaves the field out.
   // The same test as optionsFor's, which calls it from the form's loader.
   const ownerField = userFields(model).find((f) => f.name === model.ownedBy);
+  const people = userFields(model).some((f) => f.name !== model.ownedBy);
   // An address owner's field is left out the same way, for whoever cannot choose; where visitors
   // add these records, their form needs it, and a member's value is replaced by their own.
   const addressField = addressOwnedForm(model, auth);
@@ -337,6 +338,14 @@ export const ${n.ownerOptions} = createServerFn().handler(async () => {
 });
 `
       : "";
+  // The people its other User fields can hold (an assignee): the same test, so nobody else gets
+  // names from the server, and their form leaves the field out (T3261).
+  const userOptions = people
+    ? `
+/** The people a ${inert(n.label.toLowerCase())}'s User fields can hold: null for a viewer who may not change everyone's. */
+export const ${n.userOptions} = createServerFn().handler(async () => ${n.data}.people(await currentViewer()));
+`
+    : "";
   const windowOptions = model.window
     ? `
 /** Whether the viewer's form offers a new ${inert(n.label.toLowerCase())}'s show window: null leaves it out (show-window.md §4). */
@@ -523,7 +532,7 @@ export const ${n.get} = createServerFn()
       }
     };
   });
-${options}${ownerOptions}${windowOptions}
+${options}${ownerOptions}${userOptions}${windowOptions}
 export const ${n.create} = createServerFn({ method: "POST" })
   .validator(${n.schema})
   .handler(async ({ data }) => ${
@@ -1225,7 +1234,7 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
       })
     : ""
 }
-${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}};
+${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}${peopleFunction(model, n)}};
 `;
 }
 
@@ -2057,6 +2066,21 @@ interface OptionsBlock {
   ux: UxIR;
   titleColumn: string;
   lined: boolean;
+}
+
+/** The people its User fields can hold, besides its owner (T3261). */
+function peopleFunction(model: ModelIR, n: ReturnType<typeof names>): string {
+  return userFields(model).some((f) => f.name !== model.ownedBy)
+    ? `
+  /**
+   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * ${inert(n.pluralLabel.toLowerCase())} and whose address is proven; null for anyone else, who gets no names (T3261).
+   */
+  people(viewer: Viewer | null) {
+    return allows(${n.access}.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+  },
+`
+    : "";
 }
 
 /** The choices for fields that refer to these records, and those whose title has a text. */
@@ -3567,7 +3591,7 @@ ${traceImports(model, ir)}${(composedName(model) || lined) && referenced ? 'impo
     "",
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
 ${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
-${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}import { afterChange, afterDelete } from "./hooks";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[...others]
   .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`)
   .join("\n")}${others.size ? "\n" : ""}${[...labelledKinds]

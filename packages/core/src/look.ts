@@ -156,6 +156,7 @@ export interface ProjectLook {
   ir: SpecIR;
   specText: string;
   auth?: AuthIR;
+  sectionImages?: Record<string, string[]>;
   uxText: string;
   themes: ThemeIR[];
   themeFiles: { name: string; text: string }[];

@@ -3,9 +3,11 @@ import {
   closestStarter,
   readDescription,
   readSharing,
+  readsBothSharings,
   starterScore,
 } from "@smithable/ai";
 import {
+  type AuthIR,
   applyOperations,
   pageModel,
   partSections,
@@ -76,9 +78,14 @@ const ACCESS_QUESTION =
   "Should everyone who signs in see all of these records, or each person only their own?";
 const SHARED_ANSWER = "Everyone who signs in sees all of these";
 const OWN_ANSWER = "Each person sees only their own";
+/** Offered when the description says both (T3269): what each role sees, as it says. */
+const ROLE_ANSWER = "It depends on the role, as the description says";
 
-/** Shared or each their own: a person's explicit choice, from the access question's two answers. */
-export type AccessChoice = "shared" | "own";
+/**
+ * Shared, each their own, or per role: a person's explicit choice, from the access question's
+ * answers. Per role keeps each person's records their own, and a role sees more only by its grants.
+ */
+export type AccessChoice = "shared" | "own" | "roles";
 
 /**
  * The access question before a first build (T2505): asked whenever the description names a team
@@ -91,7 +98,15 @@ export function accessQuestion(
   answered?: AccessChoice,
 ): { question: string; options: string[] } | undefined {
   return answered === undefined && worthAsking(description)
-    ? { question: ACCESS_QUESTION, options: [SHARED_ANSWER, OWN_ANSWER] }
+    ? {
+        question: ACCESS_QUESTION,
+        options: [
+          SHARED_ANSWER,
+          OWN_ANSWER,
+          // Said both ways: neither of the two fits, and a person should not have to say so (T3269).
+          ...(readsBothSharings(description) ? [ROLE_ANSWER] : []),
+        ],
+      }
     : undefined;
 }
 
@@ -100,17 +115,20 @@ function worthAsking(description: string): boolean {
   // Each record said to be its writer's alone: private is the safe side, nothing to ask.
   if (words === "own") return false;
   if (words === "shared") return true;
+  // Said both ways: the per-role answer is offered (T3269).
+  if (readsBothSharings(description)) return true;
   const reading = readDescription(description);
   return (
     reading.audience === "team" || reading.trace.some((t) => t.as.split(", ").includes("team"))
   );
 }
 
-/** One of the access question's two choices, exactly as offered (case aside), else nothing. */
+/** One of the access question's choices, exactly as offered (case aside), else nothing. */
 export function accessChoice(answer: string): AccessChoice | undefined {
   const said = answer.trim().toLowerCase();
   if (said === SHARED_ANSWER.toLowerCase()) return "shared";
   if (said === OWN_ANSWER.toLowerCase()) return "own";
+  if (said === ROLE_ANSWER.toLowerCase()) return "roles";
   return undefined;
 }
 
@@ -129,13 +147,22 @@ export function keptOwn(
   description: string,
   starter?: Record<string, string>,
   answered?: AccessChoice,
-): { files: Record<string, string>; assumption?: Assumption } {
+): { files: Record<string, string>; assumption?: Assumption; refused?: string } {
   const spec = files["smithable.yml"];
   const authText = files["smithable.auth.yml"];
-  if (!spec || !authText) return { files };
-  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
-  const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  if (!ir || !auth || auth.signIn === "none") return { files };
+  const ir = spec ? validateSpec({ path: "smithable.yml", text: spec }).ir : undefined;
+  const auth =
+    ir && authText !== undefined
+      ? validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth
+      : undefined;
+  if (!spec || !authText || !ir || !auth || auth.signIn === "none")
+    // A per-role answer needs sign-in and rules to keep: without them nothing is built (T3269).
+    return answered === "roles"
+      ? {
+          files,
+          refused: `Each role's access, as you answered, needs sign-in and access rules, and this draft has ${auth?.signIn === "none" ? "no sign-in" : "no valid access rules"}, so nothing was built. Say in the description how people sign in, and run it again.`,
+        }
+      : { files };
   const kinds = ir.models.map((m) => m.name).join(", ");
   const question = `Should everyone who signs in see all the ${kinds} records, or each person only their own?`;
   const shared = SHARED_ANSWER;
@@ -146,6 +173,7 @@ export function keptOwn(
   // records to the others). So a private draft stays private until the person answers, and where
   // the description makes it worth asking (readSharing, the reader's team words: no model, never
   // a field's or a role's name) the question is shown first among the assumptions.
+  if (answered === "roles") return perRole(files, spec, authText, auth, ir.models, question);
   const sharing = answered ?? readSharing(description);
   if (auth.defaultAccess === "private") {
     if (answered === "shared") {
@@ -256,6 +284,81 @@ export function keptOwn(
       question,
       chosen: "Each person sees their own records, and what a role's grants open to it.",
       options: [shared],
+    },
+  };
+}
+
+/**
+ * Answered "it depends on the role" (T3269): each person's records their own, and a role reads
+ * everyone's only where its grants already say so. No read is added here: private by mistake is
+ * one grant, shared by mistake shows one person's records to others (as keptOwn). A role that may
+ * change everyone's records of a model but not read them is named, for the person to grant.
+ */
+function perRole(
+  files: Record<string, string>,
+  spec: string,
+  authText: string,
+  auth: AuthIR,
+  modelsOf: { name: string }[],
+  question: string,
+): { files: Record<string, string>; assumption?: Assumption; refused?: string } {
+  // Who reads everyone's records by a grant the draft gave: said, so a grant the description
+  // did not mean is seen before the app is used (admin aside: it always does).
+  const readers = auth.roles.flatMap((role) => {
+    if (role.name === "admin") return [];
+    const read = role.grants === "all" ? "all" : role.grants.read;
+    if (!read || (read !== "all" && !read.length)) return [];
+    return [
+      `${role.name} reads everyone's ${read === "all" ? "records" : `${read.join(", ")} records`}`,
+    ];
+  });
+  // What visitors read without signing in: said as well, since it is no role's grant.
+  if (auth.public.read.length)
+    readers.push(`visitors read every ${auth.public.read.join(", ")} record without signing in`);
+  const models = modelsOf.map((m) => m.name);
+  const blind = auth.roles.flatMap((role) => {
+    if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
+    const read = role.grants.read ?? [];
+    const write = role.grants.write;
+    // A model the role reads, or visitors read (everyone does), has no read missing.
+    const unread = (write === "all" ? models : write).filter(
+      (m) => !read.includes(m) && !auth.public.read.includes(m),
+    );
+    if (!unread.length) return [];
+    // Every record, said as such only when no model of the app is read some other way.
+    const missing = write === "all" && unread.length === models.length ? "all" : unread;
+    return [
+      missing === "all"
+        ? `${role.name} may change every record but reads only their own`
+        : `${role.name} may change every ${missing.join(", ")} record but reads only their own`,
+    ];
+  });
+  const closed =
+    auth.defaultAccess === "private"
+      ? undefined
+      : applyOperations({ spec, auth: authText }, [
+          { op: "setDefaultAccess", args: { access: "private" } },
+        ]);
+  // Not made private: the build stops. The person chose each their own; a shared app on a note
+  // would show one person's records to the others.
+  if (closed && (!closed.ok || closed.files.auth === undefined))
+    return {
+      files,
+      refused: `Each person's records could not be made their own (${closed.ok ? "no rules file" : closed.message}), so nothing was built. Run it again, or answer "${SHARED_ANSWER}" if that is what you want.`,
+    };
+  return {
+    files:
+      closed?.files.auth !== undefined
+        ? { ...files, "smithable.auth.yml": closed.files.auth }
+        : files,
+    assumption: {
+      part: "signedIn",
+      question,
+      chosen: `Per role, as you answered: each person sees their own records, and what a role's grants open to it${readers.length ? `; ${readers.join("; ")}` : ""}${blind.length ? `; ${blind.join("; ")}: grant read where they should see all` : ""}.`,
+      // The answer already given is no other answer to pick: picked again, it would hide the list.
+      options: [SHARED_ANSWER, OWN_ANSWER],
+      // Who reads everyone's records is seen first and stays (T3269).
+      ...(readers.length ? { pinned: true as const } : {}),
     },
   };
 }

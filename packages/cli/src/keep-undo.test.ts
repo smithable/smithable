@@ -1,9 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { ensureRepository } from "./git.js";
-import { runOperation } from "./op.js";
+import { op, runOperation } from "./op.js";
+import { libraryBase } from "./pictures.js";
+import { redo } from "./redo.js";
 import { releaseReview } from "./release-review.js";
 import { captureIo } from "./test-io.js";
 import { undo } from "./undo.js";
@@ -13,6 +16,67 @@ const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+
+test.each(["bowling-lanes", "bowling alley"])(
+  "setSectionPicture places a library picture selected by %s with its credit and an undo",
+  async (selector) => {
+    const dir = mkdtempSync(join(tmpdir(), "smithable-section-library-"));
+    roots.push(dir);
+    writeFileSync(join(dir, ".gitignore"), "data/\n");
+    writeFileSync(
+      join(dir, "smithable.yml"),
+      "smithable: 0.1\napp: { name: Club }\npages:\n  home: { route: /, landing: { hero: {} } }\n",
+    );
+    ensureRepository(dir);
+    const bytes = Buffer.from("fixture library photo");
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    const url = `${libraryBase()}/hero/bowling.webp`;
+    const entry = {
+      id: "bowling-lanes",
+      subject: "bowling alley",
+      kind: "hero",
+      tags: ["bowling"],
+      url,
+      sha256: hash,
+      generated: false,
+      alt: "Empty lanes with bowling pins",
+      credit: {
+        author: "Fixture",
+        page: "https://example.invalid/photo",
+        licence: "CC0",
+        fetched: "2026-01-01",
+      },
+    };
+    const fetch = vi.fn(async (request: Parameters<typeof globalThis.fetch>[0]) => {
+      if (request === `${libraryBase()}/latest.json`) return Response.json({ version: "fixture" });
+      if (request === `${libraryBase()}/versions/fixture.json`)
+        return Response.json({ version: "fixture", styles: [], entries: [entry] });
+      if (request === url) return new Response(bytes);
+      throw new Error(`Unexpected fixture request: ${request}`);
+    });
+    const io = captureIo();
+    expect(
+      await op(dir, io, "setSectionPicture", ["home", "hero", `library:${selector}`], {
+        yes: true,
+        fetch,
+      }),
+      io.stderr,
+    ).toBe(0);
+    const file = `section-${hash}.webp`;
+    const path = join(dir, "public", "images", file);
+    expect(readFileSync(path)).toEqual(bytes);
+    expect(readFileSync(join(dir, "smithable.content.yml"), "utf8")).toContain("generated: false");
+    expect(readFileSync(join(dir, "public", "images", "CREDITS.md"), "utf8")).toContain(
+      "Fixture, CC0",
+    );
+    expect(await undo(dir, captureIo(), undefined, { yes: true })).toBe(0);
+    expect(existsSync(path)).toBe(false);
+    const again = captureIo();
+    expect(await redo(dir, again), again.stderr).toBe(0);
+    expect(readFileSync(path)).toEqual(bytes);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  },
+);
 
 const content = `smithableContent: 0.1
 languages: [sv]

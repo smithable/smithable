@@ -22,7 +22,15 @@ const selection = process.argv.includes("--selection");
 // test-studio's speech checks alone, for a pull request that changes speech (speech-paths.mjs).
 const speech = process.argv.includes("--speech");
 const root = mkdtempSync(
-  join(tmpdir(), smoke ? "smithable-studio-smoke-" : "smithable-first-look-"),
+  // CI keeps smithable-studio-*/failure.png: the selection check's picture goes there.
+  join(
+    tmpdir(),
+    smoke
+      ? "smithable-studio-smoke-"
+      : selection
+        ? "smithable-studio-selection-"
+        : "smithable-first-look-",
+  ),
 );
 const dir = join(root, "crm");
 const cli = join(repo, "packages/cli/dist/bin.js");
@@ -30,8 +38,8 @@ const port = Number(process.env.TEST_STUDIO_PORT ?? 5820);
 checkPorts(smoke ? "Studio smoke test" : "First look browser test", [port, port + 1]);
 const base = `http://localhost:${port}`;
 const env = studioEnv(root);
-// Smith is on only with a model: a stand-in, as test-studio has.
-const model = speech ? await startFakeModel() : undefined;
+// The smoke and speech checks use the same stand-in Smith as test-studio.
+const model = speech || smoke ? await startFakeModel() : undefined;
 if (model)
   Object.assign(env, { SMITHABLE_LOCAL_MODEL: "fake-model", SMITHABLE_LOCAL_URL: model.url });
 // The selection run's Studio reads stored files from a stand-in service (T1567), under a HOME of
@@ -93,7 +101,7 @@ try {
   };
   if (smoke) await checkStudioSmoke(browser, base, root, asMade);
   else if (selection) {
-    await checkStudioSelection(browser, base);
+    await checkStudioSelection(browser, base, join(root, "failure.png"));
     await checkStoredMediaRoute(base, dir);
   } else if (speech) {
     // As test-studio gives them: the first-look picker counted as seen, except for the guide's

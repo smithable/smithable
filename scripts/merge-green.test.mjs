@@ -37,6 +37,12 @@ case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
+  "api repos/o/r/pulls/587 --jq "*)
+    [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] || exit 1
+    [ -z "$MERGED_HEAD_UNREADABLE" ] || exit 1
+    if [ -n "$MERGED_HEAD" ]; then echo "$MERGED_HEAD"
+    else (unset EMPTY_AFTER_ARM; head); fi ;;
+
   # The lock is held here: the refresher's touch has to start before it is released (T1841).
   "pr update-branch"*)
     if [ -n "$WAIT_TOUCH" ]; then
@@ -485,8 +491,15 @@ test("a pull request merged with a head pushed after the read is reported as suc
   assert.doesNotMatch(run.stdout, /^Merged #587/m);
 });
 
+test("auto-merge succeeds when the branch head disappears but the pull record has the read head (T3052)", () => {
+  const { run, dir } = mergeGreen({ EMPTY_AFTER_ARM: "1", MERGED_HEAD: "new" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /^Merged #587\./m);
+  assert.ok(!existsSync(join(dir, "disarmed")));
+});
+
 test("a merged pull request whose head cannot be looked up is not reported as merged (T2240)", () => {
-  const { run } = mergeGreen({ EMPTY_AFTER_ARM: "1" });
+  const { run } = mergeGreen({ EMPTY_AFTER_ARM: "1", MERGED_HEAD_UNREADABLE: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.doesNotMatch(run.stdout, /^Merged #587/m);
 });

@@ -566,6 +566,22 @@ export function nameFrom(description: string): string | undefined {
  * only a person's answer does (packages/cli/src/new.ts, keptOwn).
  */
 export function readSharing(given: string): "shared" | "own" | undefined {
+  const { own, sharedOutright, sharedByCount } = sharingWords(given);
+  if (own) return sharedOutright ? undefined : "own";
+  return sharedOutright || sharedByCount ? "shared" : undefined;
+}
+
+/**
+ * Whether the description says both (T3269): some records a writer's own and some read by all
+ * ("customers only see their own requests; staff see all requests"), which is a rule per role,
+ * not one of the two answers. Read from the same words as readSharing, never from a role's name.
+ */
+export function readsBothSharings(given: string): boolean {
+  const { own, sharedOutright } = sharingWords(given);
+  return own && sharedOutright;
+}
+
+function sharingWords(given: string) {
   const text = given.toLowerCase();
   const own = [
     /\bown\b/,
@@ -597,6 +613,5 @@ export function readSharing(given: string): "shared" | "own" | undefined {
       text,
     ) ||
     (several && /\b(?:one|single|whole|same)\b(?!-)/.test(text));
-  if (own) return sharedOutright ? undefined : "own";
-  return sharedOutright || sharedByCount ? "shared" : undefined;
+  return { own, sharedOutright, sharedByCount };
 }

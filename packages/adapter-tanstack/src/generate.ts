@@ -30,7 +30,6 @@ import {
   SIGN_IN_KIT,
   signInRoute,
   userChoicesModule,
-  usersModule,
   viewerModule,
 } from "./auth.js";
 import { calculatorFiles } from "./calculators.js";
@@ -156,6 +155,21 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
       content: path === FORMATS_FILE ? formatsFile(ir, ctx.options.content?.language) : content,
       zone: SCAFFOLD.has(path) ? "scaffold" : "kit",
     }));
+  // Keep the shared kit byte-identical for apps without an inverse band.
+  if (
+    !Object.values(ctx.ux.pages).some((page) =>
+      Object.values(page.looks ?? {}).some((look) => look.band === "inverse"),
+    )
+  ) {
+    for (const file of files) {
+      if (file.path === "src/kit/Landing.tsx" || file.path === "src/styles.css") {
+        file.content = file.content.replace(
+          /^ *\/\* inverse-header \*\/[\s\S]*?\/\* end-inverse-header \*\/\n/m,
+          "",
+        );
+      }
+    }
+  }
   const content = ctx.options.content;
   files.push(
     ...wordsFiles(
@@ -711,12 +725,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/routes/sign-in.tsx",
           signInRoute(auth, onboarding?.route, hasInvitations(ir, auth), people.length > 0),
         ),
-        ...(users
-          ? [
-              generated("src/generated/users.ts", usersModule()),
-              generated("src/generated/user-choices.server.ts", userChoicesModule()),
-            ]
-          : []),
+        ...(users ? [generated("src/generated/user-choices.server.ts", userChoicesModule())] : []),
         // Invitations and user management, for the users page (see users.ts).
         ...(hasInvitations(ir, auth)
           ? [

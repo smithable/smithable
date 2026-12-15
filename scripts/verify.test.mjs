@@ -112,6 +112,7 @@ function run(
     return {
       status: r.status,
       out: r.stdout,
+      err: r.stderr,
       priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
       calls: existsSync(calls)
         ? readFileSync(calls, "utf8")
@@ -124,6 +125,24 @@ function run(
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("kit templates select the generation snapshot and explain how to refresh it on failure", () => {
+  const changed = "packages/adapter-tanstack/templates/kit/Dashboard.tsx";
+  const snapshotTest = "packages/adapter-tanstack/src/generate.test.ts";
+  const options = { args: [], extra: [[snapshotTest, "// snapshot test\n"]] };
+  const passed = run(changed, options);
+  assert.equal(passed.status, 0, passed.err);
+  assert.match(passed.out, /kit templates changed: running the generated-code snapshot test/);
+  assert.deepEqual(
+    passed.calls.filter((call) => call.startsWith("exec vitest")),
+    [`exec vitest run --maxWorkers=4 ${snapshotTest}`],
+  );
+  assert.ok(passed.calls.includes("marked-tests"));
+  const failed = run(changed, { ...options, vitest: 1 });
+  assert.equal(failed.status, 1);
+  assert.ok(failed.err.includes(`pnpm exec vitest run ${snapshotTest} -u`));
+  assert.ok(!failed.calls.includes("marked-tests"));
+});
 
 test("--lint builds for a Studio change and runs the starter tests for an example change", () => {
   assert.deepEqual(run("docs/a.md").calls, ["lint", "marked"]);

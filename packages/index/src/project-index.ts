@@ -86,6 +86,11 @@ export interface ProjectIndex {
   concepts: ConceptInfo[];
   /** The menus and their pages, in order: every change to a menu needs the whole list. */
   menus: { name: string; pages: string[] }[];
+  /**
+   * Every reference between records (T3269): a request seldom names the model it reaches through
+   * one ("answer us back in it" names no Message), so the context carries them all.
+   */
+  references?: { model: string; field: string; to: string; many: boolean }[];
 }
 
 /** A short, stable hash of a rule's text, to notice when it changes. */
@@ -188,7 +193,17 @@ export function buildIndex(input: IndexInput): ProjectIndex {
       }
     }
   }
-  return { concepts, menus: ir.navigation.map((m) => ({ name: m.name, pages: m.pages })) };
+  return {
+    concepts,
+    menus: ir.navigation.map((m) => ({ name: m.name, pages: m.pages })),
+    references: ir.models.flatMap((m) =>
+      m.fields.flatMap((f) =>
+        f.type.kind === "relation"
+          ? [{ model: m.name, field: f.name, to: f.type.model, many: f.type.many }]
+          : [],
+      ),
+    ),
+  };
 }
 
 /** A concept by name. */

@@ -1819,6 +1819,7 @@ import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
+import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { supportCaseData } from "./support-case.server";
 import { messageOurs, type MessageSettable } from "./message";
@@ -2135,6 +2136,14 @@ export const messageData = {
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
   },
+
+  /**
+   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * messages and whose address is proven; null for anyone else, who gets no names (T3261).
+   */
+  people(viewer: Viewer | null) {
+    return allows(messageAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+  },
 };
 "
 `;
@@ -2243,6 +2252,9 @@ export const getMessage = createServerFn()
       canDelete: allows(messageAccess.delete, viewer, row.ownerId),
     };
   });
+
+/** The people a message's User fields can hold: null for a viewer who may not change everyone's. */
+export const messageUserOptions = createServerFn().handler(async () => messageData.people(await currentViewer()));
 
 export const createMessage = createServerFn({ method: "POST" })
   .validator(messageSchema)
@@ -7953,6 +7965,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type RequestSettable } from "./request";
 
@@ -8233,6 +8246,14 @@ export const requestData = {
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
   },
+
+  /**
+   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * requests and whose address is proven; null for anyone else, who gets no names (T3261).
+   */
+  people(viewer: Viewer | null) {
+    return allows(requestAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+  },
 };
 "
 `;
@@ -8317,6 +8338,9 @@ export const getRequest = createServerFn()
       canDelete: allows(requestAccess.delete, viewer, row.ownerId),
     };
   });
+
+/** The people a request's User fields can hold: null for a viewer who may not change everyone's. */
+export const requestUserOptions = createServerFn().handler(async () => requestData.people(await currentViewer()));
 
 export const createRequest = createServerFn({ method: "POST" })
   .validator(requestSchema)
@@ -9818,6 +9842,7 @@ import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { supportCaseData } from "./support-case.server";
 import { messageOurs, type MessageSettable } from "./message";
@@ -10102,6 +10127,14 @@ export const messageData = {
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
   },
+
+  /**
+   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * messages and whose address is proven; null for anyone else, who gets no names (T3261).
+   */
+  people(viewer: Viewer | null) {
+    return allows(messageAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+  },
 };
 "
 `;
@@ -10217,6 +10250,9 @@ export const getMessage = createServerFn()
       canDelete: allows(messageAccess.delete, viewer, row.ownerId),
     };
   });
+
+/** The people a message's User fields can hold: null for a viewer who may not change everyone's. */
+export const messageUserOptions = createServerFn().handler(async () => messageData.people(await currentViewer()));
 
 export const createMessage = createServerFn({ method: "POST" })
   .validator(messageSchema)

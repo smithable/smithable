@@ -168,7 +168,7 @@ test("with a browser: the site read as a visitor, robots.txt obeyed, the made ap
   expect(sheet?.app.looks.map((l) => l.path)).toEqual(["/"]);
   expect(sheet?.app.looks[0]?.dark?.background).toBe("#000000");
   expect(sheet?.app.looks[0]?.type.body?.size).toBe(16);
-  const site0 = visits.filter((v) => v.href.startsWith("https://joinery.example"));
+  const site0 = visits.filter((v) => new URL(v.href).origin === "https://joinery.example");
   expect(site0.length).toBeGreaterThan(0);
   expect(site0.every((v) => v.guarded && v.agent?.includes("Smithable"))).toBe(true);
   const app0 = visits.filter((v) => v.href.startsWith("http://localhost:5999/"));

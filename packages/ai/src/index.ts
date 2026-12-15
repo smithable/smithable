@@ -68,6 +68,7 @@ export {
   type Reading,
   readDescription,
   readSharing,
+  readsBothSharings,
 } from "./read-description.js";
 export { chooseMove, type MoveChoice, type OpenMove } from "./sample-move.js";
 export { type DraftedSamples, draftSamples, sampledModels } from "./samples.js";
