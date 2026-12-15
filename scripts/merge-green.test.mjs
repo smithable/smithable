@@ -37,6 +37,7 @@ case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
+  "api repos/o/r/pulls/587 --jq .commits") echo "\${TOTAL:-1}" ;;
   "api repos/o/r/pulls/587 --jq "*)
     [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] || exit 1
     [ -z "$MERGED_HEAD_UNREADABLE" ] || exit 1
@@ -446,6 +447,10 @@ test("a sensitive path needs a fable approve or two other families' approving re
   assert.match(silent.stdout + silent.stderr, /printed nothing/);
   // A change off the list is as before.
   assert.equal(mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md" }).run.status, 0);
+  // GitHub lists at most 250 commits: one left out could be the approver's own (T3443).
+  const cut = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md", TOTAL: "251" });
+  assert.equal(cut.run.status, 1);
+  assert.match(cut.run.stdout + cut.run.stderr, /not all of the pull request's 251 commits/);
 });
 
 test("a pull request with no recorded read of its head is refused, and nothing is armed (T2231)", () => {

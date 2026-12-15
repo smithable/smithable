@@ -354,13 +354,16 @@ plain_merge() {
 # one: see scripts/sensitive-read.mjs. No list on the base branch: nothing is listed. A list that cannot be read, or
 # the pull request's files or commits that cannot, refuse: in doubt it is sensitive.
 sensitive_read() {
-  local d list why branch
+  local d list why branch total sha parents msg
   d=$(mktemp -d)
   list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName)" 2>&1) ||
     { case "$list" in *"Not Found"*|*404*) rm -rf "$d"; return 0 ;; esac; rm -rf "$d"; refuse "the sensitive list could not be read: $list"; }
   printf '%s\n' "$list" > "$d/list"
   gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' > "$d/paths" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
   gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
+  # GitHub lists at most 250 of a pull request's commits: one it leaves out could be the approver's own.
+  total=$(gh api "repos/$nwo/pulls/$pr" --jq .commits 2>/dev/null) || total=""
+  [ -n "$total" ] && [ "$total" = "$(wc -l < "$d/commits" | tr -d ' ')" ] || { rm -rf "$d"; refuse "not all of the pull request's ${total:-(unknown)} commits could be listed, so who wrote it is not known."; }
   # One JSON string per commit, so each is judged on its own; a plain merge of main holds nobody's work.
   while read -r sha parents msg; do
     plain_merge "$sha" "$parents" || printf '%s\n' "$msg"
