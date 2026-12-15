@@ -149,14 +149,23 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
       else found.set(heading, first && heading.tagName === "H1" ? "hero" : "prose");
     }
     // A form or a row of pictures with no heading, in none of those blocks, is one of its own.
-    for (const element of body.querySelectorAll("section, form")) {
-      if (found.size >= BLOCK_CAP) break;
-      if (element.closest("nav, footer, header") || element.querySelector(HEADINGS)) continue;
+    const alone = (element: HTMLElement) => {
+      if (element.closest("nav, footer, header") || element.querySelector(HEADINGS)) return false;
       let around: HTMLElement | null = element;
       while (around && !found.has(around)) around = around.parentNode;
-      const kind = element.tagName === "FORM" ? "form" : blockKind(element, false);
-      if (!around && (kind === "form" || kind === "gallery")) found.set(element, kind);
-    }
+      return !around;
+    };
+    for (const form of body.querySelectorAll("form"))
+      if (found.size < BLOCK_CAP && alone(form)) found.set(form, "form");
+    const rows = new Set<HTMLElement>();
+    for (const picture of body.querySelectorAll("img"))
+      for (const row of [picture.parentNode, picture.parentNode?.parentNode]) {
+        if (!row || row === body || rows.has(row) || found.size >= BLOCK_CAP) continue;
+        rows.add(row);
+        const pictures = row.children.filter((c) => c.tagName === "IMG" || c.querySelector("img"));
+        if (pictures.length >= 3 && !row.querySelector("p") && alone(row))
+          found.set(row, "gallery");
+      }
     // In the page's own order.
     const order = new Map(
       [body, ...body.querySelectorAll("*")].map((element, at) => [element, at]),

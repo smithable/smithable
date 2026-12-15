@@ -186,12 +186,16 @@ export const TYPE_SAMPLE = `(() => {
   }
   const out = {};
   for (const [role, selector] of Object.entries(roles)) {
+    // The role's style from all its text; its sizes are its elements' own, not a word's in one.
     const styles = new Map();
-    for (const [el, its] of elements)
-      if (el.matches(selector)) add(styles, main(its), [...its.values()].reduce((a, b) => a + b, 0));
+    const sizes = new Set();
+    for (const [el, its] of elements) {
+      if (!el.matches(selector)) continue;
+      for (const [key, letters] of its) add(styles, key, letters);
+      sizes.add(Number(main(its).split("|")[0]));
+    }
     if (!styles.size) continue;
     const [size, leading, weight] = main(styles).split("|").map(Number);
-    const sizes = new Set([...styles.keys()].map((key) => Number(key.split("|")[0])));
     out[role] = { size, leading, weight, sizes: [...sizes].sort((a, b) => a - b) };
   }
   return out;

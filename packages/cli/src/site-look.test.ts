@@ -335,6 +335,15 @@ test("a role's type is the most used one, each text counted once, by what holds 
       [make("p", 18), x(50)],
     ]).body,
   ).toEqual({ size: 16, leading: 1.5, weight: 400, sizes: [16, 18] });
+  // The role's size is its text's, whichever element it stands in.
+  const split = make("p", 16);
+  expect(
+    sample([
+      [split, x(51)],
+      [make("span", 18, 400, split), x(49)],
+      [make("p", 18), x(20)],
+    ]).body,
+  ).toMatchObject({ size: 18, sizes: [16, 18] });
   // A list item around a paragraph has no text of its own; the spaces between are none.
   const item = make("li", 16);
   expect(

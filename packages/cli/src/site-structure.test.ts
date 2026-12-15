@@ -212,6 +212,11 @@ test("a form or a row of pictures with no heading is a block, in its place, and 
       <section><h2>B</h2><p>x</p></section><section>${form}</section><section><p>y</p></section>
     </main>`),
   ).toEqual(["hero", "gallery", "prose", "form"]);
+  for (const row of [pictures, pictures.replace(/<img[^>]*>/gu, "<figure>$&</figure>")])
+    expect(
+      blocks(`<main><section><h1>A</h1></section><div>${row}</div><section><h2>B</h2></section>
+        <footer><div>${row}</div></footer></main>`),
+    ).toEqual(["hero", "gallery", "prose"]);
   // A form in a heading's own block, before or after the heading, is that block's.
   expect(
     blocks(`<main><h1>A</h1><section><div>${form}</div><h2>Write</h2></section></main>`),
