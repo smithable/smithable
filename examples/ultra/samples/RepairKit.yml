@@ -2,11 +2,14 @@
   description: Three patches, matching thread, and a needle for hand stitching.
   price: 8.00
   available: true
+  photo: { file: ultra-kit-canvas-patch.webp, alt: Three canvas patches with matching spools of thread and a hand-sewing needle, generated: true, kind: ai-realistic }
 - name: Loose joint kit
   description: A small brush, sanding sheets, and two wedges for trial fitting.
   price: 12.00
   available: true
+  photo: { file: ultra-kit-loose-joint.webp, alt: "A small brush, sanding sheets and two wooden wedges on a workbench", generated: true, kind: ai-realistic }
 - name: Cable care kit
   description: Spare cloths and a brush for cleaning housings.
   price: 6.50
   available: false
+  photo: { file: ultra-kit-cable-care.webp, alt: Two folded cleaning cloths and a black brush on a dark mat, generated: true, kind: ai-realistic }

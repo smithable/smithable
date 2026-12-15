@@ -2,11 +2,14 @@
   role: Textile repair
   about: Teaches hand stitching, patching, and how to diagnose a pulling seam.
   order: 1
+  photo: { file: ultra-mentor-fenna-spindle.webp, alt: Fenna in an olive apron in front of thread spools and folded fabric, generated: true, kind: ai-realistic }
 - name: Orrin Knotwell
   role: Furniture repair
   about: Teaches joint repairs and helps people identify fasteners and glues.
   order: 2
+  photo: { file: ultra-mentor-orrin-knotwell.webp, alt: Orrin in a blue work shirt beside shelves of wood offcuts, generated: true, kind: ai-realistic }
 - name: Mirel Treadle
   role: Bicycle maintenance
   about: Teaches basic adjustments and shows riders what to check before a trip.
   order: 3
+  photo: { file: ultra-mentor-mirel-treadle.webp, alt: Mirel in a rust-red sweater and work apron beside a bicycle wheel, generated: true, kind: ai-realistic }
