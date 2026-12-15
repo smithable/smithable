@@ -52,14 +52,14 @@ test.each(["no model", "a failed draft"])(
       const dir = tempDir("smithable-fallback-notice-");
       mkdirSync(join(dir, "node_modules"));
       const starter = async (to: string, io: Io) => {
-        for (const [file, text] of Object.entries(STARTERS.painter as Record<string, string>))
+        for (const [file, text] of Object.entries(STARTERS.records as Record<string, string>))
           if (/^smithable[a-z.]*\.yml$/.test(file))
             writeFileSync(
               join(to, file),
-              offered ? text : text.replace(/^( +)crud: Job\b.*$/m, "$&\n$1export: false"),
+              offered ? text : text.replace(/^( +)crud: Item\b.*$/m, "$&\n$1export: false"),
             );
         if (way === "no model")
-          io.out("No model is set up, so this is the painter starter unchanged, not yours.\n");
+          io.out("No model is set up, so this is the records starter unchanged, not yours.\n");
         return 0;
       };
       if (way === "no model") vi.mocked(create).mockImplementationOnce(starter);
@@ -68,15 +68,15 @@ test.each(["no model", "a failed draft"])(
           .mockImplementationOnce(async () => 1)
           .mockImplementationOnce(starter);
       const quiet = { out: () => {}, err: () => {} };
-      expect(await replaceProject(dir, quiet, { describe: "A painter", starter: "painter" })).toBe(
-        0,
-      );
+      expect(
+        await replaceProject(dir, quiet, { describe: "A collection", starter: "records" }),
+      ).toBe(0);
       return readFileSync(join(dir, "data", ".smithable", "notice.txt"), "utf8");
     };
-    const said = 'Visitors can save the list "Our work" as a spreadsheet (Export CSV)';
+    const said = 'Visitors can save the list "Cards" as a spreadsheet (Export CSV)';
     expect(await notice(true)).toContain(said);
     const without = await notice(false);
-    expect(without).toContain("painter starter");
+    expect(without).toContain("records starter");
     expect(without).not.toContain("Export CSV");
   },
 );

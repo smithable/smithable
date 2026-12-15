@@ -475,7 +475,7 @@ export interface PageIR extends SemanticText {
   favorites?: "all" | "only";
   /** A dashboard's clock (reports.md §2.4): the date field of each model its tiles count. */
   period?: Record<string, string>;
-  /** false: the list offers no Export CSV (the API's CSV, for a key, stays). */
+  /** false: the list offers no Export CSV (the API's CSV, for a key, stays); one shown as cards never does. */
   export?: false;
   /**
    * Who the list offers Import to (access.ts importOffer): true everyone who may create one, false

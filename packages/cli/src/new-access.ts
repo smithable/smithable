@@ -588,10 +588,19 @@ const noteOf = (name: string, description: string) => {
   return note ? { note } : {};
 };
 
+/** Whether a list is shown as cards: it offers no Export CSV (T3605). */
+const asCards = (files: Record<string, string | undefined>, ir: SpecIR, page: string): boolean => {
+  const text = files["smithable.ux.yml"];
+  return (
+    text !== undefined &&
+    validateUx({ path: "smithable.ux.yml", text }, ir).ux?.pages[page]?.view === "cards"
+  );
+};
+
 /**
  * What visitors may save as a file from an app's public lists, said to its owner where a starter
  * came unchanged (T3559), and how to take the button away. It is read from the finished files: a
- * list that was closed to visitors, or offers no Export CSV, is not named.
+ * list that was closed to visitors, is shown as cards, or offers no Export CSV, is not named.
  */
 export function publicExports(
   files: Record<string, string | undefined>,
@@ -605,6 +614,7 @@ export function publicExports(
     (p) =>
       p.pattern.kind === "crud" &&
       p.export !== false &&
+      !asCards(files, ir, p.id) &&
       open?.pages.includes(p.id) &&
       open.read.includes(p.pattern.model),
   );
@@ -640,7 +650,11 @@ export function draftOffers(files: Record<string, string>): {
   if (!auth || auth.signIn === "none") return { files, assumptions };
   const steps: Parameters<typeof applyOperations>[1] = [];
   const lists = ir.pages.filter(
-    (p) => p.pattern.kind === "crud" && p.export !== false && auth.public.pages.includes(p.id),
+    (p) =>
+      p.pattern.kind === "crud" &&
+      p.export !== false &&
+      !asCards(files, ir, p.id) &&
+      auth.public.pages.includes(p.id),
   );
   if (lists.length) {
     for (const page of lists)

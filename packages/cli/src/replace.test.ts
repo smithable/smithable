@@ -87,8 +87,8 @@ test("Studio's notice for an unchanged starter says which public lists visitors 
       if (/^smithable[a-z.]*\.yml$/.test(file)) writeFileSync(join(dir, file), text);
     return dir;
   };
-  expect(starterNotice(write("painter"), "This is the painter starter.")).toBe(
-    'This is the painter starter. Visitors can save the list "Our work" as a spreadsheet (Export CSV), with the records they may read there.\n',
+  expect(starterNotice(write("records"), "This is the records starter.")).toBe(
+    'This is the records starter. Visitors can save the list "Cards" as a spreadsheet (Export CSV), with the records they may read there.\n',
   );
   expect(starterNotice(write("invoicing"), "This is the invoicing starter.")).toBe(
     "This is the invoicing starter.\n",

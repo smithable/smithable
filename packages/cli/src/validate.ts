@@ -18,6 +18,7 @@ import {
   initialsOf,
   LANGUAGES,
   modelAccess,
+  orderOnly,
   PEOPLE_FILE,
   type PersonIR,
   pageModel,
@@ -722,6 +723,11 @@ export function explainSpec(
     if (cover)
       lines.push(
         `${page.id} cards: cover ${cover.field.name} (${cover.byRule ? "by rule: the model's first picture field; say it with cover" : "cover"})${look?.open === "picture" ? "; a card's picture opens whole (open: picture)" : ""}`,
+      );
+    const sorter = model && orderOnly(model, look);
+    if (sorter)
+      lines.push(
+        `${page.id} cards: ${sorter.name} left out (by rule: an optional whole number the list is sorted by, with no bounds or default; name it in columns to show it)`,
       );
     for (const name of page.filters ?? []) {
       const field = model?.fields.find((x) => x.name === name);

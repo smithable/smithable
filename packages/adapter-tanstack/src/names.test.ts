@@ -1,4 +1,11 @@
-import { type AuthIR, type SpecIR, validateAuth, validateSpec, validateUx } from "@smithable/core";
+import {
+  type AuthIR,
+  type SpecIR,
+  validateAuth,
+  validateContent,
+  validateSpec,
+  validateUx,
+} from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
@@ -390,4 +397,105 @@ pages:
   expect(home).toContain('import { sessionName } from "#/generated/session.name";');
   expect(home).toContain("title: sessionName(row as Record<string, unknown>),");
   expect(home).not.toContain("title: String(row.id)");
+});
+
+// What a card says once, and its numbers with their labels (T3604); Export CSV under a table (T3605).
+const shop = (ux: string, language = "en") => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Workshop }
+models:
+  Mentor:
+    fields:
+      name: string!
+      role: string
+      order: int
+  Session:
+    namedBy: [title, startsAt]
+    fields:
+      title: string!
+      startsAt: datetime!
+      minutes: int!
+      seats: int! = 6
+      price: money
+      topic: tools | timber
+      mentor: Mentor
+pages:
+  mentors:
+    crud: Mentor
+  sessions:
+    crud: Session
+`,
+  }).ir as SpecIR;
+  const look = validateUx(
+    { path: "smithable.ux.yml", text: `smithableUx: 0.1\npages:\n${ux}` },
+    spec,
+  );
+  const words = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: `smithableContent: 0.1\nlanguage: ${language}\nmodels:\n  Session:\n    fields:\n      minutes: { label: ${language === "sv" ? "Minuter" : "Minutes"} }\n`,
+    },
+    spec,
+  );
+  expect([...look.diagnostics, ...words.diagnostics].filter((d) => d.severity === "error")).toEqual(
+    [],
+  );
+  const made = generateApp(spec, {
+    smithableVersion: "0.0.0",
+    auth,
+    ux: look.ux,
+    ...(words.content ? { content: words.content } : {}),
+  });
+  return (path: string) => made.find((f) => f.path === path)?.content ?? "";
+};
+const CARDS = `  mentors:
+    table: { view: cards, sort: order }
+    record: { subtitle: role }
+  sessions:
+    table: { view: cards, sort: startsAt }
+    record: { subtitle: mentor.name, detail: [topic, minutes, price] }
+`;
+
+test("a model says which fields its name and the lines under it already show", () => {
+  const made = shop(CARDS);
+  expect(made("src/generated/mentor.ts")).toContain('inLines: ["role"]');
+  expect(made("src/generated/mentor.ts")).not.toContain("inName");
+  expect(made("src/generated/session.ts")).toContain('inName: ["title", "startsAt"]');
+  expect(made("src/generated/session.ts")).toContain(
+    'inLines: ["mentorId", "topic", "minutes", "price"]',
+  );
+  // A field of the mentor's that does not name them leaves the mentor to be shown.
+  const role = shop(CARDS.replace("mentor.name", "mentor.role"));
+  expect(role("src/generated/session.ts")).toContain('inLines: ["topic", "minutes", "price"]');
+});
+
+test.each([
+  ["en", "Minutes"],
+  ["sv", "Minuter"],
+])("a plain number under a name stands with its label, an amount alone (%s)", (language, label) => {
+  const made = shop(CARDS, language);
+  const lines = made("src/generated/session.name.ts");
+  expect(made("src/generated/session.ts")).toContain(`label: "${label}"`);
+  expect(lines).toContain('find((f) => f.name === "minutes")?.label');
+  expect(lines).not.toContain('find((f) => f.name === "price")');
+});
+
+test("a number that only sets the order is named to the cards, unless the page asks for it", () => {
+  const list = (ux: string) => shop(ux)("src/routes/mentors/index.tsx");
+  expect(list(CARDS)).toContain('orderedBy="order"');
+  for (const other of ["sort: -order", "sort: name", "sort: order, columns: [name, order]"])
+    expect(list(CARDS.replace("sort: order", other)), other).not.toContain("orderedBy");
+  // Seats are a figure: required, with a default.
+  expect(
+    shop(CARDS.replace("sort: startsAt", "sort: seats"))("src/routes/sessions/index.tsx"),
+  ).not.toContain("orderedBy");
+});
+
+test("a list shown as a table offers Export CSV, one shown as cards does not", () => {
+  expect(shop(CARDS)("src/routes/mentors/index.tsx")).not.toContain("exportRows");
+  expect(
+    shop(CARDS.replace("view: cards, sort: order", "sort: order"))("src/routes/mentors/index.tsx"),
+  ).toContain("exportRows");
 });
